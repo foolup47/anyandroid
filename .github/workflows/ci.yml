@@ -180,7 +180,6 @@ jobs:
           using System.Runtime.InteropServices;
           public static class WinProbe {
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
-            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
             public static int NonWhite(Bitmap b, int x0, int y0, int x1, int y1) {
               int n = 0;
@@ -205,13 +204,15 @@ jobs:
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$PWD/target/window-screenshot.png")
           "saved screenshot $($b.Width)x$($b.Height)"
-          # The window caption is the --package name ('ciwin'); retry briefly in case it is not mapped yet.
+          # Ask the process for its main window handle. A title search does not work here: PowerShell turns $null
+          # into an empty string, so FindWindow(empty class, 'ciwin') looks for a class named "" and returns zero.
           $h = [IntPtr]::Zero
-          for ($i = 0; $i -lt 6 -and $h -eq [IntPtr]::Zero; $i++) {
-            $h = [WinProbe]::FindWindow($null, 'ciwin')
-            if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 500 }
+          for ($i = 0; $i -lt 12 -and $h -eq [IntPtr]::Zero -and -not $p.HasExited; $i++) {
+            $p.Refresh()
+            $h = $p.MainWindowHandle
+            if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 250 }
           }
-          if ($h -eq [IntPtr]::Zero) { throw "window 'ciwin' not found" }
+          if ($h -eq [IntPtr]::Zero) { throw "no main window handle for the anyandroid process (id $($p.Id), exited=$($p.HasExited))" }
           $r = New-Object WinProbe+RECT
           [void][WinProbe]::GetWindowRect($h, [ref]$r)
           "window rect: $($r.L),$($r.T) - $($r.R),$($r.B)"
