@@ -168,10 +168,12 @@ jobs:
         id: shot
         continue-on-error: true
         # Windows PowerShell 5.1: in pwsh 7, System.Drawing is a forwarder to System.Drawing.Common and Add-Type fails (CS1069).
+        # 5.1 compiles the C# below against a fixed reference set that leaves System.Drawing out, so the code
+        # needs -ReferencedAssemblies System.Drawing.dll or it fails with "the type or namespace name 'Imaging' does not exist".
         shell: powershell
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type -TypeDefinition @"
+          Add-Type -ReferencedAssemblies System.Drawing.dll, System.dll -TypeDefinition @"
           using System;
           using System.Drawing;
           using System.Drawing.Imaging;
@@ -186,8 +188,8 @@ jobs:
               byte[] px = new byte[d.Stride * b.Height];
               Marshal.Copy(d.Scan0, px, 0, px.Length);
               b.UnlockBits(d);
-              for (int y = y0; y < y1 && y < b.Height; y++)
-                for (int x = x0; x < x1 && x < b.Width; x++) {
+              for (int y = y0 < 0 ? 0 : y0; y < y1 && y < b.Height; y++)
+                for (int x = x0 < 0 ? 0 : x0; x < x1 && x < b.Width; x++) {
                   int i = y * d.Stride + x * 4;
                   if (px[i] != 255 || px[i + 1] != 255 || px[i + 2] != 255) n++;
                 }
@@ -203,7 +205,12 @@ jobs:
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$PWD/target/window-screenshot.png")
           "saved screenshot $($b.Width)x$($b.Height)"
-          $h = [WinProbe]::FindWindow($null, 'ciwin')
+          # The window caption is the --package name ('ciwin'); retry briefly in case it is not mapped yet.
+          $h = [IntPtr]::Zero
+          for ($i = 0; $i -lt 6 -and $h -eq [IntPtr]::Zero; $i++) {
+            $h = [WinProbe]::FindWindow($null, 'ciwin')
+            if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 500 }
+          }
           if ($h -eq [IntPtr]::Zero) { throw "window 'ciwin' not found" }
           $r = New-Object WinProbe+RECT
           [void][WinProbe]::GetWindowRect($h, [ref]$r)
