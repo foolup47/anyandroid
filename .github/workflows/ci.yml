@@ -29,6 +29,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The checked-in boot DEX and the Java library tests are built with JDK 11 (see build-boot-dex.sh).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -47,6 +52,13 @@ jobs:
         run: cargo test --all
       - name: Boot DEX is up to date
         run: bash scripts/build-boot-dex.sh --check
+      - name: Keep the rebuilt boot DEX when the check fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-dex-rebuilt
+          path: target/boot-dex-rebuilt.hex
+          if-no-files-found: ignore
       - name: Java library tests (against a real JVM)
         run: bash scripts/java-lib-test.sh
       - name: Render the sample layout

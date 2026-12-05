@@ -12,6 +12,15 @@ CHECK=0; [ "${1:-}" = "--check" ] && CHECK=1
 [ -f "$R8_JAR" ] || { mkdir -p target/tools; curl -fsSL -o "$R8_JAR" "https://dl.google.com/android/maven2/com/android/tools/r8/$R8_VERSION/r8-$R8_VERSION.jar"; }
 echo "$R8_SHA256  $R8_JAR" | sha256sum -c - >/dev/null || { echo "r8 jar checksum mismatch"; exit 1; }
 if command -v javac >/dev/null; then JAVAC=(javac); else JAVAC=(java -m jdk.compiler/com.sun.tools.javac.Main); fi
+# The DEX bytes depend on the javac that made the class files (javac 15+ adds enum $values(), changes
+# lambda and string-concat code, and so on). The checked-in DEX is built with JDK 11, so --check
+# refuses to compare under another JDK instead of reporting a false "stale".
+JDK_MAJOR=$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p')
+echo "JDK major version: $JDK_MAJOR (checked-in DEX is built with 11); R8 $R8_VERSION"
+if [ "$JDK_MAJOR" != "11" ]; then
+  if [ $CHECK = 1 ]; then echo "error: --check needs JDK 11, found $JDK_MAJOR (CI uses actions/setup-java with Temurin 11)"; exit 1; fi
+  echo "warning: building with JDK $JDK_MAJOR, the result will differ from the checked-in DEX built with JDK 11"
+fi
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex"
@@ -29,7 +38,8 @@ if [ $CHECK = 1 ]; then
   if cmp -s "$work/classes.dex.hex" "$OUT"; then
     echo "boot dex is up to date ($(wc -c <"$work/dex/classes.dex") bytes, sha256 $(sha256sum "$work/dex/classes.dex" | cut -d' ' -f1))"
   else
-    echo "boot dex is STALE: run scripts/build-boot-dex.sh"
+    mkdir -p target; cp "$work/classes.dex.hex" target/boot-dex-rebuilt.hex
+    echo "boot dex is STALE: run scripts/build-boot-dex.sh (rebuilt copy saved to target/boot-dex-rebuilt.hex; rebuilt $(wc -c <"$work/dex/classes.dex") bytes, checked-in $(( $(wc -c <"$OUT") / 2 )) bytes)"
     exit 1
   fi
 else
