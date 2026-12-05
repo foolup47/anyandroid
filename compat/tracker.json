@@ -1,0 +1,134 @@
+{
+  "updated": "2026-12-05",
+  "milestone": "M4 4c",
+  "framework_apis": {
+    "implemented": 74,
+    "total": 49201,
+    "percent": 0.15,
+    "classes_with_any_member": 11,
+    "classes_total": 2897,
+    "stubs_that_throw": 9,
+    "intentional_no_ops": [],
+    "source": "AOSP frameworks/base core/api/current.txt @ android-14.0.0_r1 (public+protected ctor/method/field, by name and arity)",
+    "unimplemented_stubs": [
+      "android.content.Context#getResources/0",
+      "android.content.Context#getSystemService/1",
+      "android.os.Looper#getThread/0",
+      "android.view.ContextThemeWrapper#setTheme/1",
+      "android.view.View#<init>/1",
+      "android.widget.TextView#<init>/1",
+      "android.widget.LinearLayout#<init>/1",
+      "android.app.Activity#setContentView/1(View)",
+      "android.widget.Button#<init>/1"
+    ]
+  },
+  "components": {
+    "apk_manifest_parser": "done",
+    "resources_arsc": "4a done: crates/apk arsc.rs (resource table: types, entries, configs, references, plurals/styles, sparse entries) and layout.rs (compiled layout tree with attribute ids and typed values). Dumps match aapt2 exactly on a fixture (oracle). CLI: anyandroid resources / layout. NOT done: Activity.setContentView and Resources in the shim (4b with View), styles/themes resolution, drawables/PNG, density-aware selection beyond a simplified order, resource overlays/shared libraries.",
+    "dex_runtime": "all 218 base opcodes; real exceptions; ~150 native methods; verified against JVM and real APK code (M2.5)",
+    "framework_shim": "3b: android.app.Activity (no window), Context/ContextWrapper/ContextThemeWrapper, Handler/Looper/Message/MessageQueue, Bundle, SystemClock as a Java boot DEX; Rust host ActivityHost pumps onCreate/onStart/onResume, dispatches the queue, runs onPause/onStop/onDestroy after finish(). Linux-testable (crates/vm/tests/activity.rs, anyandroid run-activity). Unimplemented members throw UnsupportedOperationException and are listed in framework_apis.unimplemented_stubs",
+    "jni": "todo",
+    "elf_loader": "todo",
+    "platform_services": "3c: crates/platform. Win32 window (CreateWindowExW UTF-16, extern \"system\" WndProc in catch_unwind, state in GWLP_USERDATA, WM_PAINT clears to white, per-monitor-v2 DPI via API call, 360x800 dp default). WM_CLOSE -> Activity.finish() -> onPause/onStop/onDestroy -> DestroyWindow -> WM_QUIT. Loop waits with MsgWaitForMultipleObjectsEx (~15.6 ms resolution). STATUS: built for x86_64-pc-windows-gnu (zigbuild); ran under Wine+Xvfb only (scripts/wine-smoke.sh); msvc target type-checks only (cargo check), not linked; NEVER tried on real Windows; exe manifest (per-monitor v2) embedded via build.rs .res; WM_DPICHANGED handled; high-resolution waitable timer used when available. Under Wine only: manifest alone gives per-monitor-v2 and the timer is created. Nothing verified on real Windows. 4b: WindowHost::frame() + StretchDIBits blit in WM_PAINT; compiles for windows-gnu, not exercised (no renderer in the gnu build).",
+    "dex_parser": "done",
+    "boot_dex": "done: boot DEX first, app may not define java.*/javax.*/android.*, lazy class data + name cache (M3 3a-1)",
+    "view_tree": "4b: crates/ui. Rust-native View/LinearLayout(weights)/TextView/Button, MeasureSpec measure/layout/draw, inflate from compiled layout + resources.arsc, Renderer trait, Skia CPU raster with textlayout and bundled OFL fonts (Roboto, Noto Sans Arabic, Noto Emoji mono). Built and tested on Linux only. Geometry tests have no oracle (written from docs). NOT done: Java-facing android.view.* binding (setContentView/findViewById/setOnClickListener), styles/themes, drawables, colour emoji, ellipsize/maxLines, touch (4c). Nothing built for msvc, run under Wine or tried on Windows. 4c: Java wrappers (View, ViewGroup, LinearLayout, TextView, Button, MotionEvent, OnClickListener, OnTouchListener, Activity.setContentView/findViewById) over handles into the tree; touch dispatch with press/release click semantics; mouse via WM_LBUTTON*/WM_MOUSEMOVE with capture; DPI change re-inflates. Not modelled: touch slop, intercept, multi-touch, pressed visual state, long click."
+  },
+  "tested_apps": [
+    {
+      "package": "org.fossify.notes",
+      "version": "1.7.0",
+      "m1_info": "pass",
+      "runs": false
+    },
+    {
+      "package": "org.fdroid.fdroid",
+      "version": "2.0.3",
+      "m1_info": "pass",
+      "runs": false
+    },
+    {
+      "package": "com.termux",
+      "version": "0.118.3",
+      "m1_info": "pass",
+      "runs": false
+    }
+  ],
+  "dex_opcodes": {
+    "implemented": 218,
+    "total_base": 218,
+    "note": "All base Dalvik opcodes implemented. Not supported: invoke-custom/lambdas, multi-dim array via reflection, ArrayStoreException, collections. 210 of 218 opcodes are exercised by code from a real compiler (javac+d8)."
+  },
+  "real_code_tests": {
+    "jvm_differential": "8 Java programs (tests/java) compiled with javac+d8 (pinned R8 8.3.37), output must equal the real JVM; all pass",
+    "real_apk_static_functions": "10 static functions from classes.dex of 3 real APKs vs independent Rust oracles, ~4,700 inputs; all pass (needs ANYANDROID_TEST_APKS)",
+    "opcodes_covered_by_compiler_fixtures": "210/218",
+    "not_covered": [
+      "move-object/16 (0x09)",
+      "const-string/jumbo (0x1b)",
+      "goto/32 (0x2a)",
+      "0xb2",
+      "0xba",
+      "0xbd",
+      "0xc8",
+      "0xcd"
+    ]
+  },
+  "java_library": {
+    "status": "pre-M4: java.util.function (23 interfaces) and default methods on Map/Collection/Iterable/Iterator added; d8 now --min-api 24; FunctionTest matches a real JVM. Known missing: Collection.stream, List.sort, Comparator.naturalOrder/reversed/thenComparing, Integer.sum/max/min, remaining primitive function specialisations.",
+    "approach": "hybrid, option C (user decision 2026-12-05): Rust natives where the VM or host must represent the object; Java boot DEX for pure logic",
+    "licensing": "java.* written clean-room from the public API and observed JVM behaviour; AOSP libcore/ojluni is OpenJDK-derived GPLv2+Classpath Exception and is not used",
+    "boot_dex_pipeline": "javac --patch-module java.base=src (class file 55; plain javac refuses java.*), d8 8.3.37 accepts it; scripts/boot-dex-spike.sh reproduces it",
+    "order_source": "docs/JAVA_USAGE.txt: 188487 java.* invoke references in 3 APKs, 2640 distinct methods, top 200 = 88.3%",
+    "deviations": [
+      "HashMap/HashSet: a bucket with 9+ nodes in a table of 64+ slots is a tree in the JDK and iterates in a different order; ours stays a list (only affects keys with terrible hashCode)",
+      "Boxing lives in Rust natives (Vm::box_value cache), not Java as LIBRARY_PLAN section 2 first said: Boxed is a VM object kind, so a native cache gives the same identity behaviour (-128..127; Character 0..127; both Booleans)",
+      "Map/Collection interfaces have no default methods yet (forEach, getOrDefault is abstract, removeIf, stream): apps implementing Map themselves would not link",
+      "ArrayList has no modCount, so no ConcurrentModificationException (HashMap iterators are fail-fast)",
+      "Enum.getDeclaringClass returns getClass(): wrong for enum constants that have their own body",
+      "Collections.unmodifiableList/emptyList are wrappers over ArrayList; their class names differ from the JDK's"
+    ],
+    "next": "3c empty Win32 window (no Skia); later LinkedHashMap/TreeMap, default methods, Double/Float boxes",
+    "implemented": [
+      "java.lang.CharSequence",
+      "java.lang.Class.getEnumConstants/getCanonicalName",
+      "java.lang.Comparable",
+      "java.lang.Enum (name, ordinal, compareTo, valueOf)",
+      "java.lang.Integer/Long/Short/Byte/Character/Boolean valueOf with cache, compareTo, equals, hashCode",
+      "java.lang.Iterable",
+      "java.util.AbstractCollection",
+      "java.util.AbstractSet",
+      "java.util.ArrayList",
+      "java.util.ArrayListIterator",
+      "java.util.Arrays.copyOf/copyOfRange/sort/fill/equals/hashCode/asList/toString(all primitives)",
+      "java.util.Arrays.toString",
+      "java.util.Collection",
+      "java.util.Collections.sort/reverse/swap/max/min/reverseOrder/emptyList/singletonList/unmodifiableList/emptyMap/emptySet",
+      "java.util.Comparator",
+      "java.util.ConcurrentModificationException",
+      "java.util.HashMap",
+      "java.util.HashMap.Node",
+      "java.util.HashSet",
+      "java.util.Iterator",
+      "java.util.List",
+      "java.util.Map",
+      "java.util.Map.Entry",
+      "java.util.NoSuchElementException",
+      "java.util.Objects",
+      "java.util.Set"
+    ],
+    "boot_dex": "crates/vm/boot/classes.dex (51 classes, 44700 bytes), rebuilt by scripts/build-boot-dex.sh (fails on any d8 warning), --check in CI, embedded as anyandroid_vm::BUILTIN_BOOT_DEX. tests/java-lib/stubs holds Throwable/Exception/RuntimeException/Error, passed to d8 as --classpath only (the VM provides them; a test checks they are not in the dex)",
+    "differential_tests": "scripts/java-lib-test.sh: CollectionsTest, ErrorTest, BoxingTest (14 lines), LibraryTest (33), HashOrderTest (261, ~hundreds of insertion sequences incl. capacities, load factors, putAll, removals) identical to a real JVM; --update-fixtures stores the dex+expected under crates/vm/tests/fixtures/lib, replayed by cargo test (crates/vm/tests/lib.rs) without a JDK",
+    "not_implemented": [
+      "java.util.LinkedHashMap",
+      "java.util.TreeMap",
+      "java.util.Hashtable",
+      "java.util.Map default methods (compute*, merge, forEach, replaceAll)",
+      "java.util.Collections.unmodifiableMap/unmodifiableSet/shuffle/binarySearch",
+      "java.lang.Double/Float boxes (valueOf, cache-less but missing compareTo/hashCode)",
+      "java.util.Random",
+      "ArrayList.subList/addAll(int,..)/sort"
+    ]
+  },
+  "expected_output_provenance": "Activity lifecycle / Handler order tests have NO oracle: expected output is written by hand from the Android docs. Golden to be recorded once from a sample app on a real Android device."
+}

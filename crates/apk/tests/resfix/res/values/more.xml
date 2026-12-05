@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="accent">#FF336699</color>
+    <dimen name="pad">16dp</dimen>
+    <dimen name="text_size">18sp</dimen>
+    <integer name="answer">42</integer>
+    <bool name="flag">true</bool>
+    <style name="Big"><item name="android:textSize">@dimen/text_size</item></style>
+</resources>

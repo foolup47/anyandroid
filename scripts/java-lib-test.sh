@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Build the Java core library (tests/java-lib/src) into a boot DEX and run the library tests:
+# each tests/java-lib/*Test.java runs on a real JVM (the oracle) and on the interpreter with that
+# boot DEX, and the outputs must match.
+#   scripts/java-lib-test.sh                   compare only
+#   scripts/java-lib-test.sh --update-fixtures also refresh crates/vm/tests/fixtures/lib/*.hex + *.expected
+#                                              (cargo test replays them without needing a JDK)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+R8_VERSION=8.3.37
+R8_SHA256=59753e70a74f918389cc87f1b7d66b5c0862932559167425708ded159e3de439
+R8_JAR=target/tools/r8-$R8_VERSION.jar
+BIN=${ANYANDROID_BIN:-target/debug/anyandroid}
+UPDATE=0; [ "${1:-}" = "--update-fixtures" ] && UPDATE=1
+[ -f "$R8_JAR" ] || { mkdir -p target/tools; curl -fsSL -o "$R8_JAR" "https://dl.google.com/android/maven2/com/android/tools/r8/$R8_VERSION/r8-$R8_VERSION.jar"; }
+echo "$R8_SHA256  $R8_JAR" | sha256sum -c - >/dev/null || { echo "r8 jar checksum mismatch"; exit 1; }
+if command -v javac >/dev/null; then JAVAC=(javac); else JAVAC=(java -m jdk.compiler/com.sun.tools.javac.Main); fi
+[ -x "$BIN" ] || { echo "build first: cargo build -p anyandroid-cli"; exit 1; }
+
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/boot" "$work/bootdex"
+echo "== boot DEX (java.* from tests/java-lib/src) =="
+"${JAVAC[@]}" --patch-module java.base=tests/java-lib/src -source 11 -target 11 -nowarn -d "$work/boot" \
+  $(find tests/java-lib/src -name '*.java')
+mkdir -p "$work/stubs"
+"${JAVAC[@]}" --patch-module java.base=tests/java-lib/stubs -source 11 -target 11 -nowarn -d "$work/stubs" \
+  $(find tests/java-lib/stubs -name '*.java')
+java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 24 --classpath "$work/stubs" --output "$work/bootdex" $(find "$work/boot" -name '*.class') 2>"$work/boot-d8.log" || { cat "$work/boot-d8.log"; exit 1; }
+if [ -s "$work/boot-d8.log" ]; then echo "d8 warnings in the boot DEX build:"; cat "$work/boot-d8.log"; exit 1; fi
+echo "classes: $(find "$work/boot" -name '*.class' | wc -l), boot dex: $(wc -c <"$work/bootdex/classes.dex") bytes"
+
+fail=0
+for src in tests/java-lib/*Test.java; do
+  name=$(basename "$src" .java)
+  mkdir -p "$work/$name/app" "$work/$name/dex"
+  "${JAVAC[@]}" -nowarn -d "$work/$name/app" "$src"
+  java -cp "$work/$name/app" "$name" >"$work/$name/expected" 2>&1
+  java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 24 --lib "$work/boot" --output "$work/$name/dex" \
+    $(find "$work/$name/app" -name '*.class') 2>"$work/$name/d8.log" || { cat "$work/$name/d8.log"; fail=1; continue; }
+  if "$BIN" run-dex --boot "$work/bootdex/classes.dex" "$work/$name/dex/classes.dex" "L$name;" \
+      >"$work/$name/actual" 2>"$work/$name/err" && diff -u "$work/$name/expected" "$work/$name/actual"; then
+    echo "ok   $name ($(wc -l <"$work/$name/expected") lines)"
+    if [ $UPDATE = 1 ]; then
+      mkdir -p crates/vm/tests/fixtures/lib
+      python3 -c "import sys;print(open(sys.argv[1],'rb').read().hex())" "$work/$name/dex/classes.dex" >"crates/vm/tests/fixtures/lib/$name.dex.hex"
+      cp "$work/$name/expected" "crates/vm/tests/fixtures/lib/$name.expected"
+    fi
+  else
+    echo "FAIL $name"; head -10 "$work/$name/err" 2>/dev/null || true; fail=1
+  fi
+done
+exit $fail

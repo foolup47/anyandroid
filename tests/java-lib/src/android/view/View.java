@@ -1,0 +1,156 @@
+package android.view;
+
+import android.content.Context;
+
+/**
+ * Simplified View (written for AnyAndroid, not copied from AOSP). The geometry, text and id live
+ * in the host's native view tree; this class holds the listeners and the press state. Views come
+ * from inflated layouts: creating one with a constructor is not implemented.
+ */
+public class View {
+    public interface OnClickListener {
+        void onClick(View v);
+    }
+
+    public interface OnTouchListener {
+        boolean onTouch(View v, MotionEvent event);
+    }
+
+    public static final int NO_ID = -1;
+
+    final int handle;
+    private OnClickListener clickListener;
+    private OnTouchListener touchListener;
+    private boolean clickable;
+    private boolean pressed;
+
+    /** AnyAndroid internal: the view's handle in the host's tree. */
+    protected View(int handle) {
+        this.handle = handle;
+    }
+
+    public View(Context context) {
+        throw new UnsupportedOperationException("android.view.View#<init>(Context) is not implemented in AnyAndroid: create views by inflating a layout");
+    }
+
+    /** AnyAndroid internal: the handle in the host's view tree. */
+    public final int viewHandle() {
+        return handle;
+    }
+
+    public int getId() {
+        int id = ViewHost.idOf(handle);
+        return id == 0 ? NO_ID : id;
+    }
+
+    public final int getLeft() {
+        return ViewHost.left(handle);
+    }
+
+    public final int getTop() {
+        return ViewHost.top(handle);
+    }
+
+    public final int getWidth() {
+        return ViewHost.width(handle);
+    }
+
+    public final int getHeight() {
+        return ViewHost.height(handle);
+    }
+
+    public final int getRight() {
+        return getLeft() + getWidth();
+    }
+
+    public final int getBottom() {
+        return getTop() + getHeight();
+    }
+
+    public ViewGroup getParent() {
+        return (ViewGroup) ViewHost.wrap(ViewHost.parent(handle));
+    }
+
+    public boolean isEnabled() {
+        return ViewHost.isEnabled(handle);
+    }
+
+    public boolean isClickable() {
+        return clickable;
+    }
+
+    public void setClickable(boolean clickable) {
+        this.clickable = clickable;
+    }
+
+    public boolean isPressed() {
+        return pressed;
+    }
+
+    public void setOnClickListener(OnClickListener l) {
+        clickable = true;
+        clickListener = l;
+    }
+
+    public void setOnTouchListener(OnTouchListener l) {
+        touchListener = l;
+    }
+
+    public boolean hasOnClickListeners() {
+        return clickListener != null;
+    }
+
+    /** Calls the click listener, if any. Returns whether there was one. */
+    public boolean performClick() {
+        if (clickListener != null) {
+            clickListener.onClick(this);
+            return true;
+        }
+        return false;
+    }
+
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (touchListener != null && isEnabled() && touchListener.onTouch(this, event)) {
+            return true;
+        }
+        return onTouchEvent(event);
+    }
+
+    /**
+     * Press on DOWN, release inside the view on UP performs the click. Moving outside the view's
+     * bounds cancels the press (Android also adds a touch slop; that is not modelled).
+     */
+    public boolean onTouchEvent(MotionEvent event) {
+        if (!clickable) {
+            return false;
+        }
+        if (!isEnabled()) {
+            return true;
+        }
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                pressed = true;
+                break;
+            case MotionEvent.ACTION_MOVE:
+                pressed = pressed && pointInside(event.getX(), event.getY());
+                break;
+            case MotionEvent.ACTION_UP:
+                boolean was = pressed;
+                pressed = false;
+                if (was) {
+                    performClick();
+                }
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                pressed = false;
+                break;
+            default:
+                break;
+        }
+        return true;
+    }
+
+    final boolean pointInside(float x, float y) {
+        return x >= 0 && y >= 0 && x < getWidth() && y < getHeight();
+    }
+}

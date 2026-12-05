@@ -1,0 +1,21 @@
+[package]
+name = "anyandroid-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "anyandroid"
+path = "src/main.rs"
+
+[dependencies]
+anyandroid-apk = { path = "../apk" }
+anyandroid-dex = { path = "../dex" }
+anyandroid-vm = { path = "../vm" }
+anyandroid-platform = { path = "../platform" }
+serde_json = "1"
+anyandroid-ui = { path = "../ui", optional = true }
+
+[features]
+# Skia CPU raster. Linux (and msvc) only: Skia publishes no prebuilt windows-gnu library.
+render = ["dep:anyandroid-ui"]

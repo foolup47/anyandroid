@@ -1,0 +1,191 @@
+# AnyAndroid CI.
+#
+# linux:   the whole current suite (fmt, clippy, tests, boot DEX freshness, Java library tests).
+# windows: the first real-Windows evidence. It answers, step by step and without stopping at the
+#          first failure:
+#            1. does the msvc build link (with and without Skia)?
+#            2. are window creation and the message loop allowed on the runner?
+#            3. does the per-monitor v2 manifest take effect?
+#            4. do synthetic mouse messages reach the app, and does a click reach a Java listener?
+#            5. does the StretchDIBits blit draw something (a screenshot is uploaded)?
+#          Every probe has continue-on-error, a final step prints a table and fails the job if any
+#          probe failed. Read the "summary" in the run page first.
+#
+# What a green run does NOT prove: that a user can use the app. The window is created by a service
+# session on a CI runner; the mouse input is synthetic (posted window messages).
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries Skia links against
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev
+      - name: Fonts
+        run: bash scripts/fetch-fonts.sh
+      - name: fmt
+        run: cargo fmt --all -- --check
+      - name: clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: clippy (render feature)
+        run: cargo clippy -p anyandroid-cli --features render --all-targets -- -D warnings
+      - name: test
+        run: cargo test --all
+      - name: Boot DEX is up to date
+        run: bash scripts/build-boot-dex.sh --check
+      - name: Java library tests (against a real JVM)
+        run: bash scripts/java-lib-test.sh
+      - name: Render the sample layout
+        run: |
+          python3 scripts/ci-fixtures.py target/ci-fixtures
+          cargo run -q -p anyandroid-cli --features render -- render-layout target/ci-fixtures/resfix.apk res/layout/main.xml target/ui-sample-cli.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-ui-sample
+          path: target/ui-sample-cli.png
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Environment (what kind of session is this?)
+        id: env
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          "OS: $([Environment]::OSVersion.VersionString)"
+          "UserInteractive: $([Environment]::UserInteractive)"
+          "SESSIONNAME: $env:SESSIONNAME"
+          Add-Type -AssemblyName System.Windows.Forms
+          $s = [System.Windows.Forms.Screen]::PrimaryScreen
+          "Primary screen: $($s.Bounds.Width)x$($s.Bounds.Height)"
+          rustc -vV
+
+      - name: Fonts
+        run: bash scripts/fetch-fonts.sh
+
+      - name: Fixtures (hex to binary)
+        run: python scripts/ci-fixtures.py target/ci-fixtures
+
+      - name: Build, no renderer (msvc link)
+        id: build_plain
+        continue-on-error: true
+        run: |
+          cargo build --release -p anyandroid-cli --target x86_64-pc-windows-msvc
+          mkdir -p target/win-plain
+          cp target/x86_64-pc-windows-msvc/release/anyandroid.exe target/win-plain/
+
+      - name: Build, with Skia (msvc link, prebuilt Skia download)
+        id: build_skia
+        continue-on-error: true
+        run: |
+          cargo build --release -p anyandroid-cli --features render --target x86_64-pc-windows-msvc
+          mkdir -p target/win-skia
+          cp target/x86_64-pc-windows-msvc/release/anyandroid.exe target/win-skia/
+
+      - name: Tests (whole workspace, includes Skia rendering tests)
+        id: tests
+        continue-on-error: true
+        run: cargo test --all --target x86_64-pc-windows-msvc
+
+      - name: Window creation and lifecycle (no renderer)
+        id: window
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          target/win-plain/anyandroid.exe run-activity target/ci-fixtures/activity.dex 'LMainActivity;' --window --auto-close-ms 30 2>&1 | tee target/window.log
+          order=$(grep -oE 'on(Create|Start|Resume|Pause|Stop|Destroy)' target/window.log | tr '\n' ' ')
+          echo "lifecycle: $order"
+          [ "$order" = "onCreate onStart onResume onPause onStop onDestroy " ]
+          grep -q 'per-monitor-v2 dpi awareness active: true' target/window.log
+
+      - name: Synthetic mouse messages reach the host (no renderer)
+        id: mouse
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          target/win-plain/anyandroid.exe run-activity target/ci-fixtures/activity.dex 'LMainActivity;' --window --auto-close-ms 2000 --click 0,50,60 --click 20,-5,300 2>&1 | tee target/mouse.log
+          for want in "mouse Down at 50,60" "mouse Up at 50,60" "mouse Down at -5,300" "mouse Up at -5,300"; do grep -q "$want" target/mouse.log; done
+
+      - name: Click reaches a Java listener (Skia, view tree, synthetic click)
+        id: click
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          # The button is the weighted middle child of the 360-wide layout: (180,300) is inside it.
+          target/win-skia/anyandroid.exe run-activity target/ci-fixtures/ui-activity.dex 'LClickActivity;' --window --apk target/ci-fixtures/resfix.apk --fonts assets/fonts --auto-close-ms 3000 --click 500,180,300 2>&1 | tee target/click.log
+          grep -q 'click 1 on go=true' target/click.log
+
+      - name: Screenshot of the window (is the blit visible?)
+        id: shot
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath target/win-skia/anyandroid.exe -ArgumentList @('run-activity','target/ci-fixtures/ui-activity.dex','LClickActivity;','--window','--apk','target/ci-fixtures/resfix.apk','--fonts','assets/fonts','--auto-close-ms','8000') -PassThru -RedirectStandardError target/shot.err -RedirectStandardOutput target/shot.out
+          Start-Sleep -Seconds 4
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD/target/window-screenshot.png")
+          "saved screenshot $($b.Width)x$($b.Height)"
+          $p.WaitForExit(15000) | Out-Null
+          Get-Content target/shot.err -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-evidence
+          path: |
+            target/window-screenshot.png
+            target/*.log
+            target/shot.err
+            target/shot.out
+            target/win-skia/anyandroid.exe
+            target/win-plain/anyandroid.exe
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### AnyAndroid Windows probe"
+            echo "| Question | Result |"
+            echo "|---|---|"
+            echo "| Session info printed | ${{ steps.env.outcome }} |"
+            echo "| msvc link, no renderer | ${{ steps.build_plain.outcome }} |"
+            echo "| msvc link, with Skia | ${{ steps.build_skia.outcome }} |"
+            echo "| cargo test --all | ${{ steps.tests.outcome }} |"
+            echo "| Window created, lifecycle order, per-monitor v2 active | ${{ steps.window.outcome }} |"
+            echo "| Synthetic mouse messages reach the host | ${{ steps.mouse.outcome }} |"
+            echo "| Click reaches a Java listener (Skia) | ${{ steps.click.outcome }} |"
+            echo "| Screenshot taken (look at the artifact: is the layout drawn?) | ${{ steps.shot.outcome }} |"
+            echo
+            echo "Mouse input here is synthetic window messages, not real input. A screenshot that exists is not proof the layout is drawn: open it."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          for o in "${{ steps.build_plain.outcome }}" "${{ steps.build_skia.outcome }}" "${{ steps.tests.outcome }}" "${{ steps.window.outcome }}" "${{ steps.mouse.outcome }}" "${{ steps.click.outcome }}"; do
+            [ "$o" = "success" ] || exit 1
+          done

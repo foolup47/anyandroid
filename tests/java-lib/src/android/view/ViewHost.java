@@ -1,0 +1,93 @@
+package android.view;
+
+import java.util.HashMap;
+
+/**
+ * The bridge from Java views to the host's view tree (written for AnyAndroid). Every view is an
+ * integer handle into the tree the host inflated; the natives below read and change it. Wrapper
+ * objects are created on first use and kept, so findViewById returns the same object each time,
+ * as Android does.
+ */
+public final class ViewHost {
+    private ViewHost() {
+    }
+
+    static native int inflate(int layoutId);
+
+    static native int findById(int id);
+
+    static native int kind(int handle);
+
+    static native int idOf(int handle);
+
+    static native int parent(int handle);
+
+    static native int childCount(int handle);
+
+    static native int childAt(int handle, int index);
+
+    static native int left(int handle);
+
+    static native int top(int handle);
+
+    static native int width(int handle);
+
+    static native int height(int handle);
+
+    static native boolean isEnabled(int handle);
+
+    public static native String getText(int handle);
+
+    public static native void setText(int handle, String text);
+
+    private static HashMap<Integer, View> wrappers = new HashMap<Integer, View>();
+    private static int rootHandle = -1;
+
+    /** Activity.setContentView(layoutResId). */
+    public static void setContentView(int layoutId) {
+        wrappers.clear();
+        rootHandle = inflate(layoutId);
+    }
+
+    public static View root() {
+        return rootHandle < 0 ? null : wrap(rootHandle);
+    }
+
+    public static View findViewById(int id) {
+        int h = findById(id);
+        return h < 0 ? null : wrap(h);
+    }
+
+    static View wrap(int h) {
+        if (h < 0) return null;
+        View v = wrappers.get(h);
+        if (v == null) {
+            switch (kind(h)) {
+                case 1:
+                    v = new android.widget.LinearLayout(h);
+                    break;
+                case 2:
+                    v = new android.widget.TextView(h);
+                    break;
+                case 3:
+                    v = new android.widget.Button(h);
+                    break;
+                default:
+                    v = new View(h);
+            }
+            wrappers.put(h, v);
+        }
+        return v;
+    }
+
+    /**
+     * The host calls this for a mouse event, in window pixels. action is a MotionEvent ACTION_*.
+     * Returns whether a view handled it.
+     */
+    public static boolean dispatchTouch(int action, float x, float y, long downTime, long eventTime) {
+        View r = root();
+        if (r == null) return false;
+        MotionEvent e = MotionEvent.obtain(downTime, eventTime, action, x, y, 0);
+        return r.dispatchTouchEvent(e);
+    }
+}

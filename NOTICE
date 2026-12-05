@@ -1,0 +1,15 @@
+AnyAndroid
+Copyright 2026 the AnyAndroid contributors. Licensed under Apache-2.0.
+
+The binary XML format reader (crates/apk/src/axml.rs) is a clean re-implementation of the format documented in AOSP frameworks/base/libs/androidfw/include/androidfw/ResourceTypes.h (Copyright The Android Open Source Project, Apache-2.0).
+
+The Java core library (java.*) is written from the public API documentation and observed JVM behaviour. No OpenJDK or AOSP libcore/ojluni source is used: that code is licensed GPLv2 with the Classpath Exception.
+
+The android.* shim classes (Activity, Context, Handler, Looper, MessageQueue, Message, Bundle) are written for AnyAndroid from the public API documentation and Android's documented behaviour. No AOSP source file has been copied so far, so there is nothing to attribute yet; the first copied file (planned: SparseArray, Pair) gets a header review and an entry here.
+The API totals in compat/tracker.json come from the public API signature list at AOSP frameworks/base core/api/current.txt (Apache-2.0, Copyright The Android Open Source Project), downloaded by scripts/api-tracker.py and not stored in the repository.
+
+The resources.arsc reader (crates/apk/src/arsc.rs) and the compiled-layout reader (crates/apk/src/layout.rs) are clean re-implementations of the formats in the same ResourceTypes.h; no AOSP source was copied. Test fixtures (crates/apk/tests/resfix*) are output of Google's aapt2 run on the small resource project in crates/apk/tests/resfix/ (written for AnyAndroid). aapt2 and android.jar are downloaded by scripts/make-res-fixture.sh into target/tools for testing only; they are not part of AnyAndroid and carry the Android SDK terms.
+
+The view tree and renderer (crates/ui) are written for AnyAndroid from Android's documented measure/layout rules; no AOSP source file was copied, so no header review entry is needed. Drawing uses Skia via the skia-safe crate (Skia: BSD-3-Clause, Copyright Google Inc.; skia-safe: MIT). Fonts used by the renderer, downloaded by scripts/fetch-fonts.sh from github.com/google/fonts (commit pinned in the script) and not stored in the repository: Roboto, Noto Sans Arabic and Noto Emoji, each under the SIL Open Font License 1.1 (texts in assets/fonts/OFL-*.txt). Roboto is OFL 1.1 in its current version; the older Apache-2.0 licence belongs to Roboto v2.
+
+The Java view classes (android.view.View, ViewGroup, MotionEvent, android.widget.LinearLayout, TextView, Button) are written for AnyAndroid from the public API documentation and Android's documented touch-dispatch behaviour. No AOSP source file was copied.

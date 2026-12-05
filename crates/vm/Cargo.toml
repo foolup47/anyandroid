@@ -1,0 +1,12 @@
+[package]
+name = "anyandroid-vm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyandroid-dex = { path = "../dex" }
+thiserror = "1"
+
+[dev-dependencies]
+anyandroid-apk = { path = "../apk" }

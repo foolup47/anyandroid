@@ -1,0 +1,154 @@
+//! The host side of an app run: owns the Activity, drives its lifecycle and pumps the UI thread's
+//! message queue. Nothing here knows about windows; the Win32 loop (M3 3c) calls the same methods.
+
+use crate::{Vm, VmError};
+
+/// Where the Activity is in its life, as the host sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Created,
+    Started,
+    Resumed,
+    Stopped,
+    Destroyed,
+}
+
+/// One running Activity.
+pub struct ActivityHost {
+    pub activity: u32,
+    pub phase: Phase,
+}
+
+/// What a pump step found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pump {
+    /// The queue is empty and nothing is pending.
+    Idle,
+    /// Messages are pending, the first one is due at this `uptimeMillis` time.
+    WaitUntil(u64),
+}
+
+impl ActivityHost {
+    /// Instantiate the Activity class, attach it, and run onCreate, onStart, onResume in that order.
+    pub fn launch(vm: &mut Vm, class_desc: &str, package: &str) -> Result<ActivityHost, VmError> {
+        let activity = vm.new_object(class_desc)?;
+        vm.host_roots.push(activity);
+        let pkg = vm.new_string(package)?;
+        let intent = vm.new_object("Landroid/content/Intent;")?;
+        vm.call_virtual(
+            activity,
+            "attach",
+            "(Ljava/lang/String;Landroid/content/Intent;)V",
+            &[pkg, intent],
+        )?;
+        let mut h = ActivityHost {
+            activity,
+            phase: Phase::Created,
+        };
+        vm.call_virtual(activity, "performCreate", "(Landroid/os/Bundle;)V", &[0])?;
+        vm.call_virtual(activity, "performStart", "()V", &[])?;
+        h.phase = Phase::Started;
+        vm.call_virtual(activity, "performResume", "()V", &[])?;
+        h.phase = Phase::Resumed;
+        Ok(h)
+    }
+
+    /// Deliver every message that is due at `vm.uptime_ms`, then report what is pending. If the
+    /// Activity called `finish()`, run onPause, onStop, onDestroy first.
+    pub fn pump(&mut self, vm: &mut Vm) -> Result<Pump, VmError> {
+        let next = vm.run_static("Landroid/os/Looper;", "dispatchDue", "()J", &[])?;
+        if self.phase == Phase::Resumed && self.is_finishing(vm)? {
+            self.shut_down(vm)?;
+        }
+        let next = next.unwrap_or(u64::MAX) as i64;
+        Ok(if next < 0 {
+            Pump::Idle
+        } else {
+            Pump::WaitUntil(next as u64)
+        })
+    }
+
+    pub fn is_finishing(&self, vm: &mut Vm) -> Result<bool, VmError> {
+        Ok(vm
+            .call_virtual(self.activity, "isFinishing", "()Z", &[])?
+            .unwrap_or(0)
+            & 1
+            != 0)
+    }
+
+    /// A mouse event for the window, in window pixels: `action` is a MotionEvent ACTION_* value
+    /// (0 down, 1 up, 2 move, 3 cancel). `down_time` is when the gesture's DOWN happened.
+    /// Returns whether a view handled it. Does nothing (false) before setContentView.
+    pub fn touch(
+        &mut self,
+        vm: &mut Vm,
+        action: i32,
+        x: f32,
+        y: f32,
+        down_time: u64,
+        event_time: u64,
+    ) -> Result<bool, VmError> {
+        let args = [
+            action as u32,
+            x.to_bits(),
+            y.to_bits(),
+            down_time as u32,
+            (down_time >> 32) as u32,
+            event_time as u32,
+            (event_time >> 32) as u32,
+        ];
+        let r = vm.run_static(
+            "Landroid/view/ViewHost;",
+            "dispatchTouch",
+            "(IFFJJ)Z",
+            &args,
+        )?;
+        Ok(r.unwrap_or(0) & 1 != 0)
+    }
+
+    /// Run until nothing is pending, jumping the virtual clock to each due time (tests).
+    /// `limit_ms` stops a message that keeps re-posting itself: the clock may not pass it.
+    pub fn run_virtual(&mut self, vm: &mut Vm, limit_ms: u64) -> Result<(), VmError> {
+        loop {
+            match self.pump(vm)? {
+                Pump::Idle => return Ok(()),
+                Pump::WaitUntil(t) => {
+                    if t > limit_ms {
+                        return Ok(());
+                    }
+                    if t > vm.uptime_ms {
+                        vm.uptime_ms = t;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The user closed the window (WM_CLOSE): call `Activity.finish()`, then run onPause, onStop and
+    /// onDestroy in order. Only after this returns may the window be destroyed.
+    pub fn request_close(&mut self, vm: &mut Vm) -> Result<(), VmError> {
+        if self.phase == Phase::Destroyed {
+            return Ok(());
+        }
+        vm.call_virtual(self.activity, "finish", "()V", &[])?;
+        self.shut_down(vm)
+    }
+
+    /// onPause, onStop, onDestroy (what happens after finish(), or when the user closes the window).
+    pub fn shut_down(&mut self, vm: &mut Vm) -> Result<(), VmError> {
+        if self.phase == Phase::Resumed {
+            vm.call_virtual(self.activity, "performPause", "()V", &[])?;
+            self.phase = Phase::Started;
+        }
+        if self.phase == Phase::Started {
+            vm.call_virtual(self.activity, "performStop", "()V", &[])?;
+            self.phase = Phase::Stopped;
+        }
+        if self.phase == Phase::Stopped {
+            vm.call_virtual(self.activity, "performDestroy", "()V", &[])?;
+            self.phase = Phase::Destroyed;
+            vm.host_roots.retain(|h| *h != self.activity);
+        }
+        Ok(())
+    }
+}

@@ -1,0 +1,24 @@
+N: android=http://schemas.android.com/apk/res/android (line=2)
+  E: LinearLayout (line=2)
+    A: http://schemas.android.com/apk/res/android:orientation(0x010100c4)=1
+    A: http://schemas.android.com/apk/res/android:padding(0x010100d5)=@0x7f030000
+    A: http://schemas.android.com/apk/res/android:layout_width(0x010100f4)=-1
+    A: http://schemas.android.com/apk/res/android:layout_height(0x010100f5)=-1
+      E: TextView (line=7)
+        A: http://schemas.android.com/apk/res/android:textSize(0x01010095)=@0x7f030001
+        A: http://schemas.android.com/apk/res/android:textColor(0x01010098)=@0x7f020000
+        A: http://schemas.android.com/apk/res/android:id(0x010100d0)=@0x7f040001
+        A: http://schemas.android.com/apk/res/android:layout_width(0x010100f4)=-2
+        A: http://schemas.android.com/apk/res/android:layout_height(0x010100f5)=-2
+        A: http://schemas.android.com/apk/res/android:text(0x0101014f)=@0x7f080003
+      E: Button (line=14)
+        A: http://schemas.android.com/apk/res/android:enabled(0x0101000e)=true
+        A: http://schemas.android.com/apk/res/android:id(0x010100d0)=@0x7f040000
+        A: http://schemas.android.com/apk/res/android:layout_width(0x010100f4)=-1
+        A: http://schemas.android.com/apk/res/android:layout_height(0x010100f5)=-2
+        A: http://schemas.android.com/apk/res/android:text(0x0101014f)=@0x7f080002
+        A: http://schemas.android.com/apk/res/android:layout_weight(0x01010181)=1.5
+      E: TextView (line=21)
+        A: http://schemas.android.com/apk/res/android:layout_width(0x010100f4)=-2
+        A: http://schemas.android.com/apk/res/android:layout_height(0x010100f5)=-2
+        A: http://schemas.android.com/apk/res/android:text(0x0101014f)="مرحبا 😀 literal" (Raw: "مرحبا 😀 literal")

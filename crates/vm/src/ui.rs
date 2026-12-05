@@ -1,0 +1,128 @@
+//! The seam between the interpreter and the view tree (M4 4c). The Java classes in `android.view`
+//! hold an integer handle for each view and call the static natives of `android.view.ViewHost`;
+//! those natives call this trait. The tree itself lives in the `anyandroid-ui` crate, which
+//! implements the trait, so this crate does not depend on the renderer.
+//!
+//! A handle is the view's position in a pre-order walk of the inflated tree (the root is 0). The
+//! tree's shape does not change after inflation (adding and removing views is not implemented), so
+//! handles stay valid. -1 means "no view".
+
+use crate::natives::units;
+use crate::{java, Vm, VmError};
+
+pub trait UiBridge {
+    /// Inflate the layout resource `layout_id` as the window's content. Returns the root handle.
+    fn inflate(&mut self, layout_id: u32) -> Result<i32, String>;
+    fn find_by_id(&self, id: u32) -> i32;
+    /// 0 plain View, 1 LinearLayout, 2 TextView, 3 Button.
+    fn kind(&self, h: i32) -> i32;
+    fn view_id(&self, h: i32) -> i32;
+    fn parent(&self, h: i32) -> i32;
+    fn child_count(&self, h: i32) -> i32;
+    fn child_at(&self, h: i32, index: i32) -> i32;
+    /// left, top, right, bottom in pixels, relative to the parent.
+    fn bounds(&self, h: i32) -> [i32; 4];
+    fn enabled(&self, h: i32) -> bool;
+    fn text(&self, h: i32) -> Option<String>;
+    fn set_text(&mut self, h: i32, text: &str);
+}
+
+type Ret = Result<Option<u64>, VmError>;
+
+fn ui<'a, 'v>(vm: &'a mut Vm<'v>) -> Result<&'a mut Box<dyn UiBridge>, VmError> {
+    vm.ui.as_mut().ok_or_else(|| {
+        java(
+            "Ljava/lang/IllegalStateException;",
+            Some("no window is attached: the host has not created a view tree"),
+        )
+    })
+}
+
+fn int(v: i32) -> Ret {
+    Ok(Some(v as u32 as u64))
+}
+
+fn inflate(vm: &mut Vm, a: &[u32]) -> Ret {
+    let id = a[0];
+    match ui(vm)?.inflate(id) {
+        Ok(h) => int(h),
+        Err(e) => Err(java(
+            "Ljava/lang/RuntimeException;",
+            Some(&format!("inflating layout 0x{id:08x}: {e}")),
+        )),
+    }
+}
+fn find_by_id(vm: &mut Vm, a: &[u32]) -> Ret {
+    let id = a[0];
+    int(ui(vm)?.find_by_id(id))
+}
+fn kind(vm: &mut Vm, a: &[u32]) -> Ret {
+    int(ui(vm)?.kind(a[0] as i32))
+}
+fn id_of(vm: &mut Vm, a: &[u32]) -> Ret {
+    int(ui(vm)?.view_id(a[0] as i32))
+}
+fn parent(vm: &mut Vm, a: &[u32]) -> Ret {
+    int(ui(vm)?.parent(a[0] as i32))
+}
+fn child_count(vm: &mut Vm, a: &[u32]) -> Ret {
+    int(ui(vm)?.child_count(a[0] as i32))
+}
+fn child_at(vm: &mut Vm, a: &[u32]) -> Ret {
+    int(ui(vm)?.child_at(a[0] as i32, a[1] as i32))
+}
+fn left(vm: &mut Vm, a: &[u32]) -> Ret {
+    int(ui(vm)?.bounds(a[0] as i32)[0])
+}
+fn top(vm: &mut Vm, a: &[u32]) -> Ret {
+    int(ui(vm)?.bounds(a[0] as i32)[1])
+}
+fn width(vm: &mut Vm, a: &[u32]) -> Ret {
+    let b = ui(vm)?.bounds(a[0] as i32);
+    int(b[2] - b[0])
+}
+fn height(vm: &mut Vm, a: &[u32]) -> Ret {
+    let b = ui(vm)?.bounds(a[0] as i32);
+    int(b[3] - b[1])
+}
+fn enabled(vm: &mut Vm, a: &[u32]) -> Ret {
+    Ok(Some(ui(vm)?.enabled(a[0] as i32) as u64))
+}
+fn get_text(vm: &mut Vm, a: &[u32]) -> Ret {
+    match ui(vm)?.text(a[0] as i32) {
+        Some(t) => Ok(Some(vm.new_string(&t)? as u64)),
+        None => Ok(Some(0)),
+    }
+}
+fn set_text(vm: &mut Vm, a: &[u32]) -> Ret {
+    let text = if a[1] == 0 {
+        String::new()
+    } else {
+        String::from_utf16_lossy(&units(vm, a[1])?)
+    };
+    ui(vm)?.set_text(a[0] as i32, &text);
+    Ok(None)
+}
+
+pub fn register(vm: &mut Vm) {
+    const C: &str = "Landroid/view/ViewHost;";
+    let t: &[(&str, crate::NativeFn)] = &[
+        ("inflate(I)I", inflate),
+        ("findById(I)I", find_by_id),
+        ("kind(I)I", kind),
+        ("idOf(I)I", id_of),
+        ("parent(I)I", parent),
+        ("childCount(I)I", child_count),
+        ("childAt(II)I", child_at),
+        ("left(I)I", left),
+        ("top(I)I", top),
+        ("width(I)I", width),
+        ("height(I)I", height),
+        ("isEnabled(I)Z", enabled),
+        ("getText(I)Ljava/lang/String;", get_text),
+        ("setText(ILjava/lang/String;)V", set_text),
+    ];
+    for (sig, f) in t {
+        vm.register_native(&format!("{C}->{sig}"), *f);
+    }
+}

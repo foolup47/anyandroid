@@ -1,0 +1,669 @@
+use std::path::Path;
+use std::process::ExitCode;
+
+fn usage() -> ExitCode {
+    eprintln!(
+        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y]] <file.dex> <Lpkg/Activity;>   (no window yet)",
+        env!("CARGO_PKG_VERSION")
+    );
+    ExitCode::from(2)
+}
+
+fn histogram(apks: &[String]) -> ExitCode {
+    let mut h = anyandroid_vm::stats::Histogram::new();
+    for a in apks {
+        if a.ends_with(".dex") {
+            match std::fs::read(a).map(anyandroid_dex::Dex::parse) {
+                Ok(Ok(d)) => h.add_dex(&d),
+                _ => eprintln!("{a}: cannot read as dex"),
+            }
+            continue;
+        }
+        for i in 0..32 {
+            let name = if i == 0 {
+                "classes.dex".to_string()
+            } else {
+                format!("classes{}.dex", i + 1)
+            };
+            let Ok(f) = std::fs::File::open(a) else {
+                eprintln!("cannot open {a}");
+                return ExitCode::from(1);
+            };
+            let Ok(bytes) = anyandroid_apk::read_entry(f, &name, 256 << 20) else {
+                continue;
+            };
+            match anyandroid_dex::Dex::parse(bytes) {
+                Ok(d) => h.add_dex(&d),
+                Err(e) => eprintln!("{a}:{name}: {e}"),
+            }
+        }
+    }
+    let implemented: std::collections::HashSet<u8> =
+        anyandroid_vm::IMPLEMENTED.iter().copied().collect();
+    println!(
+        "methods with code: {}  instructions: {}",
+        h.methods_with_code, h.instructions
+    );
+    let mut rows: Vec<(usize, u64, u64)> = (0..256)
+        .filter(|&o| h.per_opcode[o].0 > 0)
+        .map(|o| (o, h.per_opcode[o].0, h.per_opcode[o].1))
+        .collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.1));
+    println!("opcode  count  methods  implemented");
+    for (o, c, m) in rows {
+        println!(
+            "0x{o:02x}  {c}  {m}  {}",
+            if implemented.contains(&(o as u8)) {
+                "yes"
+            } else {
+                "NO"
+            }
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+fn run_dex(args: &[String], activity: bool) -> ExitCode {
+    // Run on a thread with a large stack so deep Java recursion works in any build profile.
+    let args = args.to_vec();
+    anyandroid_vm::on_big_stack(move || run_dex_inner(&args, activity))
+}
+
+/// Launch an Activity (no window yet) and pump its message queue until nothing is pending.
+/// Default is virtual time (the clock jumps to each due time, deterministic); `--realtime` sleeps.
+fn run_activity(
+    vm: &mut anyandroid_vm::Vm,
+    class: &str,
+    package: &str,
+    realtime: bool,
+) -> Result<(), anyandroid_vm::VmError> {
+    use anyandroid_vm::host::{ActivityHost, Pump};
+    let mut host = ActivityHost::launch(vm, class, package)?;
+    let start = std::time::Instant::now();
+    loop {
+        if realtime {
+            vm.uptime_ms = start.elapsed().as_millis() as u64;
+        }
+        match host.pump(vm)? {
+            Pump::Idle => return Ok(()),
+            Pump::WaitUntil(t) => {
+                if realtime {
+                    let now = start.elapsed().as_millis() as u64;
+                    if t > now {
+                        std::thread::sleep(std::time::Duration::from_millis(t - now));
+                    }
+                } else if t > vm.uptime_ms {
+                    vm.uptime_ms = t;
+                }
+            }
+        }
+    }
+}
+
+/// The Activity inside a Win32 window: the platform loop owns the clock and the waiting.
+struct WindowedApp<'a, 'd> {
+    vm: &'a mut anyandroid_vm::Vm<'d>,
+    class: String,
+    package: String,
+    host: Option<anyandroid_vm::host::ActivityHost>,
+    /// The window's view tree (only with the `render` feature and `--apk`).
+    #[cfg(feature = "render")]
+    ui: Option<anyandroid_ui::bridge::Shared>,
+    /// When the current mouse press started (ms), for MotionEvent.getDownTime.
+    down_time: u64,
+}
+
+impl WindowedApp<'_, '_> {
+    fn pump(&mut self, now_ms: u64) -> Result<anyandroid_platform::Wake, String> {
+        use anyandroid_platform::Wake;
+        use anyandroid_vm::host::{Phase, Pump};
+        self.vm.uptime_ms = now_ms;
+        let host = self.host.as_mut().ok_or("no activity")?;
+        let p = host.pump(self.vm).map_err(|e| e.to_string())?;
+        if host.phase == Phase::Destroyed {
+            return Ok(Wake::Quit);
+        }
+        Ok(match p {
+            Pump::Idle => Wake::Idle,
+            Pump::WaitUntil(t) => Wake::At(t),
+        })
+    }
+}
+
+impl anyandroid_platform::WindowHost for WindowedApp<'_, '_> {
+    fn on_created(&mut self, now_ms: u64) -> Result<anyandroid_platform::Wake, String> {
+        self.vm.uptime_ms = now_ms;
+        let h = anyandroid_vm::host::ActivityHost::launch(self.vm, &self.class, &self.package)
+            .map_err(|e| e.to_string())?;
+        self.host = Some(h);
+        self.pump(now_ms)
+    }
+    fn tick(&mut self, now_ms: u64) -> Result<anyandroid_platform::Wake, String> {
+        self.pump(now_ms)
+    }
+    fn on_dpi(&mut self, dpi: u32) {
+        // 1 dp = 1 px at 100% scale (96 DPI), as for the window size.
+        eprintln!("host: dpi {dpi}");
+        #[cfg(feature = "render")]
+        if let Some(ui) = &self.ui {
+            ui.borrow_mut().set_density(dpi as f32 / 96.0);
+        }
+    }
+    fn on_mouse(
+        &mut self,
+        kind: anyandroid_platform::Mouse,
+        x: i32,
+        y: i32,
+        now_ms: u64,
+    ) -> Result<anyandroid_platform::Wake, String> {
+        use anyandroid_platform::Mouse;
+        self.vm.uptime_ms = now_ms;
+        let action = match kind {
+            Mouse::Down => 0,
+            Mouse::Up => 1,
+            Mouse::Move => 2,
+            Mouse::Cancel => 3,
+        };
+        if kind == Mouse::Down {
+            self.down_time = now_ms;
+        }
+        if self.vm.ui.is_none() {
+            // No view tree in this build or run: say what arrived, so a smoke test can see it.
+            eprintln!("host: mouse {kind:?} at {x},{y} (no view tree)");
+            return Ok(anyandroid_platform::Wake::Idle);
+        }
+        if let Some(h) = self.host.as_mut() {
+            h.touch(self.vm, action, x as f32, y as f32, self.down_time, now_ms)
+                .map_err(|e| e.to_string())?;
+        }
+        // A click listener may have posted messages or called finish().
+        self.pump(now_ms)
+    }
+    #[cfg(feature = "render")]
+    fn frame(&mut self, width: i32, height: i32) -> Option<anyandroid_platform::Frame> {
+        let ui = self.ui.as_ref()?;
+        let (bgra, width, height) = ui.borrow_mut().frame(width, height)?;
+        Some(anyandroid_platform::Frame {
+            width,
+            height,
+            bgra,
+        })
+    }
+    fn on_close_requested(&mut self, now_ms: u64) -> Result<(), String> {
+        self.vm.uptime_ms = now_ms;
+        match self.host.as_mut() {
+            Some(h) => h.request_close(self.vm).map_err(|e| e.to_string()),
+            None => Ok(()),
+        }
+    }
+}
+
+fn run_activity_windowed(
+    vm: &mut anyandroid_vm::Vm,
+    class: &str,
+    package: &str,
+    auto_close_ms: Option<u64>,
+    clicks: Vec<(u64, i32, i32)>,
+    #[cfg(feature = "render")] ui: Option<anyandroid_ui::bridge::Shared>,
+) -> Result<(), String> {
+    let mut app = WindowedApp {
+        vm,
+        class: class.to_string(),
+        package: package.to_string(),
+        host: None,
+        #[cfg(feature = "render")]
+        ui,
+        down_time: 0,
+    };
+    let opts = anyandroid_platform::WindowOptions {
+        title: package.to_string(),
+        auto_close_ms,
+        synthetic_clicks: clicks,
+        ..Default::default()
+    };
+    anyandroid_platform::run_window(&opts, &mut app).map_err(|e| e.to_string())
+}
+
+fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
+    // run-dex [--boot <boot.dex>]... <file.dex> <LClass;>
+    let mut boot_paths: Vec<&String> = vec![];
+    let mut rest: Vec<&String> = vec![];
+    let mut realtime = false;
+    let mut window = false;
+    let mut auto_close: Option<u64> = None;
+    let mut package = "app".to_string();
+    let mut apk_path: Option<String> = None;
+    let mut clicks: Vec<(u64, i32, i32)> = vec![];
+    let mut fonts = std::path::PathBuf::from("assets/fonts");
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--window" {
+            window = true;
+            i += 1;
+        } else if args[i] == "--auto-close-ms" {
+            match args.get(i + 1).and_then(|v| v.parse().ok()) {
+                Some(v) => auto_close = Some(v),
+                None => return usage(),
+            }
+            i += 2;
+        } else if args[i] == "--apk" {
+            match args.get(i + 1) {
+                Some(p) => apk_path = Some(p.to_string()),
+                None => return usage(),
+            }
+            i += 2;
+        } else if args[i] == "--fonts" {
+            match args.get(i + 1) {
+                Some(p) => fonts = p.into(),
+                None => return usage(),
+            }
+            i += 2;
+        } else if args[i] == "--click" {
+            // --click DELAY_MS,X,Y: smoke tests post a press and release as window messages.
+            let v: Option<Vec<i64>> = args
+                .get(i + 1)
+                .map(|s| s.split(',').filter_map(|n| n.parse().ok()).collect());
+            match v.as_deref() {
+                Some([d, x, y]) if *d >= 0 => clicks.push((*d as u64, *x as i32, *y as i32)),
+                _ => return usage(),
+            }
+            i += 2;
+        } else if args[i] == "--realtime" {
+            realtime = true;
+            i += 1;
+        } else if args[i] == "--package" {
+            match args.get(i + 1) {
+                Some(p) => package = p.to_string(),
+                None => return usage(),
+            }
+            i += 2;
+        } else if args[i] == "--boot" {
+            match args.get(i + 1) {
+                Some(p) => boot_paths.push(p),
+                None => return usage(),
+            }
+            i += 2;
+        } else {
+            rest.push(&args[i]);
+            i += 1;
+        }
+    }
+    let [file, class] = rest.as_slice() else {
+        return usage();
+    };
+    let mut boot = Vec::new();
+    if boot_paths.is_empty() {
+        match anyandroid_dex::Dex::parse(anyandroid_vm::builtin_boot_dex()) {
+            Ok(d) => boot.push(d),
+            Err(e) => {
+                eprintln!("error: built-in boot dex: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    for p in &boot_paths {
+        match std::fs::read(p).map(anyandroid_dex::Dex::parse) {
+            Ok(Ok(d)) => boot.push(d),
+            Ok(Err(e)) => {
+                eprintln!("error: {p}: {e}");
+                return ExitCode::from(1);
+            }
+            Err(e) => {
+                eprintln!("error: {p}: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    let bytes = match std::fs::read(file) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let dex = match anyandroid_dex::Dex::parse(bytes) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let forbidden = anyandroid_vm::Vm::forbidden_app_classes(&dex);
+    if !forbidden.is_empty() {
+        eprintln!(
+            "error: the app DEX defines platform classes, which belong to the boot DEX: {}",
+            forbidden.join(", ")
+        );
+        return ExitCode::from(1);
+    }
+    let mut vm = anyandroid_vm::Vm::with_boot(&boot, &dex, Box::new(std::io::stdout()));
+    vm.use_big_stack_budget();
+    #[cfg(feature = "render")]
+    let ui = match apk_path.as_deref().map(|p| ui_for_apk(p, &fonts)) {
+        Some(Ok(ui)) => {
+            vm.ui = Some(Box::new(anyandroid_ui::bridge::Bridge(ui.clone())));
+            Some(ui)
+        }
+        Some(Err(e)) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(1);
+        }
+        None => None,
+    };
+    #[cfg(not(feature = "render"))]
+    let _ = &fonts;
+    #[cfg(not(feature = "render"))]
+    if apk_path.is_some() {
+        eprintln!("error: --apk needs a build with --features render");
+        return ExitCode::from(1);
+    }
+    if activity && window {
+        return match run_activity_windowed(
+            &mut vm,
+            class,
+            &package,
+            auto_close,
+            clicks,
+            #[cfg(feature = "render")]
+            ui,
+        ) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::from(1)
+            }
+        };
+    }
+    let result = if activity {
+        run_activity(&mut vm, class, &package, realtime)
+    } else {
+        vm.run_main(class)
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("vm error: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("opcode-histogram") {
+        return histogram(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("run-dex") {
+        return run_dex(&args[1..], false);
+    }
+    if args.first().map(String::as_str) == Some("run-activity") {
+        return run_dex(&args[1..], true);
+    }
+    if args.first().map(String::as_str) == Some("render-layout") {
+        return render_layout(&args[1..]);
+    }
+    if matches!(
+        args.first().map(String::as_str),
+        Some("resources" | "layout")
+    ) {
+        return resources_cmd(&args);
+    }
+    if args.first().map(String::as_str) != Some("info") {
+        return usage();
+    }
+    let json = args.iter().any(|a| a == "--json");
+    let Some(path) = args[1..].iter().find(|a| !a.starts_with("--")) else {
+        return usage();
+    };
+    let dynamic = dynamic_invokes(Path::new(path));
+    match anyandroid_apk::read_info_path(Path::new(path)) {
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(1)
+        }
+        Ok(i) if json => {
+            let mut v = serde_json::to_value(&i).unwrap();
+            v["invoke_custom_call_sites"] = dynamic.0.into();
+            v["invoke_polymorphic_call_sites"] = dynamic.1.into();
+            println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            ExitCode::SUCCESS
+        }
+        Ok(i) => {
+            let d = |o: &Option<String>| o.clone().unwrap_or_else(|| "-".into());
+            println!("package:        {}", d(&i.package));
+            println!(
+                "version:        {} (code {})",
+                d(&i.version_name),
+                d(&i.version_code)
+            );
+            println!("minSdk/target:  {} / {}", d(&i.min_sdk), d(&i.target_sdk));
+            println!("main activity:  {}", d(&i.main_activity));
+            println!(
+                "ABIs:           {}",
+                if i.abis.is_empty() {
+                    "none (pure Java/Kotlin)".into()
+                } else {
+                    i.abis.join(", ")
+                }
+            );
+            println!("dex files:      {}", i.dex_files.join(", "));
+            println!("resources.arsc: {}", i.has_resources_arsc);
+            println!(
+                "invoke-custom:  {} call sites{}",
+                dynamic.0,
+                if dynamic.0 > 0 {
+                    " (lambdas/string concat kept by d8: AnyAndroid cannot run these yet)"
+                } else {
+                    ""
+                }
+            );
+            if dynamic.1 > 0 {
+                println!(
+                    "invoke-polymorphic: {} call sites (not supported yet)",
+                    dynamic.1
+                );
+            }
+            println!("permissions ({}):", i.permissions.len());
+            for p in &i.permissions {
+                println!("  {p}");
+            }
+            println!("activities ({}):", i.activities.len());
+            for a in &i.activities {
+                println!("  {}", d(&a.name));
+            }
+            ExitCode::SUCCESS
+        }
+    }
+}
+
+/// invoke-custom / invoke-polymorphic instruction counts over every classes*.dex of the APK
+/// (or of a bare .dex); (0, 0) when nothing can be read.
+fn dynamic_invokes(path: &Path) -> (u64, u64) {
+    let mut dexes = Vec::new();
+    if path.extension().is_some_and(|e| e == "dex") {
+        if let Ok(Ok(d)) = std::fs::read(path).map(anyandroid_dex::Dex::parse) {
+            dexes.push(d);
+        }
+    } else {
+        for i in 0..32 {
+            let name = if i == 0 {
+                "classes.dex".to_string()
+            } else {
+                format!("classes{}.dex", i + 1)
+            };
+            let Ok(f) = std::fs::File::open(path) else {
+                break;
+            };
+            if let Ok(bytes) = anyandroid_apk::read_entry(f, &name, 256 << 20) {
+                if let Ok(d) = anyandroid_dex::Dex::parse(bytes) {
+                    dexes.push(d);
+                }
+            }
+        }
+    }
+    dexes.iter().fold((0, 0), |a, d| {
+        let c = anyandroid_vm::stats::count_dynamic_invokes(d);
+        (a.0 + c.0, a.1 + c.1)
+    })
+}
+
+/// `resources <apk>` and `layout <apk> <entry>`: dumps in the format of `aapt2 dump`.
+fn resources_cmd(args: &[String]) -> ExitCode {
+    let (Some(cmd), Some(apk)) = (args.first(), args.get(1)) else {
+        return usage();
+    };
+    let entry = if cmd == "resources" {
+        "resources.arsc".to_string()
+    } else {
+        match args.get(2) {
+            Some(e) => e.clone(),
+            None => return usage(),
+        }
+    };
+    let bytes = match std::fs::File::open(apk)
+        .map_err(anyandroid_apk::ApkError::from)
+        .and_then(|f| anyandroid_apk::read_entry(f, &entry, 256 << 20))
+    {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("error: {entry}: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let text = if cmd == "resources" {
+        anyandroid_apk::arsc::ResTable::parse(&bytes).map(|t| anyandroid_apk::arsc::dump(&t))
+    } else {
+        anyandroid_apk::layout::parse(&bytes).map(|l| anyandroid_apk::layout::dump(&l))
+    };
+    match text {
+        Ok(t) => {
+            print!("{t}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+#[cfg(not(feature = "render"))]
+fn render_layout(_args: &[String]) -> ExitCode {
+    eprintln!("error: this build has no renderer (build with --features render)");
+    ExitCode::from(1)
+}
+
+/// `render-layout <apk> <entry> <out.png>`: inflate a compiled layout and draw it with Skia CPU raster.
+#[cfg(feature = "render")]
+fn render_layout(args: &[String]) -> ExitCode {
+    use anyandroid_apk::arsc::{DeviceConfig, ResTable};
+    use anyandroid_ui::{
+        inflate::{inflate, Context},
+        skia::SkiaRenderer,
+        Renderer,
+    };
+    let mut pos = Vec::new();
+    let (mut w, mut h, mut density) = (360i32, 640i32, 1.0f32);
+    let mut fonts = std::path::PathBuf::from("assets/fonts");
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--size" => {
+                let v = it.next().and_then(|v| v.split_once('x'));
+                match v.and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))) {
+                    Some((a, b)) => (w, h) = (a, b),
+                    None => return usage(),
+                }
+            }
+            "--density" => match it.next().and_then(|v| v.parse().ok()) {
+                Some(d) => density = d,
+                None => return usage(),
+            },
+            "--fonts" => match it.next() {
+                Some(d) => fonts = d.into(),
+                None => return usage(),
+            },
+            _ => pos.push(a.clone()),
+        }
+    }
+    let [apk, entry, out] = pos.as_slice() else {
+        return usage();
+    };
+    let read = |name: &str| {
+        std::fs::File::open(apk)
+            .map_err(anyandroid_apk::ApkError::from)
+            .and_then(|f| anyandroid_apk::read_entry(f, name, 256 << 20))
+    };
+    let run = || -> Result<(), String> {
+        let table = ResTable::parse(&read("resources.arsc").map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        let lay = anyandroid_apk::layout::parse(&read(entry).map_err(|e| format!("{entry}: {e}"))?)
+            .map_err(|e| e.to_string())?;
+        let device = DeviceConfig::default();
+        let mut view = inflate(
+            &lay,
+            &Context {
+                table: &table,
+                device: &device,
+                density,
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        let (pw, ph) = ((w as f32 * density) as i32, (h as f32 * density) as i32);
+        let mut r = SkiaRenderer::new(pw, ph, &fonts).map_err(|e| {
+            format!(
+                "fonts in {}: {e:?} (run scripts/fetch-fonts.sh)",
+                fonts.display()
+            )
+        })?;
+        view.measure_and_layout(&mut r, pw, ph);
+        r.clear(0xFFFF_FFFF);
+        view.draw(&mut r, 0.0, 0.0);
+        std::fs::write(out, r.encode_png()).map_err(|e| e.to_string())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// The view tree for an APK: its resources, its layouts, and a Skia renderer with the bundled fonts.
+#[cfg(feature = "render")]
+fn ui_for_apk(apk: &str, fonts: &std::path::Path) -> Result<anyandroid_ui::bridge::Shared, String> {
+    use anyandroid_apk::arsc::{DeviceConfig, ResTable};
+    let bytes = std::fs::read(apk).map_err(|e| format!("{apk}: {e}"))?;
+    let read = {
+        let bytes = bytes.clone();
+        move |name: &str| {
+            anyandroid_apk::read_entry(std::io::Cursor::new(bytes.clone()), name, 256 << 20).ok()
+        }
+    };
+    let table = ResTable::parse(&read("resources.arsc").ok_or("the APK has no resources.arsc")?)
+        .map_err(|e| e.to_string())?;
+    let fonts = fonts.to_path_buf();
+    // Fail early, with the fix, instead of at the first frame.
+    anyandroid_ui::skia::SkiaRenderer::new(8, 8, &fonts).map_err(|e| {
+        format!(
+            "fonts in {}: {e:?} (run scripts/fetch-fonts.sh)",
+            fonts.display()
+        )
+    })?;
+    let make = Box::new(move |w: i32, h: i32| -> Box<dyn anyandroid_ui::Renderer> {
+        Box::new(
+            anyandroid_ui::skia::SkiaRenderer::new(w, h, &fonts).expect("fonts checked at start"),
+        )
+    });
+    let state = anyandroid_ui::bridge::UiState::new(
+        table,
+        DeviceConfig::default(),
+        1.0,
+        Box::new(read),
+        make,
+        360,
+        800,
+    );
+    Ok(std::rc::Rc::new(std::cell::RefCell::new(state)))
+}

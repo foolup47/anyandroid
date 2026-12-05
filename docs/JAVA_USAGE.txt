@@ -1,0 +1,125 @@
+java.* invoke references: 188487  distinct methods: 2640
+
+== top classes ==
+   45163  Ljava/lang/StringBuilder;
+   39826  Ljava/lang/Object;
+    8169  Ljava/util/ArrayList;
+    7680  Ljava/lang/String;
+    7562  Ljava/util/List;
+    6339  Ljava/util/Iterator;
+    6187  Ljava/lang/Integer;
+    5211  Ljava/lang/Math;
+    5111  Ljava/util/Map;
+    4215  Ljava/lang/Float;
+    3155  Ljava/util/Collection;
+    3092  Ljava/lang/Enum;
+    2547  Ljava/lang/Boolean;
+    2319  Ljava/lang/Class;
+    2115  Ljava/util/HashMap;
+    2085  Ljava/math/BigInteger;
+    1737  Ljava/util/Set;
+    1585  Ljava/lang/Long;
+    1567  Ljava/lang/System;
+    1548  Ljava/lang/IllegalStateException;
+    1491  Ljava/lang/Number;
+    1404  Ljava/lang/Iterable;
+    1246  Ljava/lang/CharSequence;
+    1232  Ljava/lang/IllegalArgumentException;
+    1016  Ljava/io/File;
+    1014  Ljava/util/Arrays;
+     888  Ljava/lang/UnsupportedOperationException;
+     786  Ljava/util/Map$Entry;
+     770  Ljava/lang/Throwable;
+     664  Ljava/util/Hashtable;
+
+== coverage ==
+top 10    = 45.2% of references
+top 25    = 60.1% of references
+top 50    = 72.6% of references
+top 100   = 81.8% of references
+top 200   = 88.3% of references
+top 400   = 93.4% of references
+top 800   = 97.1% of references
+top 1600  = 99.3% of references
+
+== top methods ==
+   19326  Ljava/lang/Object;->getClass()Ljava/lang/Class;
+   18275  Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+   17050  Ljava/lang/Object;-><init>()V
+    8298  Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    4821  Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+    4350  Ljava/lang/StringBuilder;->append(Ljava/lang/Object;)Ljava/lang/StringBuilder;
+    3468  Ljava/lang/StringBuilder;-><init>()V
+    3228  Ljava/util/Map;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+    3182  Ljava/util/Iterator;->hasNext()Z
+    3112  Ljava/util/Iterator;->next()Ljava/lang/Object;
+    2958  Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+    2678  Ljava/util/List;->get(I)Ljava/lang/Object;
+    2454  Ljava/lang/Integer;->intValue()I
+    2244  Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+    1892  Ljava/lang/Enum;->ordinal()I
+    1784  Ljava/util/ArrayList;-><init>()V
+    1738  Ljava/util/List;->size()I
+    1717  Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    1714  Ljava/lang/Object;->hashCode()I
+    1672  Ljava/lang/StringBuilder;->append(C)Ljava/lang/StringBuilder;
+    1590  Ljava/lang/Float;->intBitsToFloat(I)F
+    1452  Ljava/lang/IllegalStateException;-><init>(Ljava/lang/String;)V
+    1452  Ljava/util/ArrayList;->get(I)Ljava/lang/Object;
+    1417  Ljava/lang/String;->length()I
+    1404  Ljava/lang/Iterable;->iterator()Ljava/util/Iterator;
+    1385  Ljava/lang/Math;->max(II)I
+    1367  Ljava/util/ArrayList;->size()I
+    1285  Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z
+    1255  Ljava/lang/Boolean;->booleanValue()Z
+    1181  Ljava/util/List;->add(Ljava/lang/Object;)Z
+    1156  Ljava/lang/System;->arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V
+    1153  Ljava/lang/IllegalArgumentException;-><init>(Ljava/lang/String;)V
+    1106  Ljava/lang/Float;->floatToRawIntBits(F)I
+    1078  Ljava/util/Collection;->size()I
+    1037  Ljava/util/HashMap;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+     990  Ljava/lang/Boolean;->valueOf(Z)Ljava/lang/Boolean;
+     939  Ljava/util/Collection;->add(Ljava/lang/Object;)Z
+     903  Ljava/lang/Number;->intValue()I
+     844  Ljava/lang/Math;->min(II)I
+     843  Ljava/util/ArrayList;-><init>(I)V
+     834  Ljava/util/Map;->get(Ljava/lang/Object;)Ljava/lang/Object;
+     827  Ljava/lang/Object;->toString()Ljava/lang/String;
+     762  Ljava/lang/CharSequence;->length()I
+     720  Ljava/util/Set;->add(Ljava/lang/Object;)Z
+     692  Ljava/lang/UnsupportedOperationException;-><init>(Ljava/lang/String;)V
+     674  Ljava/lang/Long;->hashCode(J)I
+     656  Ljava/lang/Enum;-><init>(Ljava/lang/String;I)V
+     655  Ljava/lang/String;->charAt(I)C
+     628  Ljava/lang/Class;->getName()Ljava/lang/String;
+     619  Ljava/lang/String;->hashCode()I
+     589  Ljava/util/Collection;->isEmpty()Z
+     559  Ljava/util/List;->iterator()Ljava/util/Iterator;
+     554  Ljava/util/List;->isEmpty()Z
+     535  Ljava/lang/Object;->equals(Ljava/lang/Object;)Z
+     506  Ljava/lang/String;->concat(Ljava/lang/String;)Ljava/lang/String;
+     494  Ljava/util/HashMap;-><init>()V
+     491  Ljava/lang/StringBuilder;->append(F)Ljava/lang/StringBuilder;
+     462  Ljava/lang/Math;->abs(F)F
+     447  Ljava/lang/Throwable;->getMessage()Ljava/lang/String;
+     444  Ljava/lang/Math;->round(F)I
+     440  Ljava/lang/StringBuilder;->append(J)Ljava/lang/StringBuilder;
+     423  Ljava/util/Set;->iterator()Ljava/util/Iterator;
+     414  Ljava/lang/Number;->floatValue()F
+     411  Ljava/lang/StringBuilder;->append(Z)Ljava/lang/StringBuilder;
+     409  Ljava/lang/Float;->valueOf(F)Ljava/lang/Float;
+     398  Ljava/lang/Enum;->valueOf(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;
+     395  Ljava/util/Map$Entry;->getValue()Ljava/lang/Object;
+     386  Ljava/util/Hashtable;->put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+     383  Ljava/lang/Long;->valueOf(J)Ljava/lang/Long;
+     380  Ljava/util/Map$Entry;->getKey()Ljava/lang/Object;
+     369  Ljava/io/PrintWriter;->print(Ljava/lang/String;)V
+     340  Ljava/lang/Object;->clone()Ljava/lang/Object;
+     337  Ljava/lang/String;->substring(II)Ljava/lang/String;
+     317  Ljava/lang/CharSequence;->charAt(I)C
+     317  Ljava/util/Arrays;->copyOf([Ljava/lang/Object;I)[Ljava/lang/Object;
+     315  Ljava/lang/Float;->hashCode(F)I
+     311  Ljava/lang/reflect/Method;->invoke(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;
+     299  Ljava/util/concurrent/atomic/AtomicReferenceFieldUpdater;->get(Ljava/lang/Object;)Ljava/lang/Object;
+     298  Ljava/lang/ref/Reference;->get()Ljava/lang/Object;
+     297  Ljava/util/Collection;->iterator()Ljava/util/Iterator;

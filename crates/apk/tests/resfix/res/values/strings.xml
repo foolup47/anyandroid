@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Res Fixture</string>
+    <string name="hello">Hello</string>
+    <string name="mixed">Hello مرحبا 😀 world</string>
+    <string name="alias">@string/hello</string>
+    <plurals name="items"><item quantity="one">%d item</item><item quantity="other">%d items</item></plurals>
+</resources>

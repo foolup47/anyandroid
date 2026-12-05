@@ -1,0 +1,5 @@
+# Skia's prebuilt Linux library links libfreetype and libfontconfig by their dev names. Machines
+# without the -dev packages can run scripts/linklibs.sh, which links the runtime .so files into
+# target/linklibs; this makes the linker look there too. Not used on Windows.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-L", "native=target/linklibs"]

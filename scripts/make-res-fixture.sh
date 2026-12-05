@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Rebuild crates/apk/tests/resfix.* from crates/apk/tests/resfix/ with Google's aapt2 + android.jar.
+# aapt2 is the ORACLE for the resources.arsc / binary-XML tests: its `dump` output is stored as *.expected.
+# Tools are downloaded to target/tools (not shipped, not part of AnyAndroid; they carry the Android SDK terms).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+T=target/tools; mkdir -p $T
+AV=8.13.2-14304508
+[ -x $T/aapt2 ] || { curl -fsSL -o $T/aapt2.jar https://dl.google.com/android/maven2/com/android/tools/build/aapt2/$AV/aapt2-$AV-linux.jar; unzip -o -q $T/aapt2.jar aapt2 -d $T; chmod +x $T/aapt2; }
+[ -f $T/android-34.jar ] || { curl -fsSL -o $T/plat.zip https://dl.google.com/android/repository/platform-34-ext7_r02.zip; unzip -o -q -j $T/plat.zip 'android-34/android.jar' -d $T; mv $T/android.jar $T/android-34.jar; }
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+F=crates/apk/tests/resfix
+$T/aapt2 compile --dir $F/res -o $W/res.zip
+$T/aapt2 link -I $T/android-34.jar --manifest $F/AndroidManifest.xml --min-sdk-version 24 --target-sdk-version 34 -o $W/app.apk $W/res.zip
+(xxd -p $W/app.apk | tr -d "\n"; echo) > crates/apk/tests/resfix.apk.hex
+$T/aapt2 dump resources $W/app.apk > crates/apk/tests/resfix.resources.expected
+$T/aapt2 dump xmltree --file res/layout/main.xml $W/app.apk > crates/apk/tests/resfix.layout.expected
+echo "ok: $(wc -c < $W/app.apk) bytes apk"

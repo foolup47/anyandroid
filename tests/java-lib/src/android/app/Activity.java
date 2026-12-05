@@ -1,0 +1,182 @@
+package android.app;
+
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.SuperNotCalledException;
+import android.view.ContextThemeWrapper;
+import android.view.View;
+import android.view.ViewHost;
+
+/**
+ * Simplified Activity (written for AnyAndroid, not copied from AOSP) with no window yet. The host's
+ * pump calls the perform* methods in the order Android does: create, start, resume, then pause,
+ * stop, destroy. Like Android, a lifecycle override that forgets super.onX() fails with
+ * SuperNotCalledException.
+ */
+public class Activity extends ContextThemeWrapper {
+    static final int INITIALIZING = 0;
+    static final int CREATED = 1;
+    static final int STARTED = 2;
+    static final int RESUMED = 3;
+    static final int STOPPED = 4;
+    static final int DESTROYED = 5;
+
+    private int state = INITIALIZING;
+    private boolean called;
+    private boolean finished;
+    private String packageName;
+    private Handler uiHandler;
+    private Intent intent;
+
+    public Activity() {
+    }
+
+    /** Called by the host before onCreate (Android calls attach(...) with many more arguments). */
+    public final void attach(String packageName, Intent intent) {
+        this.packageName = packageName;
+        this.intent = intent;
+        attachBaseContext(new HostContext(packageName));
+    }
+
+    /** Inflates the layout resource as the window's content (the host must have a view tree). */
+    public void setContentView(int layoutResID) {
+        ViewHost.setContentView(layoutResID);
+    }
+
+    public void setContentView(View view) {
+        throw new UnsupportedOperationException("android.app.Activity#setContentView(View) is not implemented in AnyAndroid: use a layout resource");
+    }
+
+    public View findViewById(int id) {
+        return ViewHost.findViewById(id);
+    }
+
+    public Intent getIntent() {
+        return intent;
+    }
+
+    public String getPackageName() {
+        return packageName;
+    }
+
+    public Looper getMainLooper() {
+        return Looper.getMainLooper();
+    }
+
+    protected void onCreate(Bundle savedInstanceState) {
+        called = true;
+    }
+
+    protected void onStart() {
+        called = true;
+    }
+
+    protected void onResume() {
+        called = true;
+    }
+
+    protected void onPause() {
+        called = true;
+    }
+
+    protected void onStop() {
+        called = true;
+    }
+
+    protected void onDestroy() {
+        called = true;
+    }
+
+    public void finish() {
+        finished = true;
+    }
+
+    public boolean isFinishing() {
+        return finished;
+    }
+
+    public boolean isDestroyed() {
+        return state == DESTROYED;
+    }
+
+    public final void runOnUiThread(Runnable action) {
+        if (Looper.isMainThread()) {
+            action.run();
+        } else {
+            if (uiHandler == null) uiHandler = new Handler(Looper.getMainLooper());
+            uiHandler.post(action);
+        }
+    }
+
+    // ----- the host's side: lifecycle transitions ------------------------------------------
+
+    public final void performCreate(Bundle savedInstanceState) {
+        check(INITIALIZING, "onCreate");
+        called = false;
+        onCreate(savedInstanceState);
+        mustCall("onCreate");
+        state = CREATED;
+    }
+
+    public final void performStart() {
+        check(CREATED, "onStart");
+        called = false;
+        onStart();
+        mustCall("onStart");
+        state = STARTED;
+    }
+
+    public final void performResume() {
+        check(STARTED, "onResume");
+        called = false;
+        onResume();
+        mustCall("onResume");
+        state = RESUMED;
+    }
+
+    public final void performPause() {
+        check(RESUMED, "onPause");
+        called = false;
+        onPause();
+        mustCall("onPause");
+        state = STARTED;
+    }
+
+    public final void performStop() {
+        check(STARTED, "onStop");
+        called = false;
+        onStop();
+        mustCall("onStop");
+        state = STOPPED;
+    }
+
+    public final void performDestroy() {
+        if (state != STOPPED && state != CREATED) {
+            throw new IllegalStateException("Activity cannot be destroyed from state " + state);
+        }
+        called = false;
+        onDestroy();
+        mustCall("onDestroy");
+        state = DESTROYED;
+    }
+
+    /** 0 initializing, 1 created, 2 started, 3 resumed, 4 stopped, 5 destroyed. */
+    public final int getLifecycleState() {
+        return state;
+    }
+
+    private void check(int expected, String what) {
+        if (state != expected) {
+            throw new IllegalStateException(what + " called in state " + state + ", expected " + expected);
+        }
+    }
+
+    private void mustCall(String what) {
+        if (!called) {
+            throw new SuperNotCalledException("Activity {" + packageName + "/" + getClass().getName()
+                + "} did not call through to super." + what + "()");
+        }
+    }
+}

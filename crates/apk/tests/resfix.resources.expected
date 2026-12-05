@@ -1,0 +1,44 @@
+Binary APK
+Package name=org.test.res id=7f
+  type bool id=01 entryCount=1
+    resource 0x7f010000 bool/flag
+      () true
+  type color id=02 entryCount=1
+    resource 0x7f020000 color/accent
+      () #ff336699
+  type dimen id=03 entryCount=2
+    resource 0x7f030000 dimen/pad
+      () 16.000000dp
+      (land) 8.000000dp
+    resource 0x7f030001 dimen/text_size
+      () 18.000000sp
+  type id id=04 entryCount=2
+    resource 0x7f040000 id/go
+      () (id)
+    resource 0x7f040001 id/title
+      () (id)
+  type integer id=05 entryCount=1
+    resource 0x7f050000 integer/answer
+      () 42
+  type layout id=06 entryCount=1
+    resource 0x7f060000 layout/main
+      () (file) res/layout/main.xml type=XML
+  type plurals id=07 entryCount=1
+    resource 0x7f070000 plurals/items
+      () (plurals) size=2
+        one="%d item"
+        other="%d items"
+  type string id=08 entryCount=4
+    resource 0x7f080000 string/alias
+      () @string/hello
+    resource 0x7f080001 string/app_name
+      () "Res Fixture"
+    resource 0x7f080002 string/hello
+      () "Hello"
+      (ar) "مرحبا"
+    resource 0x7f080003 string/mixed
+      () "Hello مرحبا 😀 world"
+  type style id=09 entryCount=1
+    resource 0x7f090000 style/Big
+      () (style) size=1
+        0x01010095=@dimen/text_size

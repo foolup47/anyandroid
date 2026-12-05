@@ -1,0 +1,18 @@
+[package]
+name = "anyandroid-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["skia"]
+skia = ["dep:skia-safe"]
+
+[dependencies]
+anyandroid-apk = { path = "../apk" }
+anyandroid-vm = { path = "../vm" }
+skia-safe = { version = "0.158", features = ["textlayout"], optional = true }
+
+[dev-dependencies]
+anyandroid-dex = { path = "../dex" }
+zip = { version = "2", default-features = false, features = ["deflate"] }
