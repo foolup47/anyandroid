@@ -28,6 +28,9 @@ pub struct UiState {
     pub renderer: Box<dyn Renderer>,
     /// Makes a renderer for a new window size.
     pub make_renderer: RendererFactory,
+    /// Set when the picture is out of date (inflate, text change, density, new size). `frame`
+    /// draws only then, so the window does not repaint itself in a loop.
+    pub dirty: bool,
 }
 
 impl UiState {
@@ -50,6 +53,7 @@ impl UiState {
             load,
             renderer,
             make_renderer,
+            dirty: true,
         }
     }
 
@@ -112,6 +116,7 @@ impl UiState {
     }
 
     pub fn relayout(&mut self) {
+        self.dirty = true;
         let (w, h) = self.renderer.size();
         if let Some(root) = self.root.as_mut() {
             root.measure_and_layout(self.renderer.as_mut(), w, h);
@@ -128,7 +133,11 @@ impl UiState {
             self.renderer = (self.make_renderer)(width, height);
             self.relayout();
         }
+        if !self.dirty {
+            return None;
+        }
         self.root.as_ref()?;
+        self.dirty = false;
         self.renderer.clear(0xFFFF_FFFF);
         let root = self.root.as_ref()?;
         root.draw(self.renderer.as_mut(), 0.0, 0.0);

@@ -185,3 +185,21 @@ fn without_a_window_the_native_says_so() {
         assert!(format!("{e:?}").contains("no window is attached"), "{e:?}");
     });
 }
+
+#[test]
+fn a_frame_is_drawn_only_when_something_changed() {
+    run(|vm, host, ui, _| {
+        // The window repaints itself after every frame it gets, so an unchanged tree must not
+        // produce another one (this was a busy repaint loop on Windows: hundreds of blits a second).
+        assert!(ui.borrow_mut().frame(360, 640).is_some());
+        assert!(ui.borrow_mut().frame(360, 640).is_none());
+        // A click that changes the title text makes the picture stale again.
+        let (x, y) = center(ui, 1);
+        host.touch(vm, 0, x, y, 1, 1).unwrap();
+        host.touch(vm, 1, x, y, 1, 2).unwrap();
+        assert!(ui.borrow_mut().frame(360, 640).is_some());
+        assert!(ui.borrow_mut().frame(360, 640).is_none());
+        // A new window size does too.
+        assert!(ui.borrow_mut().frame(300, 500).is_some());
+    });
+}

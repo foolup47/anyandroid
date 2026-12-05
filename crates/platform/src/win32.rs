@@ -63,7 +63,7 @@ struct WinState {
     paints: Cell<u32>,
     blits: Cell<u32>,
     last_lines: Cell<i32>,
-    samples: Cell<(u32, u32, u32)>,
+    samples: Cell<(u32, u32, u32, u32)>,
 }
 
 const BACKGROUND_RGB: u32 = 0x00FF_FFFF; // fixed white (COLORREF 0x00BBGGRR): no garbage, no drawing yet
@@ -209,7 +209,8 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         st.last_lines.set(lines);
                         if st.verify {
                             // Read 24x24 sample points back from the window's own DC.
-                            let (mut total, mut same, mut nonwhite) = (0u32, 0u32, 0u32);
+                            let (mut total, mut same, mut nonwhite, mut invalid) =
+                                (0u32, 0u32, 0u32, 0u32);
                             for gy in 0..24 {
                                 for gx in 0..24 {
                                     let x = (f.width - 1) * gx / 23;
@@ -218,7 +219,10 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                                     let (b, g, r) = (f.bgra[i], f.bgra[i + 1], f.bgra[i + 2]);
                                     let got = GetPixel(hdc, x, y);
                                     total += 1;
-                                    if got != CLR_INVALID {
+                                    if got == CLR_INVALID {
+                                        // Not readable: clipped by the screen edge or covered.
+                                        invalid += 1;
+                                    } else {
                                         let (gr, gg, gb) =
                                             (got & 0xff, (got >> 8) & 0xff, (got >> 16) & 0xff);
                                         if (gr as u8, gg as u8, gb as u8) == (r, g, b) {
@@ -230,7 +234,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                                     }
                                 }
                             }
-                            st.samples.set((total, same, nonwhite));
+                            st.samples.set((total, same, nonwhite, invalid));
                         }
                     }
                 }
@@ -277,7 +281,7 @@ pub fn run_window(opts: &WindowOptions, host: &mut dyn WindowHost) -> Result<(),
         paints: Cell::new(0),
         blits: Cell::new(0),
         last_lines: Cell::new(-1),
-        samples: Cell::new((0, 0, 0)),
+        samples: Cell::new((0, 0, 0, 0)),
     });
     // SAFETY: plain Win32 calls on the calling thread; every pointer passed is valid for the call,
     // and `state` outlives the window (it is dropped after the loop, after DestroyWindow).
@@ -510,18 +514,25 @@ pub fn run_window(opts: &WindowOptions, host: &mut dyn WindowHost) -> Result<(),
                 }
             }
         }
-        let (total, same, nonwhite) = state.samples.get();
+        let (total, same, nonwhite, invalid) = state.samples.get();
+        let readable = total - invalid;
         eprintln!(
-            "platform: paint summary: WM_PAINT {}, blits {}, last StretchDIBits scanlines {}, readback samples {}/{} match, {} non-white in frame",
+            "platform: paint summary: WM_PAINT {}, blits {}, last StretchDIBits scanlines {}, readback samples: {} compared, {} unreadable (GetPixel CLR_INVALID, e.g. clipped by the screen edge), {} of the readable match, {} non-white in frame",
             state.paints.get(),
             state.blits.get(),
             state.last_lines.get(),
-            same,
             total,
+            invalid,
+            same,
             nonwhite
         );
         if opts.verify_paint && result.is_ok() {
-            let ok = state.blits.get() > 0 && total > 0 && same * 100 >= total * 98 && nonwhite > 0;
+            // Points the screen cannot show (CLR_INVALID) are left out; at least half must be readable.
+            let ok = state.blits.get() > 0
+                && readable * 2 >= total
+                && total > 0
+                && same * 100 >= readable * 98
+                && nonwhite > 0;
             if !ok {
                 result = Err(Error::Host(
                     "paint check failed: no blit, readback differs from the frame, or the frame is blank".into(),

@@ -59,6 +59,8 @@ jobs:
           name: boot-dex-rebuilt
           path: target/boot-dex-rebuilt.hex
           if-no-files-found: ignore
+      - name: Build the CLI (the Java library tests run it)
+        run: cargo build -p anyandroid-cli
       - name: Java library tests (against a real JVM)
         run: bash scripts/java-lib-test.sh
       - name: Render the sample layout
@@ -165,7 +167,8 @@ jobs:
       - name: Screenshot of the window, with a check that it is not blank
         id: shot
         continue-on-error: true
-        shell: pwsh
+        # Windows PowerShell 5.1: in pwsh 7, System.Drawing is a forwarder to System.Drawing.Common and Add-Type fails (CS1069).
+        shell: powershell
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           Add-Type -TypeDefinition @"
