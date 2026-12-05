@@ -150,22 +150,68 @@ jobs:
           target/win-skia/anyandroid.exe run-activity target/ci-fixtures/ui-activity.dex 'LClickActivity;' --window --apk target/ci-fixtures/resfix.apk --fonts assets/fonts --auto-close-ms 3000 --click 500,180,300 2>&1 | tee target/click.log
           grep -q 'click 1 on go=true' target/click.log
 
-      - name: Screenshot of the window (is the blit visible?)
+      - name: A frame is presented (readback from the window's own DC, Skia)
+        id: paint
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          # --verify-paint reads 576 sample points back from the window after each blit, compares them
+          # with the frame Skia produced, and fails the run if nothing was blitted, if less than 98%
+          # match, or if the frame is entirely white. The log shows each stage: what Skia drew
+          # ("host: skia frame ... not white"), the blits and the readback ("platform: paint summary").
+          target/win-skia/anyandroid.exe run-activity target/ci-fixtures/ui-activity.dex 'LClickActivity;' --window --verify-paint --apk target/ci-fixtures/resfix.apk --fonts assets/fonts --auto-close-ms 2500 2>&1 | tee target/paint.log
+          grep -q 'platform: paint summary' target/paint.log
+
+      - name: Screenshot of the window, with a check that it is not blank
         id: shot
         continue-on-error: true
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath target/win-skia/anyandroid.exe -ArgumentList @('run-activity','target/ci-fixtures/ui-activity.dex','LClickActivity;','--window','--apk','target/ci-fixtures/resfix.apk','--fonts','assets/fonts','--auto-close-ms','8000') -PassThru -RedirectStandardError target/shot.err -RedirectStandardOutput target/shot.out
-          Start-Sleep -Seconds 4
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Drawing;
+          using System.Drawing.Imaging;
+          using System.Runtime.InteropServices;
+          public static class WinProbe {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            public static int NonWhite(Bitmap b, int x0, int y0, int x1, int y1) {
+              int n = 0;
+              BitmapData d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+              byte[] px = new byte[d.Stride * b.Height];
+              Marshal.Copy(d.Scan0, px, 0, px.Length);
+              b.UnlockBits(d);
+              for (int y = y0; y < y1 && y < b.Height; y++)
+                for (int x = x0; x < x1 && x < b.Width; x++) {
+                  int i = y * d.Stride + x * 4;
+                  if (px[i] != 255 || px[i + 1] != 255 || px[i + 2] != 255) n++;
+                }
+              return n;
+            }
+          }
+          "@
+          $p = Start-Process -FilePath target/win-skia/anyandroid.exe -ArgumentList @('run-activity','target/ci-fixtures/ui-activity.dex','LClickActivity;','--window','--package','ciwin','--apk','target/ci-fixtures/resfix.apk','--fonts','assets/fonts','--auto-close-ms','9000') -PassThru -RedirectStandardError target/shot.err -RedirectStandardOutput target/shot.out
+          Start-Sleep -Seconds 4
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           $g = [System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$PWD/target/window-screenshot.png")
           "saved screenshot $($b.Width)x$($b.Height)"
+          $h = [WinProbe]::FindWindow($null, 'ciwin')
+          if ($h -eq [IntPtr]::Zero) { throw "window 'ciwin' not found" }
+          $r = New-Object WinProbe+RECT
+          [void][WinProbe]::GetWindowRect($h, [ref]$r)
+          "window rect: $($r.L),$($r.T) - $($r.R),$($r.B)"
+          # Client area: skip the title bar (about 31 px) and the 1 px frame; look at the top 300 px of it,
+          # where the text and the button are.
+          $n = [WinProbe]::NonWhite($bmp, $r.L + 10, $r.T + 40, [Math]::Min($r.R - 10, $r.L + 350), [Math]::Min($r.T + 340, $b.Height))
+          "non-white pixels in the client area sample: $n"
           $p.WaitForExit(15000) | Out-Null
           Get-Content target/shot.err -ErrorAction SilentlyContinue
+          if ($n -lt 2000) { throw "client area looks blank ($n non-white pixels, expected thousands: the button alone is far more)" }
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -194,10 +240,11 @@ jobs:
             echo "| Window created, lifecycle order, per-monitor v2 active | ${{ steps.window.outcome }} |"
             echo "| Synthetic mouse messages reach the host | ${{ steps.mouse.outcome }} |"
             echo "| Click reaches a Java listener (Skia) | ${{ steps.click.outcome }} |"
-            echo "| Screenshot taken (look at the artifact: is the layout drawn?) | ${{ steps.shot.outcome }} |"
+            echo "| A frame is presented (window DC readback matches Skia output, not blank) | ${{ steps.paint.outcome }} |"
+            echo "| Screenshot: window found and client area not blank | ${{ steps.shot.outcome }} |"
             echo
-            echo "Mouse input here is synthetic window messages, not real input. A screenshot that exists is not proof the layout is drawn: open it."
+            echo "Mouse input here is synthetic window messages, not real input. The screenshot step fails if the window area is nearly all white, but open the artifact anyway."
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          for o in "${{ steps.build_plain.outcome }}" "${{ steps.build_skia.outcome }}" "${{ steps.tests.outcome }}" "${{ steps.window.outcome }}" "${{ steps.mouse.outcome }}" "${{ steps.click.outcome }}"; do
+          for o in "${{ steps.build_plain.outcome }}" "${{ steps.build_skia.outcome }}" "${{ steps.tests.outcome }}" "${{ steps.window.outcome }}" "${{ steps.mouse.outcome }}" "${{ steps.click.outcome }}" "${{ steps.paint.outcome }}" "${{ steps.shot.outcome }}"; do
             [ "$o" = "success" ] || exit 1
           done

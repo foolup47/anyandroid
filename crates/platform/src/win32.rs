@@ -22,8 +22,9 @@ use std::ptr::{null, null_mut};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, InvalidateRect, StretchDIBits,
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, PAINTSTRUCT, SRCCOPY,
+    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, GetPixel, InvalidateRect,
+    StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLR_INVALID, DIB_RGB_COLORS, PAINTSTRUCT,
+    SRCCOPY,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{
@@ -56,6 +57,13 @@ struct WinState {
     mouse: std::cell::RefCell<Vec<(crate::Mouse, i32, i32)>>,
     pressed: Cell<bool>,
     dpi: Cell<u32>,
+    verify: bool,
+    /// Paint statistics: WM_PAINT count, paints that had a frame, StretchDIBits scanlines copied by
+    /// the last blit, readback samples compared / matching / non-white (in the frame).
+    paints: Cell<u32>,
+    blits: Cell<u32>,
+    last_lines: Cell<i32>,
+    samples: Cell<(u32, u32, u32)>,
 }
 
 const BACKGROUND_RGB: u32 = 0x00FF_FFFF; // fixed white (COLORREF 0x00BBGGRR): no garbage, no drawing yet
@@ -159,6 +167,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(hwnd, &mut ps);
+            st.paints.set(st.paints.get() + 1);
             let mut rc: RECT = std::mem::zeroed();
             GetClientRect(hwnd, &mut rc);
             let brush = CreateSolidBrush(BACKGROUND_RGB);
@@ -181,7 +190,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                             biClrUsed: 0,
                             biClrImportant: 0,
                         };
-                        StretchDIBits(
+                        let lines = StretchDIBits(
                             hdc,
                             0,
                             0,
@@ -196,6 +205,33 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                             DIB_RGB_COLORS,
                             SRCCOPY,
                         );
+                        st.blits.set(st.blits.get() + 1);
+                        st.last_lines.set(lines);
+                        if st.verify {
+                            // Read 24x24 sample points back from the window's own DC.
+                            let (mut total, mut same, mut nonwhite) = (0u32, 0u32, 0u32);
+                            for gy in 0..24 {
+                                for gx in 0..24 {
+                                    let x = (f.width - 1) * gx / 23;
+                                    let y = (f.height - 1) * gy / 23;
+                                    let i = ((y * f.width + x) * 4) as usize;
+                                    let (b, g, r) = (f.bgra[i], f.bgra[i + 1], f.bgra[i + 2]);
+                                    let got = GetPixel(hdc, x, y);
+                                    total += 1;
+                                    if got != CLR_INVALID {
+                                        let (gr, gg, gb) =
+                                            (got & 0xff, (got >> 8) & 0xff, (got >> 16) & 0xff);
+                                        if (gr as u8, gg as u8, gb as u8) == (r, g, b) {
+                                            same += 1;
+                                        }
+                                    }
+                                    if (r, g, b) != (255, 255, 255) {
+                                        nonwhite += 1;
+                                    }
+                                }
+                            }
+                            st.samples.set((total, same, nonwhite));
+                        }
                     }
                 }
             }
@@ -237,6 +273,11 @@ pub fn run_window(opts: &WindowOptions, host: &mut dyn WindowHost) -> Result<(),
         mouse: std::cell::RefCell::new(Vec::new()),
         pressed: Cell::new(false),
         dpi: Cell::new(0),
+        verify: opts.verify_paint,
+        paints: Cell::new(0),
+        blits: Cell::new(0),
+        last_lines: Cell::new(-1),
+        samples: Cell::new((0, 0, 0)),
     });
     // SAFETY: plain Win32 calls on the calling thread; every pointer passed is valid for the call,
     // and `state` outlives the window (it is dropped after the loop, after DestroyWindow).
@@ -337,10 +378,26 @@ pub fn run_window(opts: &WindowOptions, host: &mut dyn WindowHost) -> Result<(),
         );
         eprintln!("platform: high-resolution timer: {}", !timer.is_null());
         // Ask the host for a picture at the current client size and repaint.
+        let frames_asked = Cell::new(0u32);
         let draw = |host: &mut dyn WindowHost| {
             let mut c: RECT = std::mem::zeroed();
             GetClientRect(hwnd, &mut c);
-            if let Some(f) = host.frame(c.right - c.left, c.bottom - c.top) {
+            let got = host.frame(c.right - c.left, c.bottom - c.top);
+            let n = frames_asked.get();
+            frames_asked.set(n + 1);
+            if n < 3 {
+                eprintln!(
+                    "platform: host.frame({}x{}) -> {}",
+                    c.right - c.left,
+                    c.bottom - c.top,
+                    match &got {
+                        Some(f) =>
+                            format!("Some({}x{}, {} bytes)", f.width, f.height, f.bgra.len()),
+                        None => "None".to_string(),
+                    }
+                );
+            }
+            if let Some(f) = got {
                 *state.frame.borrow_mut() = Some(f);
                 InvalidateRect(hwnd, null(), 0);
             }
@@ -451,6 +508,24 @@ pub fn run_window(opts: &WindowOptions, host: &mut dyn WindowHost) -> Result<(),
                         DestroyWindow(hwnd);
                     }
                 }
+            }
+        }
+        let (total, same, nonwhite) = state.samples.get();
+        eprintln!(
+            "platform: paint summary: WM_PAINT {}, blits {}, last StretchDIBits scanlines {}, readback samples {}/{} match, {} non-white in frame",
+            state.paints.get(),
+            state.blits.get(),
+            state.last_lines.get(),
+            same,
+            total,
+            nonwhite
+        );
+        if opts.verify_paint && result.is_ok() {
+            let ok = state.blits.get() > 0 && total > 0 && same * 100 >= total * 98 && nonwhite > 0;
+            if !ok {
+                result = Err(Error::Host(
+                    "paint check failed: no blit, readback differs from the frame, or the frame is blank".into(),
+                ));
             }
         }
         result

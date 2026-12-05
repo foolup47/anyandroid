@@ -14,4 +14,8 @@ CL=$(xvfb-run -a wine "$EXE" run-activity "$DEX" "$CLS" --window --auto-close-ms
 for want in "mouse Down at 50,60" "mouse Up at 50,60" "mouse Down at -5,300" "mouse Up at -5,300"; do
   echo "$CL" | grep -q "$want" || { echo "missing host line: $want"; exit 1; }
 done
+# Blit path without Skia: a gradient frame is drawn with StretchDIBits, then read back from the window DC
+# (Wine only: proves the blit and the readback code, says nothing about Skia or real Windows).
+PT=$(xvfb-run -a wine "$EXE" run-activity "$DEX" "$CLS" --window --test-pattern --verify-paint --auto-close-ms 1500 2>&1) || { echo "$PT"; echo "paint check failed"; exit 1; }
+echo "$PT" | grep "paint summary"
 echo "wine-smoke OK"

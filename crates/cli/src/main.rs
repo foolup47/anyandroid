@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y]] <file.dex> <Lpkg/Activity;>   (no window yet)",
+        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern]] <file.dex> <Lpkg/Activity;>   (no window yet)",
         env!("CARGO_PKG_VERSION")
     );
     ExitCode::from(2)
@@ -111,6 +111,10 @@ struct WindowedApp<'a, 'd> {
     ui: Option<anyandroid_ui::bridge::Shared>,
     /// When the current mouse press started (ms), for MotionEvent.getDownTime.
     down_time: u64,
+    /// `--test-pattern`: show a gradient instead of the view tree (checks the blit without Skia).
+    test_pattern: bool,
+    #[cfg(feature = "render")]
+    frames_logged: u32,
 }
 
 impl WindowedApp<'_, '_> {
@@ -126,6 +130,38 @@ impl WindowedApp<'_, '_> {
         Ok(match p {
             Pump::Idle => Wake::Idle,
             Pump::WaitUntil(t) => Wake::At(t),
+        })
+    }
+}
+
+impl WindowedApp<'_, '_> {
+    #[cfg(not(feature = "render"))]
+    fn view_frame(&mut self, _w: i32, _h: i32) -> Option<anyandroid_platform::Frame> {
+        None
+    }
+    #[cfg(feature = "render")]
+    fn view_frame(&mut self, width: i32, height: i32) -> Option<anyandroid_platform::Frame> {
+        let ui = self.ui.as_ref()?;
+        let got = ui.borrow_mut().frame(width, height);
+        // Say what Skia produced, so a blank window can be told from a failed blit.
+        if self.frames_logged < 3 {
+            self.frames_logged += 1;
+            match &got {
+                Some((px, w, h)) => {
+                    let non_white = px.chunks(4).filter(|p| p[..3] != [255, 255, 255]).count();
+                    eprintln!(
+                        "host: skia frame {w}x{h}, {non_white} of {} pixels not white",
+                        w * h
+                    );
+                }
+                None => eprintln!("host: skia frame is None (no view tree yet, or empty window)"),
+            }
+        }
+        let (bgra, width, height) = got?;
+        Some(anyandroid_platform::Frame {
+            width,
+            height,
+            bgra,
         })
     }
 }
@@ -179,15 +215,31 @@ impl anyandroid_platform::WindowHost for WindowedApp<'_, '_> {
         // A click listener may have posted messages or called finish().
         self.pump(now_ms)
     }
-    #[cfg(feature = "render")]
     fn frame(&mut self, width: i32, height: i32) -> Option<anyandroid_platform::Frame> {
-        let ui = self.ui.as_ref()?;
-        let (bgra, width, height) = ui.borrow_mut().frame(width, height)?;
-        Some(anyandroid_platform::Frame {
-            width,
-            height,
-            bgra,
-        })
+        if self.test_pattern {
+            let mut bgra = Vec::with_capacity((width.max(0) * height.max(0) * 4) as usize);
+            for y in 0..height {
+                for x in 0..width {
+                    let edge = x == 0 || y == 0 || x == width - 1 || y == height - 1;
+                    let (r, g, b) = if edge {
+                        (0, 0, 0)
+                    } else {
+                        (
+                            (x * 255 / width.max(1)) as u8,
+                            (y * 255 / height.max(1)) as u8,
+                            128,
+                        )
+                    };
+                    bgra.extend_from_slice(&[b, g, r, 255]);
+                }
+            }
+            return Some(anyandroid_platform::Frame {
+                width,
+                height,
+                bgra,
+            });
+        }
+        self.view_frame(width, height)
     }
     fn on_close_requested(&mut self, now_ms: u64) -> Result<(), String> {
         self.vm.uptime_ms = now_ms;
@@ -198,12 +250,15 @@ impl anyandroid_platform::WindowHost for WindowedApp<'_, '_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_activity_windowed(
     vm: &mut anyandroid_vm::Vm,
     class: &str,
     package: &str,
     auto_close_ms: Option<u64>,
     clicks: Vec<(u64, i32, i32)>,
+    verify_paint: bool,
+    test_pattern: bool,
     #[cfg(feature = "render")] ui: Option<anyandroid_ui::bridge::Shared>,
 ) -> Result<(), String> {
     let mut app = WindowedApp {
@@ -214,11 +269,15 @@ fn run_activity_windowed(
         #[cfg(feature = "render")]
         ui,
         down_time: 0,
+        test_pattern,
+        #[cfg(feature = "render")]
+        frames_logged: 0,
     };
     let opts = anyandroid_platform::WindowOptions {
         title: package.to_string(),
         auto_close_ms,
         synthetic_clicks: clicks,
+        verify_paint,
         ..Default::default()
     };
     anyandroid_platform::run_window(&opts, &mut app).map_err(|e| e.to_string())
@@ -233,6 +292,8 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     let mut auto_close: Option<u64> = None;
     let mut package = "app".to_string();
     let mut apk_path: Option<String> = None;
+    let mut verify_paint = false;
+    let mut test_pattern = false;
     let mut clicks: Vec<(u64, i32, i32)> = vec![];
     let mut fonts = std::path::PathBuf::from("assets/fonts");
     let mut i = 0;
@@ -252,6 +313,12 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
                 None => return usage(),
             }
             i += 2;
+        } else if args[i] == "--verify-paint" {
+            verify_paint = true;
+            i += 1;
+        } else if args[i] == "--test-pattern" {
+            test_pattern = true;
+            i += 1;
         } else if args[i] == "--fonts" {
             match args.get(i + 1) {
                 Some(p) => fonts = p.into(),
@@ -364,6 +431,8 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
             &package,
             auto_close,
             clicks,
+            verify_paint,
+            test_pattern,
             #[cfg(feature = "render")]
             ui,
         ) {

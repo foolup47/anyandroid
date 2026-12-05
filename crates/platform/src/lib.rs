@@ -72,6 +72,11 @@ pub struct WindowOptions {
     /// messages, `(delay_ms, client_x, client_y)`: a press and a release at each point. This
     /// exercises the message path only; it is not real mouse input.
     pub synthetic_clicks: Vec<(u64, i32, i32)>,
+    /// After each blit, read sample pixels back from the window's own device context and compare
+    /// them with the frame that was just drawn. The loop reports the result on stderr and returns
+    /// an error at exit if nothing was drawn or the readback disagrees. This is how a test proves
+    /// a frame was presented, rather than that a file was written.
+    pub verify_paint: bool,
 }
 
 impl Default for WindowOptions {
@@ -82,6 +87,7 @@ impl Default for WindowOptions {
             height_dp: 800,
             auto_close_ms: None,
             synthetic_clicks: Vec::new(),
+            verify_paint: false,
         }
     }
 }
