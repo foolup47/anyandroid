@@ -16,6 +16,6 @@ public class Button extends TextView {
 
     /** AnyAndroid internal: a Button is a button node in the host's view tree. */
     protected int viewKind() {
-        return 3;
+        return WidgetKinds.KIND_BUTTON;
     }
 }

@@ -4,6 +4,15 @@
 ScrollView > HorizontalScrollView > EditText, and all three classes exist. What remains for it is
 attribute work, listed below, and then the paint path.
 
+> This sentence was false for two bundles and it is kept here with the correction rather than quietly
+> rewritten, because it is the sentence that let the bug sit. `EditText` existed as a Java class and
+> as a `create()` kind, so "have it" was true of the path a view built in code takes. The app only
+> ever inflates, and the inflater had no `EditText` arm: `layout/edit` threw
+> `view class not implemented in AnyAndroid: EditText` on the very first screen. The check that would
+> have caught it is `bash scripts/editor-first-screen.sh` (the real activity, the pinned APK, two
+> seconds) and the test that keeps it caught is `crates/ui/tests/editor_tags.rs`, which fails by name
+> if any tag the app's own layouts use has no class. See docs/DECISIONS.md entry 26.
+
 ## How it was read
 
 - APK: `/tmp/apkc/org.billthefarmer.editor.apk`, sha256
@@ -44,11 +53,12 @@ Class by class:
 | --- | --- | --- |
 | ScrollView | `android.widget.ScrollView` | have it (one child, offset a field, scroll members throw) |
 | HorizontalScrollView | `android.widget.HorizontalScrollView` | have it (same shape, sideways) |
-| EditText | `android.widget.EditText` | have it (a text node in the host tree; hint and input type are Java fields) |
+| EditText | `android.widget.EditText` | have it (kind 7, its own node; text lives in the host tree, hint and input type are Java fields). **Missing from the inflater until entry 26** |
 
 **Walls left in this layout at the class level: none.** Every tag it contains exists as of the bundle
-that added HorizontalScrollView. The nesting also says the container work is done for this screen: one
-child per container, three levels, no siblings.
+that added HorizontalScrollView, and the inflater now has an arm for every one of them (entry 26). The
+nesting also says the container work is done for this screen: one child per container, three levels, no
+siblings.
 
 ## Attributes in this layout that nothing applies
 
@@ -73,8 +83,11 @@ are now applied (gravity for TOP is a no-op, which is why this layout looks the 
 Distinct tags in all seven layouts: `TextView`, `LinearLayout`, `EditText`, `Button`, `ScrollView`,
 `HorizontalScrollView`, `SeekBar`.
 
-Missing classes: **SeekBar**, in `layout/seek_bar` only. Everything else exists. So the next class wall
-in the app, after the first screen, is one class.
+Missing classes: **none**, as of entry 26. This list is not maintained by hand any more:
+`scripts/editor-layout-tags.sh` extracts it from the pinned APK with aapt2 into
+`crates/ui/tests/fixtures/editor-layout-tags.txt`, and `crates/ui/tests/editor_tags.rs` fails by name if
+a tag in it has no class. EditText is in four of the seven layouts, so the one missing tag was blocking
+four screens, not one.
 
 ## What could not be determined
 

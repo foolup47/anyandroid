@@ -22,6 +22,6 @@ public class LinearLayout extends ViewGroup {
 
     /** AnyAndroid internal: a LinearLayout is a layout node in the host's view tree. */
     protected int viewKind() {
-        return 1;
+        return WidgetKinds.KIND_LINEAR_LAYOUT;
     }
 }

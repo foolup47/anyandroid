@@ -1,5 +1,7 @@
 package android.view;
 
+import android.widget.WidgetKinds;
+
 import java.util.HashMap;
 
 /**
@@ -16,9 +18,9 @@ public final class ViewHost {
 
     /**
      * AnyAndroid internal: a view the app constructed in Java rather than inflated. The host makes a
-     * node with this kind and returns its handle. kind: 0 plain View, 1 LinearLayout, 2 TextView
-     * (EditText is one), 3 Button. The node has no parent, because adding a view to a container is
-     * not implemented.
+     * node with this kind and returns its handle. The kinds are the WidgetKinds constants, generated
+     * from crates/ui/src/view_kinds.rs: each class has its own, and EditText is not a TextView's.
+     * The node has no parent, because adding a view to a container is not implemented.
      */
     public static native int create(int kind);
 
@@ -91,28 +93,12 @@ public final class ViewHost {
         if (mine != null) return mine;
         View v = wrappers.get(h);
         if (v == null) {
-            switch (kind(h)) {
-                case 1:
-                    v = new android.widget.LinearLayout(h);
-                    break;
-                case 2:
-                    v = new android.widget.TextView(h);
-                    break;
-                case 3:
-                    v = new android.widget.Button(h);
-                    break;
-                case 4:
-                    v = new android.widget.ScrollView(h);
-                    break;
-                case 5:
-                    v = new android.widget.HorizontalScrollView(h);
-                    break;
-                case 6:
-                    v = new android.widget.SeekBar(h);
-                    break;
-                default:
-                    v = new View(h);
-            }
+            int k = kind(h);
+            // The kind-to-class table is generated from crates/ui/src/view_kinds.rs, so a class cannot
+            // be added on one side only. A plain View is the one class this package makes (its handle
+            // constructor is not reachable from android.widget); every other kind is the widget
+            // package's own factory.
+            v = k == WidgetKinds.KIND_VIEW ? new View(h) : WidgetKinds.wrap(h, k);
             wrappers.put(h, v);
         }
         return v;

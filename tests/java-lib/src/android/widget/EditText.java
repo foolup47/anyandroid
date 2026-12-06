@@ -28,6 +28,25 @@ public class EditText extends TextView {
         super(context);
     }
 
+    /**
+     * AnyAndroid internal: an EditText wrapped around a node the host already inflated.
+     * Package-private on purpose: the generated WidgetKinds in this package is the only caller, so
+     * this class keeps no public member the framework does not have.
+     */
+    EditText(int handle) {
+        super(handle);
+    }
+
+    /**
+     * An EditText is its own node kind, not a TextView's: the host has to wrap an inflated node in
+     * this class, because the app casts what findViewById returns. Inheriting TextView's kind here
+     * was the bug that made every inflated EditText a TextView.
+     */
+    @Override
+    protected int viewKind() {
+        return WidgetKinds.KIND_EDIT_TEXT;
+    }
+
     public void setHint(CharSequence hint) {
         mHint = hint;
     }

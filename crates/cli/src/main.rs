@@ -724,16 +724,19 @@ fn render_layout(args: &[String]) -> ExitCode {
         let lay = anyandroid_apk::layout::parse(&read(entry).map_err(|e| format!("{entry}: {e}"))?)
             .map_err(|e| e.to_string())?;
         let device = DeviceConfig::default();
-        let mut view = inflate(
-            &lay,
-            &Context {
-                report: std::cell::RefCell::new(Vec::new()),
-                table: &table,
-                device: &device,
-                density,
-            },
-        )
-        .map_err(|e| e.to_string())?;
+        let ctx = Context {
+            report: std::cell::RefCell::new(Vec::new()),
+            table: &table,
+            device: &device,
+            density,
+        };
+        let mut view = inflate(&lay, &ctx).map_err(|e| e.to_string())?;
+        // Same report the app path prints: what this layout carried and the inflater did not apply.
+        // A tool that renders a layout and says nothing about the attributes it dropped hides exactly
+        // the gap it was built to show.
+        for line in ctx.report.borrow().iter() {
+            eprintln!("inflater: did not apply {line}");
+        }
         let (pw, ph) = ((w as f32 * density) as i32, (h as f32 * density) as i32);
         let mut r = SkiaRenderer::new(pw, ph, &fonts).map_err(|e| {
             format!(

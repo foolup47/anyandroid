@@ -84,16 +84,12 @@ impl UiState {
             density: self.density,
             report: std::cell::RefCell::new(Vec::new()),
         };
-        let view = inflate(
-            &lay,
-            &Context {
-                table: &self.table,
-                device: &self.device,
-                density: self.density,
-                report: std::cell::RefCell::new(Vec::new()),
-            },
-        )
-        .map_err(|e| e.to_string())?;
+        // One context, and it is the one whose report is printed below. This used to inflate with a
+        // second, throwaway Context, so the report was always empty and the "did not apply" lines
+        // could never appear: a diagnostic that could not run, which is the failure it exists to
+        // catch. crates/ui/tests/editor_layout.rs inflates the target app's real layout and asserts
+        // the report is not empty, so it cannot go quiet again.
+        let view = inflate(&lay, &ctx).map_err(|e| e.to_string())?;
         // A dropped attribute is the same species as a silent stub: it makes a frame look wrong with
         // no log line. Report what this layout carried and we did not apply.
         for line in ctx.report.borrow().iter() {
@@ -113,9 +109,9 @@ impl UiState {
         let mut texts = Vec::new();
         fn collect(v: &View, out: &mut Vec<Option<String>>) {
             out.push(match &v.kind {
-                ViewKind::TextView { text, .. } | ViewKind::Button { text, .. } => {
-                    Some(text.clone())
-                }
+                ViewKind::TextView { text, .. }
+                | ViewKind::Button { text, .. }
+                | ViewKind::EditText { text, .. } => Some(text.clone()),
                 _ => None,
             });
             v.children.iter().for_each(|c| collect(c, out));
@@ -132,7 +128,9 @@ impl UiState {
             fn apply(v: &mut View, texts: &[Option<String>], i: &mut usize) {
                 if let (
                     Some(Some(t)),
-                    ViewKind::TextView { text, .. } | ViewKind::Button { text, .. },
+                    ViewKind::TextView { text, .. }
+                    | ViewKind::Button { text, .. }
+                    | ViewKind::EditText { text, .. },
                 ) = (texts.get(*i), &mut v.kind)
                 {
                     *text = t.clone();
@@ -387,29 +385,11 @@ impl UiBridge for Bridge {
     fn create(&mut self, kind: i32) -> Result<i32, String> {
         let mut s = self.0.borrow_mut();
         let density = s.density;
-        let k = match kind {
-            0 => ViewKind::Plain,
-            1 => ViewKind::LinearLayout { vertical: true },
-            // 14sp is the default TextView text size the documentation gives, as the inflater uses.
-            2 => ViewKind::TextView {
-                text: String::new(),
-                size_px: 14.0 * density,
-                color: 0xFF00_0000,
-            },
-            4 => ViewKind::ScrollView { scroll_y: 0 },
-            5 => ViewKind::HorizontalScrollView { scroll_x: 0 },
-            6 => ViewKind::SeekBar {
-                progress: 0,
-                max: 100,
-            },
-            3 => ViewKind::Button {
-                text: String::new(),
-                size_px: 14.0 * density,
-                color: 0xFF00_0000,
-            },
-            other => {
+        let k = match ViewKind::for_kind(kind, density) {
+            Some(k) => k,
+            None => {
                 return Err(format!(
-                    "view kind {other} has no node in the host's view tree"
+                    "view kind {kind} has no node in the host's view tree"
                 ))
             }
         };
@@ -449,15 +429,7 @@ impl UiBridge for Bridge {
 
     fn kind(&self, h: i32) -> i32 {
         let s = self.0.borrow();
-        match s.view(h).map(|v| &v.kind) {
-            Some(ViewKind::LinearLayout { .. }) => 1,
-            Some(ViewKind::TextView { .. }) => 2,
-            Some(ViewKind::Button { .. }) => 3,
-            Some(ViewKind::ScrollView { .. }) => 4,
-            Some(ViewKind::HorizontalScrollView { .. }) => 5,
-            Some(ViewKind::SeekBar { .. }) => 6,
-            _ => 0,
-        }
+        s.view(h).map_or(0, |v| v.kind.kind_num())
     }
 
     fn view_id(&self, h: i32) -> i32 {
@@ -501,9 +473,9 @@ impl UiBridge for Bridge {
     fn text(&self, h: i32) -> Option<String> {
         let s = self.0.borrow();
         match s.view(h).map(|v| &v.kind) {
-            Some(ViewKind::TextView { text, .. }) | Some(ViewKind::Button { text, .. }) => {
-                Some(text.clone())
-            }
+            Some(ViewKind::TextView { text, .. })
+            | Some(ViewKind::Button { text, .. })
+            | Some(ViewKind::EditText { text, .. }) => Some(text.clone()),
             _ => None,
         }
     }
@@ -511,7 +483,9 @@ impl UiBridge for Bridge {
     fn set_text(&mut self, h: i32, new: &str) {
         let mut s = self.0.borrow_mut();
         let changed = match s.view_mut(h).map(|v| &mut v.kind) {
-            Some(ViewKind::TextView { text, .. }) | Some(ViewKind::Button { text, .. }) => {
+            Some(ViewKind::TextView { text, .. })
+            | Some(ViewKind::Button { text, .. })
+            | Some(ViewKind::EditText { text, .. }) => {
                 *text = new.to_string();
                 true
             }

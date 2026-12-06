@@ -7,6 +7,9 @@
 #                                              (cargo test replays them without needing a JDK)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# The Java half of the view-class table is generated from crates/ui/src/view_kinds.rs, and a
+# stale copy would compile fine and put a class on one side only. Check it before compiling.
+python3 scripts/gen-view-kinds.py --check
 R8_VERSION=8.3.37
 R8_SHA256=59753e70a74f918389cc87f1b7d66b5c0862932559167425708ded159e3de439
 R8_JAR=target/tools/r8-$R8_VERSION.jar

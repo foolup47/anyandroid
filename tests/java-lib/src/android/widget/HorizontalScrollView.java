@@ -24,7 +24,7 @@ public class HorizontalScrollView extends ViewGroup {
 
     /** AnyAndroid internal: a HorizontalScrollView is its own node kind in the host's view tree. */
     protected int viewKind() {
-        return 5;
+        return WidgetKinds.KIND_HORIZONTAL_SCROLL_VIEW;
     }
 
     @Override

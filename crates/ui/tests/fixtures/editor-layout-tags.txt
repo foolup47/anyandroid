@@ -1,0 +1,16 @@
+# The XML tags the target app's layouts use, one per line, sorted.
+# crates/ui/tests/editor_tags.rs fails by name if one of them has no class in the inflater
+# (crates/ui/src/view_kinds.rs), because a tag with no class is a screen that cannot open.
+#
+# Source: org.billthefarmer.editor 1.98, sha256 343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9
+# Extracted by scripts/editor-layout-tags.sh with aapt2 Android Asset Packaging Tool (aapt) 2.20-14304508 from these layout files:
+#   res/1h.xml res/54.xml res/PG.xml res/ae.xml res/bn.xml res/fX.xml res/uS.xml
+# Framework class names only: no byte of the app is stored in this repository.
+# Regenerate: bash scripts/editor-layout-tags.sh --write
+Button
+EditText
+HorizontalScrollView
+LinearLayout
+ScrollView
+SeekBar
+TextView

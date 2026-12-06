@@ -134,39 +134,41 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
         .attr_by_id(ATTR_TEXT)
         .map(|a| ctx.text(&a.value))
         .unwrap_or_default();
-    let kind = match n.tag.as_str() {
-        "LinearLayout" => {
-            let vertical = matches!(
-                n.attr_by_id(ATTR_ORIENTATION).map(|a| &a.value),
-                Some(Value::Int(1)) | Some(Value::Hex(1))
-            );
-            ViewKind::LinearLayout { vertical }
-        }
-        "TextView" => ViewKind::TextView {
-            text,
-            size_px,
-            color,
-        },
-        "Button" => ViewKind::Button {
-            text,
-            size_px,
-            color: if n.attr_by_id(ATTR_TEXT_COLOR).is_some() {
-                color
-            } else {
-                0xFF000000
-            },
-        },
-        // A ScrollView in a layout is a one-child vertical container whose offset is never applied.
-        "ScrollView" => ViewKind::ScrollView { scroll_y: 0 },
-        "HorizontalScrollView" => ViewKind::HorizontalScrollView { scroll_x: 0 },
-        // A SeekBar exists so a layout with one inflates. Nothing draws it and no drag reaches it.
-        "SeekBar" => ViewKind::SeekBar {
-            progress: 0,
-            max: 100,
-        },
-        "View" => ViewKind::Plain,
-        other => return Err(InflateError::UnknownView(other.to_string())),
+    // The class comes from the one table (crates/ui/src/view_kinds.rs). A tag that table does not
+    // have is the only thing the inflater throws on, because no node can stand in for a class that
+    // does not exist; every attribute it cannot apply is reported instead.
+    let mut kind = match ViewKind::from_tag(&n.tag, ctx.density) {
+        Some(k) => k,
+        None => return Err(InflateError::UnknownView(n.tag.clone())),
     };
+    if let ViewKind::LinearLayout { vertical } = &mut kind {
+        *vertical = matches!(
+            n.attr_by_id(ATTR_ORIENTATION).map(|a| &a.value),
+            Some(Value::Int(1)) | Some(Value::Hex(1))
+        );
+    }
+    // The attributes only a text view carries. An EditText gets the same three, and its hint and
+    // input type are reported below as not applied.
+    if let ViewKind::TextView {
+        text: t,
+        size_px: s,
+        color: c,
+    }
+    | ViewKind::Button {
+        text: t,
+        size_px: s,
+        color: c,
+    }
+    | ViewKind::EditText {
+        text: t,
+        size_px: s,
+        color: c,
+    } = &mut kind
+    {
+        *t = text;
+        *s = size_px;
+        *c = color;
+    }
     let mut v = View::new(kind, ctx.density);
     if let Some(a) = n.attr_by_id(ATTR_ID) {
         if let Value::Reference(id) = a.value {

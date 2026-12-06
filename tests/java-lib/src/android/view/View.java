@@ -1,6 +1,7 @@
 package android.view;
 
 import android.content.Context;
+import android.widget.WidgetKinds;
 
 /**
  * Simplified View (written for AnyAndroid, not copied from AOSP). The geometry, text and id live
@@ -49,7 +50,7 @@ public class View {
      * this needs, and it is not a bug to be "fixed" by moving it into a field.
      */
     protected int viewKind() {
-        return 0;
+        return WidgetKinds.KIND_VIEW;
     }
 
     /** AnyAndroid internal: the handle in the host's view tree. */

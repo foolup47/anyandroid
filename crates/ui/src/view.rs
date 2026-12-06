@@ -95,6 +95,74 @@ pub enum ViewKind {
         size_px: f32,
         color: u32,
     },
+    /// EditText: the text node a layout asks for by that name. It measures and draws as a TextView
+    /// does; the hint, the input type and the caret are fields the shim keeps and nothing draws yet,
+    /// and a click reaches it as it reaches a TextView (compat/tracker.json lists the rest). The
+    /// separate variant exists because the shim has to wrap an inflated node in
+    /// `android.widget.EditText`: the app casts what `findViewById` returns, so a TextView in its
+    /// place would be a cast failure instead of a missing class.
+    EditText {
+        text: String,
+        size_px: f32,
+        color: u32,
+    },
+}
+
+impl ViewKind {
+    /// The kind number the Java shim passes over the bridge: the `VIEW_CLASSES` row this view belongs
+    /// to. The numbers live in that table; this match is the enum-to-number binding, and
+    /// `crates/ui/tests/view_kinds.rs` fails by name if the two ever disagree.
+    pub fn kind_num(&self) -> i32 {
+        match self {
+            ViewKind::Plain => 0,
+            ViewKind::LinearLayout { .. } => 1,
+            ViewKind::TextView { .. } => 2,
+            ViewKind::Button { .. } => 3,
+            ViewKind::ScrollView { .. } => 4,
+            ViewKind::HorizontalScrollView { .. } => 5,
+            ViewKind::SeekBar { .. } => 6,
+            ViewKind::EditText { .. } => 7,
+        }
+    }
+
+    /// The node for a kind number, with the payload a view built in code starts with. `None` when the
+    /// table has no such kind, which is the shim asking for a class that does not exist.
+    pub fn for_kind(kind: i32, density: f32) -> Option<ViewKind> {
+        // 14sp is the default text size the TextView documentation gives, as the inflater uses.
+        Some(match kind {
+            0 => ViewKind::Plain,
+            1 => ViewKind::LinearLayout { vertical: true },
+            2 => ViewKind::TextView {
+                text: String::new(),
+                size_px: 14.0 * density,
+                color: 0xFF00_0000,
+            },
+            3 => ViewKind::Button {
+                text: String::new(),
+                size_px: 14.0 * density,
+                color: 0xFF00_0000,
+            },
+            4 => ViewKind::ScrollView { scroll_y: 0 },
+            5 => ViewKind::HorizontalScrollView { scroll_x: 0 },
+            6 => ViewKind::SeekBar {
+                progress: 0,
+                max: 100,
+            },
+            7 => ViewKind::EditText {
+                text: String::new(),
+                size_px: 14.0 * density,
+                color: 0xFF00_0000,
+            },
+            _ => return None,
+        })
+    }
+
+    /// The node a compiled layout's tag names, or `None` when AnyAndroid has no class for it. The
+    /// inflater turns a tag into a node here and nowhere else, so `VIEW_CLASSES` is the tag list the
+    /// inflater uses.
+    pub fn from_tag(tag: &str, density: f32) -> Option<ViewKind> {
+        ViewKind::for_kind(crate::view_kinds::by_tag(tag)?.kind, density)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -176,7 +244,9 @@ impl View {
             ViewKind::Plain => {
                 self.measured = (resolve_size(ph, wspec), resolve_size(pv, hspec));
             }
-            ViewKind::TextView { text, size_px, .. } | ViewKind::Button { text, size_px, .. } => {
+            ViewKind::TextView { text, size_px, .. }
+            | ViewKind::Button { text, size_px, .. }
+            | ViewKind::EditText { text, size_px, .. } => {
                 let avail = (wspec.mode() != MeasureSpec::UNSPECIFIED)
                     .then(|| (wspec.size() - ph).max(0) as f32);
                 let m = r.measure_text(&text, size_px, avail);
@@ -362,6 +432,11 @@ impl View {
             | ViewKind::HorizontalScrollView { .. }
             | ViewKind::SeekBar { .. } => {}
             ViewKind::TextView {
+                text,
+                size_px,
+                color,
+            }
+            | ViewKind::EditText {
                 text,
                 size_px,
                 color,

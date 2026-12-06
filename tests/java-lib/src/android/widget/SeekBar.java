@@ -32,7 +32,7 @@ public class SeekBar extends View {
 
     /** AnyAndroid internal: a SeekBar is its own node kind in the host's view tree. */
     protected int viewKind() {
-        return 6;
+        return WidgetKinds.KIND_SEEK_BAR;
     }
 
     public int getProgress() {

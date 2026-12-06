@@ -12,6 +12,8 @@ pub mod renderer;
 #[cfg(feature = "skia")]
 pub mod skia;
 pub mod view;
+pub mod view_kinds;
 
 pub use renderer::{Rect, Renderer, TextMetrics};
 pub use view::{LayoutParams, MeasureSpec, View, ViewKind};
+pub use view_kinds::{by_kind, by_tag, ViewClass, VIEW_CLASSES};

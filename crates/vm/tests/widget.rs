@@ -168,12 +168,14 @@ fn menus_are_data_and_unimplemented_members_say_so() {
             .expect("the widget fixture runs");
         let text = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
         let nodes = ui.0.borrow();
-        // Two EditTexts, each its own node of kind 2, each holding the text it was given: the handle
-        // the constructor returned is the one setText and getText went through.
+        // Two EditTexts, each its own node of kind 7 (WidgetKinds.KIND_EDIT_TEXT: EditText has its
+        // own kind now, not TextView's 2, because the host has to wrap an inflated node in
+        // android.widget.EditText), each holding the text it was given: the handle the constructor
+        // returned is the one setText and getText went through.
         assert_eq!(
             nodes.kinds,
-            vec![2, 2, 1, 4, 5],
-            "two EditTexts, a LinearLayout, a ScrollView and a HorizontalScrollView"
+            vec![7, 7, 1, 4, 5],
+            "two EditTexts (kind 7), a LinearLayout (1), a ScrollView (4) and a HorizontalScrollView (5)"
         );
         // Everything was removed from the LinearLayout; the two scrollers then took one freed child
         // each, and nothing else is left.

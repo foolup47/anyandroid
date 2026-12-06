@@ -16,7 +16,7 @@ public class TextView extends View {
 
     /** AnyAndroid internal: a TextView is a text node in the host's view tree. */
     protected int viewKind() {
-        return 2;
+        return WidgetKinds.KIND_TEXT_VIEW;
     }
 
     public CharSequence getText() {

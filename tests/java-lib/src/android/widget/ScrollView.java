@@ -25,7 +25,7 @@ public class ScrollView extends ViewGroup {
 
     /** AnyAndroid internal: a ScrollView is its own node kind in the host's view tree. */
     protected int viewKind() {
-        return 4;
+        return WidgetKinds.KIND_SCROLL_VIEW;
     }
 
     @Override

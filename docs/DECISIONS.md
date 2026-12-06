@@ -525,3 +525,74 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 - **Why.** The class existing turns "class not found" into "a bar that is not drawn yet", which is a
   wall we can read. A drag needs pointer input, a track and a thumb in the paint path, and none of
   that is written.
+
+## 26. One table of view classes, and the tag list read from the app
+
+- **Context.** Run #30, row 2 (the Windows window path, tip `7cf11e1`) went red:
+  `uncaught java.lang.RuntimeException: inflating layout 0x7f060001: view class not implemented in
+  AnyAndroid: EditText`, exit 1, `WM_PAINT 0`, no frames. `docs/EDITOR_LAYOUT.md` said the first
+  screen had no class-level walls left, and `m5ab` had just made the inflater walk past what it could
+  not apply. Both were true and both were irrelevant: the sentence comes from
+  `crates/ui/src/inflate.rs`, `fn node`, whose catch-all arm is
+  `other => Err(InflateError::UnknownView(...))`. It is Rust, and it is the inflater. There is no Java
+  `LayoutInflater` in the repository.
+- **The census, before any code.** Every XML file in the pinned APK was dumped with aapt2: 34 files,
+  seven of them layouts. Distinct tags across all seven: `TextView`, `EditText`, `LinearLayout`,
+  `Button`, `ScrollView`, `HorizontalScrollView`, `SeekBar`. The inflater had arms for all of them but
+  `EditText`, which is in four of the seven layouts (`edit`, `open_file`, `save_path`, `wrap`). One
+  missing tag was blocking four screens. The other 27 XML files are vector drawables, a colour
+  selector, a menu, a shortcuts file and a file-paths file; none of them reaches the view inflater.
+- **The real defect was five hand-kept lists.** Which class a tag or a kind means was written out by
+  hand in: the inflater's tag match; `Bridge::create`'s kind-to-`ViewKind`; `Bridge::kind`'s
+  `ViewKind`-to-kind; `ViewHost.wrap`'s kind-to-Java-class; and each widget's `viewKind()`. `EditText`
+  inherited `viewKind()` = 2 from `TextView` and `ViewHost.register` keeps the object a view built in
+  code registered, so a `new EditText(context)` came back as itself and the widget tests were green.
+  The inflation path always goes through `wrap`, and kind 2 was `new android.widget.TextView(h)`.
+- **Chosen.** One table, `crates/ui/src/view_kinds.rs`: kind number, XML tag, Java class, one row per
+  class. The Rust inflater (`ViewKind::from_tag`), the bridge (`ViewKind::for_kind`,
+  `ViewKind::kind_num`) read it. `scripts/gen-view-kinds.py` writes the Java half,
+  `tests/java-lib/src/android/widget/WidgetKinds.java`, and `--check` is wired into
+  `scripts/build-boot-dex.sh` and `scripts/java-lib-test.sh`, so a stale generated file fails the build
+  instead of compiling. `EditText` gets kind 7 and a package-private `EditText(int handle)`; kind 2
+  stays a `TextView` node, and a node of kind 7 is wrapped in `android.widget.EditText`.
+- **Not just the tag arm.** Adding the tag alone would have made an inflated `EditText` come back from
+  `findViewById` as a `TextView`, and the app holds `EditText` references (24 in the tracker), so the
+  run would have died on a cast one wall later. A fix that produces the same bug in a new costume is
+  worse than none: it costs a bundle to discover.
+- **Tests that fail by name.** `crates/ui/tests/view_kinds.rs`: every kind has a row, every row a kind,
+  every `ViewKind` both, and the failure prints the offending entry.
+  `crates/ui/tests/editor_tags.rs`: every tag in `crates/ui/tests/fixtures/editor-layout-tags.txt`
+  builds a kind. `crates/ui/tests/inflate_report.rs`: a hand-built
+  ScrollView > HorizontalScrollView > EditText inflates to an `EditText` node, an unapplied attribute
+  lands in the report, and an unknown tag still throws the exact sentence the CI log shows.
+- **The tag list is extracted, never written.** `scripts/editor-layout-tags.sh` reads the layout files
+  out of the APK's own resource table with aapt2 and writes the sorted tags with the APK sha256 in the
+  header; `--check` fails when the checked-in list goes stale. A hand-written fixture layout only
+  proves the tags somebody remembered to put in it.
+- **A committed fixture of the app's layouts was declined.** The strongest test would inflate the
+  app's seven compiled layouts from a checked-in hex fixture, the way `resfix.apk.hex` works. Those
+  bytes are a GPL-3.0 app's data, so committing them is a licensing decision about what this
+  repository distributes, and that is the user's to make, not a task agent's. Framework class names
+  are not the app's data; a script that extracts them from a pinned APK is reproducible and auditable.
+  Do not reopen this without the user.
+- **Why local verification could not see it, and it is not a path divergence.** The local binary and
+  the CI binary are the same code: `target/debug/anyandroid run-activity --apk <apk> ...` reproduced
+  the CI sentence in 1.7 seconds, and `render-layout res/PG.xml` in under a second. The gap was that
+  every test used a layout written here, which contains only the tags that were thought of, and no one
+  ran either command on the editor's own layout. `scripts/editor-first-screen.sh` is that command, and
+  it is what to run before any UI claim.
+- **A second defect found while proving the first.** `Bridge::inflate_layout` built a `Context`, then
+  inflated with a second, throwaway `Context`, then printed the first one's report: the report was
+  always empty and `m5ab`'s "did not apply" lines could never appear. `render-layout` had the same
+  shape and printed nothing at all. Both now use one context. The first time the line was ever seen is
+  the real editor layout: `inflater: did not apply EditText (line 27): typeface, inputType,
+  typeface=3 (recorded, not applied: no monospace font is bundled)`. A diagnostic that cannot run is
+  the same species of failure as a silent stub.
+- **What pins it.** `bash scripts/editor-first-screen.sh` on the pinned APK now gets past inflation:
+  the first screen inflates and the run stops on the next wall,
+  `unresolved method Lorg/billthefarmer/editor/Editor;->getActionBar()Landroid/app/ActionBar;`. That
+  wall is ActionBar, and it is the next entry, not this one.
+- **Cost if wrong.** The table is the only place a class is declared, so a wrong row is one row to fix
+  and the two tests name it. What the tests cannot see is a tag no app layout uses: the tag list comes
+  from this app, so a class missing from both the table and every layout in it stays invisible until
+  another app asks for it.
