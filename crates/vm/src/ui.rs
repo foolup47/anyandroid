@@ -17,6 +17,12 @@ pub trait UiBridge {
     /// A view the app constructed in Java, not inflated: a node with this kind and no parent.
     /// Returns its handle. The handle is stable for the life of the tree.
     fn create(&mut self, kind: i32) -> Result<i32, String>;
+    /// Puts `child` inside `parent` at `index` (-1 appends) and returns the index it landed at. The
+    /// child keeps its handle.
+    fn add_child(&mut self, parent: i32, child: i32, index: i32) -> Result<i32, String>;
+    fn remove_child(&mut self, parent: i32, child: i32) -> bool;
+    fn remove_child_at(&mut self, parent: i32, index: i32) -> bool;
+    fn remove_all_children(&mut self, parent: i32);
     /// 0 plain View, 1 LinearLayout, 2 TextView, 3 Button.
     fn kind(&self, h: i32) -> i32;
     fn view_id(&self, h: i32) -> i32;
@@ -67,6 +73,26 @@ fn create_view(vm: &mut Vm, a: &[u32]) -> Ret {
         Ok(h) => int(h),
         Err(e) => Err(java("Ljava/lang/IllegalArgumentException;", Some(&e))),
     }
+}
+fn add_child(vm: &mut Vm, a: &[u32]) -> Ret {
+    let (parent, child, index) = (a[0] as i32, a[1] as i32, a[2] as i32);
+    match ui(vm)?.add_child(parent, child, index) {
+        Ok(at) => int(at),
+        Err(e) => Err(java("Ljava/lang/IllegalArgumentException;", Some(&e))),
+    }
+}
+fn remove_child(vm: &mut Vm, a: &[u32]) -> Ret {
+    let (parent, child) = (a[0] as i32, a[1] as i32);
+    Ok(Some(ui(vm)?.remove_child(parent, child) as u64))
+}
+fn remove_child_at(vm: &mut Vm, a: &[u32]) -> Ret {
+    let (parent, index) = (a[0] as i32, a[1] as i32);
+    Ok(Some(ui(vm)?.remove_child_at(parent, index) as u64))
+}
+fn remove_all_children(vm: &mut Vm, a: &[u32]) -> Ret {
+    let parent = a[0] as i32;
+    ui(vm)?.remove_all_children(parent);
+    Ok(None)
 }
 fn find_by_id(vm: &mut Vm, a: &[u32]) -> Ret {
     let id = a[0];
@@ -125,6 +151,10 @@ pub fn register(vm: &mut Vm) {
     let t: &[(&str, crate::NativeFn)] = &[
         ("inflate(I)I", inflate),
         ("create(I)I", create_view),
+        ("addChild(III)I", add_child),
+        ("removeChild(II)Z", remove_child),
+        ("removeChildAt(II)Z", remove_child_at),
+        ("removeAllChildren(I)V", remove_all_children),
         ("findById(I)I", find_by_id),
         ("kind(I)I", kind),
         ("idOf(I)I", id_of),

@@ -18,11 +18,14 @@ pub type Shared = Rc<RefCell<UiState>>;
 
 pub struct UiState {
     pub root: Option<View>,
-    /// Views the app constructed in Java (`new TextView(context)`). Each is a real node with its
-    /// kind. It is not in the inflated tree and nothing draws it, because adding a view to a parent
-    /// is not implemented. Their handles come from `CREATED_BASE`, so inflating a layout later
-    /// cannot move a handle the app already holds.
+    /// Views the app constructed in Java (`new TextView(context)`) that are not inside the inflated
+    /// tree: either they were never added to a container, or they were removed from one. Each is a
+    /// real node with its kind. Nothing draws them, because drawing starts at the root.
     pub detached: Vec<View>,
+    /// The next handle to hand out for a view the app created. Handles are identities, not
+    /// positions: a node keeps its handle when a child is added, when one is removed, and when a
+    /// layout is inflated again.
+    pub next_handle: i32,
     /// The layout resource last inflated, kept to inflate again when the density changes.
     pub layout_id: Option<u32>,
     pub table: ResTable,
@@ -52,6 +55,7 @@ impl UiState {
         UiState {
             root: None,
             detached: Vec::new(),
+            next_handle: CREATED_BASE,
             layout_id: None,
             table,
             device,
@@ -103,6 +107,10 @@ impl UiState {
             collect(r, &mut texts);
         }
         if let Ok(mut v) = self.inflate_layout(id) {
+            // The inflated nodes are numbered again from 0, in the same pre-order, so a handle the
+            // app holds for an inflated view names the same view after the density change.
+            let mut next = 0;
+            assign_handles(&mut v, &mut next);
             let mut i = 0;
             fn apply(v: &mut View, texts: &[Option<String>], i: &mut usize) {
                 if let (
@@ -152,29 +160,166 @@ impl UiState {
 }
 
 /// Handles for views the app created start here, above any handle a pre-order walk of a layout can
-/// produce, so a handle taken before `inflate` still names the same view afterwards.
+/// produce, so a created view and an inflated one can never be confused for each other.
 pub const CREATED_BASE: i32 = 0x1000_0000;
 
 impl UiState {
-    /// A handle names either a node in the inflated tree (a pre-order index, root 0) or a view the
-    /// app created (`CREATED_BASE` and up). -1 names nothing.
+    /// The node a handle names: a node of the inflated tree, or a view the app created or removed.
+    /// -1 names nothing.
     fn view(&self, h: i32) -> Option<&View> {
-        if h >= CREATED_BASE {
-            return self.detached.get((h - CREATED_BASE) as usize);
+        if h < 0 {
+            return None;
         }
-        self.root.as_ref().and_then(|r| get(r, h))
+        if let Some(v) = self.root.as_ref().and_then(|r| find(r, h)) {
+            return Some(v);
+        }
+        self.detached.iter().find_map(|v| find(v, h))
     }
 
     fn view_mut(&mut self, h: i32) -> Option<&mut View> {
-        if h >= CREATED_BASE {
-            return self.detached.get_mut((h - CREATED_BASE) as usize);
+        if h < 0 {
+            return None;
         }
-        self.root.as_mut().and_then(|r| get_mut(r, h))
+        if let Some(v) = self.root.as_mut().and_then(|r| find_mut(r, h)) {
+            return Some(v);
+        }
+        self.detached.iter_mut().find_map(|v| find_mut(v, h))
     }
 
-    /// Whether a handle names a node in the inflated tree, which is the only thing that gets drawn.
+    /// Whether a handle names a node inside the inflated tree, which is the only thing that is
+    /// measured, laid out and drawn.
     fn in_tree(&self, h: i32) -> bool {
-        h < CREATED_BASE
+        self.root.as_ref().is_some_and(|r| find(r, h).is_some())
+    }
+
+    fn parent_of(&self, h: i32) -> i32 {
+        let p = self
+            .root
+            .as_ref()
+            .and_then(|r| find_parent(r, h))
+            .or_else(|| self.detached.iter().find_map(|v| find_parent(v, h)));
+        p.unwrap_or(-1)
+    }
+
+    /// Takes the node with handle `h` out of wherever it is, a parent's child list or the created
+    /// list, and returns it. A node that is already nowhere is an error, so a caller cannot quietly
+    /// insert the same view twice.
+    fn take(&mut self, h: i32) -> Option<View> {
+        if let Some(r) = self.root.as_mut() {
+            if let Some(v) = take_from(r, h) {
+                return Some(v);
+            }
+        }
+        for i in 0..self.detached.len() {
+            if self.detached[i].handle == h {
+                return Some(self.detached.remove(i));
+            }
+            if let Some(v) = take_from(&mut self.detached[i], h) {
+                return Some(v);
+            }
+        }
+        None
+    }
+
+    /// Puts `child` inside `parent` at `index` (-1 appends). The child keeps the handle it already
+    /// had, and is taken out of wherever it was first, so one view is never in two places.
+    fn add_child(&mut self, parent: i32, child: i32, index: i32) -> Result<i32, String> {
+        if parent == child {
+            return Err("a view cannot be added to itself".into());
+        }
+        if self.view(parent).is_none() {
+            return Err(format!("no view with handle {parent}"));
+        }
+        // A view cannot be added inside itself or inside one of its own descendants.
+        let mut at = parent;
+        while at >= 0 {
+            if at == child {
+                return Err("a view cannot be added inside itself".into());
+            }
+            at = self.parent_of(at);
+        }
+        let node = self
+            .take(child)
+            .ok_or_else(|| format!("no view with handle {child}"))?;
+        let p = self
+            .view_mut(parent)
+            .ok_or_else(|| format!("no view with handle {parent}"))?;
+        let len = p.children.len() as i32;
+        let at = if index < 0 { len } else { index.min(len) } as usize;
+        p.children.insert(at, node);
+        // Adding a child lays nothing out and paints nothing: a child of a container built in code
+        // keeps zero bounds until the layout stage reaches it.
+        Ok(at as i32)
+    }
+
+    fn remove_child(&mut self, parent: i32, child: i32) -> bool {
+        let Some(p) = self.view_mut(parent) else {
+            return false;
+        };
+        let Some(i) = p.children.iter().position(|c| c.handle == child) else {
+            return false;
+        };
+        let node = p.children.remove(i);
+        self.detached.push(node);
+        true
+    }
+
+    fn remove_child_at(&mut self, parent: i32, index: i32) -> bool {
+        let Some(p) = self.view_mut(parent) else {
+            return false;
+        };
+        if index < 0 || index as usize >= p.children.len() {
+            return false;
+        }
+        let node = p.children.remove(index as usize);
+        self.detached.push(node);
+        true
+    }
+
+    fn remove_all_children(&mut self, parent: i32) {
+        let Some(p) = self.view_mut(parent) else {
+            return;
+        };
+        let taken = std::mem::take(&mut p.children);
+        self.detached.extend(taken);
+    }
+}
+
+fn find(v: &View, h: i32) -> Option<&View> {
+    if v.handle == h {
+        return Some(v);
+    }
+    v.children.iter().find_map(|c| find(c, h))
+}
+
+fn find_mut(v: &mut View, h: i32) -> Option<&mut View> {
+    if v.handle == h {
+        return Some(v);
+    }
+    v.children.iter_mut().find_map(|c| find_mut(c, h))
+}
+
+fn find_parent(v: &View, h: i32) -> Option<i32> {
+    if v.children.iter().any(|c| c.handle == h) {
+        return Some(v.handle);
+    }
+    v.children.iter().find_map(|c| find_parent(c, h))
+}
+
+fn take_from(v: &mut View, h: i32) -> Option<View> {
+    if let Some(i) = v.children.iter().position(|c| c.handle == h) {
+        return Some(v.children.remove(i));
+    }
+    v.children.iter_mut().find_map(|c| take_from(c, h))
+}
+
+/// Numbers a freshly inflated tree from 0 in pre-order, which is the order the old positional
+/// handles used, and tells the caller what the next free handle is.
+fn assign_handles(v: &mut View, next: &mut i32) {
+    v.handle = *next;
+    *next += 1;
+    for c in v.children.iter_mut() {
+        assign_handles(c, next);
     }
 }
 
@@ -193,20 +338,6 @@ fn get(v: &View, h: i32) -> Option<&View> {
     walk(v, h, &mut 0)
 }
 
-fn get_mut(v: &mut View, h: i32) -> Option<&mut View> {
-    fn walk<'a>(v: &'a mut View, h: i32, n: &mut i32) -> Option<&'a mut View> {
-        if *n == h {
-            return Some(v);
-        }
-        *n += 1;
-        v.children.iter_mut().find_map(|c| walk(c, h, n))
-    }
-    if h < 0 {
-        return None;
-    }
-    walk(v, h, &mut 0)
-}
-
 fn count(v: &View) -> i32 {
     1 + v.children.iter().map(count).sum::<i32>()
 }
@@ -216,7 +347,10 @@ pub struct Bridge(pub Shared);
 impl UiBridge for Bridge {
     fn inflate(&mut self, layout_id: u32) -> Result<i32, String> {
         let mut s = self.0.borrow_mut();
-        let view = s.inflate_layout(layout_id)?;
+        let mut view = s.inflate_layout(layout_id)?;
+        let mut next = 0;
+        assign_handles(&mut view, &mut next);
+        s.next_handle = s.next_handle.max(next);
         s.layout_id = Some(layout_id);
         s.root = Some(view);
         s.relayout();
@@ -235,6 +369,7 @@ impl UiBridge for Bridge {
                 size_px: 14.0 * density,
                 color: 0xFF00_0000,
             },
+            4 => ViewKind::ScrollView { scroll_y: 0 },
             3 => ViewKind::Button {
                 text: String::new(),
                 size_px: 14.0 * density,
@@ -246,8 +381,28 @@ impl UiBridge for Bridge {
                 ))
             }
         };
-        s.detached.push(View::new(k, density));
-        Ok(CREATED_BASE + (s.detached.len() as i32 - 1))
+        let handle = s.next_handle;
+        s.next_handle += 1;
+        let mut node = View::new(k, density);
+        node.handle = handle;
+        s.detached.push(node);
+        Ok(handle)
+    }
+
+    fn add_child(&mut self, parent: i32, child: i32, index: i32) -> Result<i32, String> {
+        self.0.borrow_mut().add_child(parent, child, index)
+    }
+
+    fn remove_child(&mut self, parent: i32, child: i32) -> bool {
+        self.0.borrow_mut().remove_child(parent, child)
+    }
+
+    fn remove_child_at(&mut self, parent: i32, index: i32) -> bool {
+        self.0.borrow_mut().remove_child_at(parent, index)
+    }
+
+    fn remove_all_children(&mut self, parent: i32) {
+        self.0.borrow_mut().remove_all_children(parent)
     }
 
     fn find_by_id(&self, id: u32) -> i32 {
@@ -266,6 +421,7 @@ impl UiBridge for Bridge {
             Some(ViewKind::LinearLayout { .. }) => 1,
             Some(ViewKind::TextView { .. }) => 2,
             Some(ViewKind::Button { .. }) => 3,
+            Some(ViewKind::ScrollView { .. }) => 4,
             _ => 0,
         }
     }
@@ -276,23 +432,7 @@ impl UiBridge for Bridge {
     }
 
     fn parent(&self, h: i32) -> i32 {
-        let s = self.0.borrow();
-        let Some(root) = s.root.as_ref() else {
-            return -1;
-        };
-        (0..count(root))
-            .find(|p| {
-                get(root, *p).is_some_and(|v| {
-                    // The children of p start at p + 1 and follow each other by subtree size.
-                    let mut at = *p + 1;
-                    v.children.iter().any(|c| {
-                        let me = at;
-                        at += count(c);
-                        me == h
-                    })
-                })
-            })
-            .unwrap_or(-1)
+        self.0.borrow().parent_of(h)
     }
 
     fn child_count(&self, h: i32) -> i32 {
@@ -308,11 +448,7 @@ impl UiBridge for Bridge {
         if index < 0 || index as usize >= v.children.len() {
             return -1;
         }
-        let mut at = h + 1;
-        for c in &v.children[..index as usize] {
-            at += count(c);
-        }
-        at
+        v.children[index as usize].handle
     }
 
     fn bounds(&self, h: i32) -> [i32; 4] {

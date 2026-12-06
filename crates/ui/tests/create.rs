@@ -80,6 +80,9 @@ fn a_view_built_in_code_is_a_node_with_its_kind() {
         "a new Button has no text"
     );
 
+    let scroller = b.create(4).expect("a ScrollView node");
+    assert_eq!(b.kind(scroller), 4, "a ScrollView is its own kind");
+
     let err = b.create(9).expect_err("an unknown kind is refused");
     assert!(err.contains('9'), "{err}");
 }
@@ -101,4 +104,47 @@ fn a_created_view_keeps_its_handle_when_a_layout_is_inflated() {
     assert_eq!(b.kind(field), 2);
     assert_eq!(b.text(field).as_deref(), Some("typed"));
     assert_eq!(b.parent(field), -1, "inflating did not adopt it");
+}
+
+#[test]
+fn a_container_takes_children_and_a_child_keeps_its_handle() {
+    let mut b = Bridge(state(360, 640));
+    let group = b.create(1).expect("a LinearLayout node");
+    let first = b.create(2).expect("a TextView node");
+    let second = b.create(2).expect("a TextView node");
+
+    assert_eq!(b.add_child(group, first, -1).unwrap(), 0, "-1 appends");
+    assert_eq!(
+        b.add_child(group, second, 0).unwrap(),
+        0,
+        "index 0 goes first"
+    );
+    assert_eq!(b.child_count(group), 2);
+    assert_eq!(b.child_at(group, 0), second, "the handle, not a position");
+    assert_eq!(b.child_at(group, 1), first);
+    assert_eq!(b.parent(first), group);
+    assert_eq!(b.bounds(first), [0; 4], "adding a child lays nothing out");
+
+    // Moving a view moves it: it is never in two places at once.
+    let inner = b.create(1).expect("a second LinearLayout node");
+    b.add_child(inner, first, -1).unwrap();
+    assert_eq!(b.child_count(group), 1);
+    assert_eq!(b.parent(first), inner);
+
+    // A view cannot go inside itself, nor inside its own descendant.
+    assert!(b.add_child(first, first, -1).is_err());
+    assert!(b.add_child(first, inner, -1).is_err(), "inner holds first");
+    assert!(
+        b.add_child(group, 999, -1).is_err(),
+        "an unknown handle is refused"
+    );
+
+    assert!(b.remove_child(inner, first));
+    assert_eq!(b.parent(first), -1, "a removed view has no parent");
+    assert_eq!(b.child_count(inner), 0);
+    assert_eq!(b.kind(first), 2, "it is still a live node with its kind");
+
+    b.remove_all_children(group);
+    assert_eq!(b.child_count(group), 0);
+    assert!(!b.remove_child_at(group, 0), "nothing left to remove");
 }

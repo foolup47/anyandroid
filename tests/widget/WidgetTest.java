@@ -4,6 +4,8 @@ import android.view.HostMenu;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 
 /**
  * The widget classes that exist as plain data: menus add, find and remove without a host seam, and
@@ -59,6 +61,39 @@ public class WidgetTest {
         EditText other = new EditText(ctx);
         other.setText("second");
         System.out.println("edittext-independent=" + other.getText() + "," + field.getText());
+        LinearLayout box = new LinearLayout(ctx);
+        box.addView(field);
+        box.addView(other, 0);
+        System.out.println("group-count=" + box.getChildCount());
+        System.out.println("group-first=" + (box.getChildAt(0) == other));
+        System.out.println("group-index=" + box.indexOfChild(field));
+        box.removeView(other);
+        System.out.println("group-after-remove=" + box.getChildCount() + "," + box.indexOfChild(other));
+        box.removeAllViews();
+        System.out.println("group-after-clear=" + box.getChildCount());
+        System.out.println("group-child-width=" + field.getWidth());
+        try {
+            box.addView(box);
+            System.out.println("group-cycle=no exception");
+        } catch (IllegalArgumentException e) {
+            System.out.println("group-cycle=IllegalArgumentException");
+        }
+        ScrollView scroller = new ScrollView(ctx);
+        scroller.addView(field);
+        System.out.println("scroll-count=" + scroller.getChildCount());
+        System.out.println("scroll-y=" + scroller.getScrollY());
+        try {
+            scroller.addView(other);
+            System.out.println("scroll-second=no exception");
+        } catch (IllegalStateException e) {
+            System.out.println("scroll-second=IllegalStateException");
+        }
+        try {
+            scroller.scrollTo(0, 10);
+            System.out.println("scroll-to=no exception");
+        } catch (UnsupportedOperationException e) {
+            System.out.println("scroll-to=UnsupportedOperationException");
+        }
         try {
             field.setSelection(0);
             System.out.println("edittext-selection=no exception");

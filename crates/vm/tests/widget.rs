@@ -39,6 +39,8 @@ impl std::io::Write for Buf {
 struct Nodes {
     kinds: Vec<i32>,
     texts: Vec<String>,
+    /// (parent, child) in insertion order: enough to answer getChildCount and getChildAt.
+    children: Vec<(i32, i32)>,
 }
 
 #[derive(Clone, Default)]
@@ -62,11 +64,23 @@ impl UiBridge for StubUi {
     fn parent(&self, _h: i32) -> i32 {
         -1
     }
-    fn child_count(&self, _h: i32) -> i32 {
-        0
+    fn child_count(&self, h: i32) -> i32 {
+        self.0
+            .borrow()
+            .children
+            .iter()
+            .filter(|(p, _)| *p == h)
+            .count() as i32
     }
-    fn child_at(&self, _h: i32, _i: i32) -> i32 {
-        -1
+    fn child_at(&self, h: i32, i: i32) -> i32 {
+        self.0
+            .borrow()
+            .children
+            .iter()
+            .filter(|(p, _)| *p == h)
+            .map(|(_, c)| *c)
+            .nth(i as usize)
+            .unwrap_or(-1)
     }
     fn bounds(&self, _h: i32) -> [i32; 4] {
         [0; 4]
@@ -88,6 +102,56 @@ impl UiBridge for StubUi {
         n.texts.push(String::new());
         Ok((n.kinds.len() - 1) as i32)
     }
+    fn add_child(&mut self, parent: i32, child: i32, index: i32) -> Result<i32, String> {
+        if parent == child {
+            return Err("a view cannot be added to itself".into());
+        }
+        let mut n = self.0.borrow_mut();
+        let kids: Vec<usize> = n
+            .children
+            .iter()
+            .enumerate()
+            .filter(|(_, (p, _))| *p == parent)
+            .map(|(i, _)| i)
+            .collect();
+        let pos = if index < 0 {
+            kids.len()
+        } else {
+            (index as usize).min(kids.len())
+        };
+        let at = if pos < kids.len() {
+            kids[pos]
+        } else {
+            kids.last().map(|i| i + 1).unwrap_or(n.children.len())
+        };
+        n.children.insert(at, (parent, child));
+        Ok(pos as i32)
+    }
+    fn remove_child(&mut self, parent: i32, child: i32) -> bool {
+        let mut n = self.0.borrow_mut();
+        let before = n.children.len();
+        n.children.retain(|(p, c)| !(*p == parent && *c == child));
+        n.children.len() != before
+    }
+    fn remove_child_at(&mut self, parent: i32, index: i32) -> bool {
+        let mut n = self.0.borrow_mut();
+        let kids: Vec<usize> = n
+            .children
+            .iter()
+            .enumerate()
+            .filter(|(_, (p, _))| *p == parent)
+            .map(|(i, _)| i)
+            .collect();
+        if index < 0 || index as usize >= kids.len() {
+            return false;
+        }
+        n.children.remove(kids[index as usize]);
+        true
+    }
+    fn remove_all_children(&mut self, parent: i32) {
+        let mut n = self.0.borrow_mut();
+        n.children.retain(|(p, _)| *p != parent);
+    }
 }
 
 #[test]
@@ -108,10 +172,25 @@ fn menus_are_data_and_unimplemented_members_say_so() {
         // the constructor returned is the one setText and getText went through.
         assert_eq!(
             nodes.kinds,
-            vec![2, 2],
-            "each EditText asked for a TextView node"
+            vec![2, 2, 1, 4],
+            "two EditTexts, a LinearLayout node and a ScrollView node"
         );
-        assert_eq!(nodes.texts, vec!["hello".to_string(), "second".to_string()]);
+        // Everything was removed except the one child the ScrollView took afterwards.
+        assert_eq!(
+            nodes.children.len(),
+            1,
+            "the ScrollView holds the freed field, nothing else is left"
+        );
+        assert_eq!(
+            nodes.texts,
+            vec![
+                "hello".to_string(),
+                "second".to_string(),
+                String::new(),
+                String::new()
+            ],
+            "each EditText kept its own text; the containers hold none"
+        );
         text
     });
 
@@ -130,6 +209,17 @@ edittext-id=-1
 edittext-parent=null
 edittext-width=0
 edittext-independent=second,hello
+group-count=2
+group-first=true
+group-index=1
+group-after-remove=1,-1
+group-after-clear=0
+group-child-width=0
+group-cycle=IllegalArgumentException
+scroll-count=1
+scroll-y=0
+scroll-second=IllegalStateException
+scroll-to=UnsupportedOperationException
 edittext-selection=UnsupportedOperationException
 ";
     assert_eq!(out, expected);

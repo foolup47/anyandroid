@@ -70,6 +70,11 @@ pub enum ViewKind {
     LinearLayout {
         vertical: bool,
     },
+    /// ScrollView: a one-child vertical container. The offset is stored and never applied: clipping
+    /// and scrolling are not written, so its content is laid out where it lies.
+    ScrollView {
+        scroll_y: i32,
+    },
     TextView {
         text: String,
         size_px: f32,
@@ -84,6 +89,9 @@ pub enum ViewKind {
 
 #[derive(Debug, Clone)]
 pub struct View {
+    /// The handle the interpreter holds for this view. It is the node's identity: adding a child or
+    /// inflating again does not move it. -1 until the bridge assigns one.
+    pub handle: i32,
     pub kind: ViewKind,
     /// Resource id from `android:id` (0 = none).
     pub id: u32,
@@ -102,6 +110,7 @@ pub struct View {
 impl View {
     pub fn new(kind: ViewKind, density: f32) -> View {
         View {
+            handle: -1,
             kind,
             id: 0,
             params: LayoutParams::default(),
@@ -153,6 +162,7 @@ impl View {
                 self.measured = (resolve_size(w, wspec), resolve_size(h, hspec));
             }
             ViewKind::LinearLayout { vertical } => self.measure_linear(r, wspec, hspec, vertical),
+            ViewKind::ScrollView { .. } => self.measure_linear(r, wspec, hspec, true),
         }
     }
 
@@ -264,7 +274,12 @@ impl View {
             right: rr as f32,
             bottom: b as f32,
         };
-        if let ViewKind::LinearLayout { vertical } = self.kind {
+        let vertical = match self.kind {
+            ViewKind::LinearLayout { vertical } => Some(vertical),
+            ViewKind::ScrollView { .. } => Some(true),
+            _ => None,
+        };
+        if let Some(vertical) = vertical {
             let pad = self.effective_padding();
             let (mut x, mut y) = (pad[0], pad[1]);
             for c in &mut self.children {
@@ -284,7 +299,7 @@ impl View {
         let (w, h) = (self.bounds.width(), self.bounds.height());
         let pad = self.effective_padding();
         match &self.kind {
-            ViewKind::Plain | ViewKind::LinearLayout { .. } => {}
+            ViewKind::Plain | ViewKind::LinearLayout { .. } | ViewKind::ScrollView { .. } => {}
             ViewKind::TextView {
                 text,
                 size_px,

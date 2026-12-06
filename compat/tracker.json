@@ -2,12 +2,12 @@
   "updated": "2026-12-06",
   "milestone": "M5",
   "framework_apis": {
-    "implemented": 149,
+    "implemented": 150,
     "total": 49201,
-    "percent": 0.303,
-    "classes_with_any_member": 16,
+    "percent": 0.305,
+    "classes_with_any_member": 17,
     "classes_total": 2897,
-    "stubs_that_throw": 10,
+    "stubs_that_throw": 15,
     "intentional_no_ops": [],
     "source": "AOSP frameworks/base core/api/current.txt @ android-14.0.0_r1 (public+protected ctor/method/field, by name and arity)",
     "unimplemented_stubs": [
@@ -20,7 +20,12 @@
       "android.os.Looper#getThread/0",
       "android.view.MenuInflater#inflate/2",
       "android.widget.EditText#setSelection/1",
-      "android.widget.EditText#setSelection/2"
+      "android.widget.EditText#setSelection/2",
+      "android.widget.ScrollView#fling/1",
+      "android.widget.ScrollView#getMaxScrollAmount/0",
+      "android.widget.ScrollView#setFillViewport/1",
+      "android.widget.ScrollView#smoothScrollBy/2",
+      "android.widget.ScrollView#smoothScrollTo/2"
     ]
   },
   "components": {

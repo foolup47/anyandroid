@@ -24,6 +24,7 @@ public class View {
     private OnTouchListener touchListener;
     private boolean clickable;
     private boolean pressed;
+    private ViewGroup.LayoutParams layoutParams;
 
     /** AnyAndroid internal: the view's handle in the host's tree. */
     protected View(int handle) {
@@ -38,6 +39,7 @@ public class View {
      */
     protected View(Context context, int kind) {
         this.handle = ViewHost.create(kind);
+        ViewHost.register(this);
     }
 
     public View(Context context) {
@@ -47,6 +49,14 @@ public class View {
     /** AnyAndroid internal: the handle in the host's view tree. */
     public final int viewHandle() {
         return handle;
+    }
+
+    public ViewGroup.LayoutParams getLayoutParams() {
+        return layoutParams;
+    }
+
+    public void setLayoutParams(ViewGroup.LayoutParams params) {
+        layoutParams = params;
     }
 
     public int getId() {

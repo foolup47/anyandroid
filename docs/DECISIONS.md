@@ -322,9 +322,11 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
   TextView's, and `View(context)` asks for 0. The node is a real `View` in the tree's own type with
   its kind, and every later call (`setText`, `getText`, `getId`, `getParent`, the geometry reads)
   goes through that handle. `EditText(int handle)` is deleted: one way in, not two.
-- **Handles.** A created node's handle is `CREATED_BASE + i` (0x1000_0000 and up), above anything a
-  pre-order walk of a layout can produce, so a handle taken before `inflate` still names the same
-  view afterwards. An unknown kind is refused rather than quietly becoming a plain View.
+- **Handles.** A handle is an identity stored on the node, not a position: it is assigned once, and
+  adding a child, removing one, or inflating a layout again does not move it. A node the app created
+  gets a handle from `CREATED_BASE` (0x1000_0000) and up, above anything a pre-order walk of a
+  layout can produce, so a created view and an inflated one can never be confused. An unknown kind
+  is refused rather than quietly becoming a plain View.
 - **What a created view cannot do yet.** It has no parent and is never drawn: adding a view to a
   container is not implemented, so `getWidth()` is 0 and no pixels come from it. `LinearLayout` has
   no `(Context)` constructor for the same reason: a container with no children to add is not worth
@@ -340,3 +342,55 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 - **Cost if wrong.** A created view that is never drawn is a view the app cannot see, and the editor
   may reach for `addView` next; that is a separate piece of work (parenting and layout of code-built
   children) and it is not in this stage.
+
+## 18. Containers take children; ScrollView is the wall the run found
+
+- **Context.** CI run #23, row 2: `Resources$NotFoundException` gone, the editor inflated its own
+  layout `0x7f060001`, and stopped on `view class not implemented in AnyAndroid: ScrollView`. No
+  frame yet.
+- **Chosen (Stage A).** `ViewGroup.addView(View)`, `addView(View, int)`, `addView(View, int, int)`,
+  `addView(View, LayoutParams)`, `addView(View, int, LayoutParams)`, `removeView`, `removeViewAt`,
+  `removeAllViews`, `getChildCount`, `getChildAt`, `indexOfChild`, `generateDefaultLayoutParams`,
+  and a `LayoutParams` that keeps width and height only. `LinearLayout(Context)` and
+  `ScrollView(Context)` are constructible. Four host natives carry it: `addChild(III)I`,
+  `removeChild(II)Z`, `removeChildAt(II)Z`, `removeAllChildren(I)V`.
+- **ScrollView.** A one-child `ViewGroup` with a scroll offset field. A second child throws
+  `IllegalStateException("ScrollView can host only one direct child")`, which is the message the
+  documentation gives. `scrollTo`, `scrollBy`, `smoothScrollTo`, `smoothScrollBy`, `fling`,
+  `getMaxScrollAmount` and `setFillViewport` throw named messages and are in the tracker: applying
+  an offset needs a clip and a frame loop, and neither is written.
+- **What the host guarantees.** A child keeps the handle it already had, a view is taken out of
+  wherever it was before it is inserted, so it is never in two places, and a view cannot be added
+  inside itself or inside one of its own descendants. The host does not enforce the one-child rule:
+  that is Android's rule for ScrollView, and it lives in ScrollView.
+- **Not in this stage.** No layout maths and no drawing. A child of a container built in code keeps
+  zero bounds and draws nothing, because no layout pass reaches a container that is not in the
+  drawn tree. An inflated ScrollView is measured and laid out as a vertical container by the code
+  that already existed, and its offset is never applied, so its content is drawn where it lies.
+- **Identity.** `ViewHost.wrap` returns the object the app built for a created handle, from a map
+  that `setContentView` does not clear, so `getChildAt(0) == child` holds as it does on Android.
+  Without that the fixture read `group-first=false`: the wrapper was a second object for the same
+  node.
+- **What pins it.** `crates/vm/tests/widget.rs` builds a `LinearLayout` and a `ScrollView` in code
+  and asserts child count, order, `indexOfChild`, removal, the second-child exception, the scroll
+  getter and the throwing members. `crates/ui/tests/create.rs` drives the real tree: insert at an
+  index, move a view between containers, refuse a cycle, remove, clear, and a ScrollView node's own
+  kind.
+
+## 19. api-usage counts references, not constructions
+
+- **What went wrong.** I read `api-usage` as the order in which the editor uses widget classes and
+  concluded it had no layouts and built its whole UI in code. CI run #23 disproved that: the editor
+  inflates `0x7f060001`, and that layout contains a ScrollView. The count was of invoke references
+  in `classes.dex`, and a class that only the inflater constructs from a layout tag never appears
+  there. The measurement was a proxy, and I read it as the thing itself.
+- **What api-usage is good for.** Ranking the classes the *code* mentions, which is still useful:
+  `EditText` 24 times, `MenuItem` 13, `TextView` 8. It says nothing about what a layout resource
+  contains, and nothing about construction order.
+- **What would have answered it.** Reading the app's `resources.arsc` for `res/layout` entries and
+  decompiling the compiled layout to see its tags, which is the same oracle (`aapt2`) already in the
+  repo. For the editor the answer was one command away and I did not run it.
+- **Rule.** When a decision about what an app needs rests on a measurement, name what the
+  measurement counts before using it, and check the claim against the artifact itself (the APK's
+  resource table, a dump, a run) before it shapes a plan. A proxy that agrees with a plausible story
+  is the easiest kind to over-read.

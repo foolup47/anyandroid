@@ -110,7 +110,7 @@ jobs:
           status=0
           ./target/debug/anyandroid run-activity --apk "$apk" target/editor/classes.dex 'Lorg/billthefarmer/editor/Editor;' --package org.billthefarmer.editor > target/editor/out.log 2>&1 || status=$?
           echo "==================== editor launch progress (M5) ===================="
-          echo "row 1, no window (target/win-plain):"
+          echo "row 1, no window (target/debug):"
           echo "exit status: $status (0 would mean the activity ran to completion)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out.log | tail -1 || true)"
           echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out.log | tail -1 || echo 'none (no --window, nothing drawn)')"
