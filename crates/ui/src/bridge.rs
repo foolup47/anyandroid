@@ -28,6 +28,10 @@ pub struct UiState {
     pub next_handle: i32,
     /// The layout resource last inflated, kept to inflate again when the density changes.
     pub layout_id: Option<u32>,
+    /// The layout last inflated by its entry path instead of its id. `render-layout --window` inflates
+    /// the way a person names a layout (`res/PG.xml`) rather than the way the app names it (an id), and
+    /// a density change has to rebuild it the same way. Exactly one of this and `layout_id` is set.
+    pub layout_path: Option<String>,
     pub table: ResTable,
     pub device: DeviceConfig,
     pub density: f32,
@@ -69,6 +73,7 @@ impl UiState {
             detached: Vec::new(),
             next_handle: CREATED_BASE,
             layout_id: None,
+            layout_path: None,
             table,
             device,
             density,
@@ -97,6 +102,21 @@ impl UiState {
         self.next_handle = self.next_handle.max(next);
         self.root = Some(root);
         self.relayout();
+    }
+
+    /// Inflate a layout by its entry path as the window's content and return its handle. This is the
+    /// window tree the app gets: the bar, then this layout under it. Used by `render-layout --window`,
+    /// which has no app and therefore no layout id.
+    pub fn inflate_path(&mut self, path: &str) -> Result<i32, String> {
+        let content = self.inflate_entry(path)?;
+        self.layout_id = None;
+        self.layout_path = Some(path.to_string());
+        self.set_content(content);
+        Ok(self
+            .root
+            .as_ref()
+            .and_then(|r| r.children.get(1))
+            .map_or(0, |c| c.handle))
     }
 
     /// The bar node. It exists from the moment the window does, before any content, because the app
@@ -137,7 +157,13 @@ impl UiState {
             Some(anyandroid_apk::arsc::Entry::Simple(Value::String(p))) => p.clone(),
             _ => return Err("not a layout resource".into()),
         };
-        let bytes = (self.load)(&path).ok_or_else(|| format!("{path} is not in the APK"))?;
+        self.inflate_entry(&path)
+    }
+
+    /// Inflate a compiled layout by its entry path (`res/PG.xml`). The same inflater, the same
+    /// report; only the way the file is named differs from `inflate_layout`.
+    fn inflate_entry(&mut self, path: &str) -> Result<View, String> {
+        let bytes = (self.load)(path).ok_or_else(|| format!("{path} is not in the APK"))?;
         let lay = anyandroid_apk::layout::parse(&bytes).map_err(|e| e.to_string())?;
         let ctx = Context {
             table: &self.table,
@@ -166,7 +192,12 @@ impl UiState {
             return;
         }
         self.density = density;
-        let Some(id) = self.layout_id else { return };
+        // Rebuild from the form the layout was inflated with: an id from the app, or a path from
+        // `render-layout --window`. Neither set means there is no content to rebuild.
+        let (id, path) = (self.layout_id, self.layout_path.clone());
+        if id.is_none() && path.is_none() {
+            return;
+        }
         let mut texts = Vec::new();
         fn collect(v: &View, out: &mut Vec<Option<String>>) {
             out.push(match &v.kind {
@@ -180,7 +211,12 @@ impl UiState {
         if let Some(r) = self.root.as_ref() {
             collect(r, &mut texts);
         }
-        if let Ok(v) = self.inflate_layout(id) {
+        let rebuilt = match (id, path) {
+            (Some(id), _) => self.inflate_layout(id),
+            (None, Some(path)) => self.inflate_entry(&path),
+            (None, None) => return,
+        };
+        if let Ok(v) = rebuilt {
             // The window is rebuilt at the new density, bar included, in the same shape, so a handle
             // the app holds for an inflated view still names the same view afterwards.
             self.set_content(v);
@@ -457,6 +493,7 @@ impl UiBridge for Bridge {
         let mut s = self.0.borrow_mut();
         let content = s.inflate_layout(layout_id)?;
         s.layout_id = Some(layout_id);
+        s.layout_path = None;
         s.set_content(content);
         // The handle of the view the app inflated, not of the window's own root: the app's tree is
         // the content, and the bar above it belongs to the window, as it does on Android.

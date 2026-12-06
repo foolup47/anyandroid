@@ -202,3 +202,66 @@ fn the_stored_bar_members_are_recorded_and_draw_nothing() {
         "none of the three adds a node: the strip draws its background and a custom view only"
     );
 }
+
+/// Every node's kind and bounds, depth first: enough to say two trees are the same tree.
+fn shape(v: &anyandroid_ui::View) -> Vec<(i32, [f32; 4])> {
+    let mut out = vec![(
+        v.kind.kind_num(),
+        [v.bounds.left, v.bounds.top, v.bounds.right, v.bounds.bottom],
+    )];
+    for c in &v.children {
+        out.extend(shape(c));
+    }
+    out
+}
+
+#[test]
+fn inflating_by_path_builds_the_same_tree_as_inflating_by_id() {
+    // The app names a layout by id; `render-layout --window` names it by path. Both go through the
+    // same inflater and the same window shape, so the tree must be identical, not merely similar.
+    let by_id = state(1.0);
+    let id_handle = Bridge(by_id.clone()).inflate(LAYOUT_MAIN).unwrap();
+    let by_path = state(1.0);
+    let path_handle = by_path
+        .borrow_mut()
+        .inflate_path("res/layout/main.xml")
+        .unwrap();
+    assert_eq!(
+        id_handle, path_handle,
+        "the content handle is the same either way"
+    );
+    let a = by_id.borrow();
+    let b = by_path.borrow();
+    assert_eq!(
+        shape(a.root.as_ref().unwrap()),
+        shape(b.root.as_ref().unwrap()),
+        "the two window trees are the same tree"
+    );
+}
+
+#[test]
+fn a_layout_inflated_by_path_is_rebuilt_at_a_new_density() {
+    let s = state(1.0);
+    s.borrow_mut().inflate_path("res/layout/main.xml").unwrap();
+    {
+        let s = s.borrow();
+        let root = s.root.as_ref().unwrap();
+        assert_eq!(root.children[0].params.height, 56, "the bar at density 1");
+        assert_eq!(root.children[1].bounds.top, 56.0, "content under the bar");
+        assert!(
+            !root.children[1].children.is_empty(),
+            "the content is the layout's tree"
+        );
+    }
+    // The window moved to a 200% monitor: the path has to be enough to rebuild the content, because
+    // there is no layout id in this mode.
+    s.borrow_mut().set_density(2.0);
+    let s = s.borrow();
+    let root = s.root.as_ref().unwrap();
+    assert_eq!(root.children[0].params.height, 112, "the bar at density 2");
+    assert_eq!(root.children[1].bounds.top, 112.0, "content still under it");
+    assert!(
+        !root.children[1].children.is_empty(),
+        "the content was rebuilt from the path, not dropped"
+    );
+}

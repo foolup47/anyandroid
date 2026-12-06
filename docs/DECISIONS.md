@@ -396,6 +396,13 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
   measurement counts before using it, and check the claim against the artifact itself (the APK's
   resource table, a dump, a run) before it shapes a plan. A proxy that agrees with a plausible story
   is the easiest kind to over-read.
+- **Fourth instance, 2026-12-06: a census is not an order.** Sizing the EditText wall I counted 16
+  members the shim does not declare and reported them as the list to build. The run then walked the
+  wall one member at a time and reached **five** of them before leaving EditText entirely, and the
+  three classes that followed (`android.graphics.Typeface`, `java.util.concurrent.Executors`,
+  `android.view.ScaleGestureDetector`) never appeared in that census at all, because the app reaches
+  them from elsewhere in `onCreate`. A count tells you what is missing; it never tells you what is
+  next, and it never tells you where the class boundaries fall. Measure the order by running.
 - **Third instance, 2026-12-06: an inherited member is invisible to it.** Sizing the ActionBar wall,
   `anyandroid api-usage --filter getActionBar` answered "0 members match", while the run died on
   `getActionBar`. The invoke in the dex is owned by the app's own subclass
@@ -700,3 +707,53 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 - **Cost if wrong.** A strip that should not exist would cover the top of the app's own screen. The
   theme read says it should exist, and the content is measured below it rather than under it, so the
   failure mode is a visible wrong colour, not a hidden one.
+
+## 30. `render-layout --window`: the paint path proved on Windows without the app
+
+- **Context.** After entry 29 the app stops on `EditText.setRawInputType`, which is inside `onCreate`,
+  so no Windows run will produce a frame from the app for as long as the text wall lasts (entry 31).
+  The milestone needs an artifact on the real platform before then, and the Windows draw path should be
+  shown to agree with the Linux one before more framework surface is hung on it.
+- **Chosen.** `render-layout --window`: the window tree (the action bar, then the named layout as the
+  activity's content) is presented through the same `run_window`, blit and device-context readback the
+  app uses, with `--verify-paint`, and the PNG is written from the renderer's own surface (the pixels
+  that were blitted, not a second drawing). The layout is the target app's real `res/PG.xml`, from the
+  pinned APK, fetched and verified by sha256 and never committed.
+- **The smallest honest change.** `UiState::inflate_path` inflates a layout by its entry path instead
+  of its id, because `render-layout` names layouts the way a person does and the app names them by id;
+  the path is remembered so a density change rebuilds the content the same way (`layout_id` and
+  `layout_path` are mutually exclusive, and `set_density` rebuilds from whichever is set). Plus a
+  `WindowHost` with no VM in it: `on_created` and `tick` are idle, `on_dpi` sets the density,
+  `frame` asks the tree for a frame. No new renderer, no new platform code.
+- **What it proves, in two sentences that are kept apart on purpose.** It proves the layout, theme,
+  inflate, measure, layout and draw pipeline on Windows using the app's own resources. It does **not**
+  prove the app's own `onCreate` runs, and it is **not** the app drawing its own first screen.
+- **On Linux it refuses.** `--window` returns `windows are only implemented on Windows`, exit 1, and
+  writes no file (checked, not assumed): a mode that cannot run must not leave an artifact behind that
+  looks like one.
+- **What pins it.** `crates/ui/tests/bar.rs`: inflating by path builds the same tree as inflating by
+  id, down to the content handle and every node's kind and bounds; and a layout inflated by path is
+  rebuilt at a new density from the path, since there is no id in this mode.
+- **In CI.** A step in the Windows job (`editor_render`) that fetches and verifies the pinned APK,
+  renders `res/PG.xml` in a window with `--verify-paint`, and requires three lines in its own log: the
+  readback summary, the frame written, and the tree being the bar plus that layout. It is a progress
+  meter today (`continue-on-error`), and it becomes blocking once it has passed once, the same ratchet
+  as entry 4. The PNG and the log are uploaded with the other Windows evidence.
+- **Cost if wrong.** A green step says the platform can present the app's own layout. It says nothing
+  about the app's code, and the step's own comment, this entry and the report all say so, because this
+  is the claim most likely to be repeated without its second half.
+
+## 31. The measured size of "the editor's first screen"
+
+- **What the app references.** 267 distinct `android.*` members across 74 classes, and 259 `java.*`
+  members across 62 classes, from `anyandroid api-usage` on the app's own `classes.dex`. The shim today
+  has 20 classes with any member.
+- **What that means for the milestone.** "First screen" is framework breadth, not a handful of bundles.
+  The ordered walk reached eight walls before stopping at the agreed bound, six of them classes that do
+  not exist here (`android.graphics.Typeface`, `java.util.concurrent.Executors` and the package around
+  it, `android.view.ScaleGestureDetector`, `android.text.style.BackgroundColorSpan`). The first paint is
+  gated on a text model (`Editable` over the host's text node), a concurrency decision, a gesture
+  detector and a span, with an unknown number of walls behind them.
+- **Why it is recorded.** The target is the user's to review, and this is the number he will be looking
+  at when he does: the editor's first screen is not a small target, and the cost of it should be
+  visible before more of it is spent rather than after.

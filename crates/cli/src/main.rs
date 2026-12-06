@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid theme <app.apk> [--package NAME] [--style <style/Name|0xID>] [--json] [--aapt2-format] [--diff <aapt2-dump.txt>]   (what theme the app declares and what it resolves to; read-only)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid api-usage [--json] [--filter TEXT] <app.apk>   (which android.* and java.* members the app references)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern] [--frame-out PATH]] <file.dex> <Lpkg/Activity;>   (no window yet)",
+        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid theme <app.apk> [--package NAME] [--style <style/Name|0xID>] [--json] [--aapt2-format] [--diff <aapt2-dump.txt>]   (what theme the app declares and what it resolves to; read-only)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR] [--window [--auto-close-ms N] [--verify-paint] [--frame-out PATH]]   (needs the `render` build feature; --window is Windows only)\n       anyandroid api-usage [--json] [--filter TEXT] <app.apk>   (which android.* and java.* members the app references)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern] [--frame-out PATH]] <file.dex> <Lpkg/Activity;>   (no window yet)",
         env!("CARGO_PKG_VERSION")
     );
     ExitCode::from(2)
@@ -689,9 +689,24 @@ fn render_layout(args: &[String]) -> ExitCode {
     let mut pos = Vec::new();
     let (mut w, mut h, mut density) = (360i32, 640i32, 1.0f32);
     let mut fonts = std::path::PathBuf::from("assets/fonts");
+    let mut window = false;
+    let mut auto_close: Option<u64> = None;
+    let mut verify_paint = false;
+    let mut frame_out: Option<std::path::PathBuf> = None;
+    let mut density_given = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
+            "--window" => window = true,
+            "--verify-paint" => verify_paint = true,
+            "--auto-close-ms" => match it.next().and_then(|v| v.parse().ok()) {
+                Some(v) => auto_close = Some(v),
+                None => return usage(),
+            },
+            "--frame-out" => match it.next() {
+                Some(p) => frame_out = Some(p.into()),
+                None => return usage(),
+            },
             "--size" => {
                 let v = it.next().and_then(|v| v.split_once('x'));
                 match v.and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))) {
@@ -700,7 +715,10 @@ fn render_layout(args: &[String]) -> ExitCode {
                 }
             }
             "--density" => match it.next().and_then(|v| v.parse().ok()) {
-                Some(d) => density = d,
+                Some(d) => {
+                    density = d;
+                    density_given = true;
+                }
                 None => return usage(),
             },
             "--fonts" => match it.next() {
@@ -713,6 +731,23 @@ fn render_layout(args: &[String]) -> ExitCode {
     let [apk, entry, out] = pos.as_slice() else {
         return usage();
     };
+    if window {
+        if density_given {
+            eprintln!(
+                "render-layout: --density is ignored with --window; the window's monitor DPI sets the \
+                 density, exactly as it does for the app"
+            );
+        }
+        return render_layout_window(
+            apk,
+            entry,
+            frame_out.unwrap_or_else(|| out.into()),
+            (w, h),
+            auto_close,
+            verify_paint,
+            &fonts,
+        );
+    }
     let read = |name: &str| {
         std::fs::File::open(apk)
             .map_err(anyandroid_apk::ApkError::from)
@@ -755,6 +790,118 @@ fn render_layout(args: &[String]) -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::from(1)
         }
+    }
+}
+
+/// The window, with no app in it: the window tree (the action bar, then this layout as the content) is
+/// presented on the real platform, the same blit and readback path the app uses. This is what proves
+/// the paint path on Windows with the target app's own layout and resources. It does NOT run the
+/// app's own `onCreate` and it is not the app drawing its own first screen; see docs/DECISIONS.md
+/// entry 30, where those two sentences are kept apart on purpose.
+#[cfg(feature = "render")]
+fn render_layout_window(
+    apk: &str,
+    entry: &str,
+    out: std::path::PathBuf,
+    (w, h): (i32, i32),
+    auto_close_ms: Option<u64>,
+    verify_paint: bool,
+    fonts: &std::path::Path,
+) -> ExitCode {
+    let ui = match ui_for_apk(apk, fonts) {
+        Ok(ui) => ui,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let handle = match ui.borrow_mut().inflate_path(entry) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    eprintln!(
+        "render-layout: window tree is the action bar and {entry} as content (content handle {handle}), \
+         {w}x{h} dp"
+    );
+    let mut host = LayoutWindow { ui: ui.clone() };
+    let opts = anyandroid_platform::WindowOptions {
+        title: format!("AnyAndroid render-layout {entry}"),
+        width_dp: w,
+        height_dp: h,
+        auto_close_ms,
+        synthetic_clicks: Vec::new(),
+        verify_paint,
+    };
+    if let Err(e) = anyandroid_platform::run_window(&opts, &mut host) {
+        eprintln!("error: {e}");
+        return ExitCode::from(1);
+    }
+    // The frame that was presented, from the renderer's own surface: the same pixels that were
+    // blitted, not a second drawing of the tree.
+    let png = ui.borrow_mut().frame_png();
+    match png {
+        Some(png) => match std::fs::write(&out, &png) {
+            Ok(()) => {
+                eprintln!(
+                    "render-layout: wrote the presented frame to {} ({} bytes, PNG)",
+                    out.display(),
+                    png.len()
+                );
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: could not write {}: {e}", out.display());
+                ExitCode::from(1)
+            }
+        },
+        None => {
+            eprintln!(
+                "error: no frame was drawn, so {} was not written",
+                out.display()
+            );
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// The host side of the window loop for `render-layout --window`: no VM, no activity, just the tree.
+#[cfg(feature = "render")]
+struct LayoutWindow {
+    ui: anyandroid_ui::bridge::Shared,
+}
+
+#[cfg(feature = "render")]
+impl anyandroid_platform::WindowHost for LayoutWindow {
+    fn on_created(&mut self, _now_ms: u64) -> Result<anyandroid_platform::Wake, String> {
+        Ok(anyandroid_platform::Wake::Idle)
+    }
+
+    fn tick(&mut self, _now_ms: u64) -> Result<anyandroid_platform::Wake, String> {
+        Ok(anyandroid_platform::Wake::Idle)
+    }
+
+    fn on_dpi(&mut self, dpi: u32) {
+        // The same density rule as the app path: 96 DPI is 1.0. The tree is rebuilt from the layout
+        // path it was inflated with, so the content follows the monitor too.
+        eprintln!("render-layout: dpi {dpi}");
+        self.ui.borrow_mut().set_density(dpi as f32 / 96.0);
+    }
+
+    fn frame(&mut self, width: i32, height: i32) -> Option<anyandroid_platform::Frame> {
+        let mut s = self.ui.borrow_mut();
+        s.frame(width, height)
+            .map(|(bgra, width, height)| anyandroid_platform::Frame {
+                width,
+                height,
+                bgra,
+            })
+    }
+
+    fn on_close_requested(&mut self, _now_ms: u64) -> Result<(), String> {
+        Ok(())
     }
 }
 
