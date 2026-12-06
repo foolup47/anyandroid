@@ -58,10 +58,14 @@ impl ResourcesBridge for ApkResources {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     // The fixture is built by scripts/make-res-fixture.sh with aapt2 (the oracle) and checked in as
     // hex, never as a binary: one string and one string array for the resource path.
-    fn fixture() -> String {
+    // Each call writes its own file and removes it afterwards: cargo runs these tests in parallel,
+    // and a shared path means one test truncating the file another is reading (that broke linux CI).
+    fn with_fixture<R>(f: impl FnOnce(&ApkResources) -> R) -> R {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
         let hex: String = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../apk/tests/respath.apk.hex"
@@ -72,10 +76,16 @@ mod tests {
         let bytes: Vec<u8> = (0..hex.len() / 2)
             .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
             .collect();
-        let path =
-            std::env::temp_dir().join(format!("anyandroid-respath-{}.apk", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "anyandroid-respath-{}-{}.apk",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::write(&path, bytes).unwrap();
-        path.to_string_lossy().into_owned()
+        let res = ApkResources::from_apk(path.to_str().unwrap()).unwrap();
+        let out = f(&res);
+        let _ = std::fs::remove_file(&path);
+        out
     }
 
     // IDs come from aapt2's own dump, stored next to the fixture.
@@ -86,45 +96,48 @@ mod tests {
 
     #[test]
     fn strings_come_from_the_apk_table() {
-        let res = ApkResources::from_apk(&fixture()).unwrap();
-        assert_eq!(res.string(GREETING).as_deref(), Some("Hello"));
-        assert_eq!(res.string(TITLE).as_deref(), Some("Res Path Fixture"));
-        assert_eq!(res.string(0x7f02_0001).as_deref(), Some("مرحبا"));
-        // A string id is not an array, and an unknown id is None rather than a panic.
-        assert_eq!(res.string(PLANETS), None);
-        assert_eq!(res.string(0x7f7f_7f7f), None);
+        with_fixture(|res| {
+            assert_eq!(res.string(GREETING).as_deref(), Some("Hello"));
+            assert_eq!(res.string(TITLE).as_deref(), Some("Res Path Fixture"));
+            assert_eq!(res.string(0x7f02_0001).as_deref(), Some("مرحبا"));
+            // A string id is not an array, and an unknown id is None rather than a panic.
+            assert_eq!(res.string(PLANETS), None);
+            assert_eq!(res.string(0x7f7f_7f7f), None);
+        })
     }
 
     #[test]
     fn string_arrays_follow_references_and_keep_order() {
-        let res = ApkResources::from_apk(&fixture()).unwrap();
-        // @string/greeting inside the array is followed, exactly as aapt2 dumps it.
-        assert_eq!(
-            res.string_array(PLANETS),
-            Some(vec![
-                "Mercury".to_string(),
-                "Hello".to_string(),
-                "مرحبا".to_string()
-            ])
-        );
-        // A plain <array> of integers is not a string array.
-        assert_eq!(res.string_array(NUMBERS), None);
-        assert_eq!(res.string_array(TITLE), None);
+        with_fixture(|res| {
+            // @string/greeting inside the array is followed, exactly as aapt2 dumps it.
+            assert_eq!(
+                res.string_array(PLANETS),
+                Some(vec![
+                    "Mercury".to_string(),
+                    "Hello".to_string(),
+                    "مرحبا".to_string()
+                ])
+            );
+            // A plain <array> of integers is not a string array.
+            assert_eq!(res.string_array(NUMBERS), None);
+            assert_eq!(res.string_array(TITLE), None);
+        })
     }
 
     #[test]
     fn identifier_resolves_type_and_name() {
-        let res = ApkResources::from_apk(&fixture()).unwrap();
-        assert_eq!(
-            res.identifier("planets", "array", "anyandroid.respath"),
-            PLANETS
-        );
-        assert_eq!(
-            res.identifier("greeting", "string", "anyandroid.respath"),
-            GREETING
-        );
-        assert_eq!(res.identifier("missing", "string", ""), -1);
-        // A name that exists under another type does not match.
-        assert_eq!(res.identifier("planets", "string", ""), -1);
+        with_fixture(|res| {
+            assert_eq!(
+                res.identifier("planets", "array", "anyandroid.respath"),
+                PLANETS
+            );
+            assert_eq!(
+                res.identifier("greeting", "string", "anyandroid.respath"),
+                GREETING
+            );
+            assert_eq!(res.identifier("missing", "string", ""), -1);
+            // A name that exists under another type does not match.
+            assert_eq!(res.identifier("planets", "string", ""), -1);
+        })
     }
 }
