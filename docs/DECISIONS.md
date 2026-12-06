@@ -1694,3 +1694,26 @@ source. Both are readings; neither is a device.
 - **One thing the source settles that the bytecode left open.** The static call list's `postDelayed`
   in `onCreate` is the `OPEN_NEW` arm's (`newFile()` then `postDelayed(() -> editClicked(null), ...)`),
   not the count's, which is why it is unreachable for a launcher intent.
+
+
+## 57. The font probe printed nothing anyone could read (bundle Z)
+
+`crates/ui/tests/font_probe.rs` exists to answer a platform question by printing: which family each
+bundled file carries, which families the platform's font manager offers, and what four different family
+requests measure. It asserts only that a height is positive, so it passes on both platforms by design.
+`cargo test` captures a passing test's stdout and shows it only for a failing test, so runs #55 and #56
+went green on that row and the block never appeared in either job log: the probe's evidence existed in
+the process and not in the record, and the Windows answer we were waiting for did not exist.
+
+- **Fix.** Both jobs now run the probe a second time with its output uncaptured:
+  `cargo test -p anyandroid-ui --test font_probe -- --nocapture`, and on the Windows job the same with
+  `--target x86_64-pc-windows-msvc`. A reader of either run page sees a step named "Font probe (output
+  uncaptured, it is the evidence)" whose log carries the whole block: three bundled files with the
+  family name each says it carries, the platform font manager's first twelve families, and eight
+  measurement lines (four family requests x one and two lines) with width, height and unresolved
+  glyphs. The step is blocking, so a probe that stops measuring fails the job rather than passing
+  quietly.
+- **Why this is the same defect as entry 36's family.** A check ran, in a configuration whose result
+  nobody could see, and was then read as if it had reported. The rule is in
+  `docs/WORKING_RULES.md` as its fifth instance: a probe whose output is captured has produced no
+  evidence, and the run being green makes it look as though it did.

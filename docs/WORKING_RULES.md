@@ -32,6 +32,11 @@ source was right:
    17px on Windows. On Linux all four requests - ours, the framework's, an impossible name, and our
    three families in order - measure identically to six decimals and the same height. The family name
    selects nothing there, so the prediction was wrong and the measurement stands.
+5. **The font probe's output.** The probe was written to answer a platform question by printing, and it
+   passed by design. `cargo test` captures a passing test's stdout, so the run went green and printed
+   nothing anyone could read: the evidence existed in the process and not in the record. A probe whose
+   output is captured has produced no evidence, and the run being green makes it look as though it did.
+   It now runs a second time with `-- --nocapture` on both jobs.
 
 The habit that catches these: when a number, a return value or a placement decides what gets drawn,
 read the source that owns it before building on it, and say where you read it. Reading to learn

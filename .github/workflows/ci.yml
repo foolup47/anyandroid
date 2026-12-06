@@ -50,6 +50,12 @@ jobs:
         run: cargo clippy -p anyandroid-cli --features render --all-targets -- -D warnings
       - name: test
         run: cargo test --all
+      # The font probe's output IS its evidence, so it runs again with output uncaptured: libtest
+      # hides the stdout of a passing test, and a probe whose output nobody can read has produced
+      # nothing (docs/WORKING_RULES.md, docs/DECISIONS.md entry 57). The block this prints is what
+      # answers the 16-versus-17 line height question on each platform.
+      - name: Font probe (output uncaptured, it is the evidence)
+        run: cargo test -p anyandroid-ui --test font_probe -- --nocapture
       - name: Boot DEX is up to date
         run: bash scripts/build-boot-dex.sh --check
       - name: Keep the rebuilt boot DEX when the check fails
@@ -209,6 +215,9 @@ jobs:
         id: tests
         continue-on-error: true
         run: cargo test --all --target x86_64-pc-windows-msvc
+
+      - name: Font probe (output uncaptured, it is the evidence)
+        run: cargo test -p anyandroid-ui --test font_probe --target x86_64-pc-windows-msvc -- --nocapture
 
       - name: Java library tests (the Java shim, on the platform it ships on)
         id: javalib
