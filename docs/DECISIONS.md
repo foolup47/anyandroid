@@ -1174,3 +1174,40 @@ Java tests ran on, and nothing in the workflow said so.
   Windows result until a green windows job on the F commit or later has run them. Two lines of the IO
   test are vacuous on Windows: `link-escape` and `link-dir` get no link there (none is created), so they
   show "nothing there" for the wrong reason. A junction or symlink escape on Windows is not tested.
+
+## 43. An uncaught exception names its Java frames (2026-12-06)
+
+An uncaught `NullPointerException` with no frames turned the wall after Uri into a guess (the harness
+Intent has no action, so `getAction()` was a suspect as well as `getData()`). The VM held the exception
+and nothing that said where it came from.
+
+- **What is kept.** `Vm::run` is the one place an exception leaves a frame. When no handler in the frame
+  takes it, the frame is appended to the exception's unwind record as `<method signature> +0x<pc>`, the
+  code-unit address in that method where it was raised or where it passed through a call. A frame that
+  catches clears the record. The record is keyed by the Throwable's handle, so a new exception never
+  inherits the frames of an old one (tested: a second run shows one frame, not the three left from the
+  first). When the exception leaves the VM as `VmError::Uncaught`, the frames are kept for
+  `Vm::uncaught_frames()`, innermost first. `VmError::Uncaught` itself did not change.
+- **Always printed, no flag.** The CLI prints `    at <frame>` lines to stderr, and the `vm error:`
+  line stays last, so the scripts and CI rows that read `tail -1` of the matching lines still get it.
+  `editor-first-screen.sh` and the three CI editor rows add a `thrown at (innermost first):` line.
+- **Output line counts change, deliberately.** A failing run now has one more line per frame, so
+  "output lines" on a failing row is larger than before by the number of frames (3 became 5 on the
+  Editor wall: two frames and nothing else). A passing run prints no frames and is unchanged. Compare
+  line counts only between runs of the same build.
+- **Native frames are not listed.** A native that raises is attributed to the Java frame that called it,
+  at that call's address. Only Java methods appear.
+- **A null receiver names the call**, in Android's wording: `Attempt to invoke virtual method 'int
+  java.lang.String.hashCode()' on a null object reference` (`interface method` for an interface call).
+  Before, the message was empty. Other null dereferences (field, array, a native) still have no message.
+- **Tested** in `crates/vm/tests/frames.rs` on a DEX built there: expected method names and addresses are
+  written out, not read back. Not covered by a test: the CLI's printing (seen in a real run).
+
+**What it showed (local, pinned render binary).** The Editor wall past `Intent.getData()` is
+`Lorg/billthefarmer/editor/Editor;->onCreate(Landroid/os/Bundle;)V +0x1c0`, called from
+`Landroid/app/Activity;->performCreate(Landroid/os/Bundle;)V +0x8`: `String.hashCode()` on null. Reading
+Editor.onCreate in the pinned APK's own DEX (a script that decodes it, not run by the VM), the calls
+just before 0x1c0 are `getIntent()`, `getData()` (answered null, correctly), `getAction()`, then
+`hashCode()` on its result: a string switch on the intent's action. So it is `getAction()` returning
+null, because the harness Intent has no action. It is not the Uri. Whether the harness should launch with
+ACTION_MAIN is the open harness question, not decided here.

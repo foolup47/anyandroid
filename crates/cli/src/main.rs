@@ -551,6 +551,11 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
+            // The frames come first, so the last line is still the "vm error" line that the scripts
+            // and the CI rows read with `tail -1` (docs/DECISIONS.md entry 43).
+            for f in vm.uncaught_frames() {
+                eprintln!("    at {f}");
+            }
             eprintln!("vm error: {e}");
             ExitCode::from(1)
         }

@@ -130,6 +130,7 @@ jobs:
           echo "build (stated by this workflow): $ANYANDROID_BUILD"
           echo "exit status: $status (0 would mean the activity ran to completion)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out.log | tail -1 || true)"
+          echo "thrown at (innermost first): $(grep -E '^    at ' target/editor/out.log | sed 's/^    at //' | head -12 | paste -sd ';' - || true)"
           echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out.log | tail -1 || echo 'none (no --window, nothing drawn)')"
           echo "output lines before it stopped: $(wc -l < target/editor/out.log)"
           echo "==================================================================="
@@ -266,6 +267,7 @@ jobs:
           echo "binary: target/win-plain/anyandroid.exe, built by step build_plain without --features render, copied in that step"
           echo "exit status: $status (0 would mean the activity ran to completion)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out.log | tail -1 || true)"
+          echo "thrown at (innermost first): $(grep -E '^    at ' target/editor/out.log | sed 's/^    at //' | head -12 | paste -sd ';' - || true)"
           echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out.log | tail -1 || echo 'none (no --window, nothing drawn)')"
           echo "output lines before it stopped: $(wc -l < target/editor/out.log)"
           # Row 2 cannot pass by printing nothing: a missing binary or an empty log is an error.
@@ -283,6 +285,7 @@ jobs:
           fi
           echo "exit status: $wstatus (0 would mean the activity ran to completion)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out-window.log | tail -1 || true)"
+          echo "thrown at (innermost first): $(grep -E '^    at ' target/editor/out-window.log | sed 's/^    at //' | head -12 | paste -sd ';' - || true)"
           echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out-window.log | tail -1 || echo 'none')"
           echo "drawn: $(grep -iE 'non-white|pixels|presented|drawn' target/editor/out-window.log | tail -2 | tr '\n' ' ' || true)"
           echo "output lines before it stopped: $(wc -l < target/editor/out-window.log)"

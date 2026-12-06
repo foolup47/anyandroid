@@ -223,9 +223,73 @@ pub struct Vm<'d> {
     inst_slots: HashMap<usize, usize>,
     static_keys: HashMap<(DexIx, u32), Option<StaticKey>>,
     caught: u32,
+    /// The frames an exception in flight has left, innermost first, as `(Throwable handle, frames)`.
+    /// Each frame is the method signature and the code-unit address in it where the exception was
+    /// raised or passed through a call. Cleared when a frame catches the exception.
+    unwind: (u32, Vec<String>),
+    /// The frames of the last exception that came out of the VM uncaught, innermost first
+    /// (docs/DECISIONS.md entry 43). Read it with [`Vm::uncaught_frames`].
+    last_uncaught: Vec<String>,
     result: u64,
     steps: u64,
     depth: usize,
+}
+
+/// `Lcls;`, `name`, `(I[Ljava/lang/String;)V` as `void cls.name(int, java.lang.String[])`, the form of
+/// Android's null-receiver message.
+fn readable_method(class: &str, name: &str, proto: &str) -> String {
+    fn ty(d: &str) -> (String, usize) {
+        let mut dims = 0;
+        let b = d.as_bytes();
+        while dims < b.len() && b[dims] == b'[' {
+            dims += 1;
+        }
+        let (base, len) = match b.get(dims) {
+            Some(b'L') => match d[dims..].find(';') {
+                Some(e) => (java_name(&d[dims..dims + e + 1]), dims + e + 1),
+                None => (d[dims..].to_string(), d.len()),
+            },
+            Some(c) => (
+                match c {
+                    b'V' => "void",
+                    b'Z' => "boolean",
+                    b'B' => "byte",
+                    b'S' => "short",
+                    b'C' => "char",
+                    b'I' => "int",
+                    b'J' => "long",
+                    b'F' => "float",
+                    b'D' => "double",
+                    _ => "?",
+                }
+                .to_string(),
+                dims + 1,
+            ),
+            None => ("?".to_string(), dims),
+        };
+        (format!("{base}{}", "[]".repeat(dims)), len)
+    }
+    let (params, ret) = match proto.strip_prefix('(').and_then(|p| p.split_once(')')) {
+        Some((p, r)) => (p, r),
+        None => ("", "V"),
+    };
+    let mut list = Vec::new();
+    let mut rest = params;
+    while !rest.is_empty() {
+        let (t, n) = ty(rest);
+        if n == 0 {
+            break;
+        }
+        list.push(t);
+        rest = &rest[n..];
+    }
+    format!(
+        "{} {}.{}({})",
+        ty(ret).0,
+        java_name(class),
+        name,
+        list.join(", ")
+    )
 }
 
 fn arith(kind: u8, a: i32, b: i32) -> Result<i32, VmError> {
@@ -341,6 +405,8 @@ impl<'d> Vm<'d> {
             inst_slots: HashMap::new(),
             static_keys: HashMap::new(),
             caught: 0,
+            unwind: (0, Vec::new()),
+            last_uncaught: Vec::new(),
             result: 0,
             steps: 0,
             depth: 0,
@@ -767,17 +833,35 @@ impl<'d> Vm<'d> {
         self.execute(dix, code, args, &sig)
     }
 
+    /// Keep the frames of an exception that left the VM uncaught, for [`Vm::uncaught_frames`].
+    fn note_uncaught(&mut self, h: u32) {
+        self.last_uncaught = if self.unwind.0 == h {
+            std::mem::take(&mut self.unwind.1)
+        } else {
+            Vec::new()
+        };
+        self.unwind = (0, Vec::new());
+    }
+
+    /// The frames of the last uncaught exception, innermost first, each `Lcls;->name(proto)ret +0xPC`
+    /// (the method and the code-unit address in it). Empty when it was not raised by Java code.
+    pub fn uncaught_frames(&self) -> &[String] {
+        &self.last_uncaught
+    }
+
     /// Turn an exception that left the interpreter into `VmError::Uncaught` (what `run_static` does).
     pub fn uncaught<T>(&mut self, r: Result<T, VmError>) -> Result<T, VmError> {
         match r {
             Err(VmError::Thrown(h)) => {
                 let (class, message) = self.describe_throwable(h);
+                self.note_uncaught(h);
                 Err(VmError::Uncaught { class, message })
             }
             Err(e @ (VmError::NullPointer | VmError::DivideByZero | VmError::Java { .. })) => {
                 match self.into_throwable(e) {
                     Ok(h) => {
                         let (class, message) = self.describe_throwable(h);
+                        self.note_uncaught(h);
                         Err(VmError::Uncaught { class, message })
                     }
                     Err(e) => Err(e),
@@ -1139,12 +1223,14 @@ impl<'d> Vm<'d> {
         match r {
             Err(VmError::Thrown(h)) => {
                 let (class, message) = self.describe_throwable(h);
+                self.note_uncaught(h);
                 Err(VmError::Uncaught { class, message })
             }
             Err(e @ (VmError::NullPointer | VmError::DivideByZero | VmError::Java { .. })) => {
                 match self.into_throwable(e) {
                     Ok(h) => {
                         let (class, message) = self.describe_throwable(h);
+                        self.note_uncaught(h);
                         Err(VmError::Uncaught { class, message })
                     }
                     Err(e) => Err(e),
@@ -1217,7 +1303,19 @@ impl<'d> Vm<'d> {
         if !is_static {
             let recv = args[0];
             if recv == 0 {
-                return Err(VmError::NullPointer);
+                // Android's own message for this case, so a log names the call that had no receiver.
+                let kind = if matches!(op, 0x72 | 0x78) {
+                    "interface"
+                } else {
+                    "virtual"
+                };
+                return Err(java(
+                    "Ljava/lang/NullPointerException;",
+                    Some(&format!(
+                        "Attempt to invoke {kind} method '{}' on a null object reference",
+                        readable_method(&start, &name, &proto)
+                    )),
+                ));
             }
             if is_virtual {
                 match self.heap.get(recv)? {
@@ -1582,9 +1680,16 @@ impl<'d> Vm<'d> {
                     match self.find_handler(code, cur, exc)? {
                         Some(addr) => {
                             self.caught = exc;
+                            self.unwind = (0, Vec::new());
                             start = addr;
                         }
-                        None => return Err(VmError::Thrown(exc)),
+                        None => {
+                            if self.unwind.0 != exc {
+                                self.unwind = (exc, Vec::new());
+                            }
+                            self.unwind.1.push(format!("{sig} +0x{cur:x}"));
+                            return Err(VmError::Thrown(exc));
+                        }
                     }
                 }
                 ok => return ok,
