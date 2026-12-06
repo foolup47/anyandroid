@@ -1,9 +1,10 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern]] <file.dex> <Lpkg/Activity;>   (no window yet)",
+        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid api-usage [--json] <app.apk>   (which android.* and java.* members the app references)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern]] <file.dex> <Lpkg/Activity;>   (no window yet)",
         env!("CARGO_PKG_VERSION")
     );
     ExitCode::from(2)
@@ -462,6 +463,9 @@ fn main() -> ExitCode {
     if args.first().map(String::as_str) == Some("opcode-histogram") {
         return histogram(&args[1..]);
     }
+    if args.first().map(String::as_str) == Some("api-usage") {
+        return api_usage(&args[1..]);
+    }
     if args.first().map(String::as_str) == Some("run-dex") {
         return run_dex(&args[1..], false);
     }
@@ -735,4 +739,339 @@ fn ui_for_apk(apk: &str, fonts: &std::path::Path) -> Result<anyandroid_ui::bridg
         800,
     );
     Ok(std::rc::Rc::new(std::cell::RefCell::new(state)))
+}
+
+/// Members of one API side (`android.*` or `java.*`) that a set of dex files references.
+///
+/// A member is identified by class, name and prototype (or field type), so overloads that differ only
+/// by parameter types count separately. References anywhere in the dex count, including code the app
+/// bundles from a library, so this is an upper bound on what the launch path needs.
+#[derive(Default)]
+struct UsageSide {
+    methods: BTreeSet<String>,
+    fields: BTreeSet<String>,
+}
+
+impl UsageSide {
+    fn members(&self) -> usize {
+        self.methods.len() + self.fields.len()
+    }
+
+    fn class_count(&self) -> usize {
+        let mut set = BTreeSet::new();
+        for sig in self.methods.iter().chain(self.fields.iter()) {
+            if let Some((cls, _)) = sig.split_once("->") {
+                set.insert(cls);
+            }
+        }
+        set.len()
+    }
+
+    /// (package, methods, fields, classes) per package, most members first.
+    fn packages(&self) -> Vec<(String, usize, usize, usize)> {
+        let mut m: BTreeMap<String, (usize, usize, BTreeSet<&str>)> = BTreeMap::new();
+        for (sig, is_method) in self
+            .methods
+            .iter()
+            .map(|s| (s, true))
+            .chain(self.fields.iter().map(|s| (s, false)))
+        {
+            let Some((cls, _)) = sig.split_once("->") else {
+                continue;
+            };
+            let e = m.entry(package_of(cls)).or_default();
+            if is_method {
+                e.0 += 1;
+            } else {
+                e.1 += 1;
+            }
+            e.2.insert(cls);
+        }
+        let mut v: Vec<_> = m
+            .into_iter()
+            .map(|(k, (a, b, c))| (k, a, b, c.len()))
+            .collect();
+        v.sort_by(|x, y| (y.1 + y.2).cmp(&(x.1 + x.2)).then(x.0.cmp(&y.0)));
+        v
+    }
+
+    /// (class descriptor, members) per class, most referenced first.
+    fn classes(&self) -> Vec<(String, usize)> {
+        let mut m: BTreeMap<&str, usize> = BTreeMap::new();
+        for sig in self.methods.iter().chain(self.fields.iter()) {
+            if let Some((cls, _)) = sig.split_once("->") {
+                *m.entry(cls).or_default() += 1;
+            }
+        }
+        let mut v: Vec<(String, usize)> = m.into_iter().map(|(k, n)| (k.to_string(), n)).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        v
+    }
+}
+
+/// `Landroid/widget/TextView;` becomes `android.widget`.
+fn package_of(cls: &str) -> String {
+    let inner = cls.strip_prefix('L').unwrap_or(cls);
+    let inner = inner.strip_suffix(';').unwrap_or(inner);
+    match inner.rsplit_once('/') {
+        Some((pkg, _)) => pkg.replace('/', "."),
+        None => inner.to_string(),
+    }
+}
+
+fn count_side(dex: &anyandroid_dex::Dex, sides: &mut Sides) {
+    for i in 0..dex.methods.len() {
+        let Ok(sig) = dex.method_sig(i as u32) else {
+            continue;
+        };
+        sides.add(&sig, true);
+    }
+    for i in 0..dex.fields.len() {
+        let Ok(sig) = dex.field_sig(i as u32) else {
+            continue;
+        };
+        sides.add(&sig, false);
+    }
+}
+
+/// The three sides a member can be on. `android.support.*` is the old support library, which the app
+/// bundles inside its own dex: that is library code, not framework API, so it is counted apart.
+#[derive(Default)]
+struct Sides {
+    android: UsageSide,
+    support: UsageSide,
+    java: UsageSide,
+}
+
+impl Sides {
+    fn add(&mut self, sig: &str, is_method: bool) {
+        let Some((cls, _)) = sig.split_once("->") else {
+            return;
+        };
+        let side = if cls.starts_with("Landroid/support/") {
+            &mut self.support
+        } else if cls.starts_with("Landroid/") {
+            &mut self.android
+        } else if cls.starts_with("Ljava/") {
+            &mut self.java
+        } else {
+            return;
+        };
+        if is_method {
+            side.methods.insert(sig.to_string());
+        } else {
+            side.fields.insert(sig.to_string());
+        }
+    }
+}
+
+/// Every `classes*.dex` of an APK, or a bare `.dex`, with the entry name each came from.
+fn load_dexes(path: &Path) -> Result<Vec<(String, anyandroid_dex::Dex)>, String> {
+    let mut out = Vec::new();
+    if path.extension().is_some_and(|e| e == "dex") {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let dex =
+            anyandroid_dex::Dex::parse(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        out.push((name, dex));
+        return Ok(out);
+    }
+    for i in 0..32 {
+        let name = if i == 0 {
+            "classes.dex".to_string()
+        } else {
+            format!("classes{}.dex", i + 1)
+        };
+        let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let Ok(bytes) = anyandroid_apk::read_entry(file, &name, 256 << 20) else {
+            break;
+        };
+        let dex = anyandroid_dex::Dex::parse(bytes).map_err(|e| format!("{name}: {e}"))?;
+        out.push((name, dex));
+    }
+    if out.is_empty() {
+        return Err(format!("{}: no classes.dex", path.display()));
+    }
+    Ok(out)
+}
+
+fn side_json(side: &UsageSide) -> serde_json::Value {
+    let by_package = side
+        .packages()
+        .into_iter()
+        .map(|(pkg, m, f, c)| {
+            (
+                pkg,
+                serde_json::json!({ "methods": m, "fields": f, "classes": c, "members": m + f }),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>();
+    let by_class = side
+        .classes()
+        .into_iter()
+        .map(|(cls, n)| (cls, n.into()))
+        .collect::<serde_json::Map<_, _>>();
+    serde_json::json!({
+        "methods": side.methods.len(),
+        "fields": side.fields.len(),
+        "members": side.members(),
+        "classes": side.class_count(),
+        "by_package": by_package,
+        "by_class": by_class,
+    })
+}
+
+/// `api-usage <apk|dex> [--json]`: the android.* and java.* members an app's dex files reference.
+///
+/// This is the measuring instrument the M5 brief asks for: it replaces an estimate of the API surface
+/// with a count from the chosen APK. The number to read is `android.members`; the M5 gate is about 300.
+fn api_usage(args: &[String]) -> ExitCode {
+    let json = args.iter().any(|a| a == "--json");
+    let Some(path) = args.iter().find(|a| !a.starts_with("--")) else {
+        return usage();
+    };
+    let path = Path::new(path);
+    let dexes = match load_dexes(path) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let mut sides = Sides::default();
+    let mut classes = 0usize;
+    let mut names = Vec::new();
+    for (name, dex) in &dexes {
+        names.push(name.clone());
+        classes += dex.class_defs.len();
+        count_side(dex, &mut sides);
+    }
+    let (android, support, java) = (&sides.android, &sides.support, &sides.java);
+    if json {
+        let v = serde_json::json!({
+            "path": path.display().to_string(),
+            "dex_files": names,
+            "classes": classes,
+            "android": side_json(android),
+            "support": side_json(support),
+            "java": side_json(java),
+        });
+        println!("{}", serde_json::to_string_pretty(&v).unwrap());
+        return ExitCode::SUCCESS;
+    }
+    println!("apk:            {}", path.display());
+    println!("dex files:      {} ({})", names.join(", "), names.len());
+    println!("classes:        {classes}");
+    println!(
+        "android.*:      {} methods, {} fields, {} classes, {} distinct members",
+        android.methods.len(),
+        android.fields.len(),
+        android.class_count(),
+        android.members()
+    );
+    println!(
+        "java.*:         {} methods, {} fields, {} classes, {} distinct members",
+        java.methods.len(),
+        java.fields.len(),
+        java.class_count(),
+        java.members()
+    );
+    println!(
+        "android.support.* (bundled library code, not framework): {} members in {} classes",
+        support.members(),
+        support.class_count()
+    );
+    println!();
+    println!("android.* by package, most members first:");
+    for (pkg, m, f, c) in android.packages() {
+        println!(
+            "  {:5} members  {:<28} {m} methods, {f} fields, {c} classes",
+            m + f,
+            pkg
+        );
+    }
+    println!();
+    println!("android.* classes, most referenced first (top 25):");
+    for (cls, n) in android.classes().into_iter().take(25) {
+        println!("  {n:5}  {cls}");
+    }
+    println!();
+    println!("java.* by package, most members first:");
+    for (pkg, m, f, c) in java.packages() {
+        println!(
+            "  {:5} members  {:<28} {m} methods, {f} fields, {c} classes",
+            m + f,
+            pkg
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod api_usage_tests {
+    use super::*;
+    use anyandroid_dex::build::{build, Class, Method, Op};
+
+    fn sample_dex() -> anyandroid_dex::Dex {
+        let dex = build(&[Class {
+            name: "Lapp/Main;",
+            superclass: "Ljava/lang/Object;",
+            methods: vec![Method {
+                sig: "Lapp/Main;->run()V",
+                access: 9,
+                regs: 2,
+                ins: 0,
+                outs: 1,
+                direct: true,
+                code: vec![
+                    Op::InvokeStatic(
+                        vec![],
+                        "Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V",
+                    ),
+                    Op::InvokeStatic(
+                        vec![],
+                        "Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V",
+                    ),
+                    Op::InvokeStatic(
+                        vec![],
+                        "Landroid/widget/TextView;->setText(Ljava/lang/String;)V",
+                    ),
+                    Op::InvokeStatic(vec![], "Landroid/os/SystemClock;->uptimeMillis()J"),
+                    Op::InvokeStatic(vec![], "Ljava/lang/String;->length()I"),
+                    Op::InvokeStatic(vec![], "Ljava/util/ArrayList;->size()I"),
+                    Op::ReturnVoid,
+                ],
+            }],
+        }]);
+        anyandroid_dex::Dex::parse(dex).expect("built dex parses")
+    }
+
+    #[test]
+    fn counts_distinct_members_per_package() {
+        let dex = sample_dex();
+        let mut sides = Sides::default();
+        count_side(&dex, &mut sides);
+        let (a, j) = (&sides.android, &sides.java);
+        // setText appears twice with the same prototype: one member. The String overload is a second.
+        assert_eq!(a.methods.len(), 3);
+        assert_eq!(a.fields.len(), 0);
+        assert_eq!(a.members(), 3);
+        assert_eq!(a.class_count(), 2);
+        assert_eq!(j.methods.len(), 2);
+        let pkgs = a.packages();
+        assert_eq!(pkgs[0].0, "android.widget");
+        assert_eq!((pkgs[0].1, pkgs[0].2, pkgs[0].3), (2, 0, 1));
+        assert_eq!(pkgs[1].0, "android.os");
+    }
+
+    #[test]
+    fn package_names_come_from_descriptors() {
+        assert_eq!(package_of("Landroid/widget/TextView;"), "android.widget");
+        assert_eq!(package_of("Ljava/lang/String;"), "java.lang");
+        assert_eq!(package_of("Landroid/app/Activity$1;"), "android.app");
+        assert_eq!(package_of("Lfoo;"), "foo");
+    }
 }

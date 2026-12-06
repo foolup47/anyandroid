@@ -67,3 +67,15 @@ Activity lifecycle. Built for Windows and smoke-tested under Wine only (`scripts
     cargo run -p anyandroid-cli --features render -- render-layout app.apk res/layout/main.xml out.png
 
 This draws with Skia CPU raster. It has not been built for or run on Windows.
+
+## M5 (in progress)
+
+Target app: `org.billthefarmer.editor` 1.98 from F-Droid. It is a plain `android.app.Activity` with one dex, no native code and no invoke-custom, which is what the gates in `docs/M5_BRIEF.md` ask for.
+
+    cargo run -p anyandroid-cli -- api-usage app.apk [--json]
+
+`api-usage` reports the distinct `android.*` and `java.*` members an app references, by class, name and prototype, with totals per package. It is the gate that decides whether an APK is in reach, and it is the first piece of M5, done.
+
+## M6 (not started)
+
+Native code: `docs/M6_NOTES.md`. The direction is an ARM64 guest on an x86_64 Windows host, which is why Box64 and FEX do not fit and why QEMU user mode cannot be linked (GPL-2.0). 6a is the x86_64 ELF loader, Bionic shim, JNI and calling-convention thunks, running on the CPU; 6b is ARM64 to x86_64 translation, a separate decision. A TLS spike gates 6a.
