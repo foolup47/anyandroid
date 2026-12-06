@@ -105,9 +105,14 @@ fn run_activity(
     class: &str,
     package: &str,
     realtime: bool,
+    key: Option<i32>,
 ) -> Result<(), anyandroid_vm::VmError> {
     use anyandroid_vm::host::{ActivityHost, Pump};
     let mut host = ActivityHost::launch(vm, class, package)?;
+    if let Some(code) = key {
+        // Type before the pump loop, so the post the app schedules is delivered by the same run.
+        host.type_character(vm, code)?;
+    }
     let start = std::time::Instant::now();
     loop {
         if realtime {
@@ -140,6 +145,9 @@ struct WindowedApp<'a, 'd> {
     ui: Option<anyandroid_ui::bridge::Shared>,
     /// When the current mouse press started (ms), for MotionEvent.getDownTime.
     down_time: u64,
+    /// `--key CODE`: one synthesised character typed after launch, before the first pump, so the
+    /// post the app schedules is delivered by this same run (docs/DECISIONS.md entry 58).
+    key: Option<i32>,
     /// `--test-pattern`: show a gradient instead of the view tree (checks the blit without Skia).
     test_pattern: bool,
     #[cfg(feature = "render")]
@@ -198,8 +206,16 @@ impl WindowedApp<'_, '_> {
 impl anyandroid_platform::WindowHost for WindowedApp<'_, '_> {
     fn on_created(&mut self, now_ms: u64) -> Result<anyandroid_platform::Wake, String> {
         self.vm.uptime_ms = now_ms;
-        let h = anyandroid_vm::host::ActivityHost::launch(self.vm, &self.class, &self.package)
+        let mut h = anyandroid_vm::host::ActivityHost::launch(self.vm, &self.class, &self.package)
             .map_err(|e| vm_error_text(self.vm, &e))?;
+        if let Some(code) = self.key {
+            // Typed here, before the first pump, so the post the app schedules is delivered by this
+            // same run; the window's own clock advances past UPDATE_DELAY on later ticks.
+            if let Err(e) = h.type_character(self.vm, code) {
+                let text = vm_error_text(self.vm, &e);
+                return Err(text);
+            }
+        }
         self.host = Some(h);
         self.pump(now_ms)
     }
@@ -287,6 +303,7 @@ fn run_activity_windowed(
     class: &str,
     package: &str,
     auto_close_ms: Option<u64>,
+    key: Option<i32>,
     clicks: Vec<(u64, i32, i32)>,
     verify_paint: bool,
     test_pattern: bool,
@@ -301,6 +318,7 @@ fn run_activity_windowed(
         #[cfg(feature = "render")]
         ui: ui.clone(),
         down_time: 0,
+        key,
         test_pattern,
         #[cfg(feature = "render")]
         frames_logged: 0,
@@ -384,6 +402,7 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     let mut rest: Vec<&String> = vec![];
     let mut realtime = false;
     let mut trace = false;
+    let mut key: Option<i32> = None;
     let mut window = false;
     let mut auto_close: Option<u64> = None;
     let mut package = "app".to_string();
@@ -395,7 +414,15 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     let mut frame_out: Option<std::path::PathBuf> = None;
     let mut i = 0;
     while i < args.len() {
-        if args[i] == "--trace" {
+        if args[i] == "--key" {
+            // --key CODE: type one character, as its own code point, through the app's own key
+            // dispatch. The host sets focus first, because this shim has no window-level dispatcher.
+            match args.get(i + 1).and_then(|v| v.parse().ok()) {
+                Some(v) => key = Some(v),
+                None => return usage(),
+            }
+            i += 2;
+        } else if args[i] == "--trace" {
             // --trace: print every call the app makes and the value we returned, bounded. A
             // development instrument for a divergence between the bytecode and the run
             // (docs/DECISIONS.md entry 55). It changes nothing about the run itself.
@@ -567,6 +594,7 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
             class,
             &package,
             auto_close,
+            key,
             clicks,
             verify_paint,
             test_pattern,
@@ -582,7 +610,7 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
         };
     }
     let result = if activity {
-        run_activity(&mut vm, class, &package, realtime)
+        run_activity(&mut vm, class, &package, realtime, key)
     } else {
         vm.run_main(class)
     };

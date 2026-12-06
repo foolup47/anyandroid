@@ -16,6 +16,39 @@ public final class ViewHost {
 
     static native int inflate(int layoutId);
 
+    /** The focused view's handle, or -1. One focus per window, as a device has one. */
+    private static int focused = -1;
+
+    static boolean isFocused(int handle) {
+        return handle >= 0 && handle == focused;
+    }
+
+    /** AnyAndroid internal: focus a view, and answer 1 (the host reports what it did). */
+    public static int focus(int handle) {
+        focused = handle;
+        return handle >= 0 ? 1 : 0;
+    }
+
+    static boolean requestFocus(int handle) {
+        focused = handle;
+        return true;
+    }
+
+    /**
+     * AnyAndroid internal: deliver one typed character to a view through its own dispatch path, and
+     * return 1 when the view consumed it. The host calls this with the character it was asked to type;
+     * the character travels in the KeyEvent, so the view decides what to do with it.
+     */
+    public static int dispatchKey(int handle, int code) {
+        View v = wrap(handle);
+        if (v == null) {
+            return 0;
+        }
+        boolean down = v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code, code));
+        v.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code, code));
+        return down ? 1 : 0;
+    }
+
     /**
      * AnyAndroid internal: a view the app constructed in Java rather than inflated. The host makes a
      * node with this kind and returns its handle. The kinds are the WidgetKinds constants, generated

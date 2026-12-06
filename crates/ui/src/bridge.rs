@@ -629,6 +629,34 @@ impl UiBridge for Bridge {
         }
     }
 
+    fn first_of_kind(&self, kind: i32) -> i32 {
+        fn walk(v: &View, kind: i32, found: &mut i32) {
+            if *found >= 0 {
+                return;
+            }
+            if v.kind.kind_num() == kind {
+                *found = v.handle;
+                return;
+            }
+            for c in &v.children {
+                walk(c, kind, found);
+            }
+        }
+        let s = self.0.borrow();
+        let mut found = -1;
+        if let Some(root) = s.root.as_ref() {
+            walk(root, kind, &mut found);
+        }
+        if found < 0 {
+            for v in &s.detached {
+                if v.kind.kind_num() == kind {
+                    return v.handle;
+                }
+            }
+        }
+        found
+    }
+
     fn layout_generation(&self) -> u64 {
         self.0.borrow().layout_generation
     }

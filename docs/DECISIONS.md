@@ -1745,41 +1745,47 @@ Two tools in this repository were unable to say what happened, and both were shi
   It goes first because `java-lib-test.sh` is the evidence path for every Java-library test in every
   bundle after it, and a harness that cannot report a failure makes that evidence unverifiable.
 
-## 59. Five framework members the editor's text change reaches (bundle AA0)
+## 60. A key event through the app's own dispatch path (bundle AA)
 
-The key path in bundle AA cannot run the app's own code to the end without these. Running the editor's
-`afterTextChanged` -> `wordCountText` path stopped five times, once per missing member, and each is
-implemented with the narrowest body that matches the framework's documented behaviour in this shim.
+What was added: `android.view.KeyEvent` (an action, a key code and one character);
+`View.dispatchKeyEvent`, `onKeyDown`, `onKeyUp`, `isFocused`, `requestFocus`; `EditText.onKeyDown`,
+which appends the character to its own Editable so the app's own TextWatcher fires;
+`ViewHost.focus`/`dispatchKey`/`isFocused`/`requestFocus`; the UI trait's `first_of_kind`;
+`ActivityHost::type_character`; a printed line in the pump when a delivered message changes the count
+view's text; and `--key CODE` on both the headless and the windowed run.
 
-- **`Activity.invalidateOptionsMenu()`**, accepted and does nothing. The editor's TextWatcher calls it
-  on the first change. AOSP's body acts only when the window has `Window.FEATURE_OPTIONS_PANEL`, and
-  this shim has no window and no options panel, so the framework's own condition is false here too
-  (AOSP `core/java/android/app/Activity.java`, read and logged in NOTICE). When a menu exists this
-  must invalidate it instead of returning.
-- **`java.util.Locale.getDefault()`**, a class with that one method. **This is a fidelity gap, not a
-  finished member.** The locale it returns carries no language and no country, and the formatter
-  ignores it, so `%d` writes ASCII digits where a device set to Arabic writes Arabic-Indic digits, and
-  a locale-sensitive conversion would have nothing to read. What would change when something reads
-  one: the host has to pass the device locale in (the Windows platform can query the user's locale),
-  `Locale` gains language, country and `toString`, and `%d` has to pick the locale's zero digit. Until
-  then the count text this app sets is ASCII on every device.
-- **`String.format(String, Object[])` and `String.format(Locale, String, Object[])`**, natives in the
-  VM sharing one implementation. Implemented: `%d`, `%s`, `%c`, `%%`, `%n`, with a width, the `-` and
-  `0` flags, and a precision for `%s`. **Absent, and each throws** `UnsupportedOperationException` with
-  the conversion named: `%f`, `%e`, `%E`, `%g`, `%G` (floating point), `%x`, `%X`, `%o` (radix), `%b`,
-  `%h`, `%a`; the flags `#`, `+`, the space flag, `,` and `(`; and positional arguments (`%1$s`). The
-  first app that needs one hits the throw at its own call site: the message names the conversion and
-  the frames name the app's method, so the gap appears as a named wall in a run rather than as wrong
-  output. Two further deviations, recorded rather than hidden: `%c` accepts a boxed `Character` only
-  (Java also takes an int code point), and a wrong argument type throws `IllegalArgumentException`
-  where Java throws `IllegalFormatConversionException`, because that class's constructor takes a
-  conversion character and a `Class` and neither exists in this shim.
-- **`EditText.length()`**, the length of the same Editable `getText()` hands out, which is what the app
-  counts.
-
-Evidence that the formatter agrees with a real Java: `tests/java-lib/FormatTest.java` runs on a JVM and
-on the interpreter with this library as the boot DEX, and the ten lines it prints are identical on both
-(fixture `crates/vm/tests/fixtures/lib/FormatTest.*`). One assumption is stated in the test rather than
-hidden: `%d` writes the locale's digits, so a JVM whose default locale uses non-ASCII digits prints
-different digits from this formatter, which writes ASCII; the CI JVMs are en-US, and such a machine
-fails loudly rather than passing quietly.
+- **One level lower than a device, and said so.** The event goes to the root view's
+  `dispatchKeyEvent`, not through a window or a ViewRootImpl, because this host has no window-level
+  dispatcher; the host also sets focus itself, because there is no window to do it. There is no key
+  queue and no IME: this is one synthesised character, and it proves nothing about a real keyboard or
+  a soft keyboard.
+- **The wait.** The app's own `UPDATE_DELAY` is 128 ms (published source line 383). The headless pump
+  does not sleep: it jumps the virtual clock to the post's due time, so the post the app schedules
+  while typing is delivered in the same run. The windowed run's clock advances with the platform loop.
+- **What the run shows, on Linux.** `run-activity --key 65` on the pinned APK, exit 0:
+  `key: typed 65 into handle 4 consumed=true count_text=Some("") -> Some("")`, then
+  `count: a delivered post set the count text Some("") -> Some("1\n1")`, then a layout pass whose
+  count text is `Some("1\n1")`. With `--trace` the order is the app's own: the TextWatcher
+  (`lambda$setListeners$6`) calls `EditText.removeCallbacks` then `postDelayed(Runnable, J)`; the pump
+  delivers it; the calls are `getText`, `Pattern.matcher`, `Matcher.find` twice, `Locale.getDefault`,
+  `Integer.valueOf` twice, `EditText.length()I -> 1`, `String.format(Locale, String, Object[])`,
+  `TextView.setText`, then `wordCountText()V` and `lambda$onCreate$0`. Nothing in the host writes into
+  the Editable: the only write is the key path, and the count text is the app's own output.
+- **The negative control.** The same binary without `--key`: exit 0, one layout pass, count text
+  `Some("") -> Some("")`, and the trace has no `postDelayed`, no `wordCountText` and no count line. The
+  text is therefore attributable to the key.
+- **Frames: pending a run.** `run-activity --window` refuses on Linux ("windows are only implemented on
+  Windows"), so no frame, non-white count or hash was measured here. The CI step named "Editor key
+  delivery (frames: Windows only)" runs the same command twice, with and without `--key`, prints both
+  hashes, both non-white counts and both count texts whether or not they differ, and is blocking on
+  both jobs; only the Windows job's rows measure a frame. The harness asserts nothing about the string
+  it expects: the pass condition is the app's own count text being non-empty, and the canary is that
+  the two frames differ.
+- **Not earned.** The milestone sentence is not written here. What is established is that the app's own
+  text reaches its own editor in answer to a key, on Linux. The frame is pending a run, and the
+  sentence is written when a run shows it.
+- **Entry 48's premise** ("0\n0" in the bar on launch) was a premise, not an observation; entry 56
+  records the correction and why a launcher intent can never reach the count.
+- **No widget fixture for this seam.** The editor run itself exercises it end to end, and a widget
+  fixture would duplicate that through a stub host; if the seam later needs a narrower test, it should
+  be written then, with the fixture regenerated in the same bundle.

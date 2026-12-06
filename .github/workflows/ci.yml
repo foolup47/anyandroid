@@ -154,6 +154,22 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/editor-first-screen.sh
 
+      - name: 'Editor key delivery, headless rows (frames: Windows only, so this job measures none)'
+        # The app's own text in answer to a key: one row with --key 65 and one without, the second
+        # being the negative control. The pass condition is the app's own count text being non-empty
+        # in the key row and empty in the control row (docs/DECISIONS.md entry 60); nothing here
+        # compares the string it expects. Blocking: this is the witness, not a progress meter.
+        # The binary is built here with its own target directory and the build is stated to the
+        # script, because the earlier steps overwrite target/debug with a build that has no renderer
+        # and a run without one dies at setContentView (no view tree).
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          CARGO_TARGET_DIR=target/key-render cargo build -p anyandroid-cli --features render
+          ANYANDROID_BIN="$PWD/target/key-render/debug/anyandroid" \
+          ANYANDROID_BUILD="cargo build -p anyandroid-cli --features render, CARGO_TARGET_DIR=target/key-render, built by this step" \
+            bash scripts/editor-key-delivery.sh
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux-ui-sample
@@ -332,6 +348,21 @@ jobs:
           tail -20 target/editor/out-window.log || true
           echo "==================================================================="
           rm -rf target/editor
+
+      - name: 'Editor key delivery with the frame rows (frames: Windows only)'
+        # The same script as the Linux job, plus --window: two windowed runs, with and without
+        # --key 65, each writing its own frame. Both hashes and both non-white counts are printed
+        # whether or not they differ, and both count texts with them, because equality is the thing
+        # most worth seeing and must not be swallowed by an assertion that fires first. The pass
+        # condition is the app's own count text being non-empty in the key row and empty in the
+        # control row; the canary is that the two frames differ (docs/DECISIONS.md entry 60).
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          CARGO_TARGET_DIR=target/key-render cargo build -p anyandroid-cli --features render
+          ANYANDROID_BIN="$PWD/target/key-render/debug/anyandroid.exe" \
+          ANYANDROID_BUILD="cargo build -p anyandroid-cli --features render, CARGO_TARGET_DIR=target/key-render, built by this step" \
+            bash scripts/editor-key-delivery.sh --window
 
       - name: The editor's own layout in a window (Skia, the real APK, no app code)
         id: editor_render

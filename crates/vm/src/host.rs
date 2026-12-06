@@ -98,6 +98,44 @@ impl ActivityHost {
         Ok(h)
     }
 
+    /// Type one character: find the editor, give it focus the way a window does, and deliver the key
+    /// through the view's own `dispatchKeyEvent` so the app's TextWatcher sees the edit. Nothing here
+    /// writes text into the app's Editable; the app does that itself.
+    ///
+    /// Returns the count view's text before and after, and whether the view consumed the key.
+    pub fn type_character(
+        &mut self,
+        vm: &mut Vm,
+        code: i32,
+    ) -> Result<(Option<String>, Option<String>, bool), VmError> {
+        let handle = match vm.ui.as_ref() {
+            Some(ui) => ui.first_of_kind(7),
+            None => -1,
+        };
+        let before = count_view_text(vm);
+        if handle < 0 {
+            eprintln!("key: no EditText in the tree; nothing to type into");
+            return Ok((before.clone(), before, false));
+        }
+        // A window gives the editor focus before it delivers a key; there is no window-level
+        // dispatcher in this host yet, so focus is set here and the run says so.
+        let _ = vm.run_static("Landroid/view/ViewHost;", "focus", "(I)I", &[handle as u32]);
+        let consumed = vm
+            .run_static(
+                "Landroid/view/ViewHost;",
+                "dispatchKey",
+                "(II)I",
+                &[handle as u32, code as u32],
+            )?
+            .unwrap_or(0)
+            != 0;
+        let after = count_view_text(vm);
+        eprintln!(
+            "key: typed {code} into handle {handle} consumed={consumed} count_text={before:?} -> {after:?}"
+        );
+        Ok((before, after, consumed))
+    }
+
     /// Tell Java that the tree finished a layout pass, once for each pass since the last report.
     ///
     /// A device fires `ViewTreeObserver.OnGlobalLayoutListener` after every layout pass, so the
@@ -137,7 +175,15 @@ impl ActivityHost {
     /// Activity called `finish()`, run onPause, onStop, onDestroy first.
     pub fn pump(&mut self, vm: &mut Vm) -> Result<Pump, VmError> {
         self.report_layout(vm)?;
+        let before = count_view_text(vm);
         let next = vm.run_static("Landroid/os/Looper;", "dispatchDue", "()J", &[])?;
+        let after = count_view_text(vm);
+        if before != after {
+            // A message the app posted itself has just run and changed the count view's text. This
+            // is printed, not asserted: it is the line the key run's evidence reads, and what it
+            // says is the app's own output, whatever that output is (docs/DECISIONS.md entry 59).
+            eprintln!("count: a delivered post set the count text {before:?} -> {after:?}");
+        }
         self.report_layout(vm)?;
         if self.phase == Phase::Resumed && self.is_finishing(vm)? {
             self.shut_down(vm)?;

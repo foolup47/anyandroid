@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Does the app answer a key with its own text? This is the M5 text-change witness, and it is the same
+# script CI runs:
+#   scripts/editor-key-delivery.sh            the two headless rows (both jobs)
+#   scripts/editor-key-delivery.sh --window   also the two windowed rows, which measure a frame
+#                                             (Windows only: the window path is implemented there and
+#                                             refuses elsewhere with "windows are only implemented on
+#                                             Windows")
+#   ANYANDROID_BIN     the binary to run (default target/debug/anyandroid)
+#   ANYANDROID_BUILD   what the caller knows about how that binary was built, printed as stated
+#
+# Two rows, same binary and same APK: one with --key 65, one without. The second is the negative
+# control, and it is what makes the first mean anything.
+#
+# The script asserts nothing about the text it expects. It prints what the app produced, and the pass
+# condition is that the app's own count text is non-empty in the key row and empty in the control row
+# (docs/DECISIONS.md entry 60). With --window it also prints both frame hashes and both non-white
+# counts whether or not they differ, because equality is the thing most worth seeing, and it fails if
+# the two frames are identical: at that point the app drew text and the capture did not see it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+BIN=${ANYANDROID_BIN:-target/debug/anyandroid}
+[ -x "$BIN" ] || {
+  echo "editor-key-delivery: no binary at $BIN (cargo build -p anyandroid-cli --features render)" >&2
+  exit 1
+}
+WINDOW=0; [ "${1:-}" = "--window" ] && WINDOW=1
+APK=$(bash scripts/editor-apk.sh)
+WORK=target/editor
+mkdir -p "$WORK"
+python3 - "$APK" "$WORK/classes.dex" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as z:
+    open(sys.argv[2], "wb").write(z.read("classes.dex"))
+PY
+CLASS='Lorg/billthefarmer/editor/Editor;'
+# A count line the app's own Runnable produced: the pump prints it when a delivered message changes the
+# count view's text. A non-empty one is Some("..."), so the character after the quote is not a quote.
+nonempty='count_text=Some\("[^"]'
+fail=0
+# The report goes to stderr and only the exit status to stdout, so the caller can capture the status.
+run_row() {
+  local name=$1 log=$2; shift 2
+  local status=0
+  "$BIN" run-activity "$@" --apk "$APK" --package org.billthefarmer.editor \
+    "$WORK/classes.dex" "$CLASS" >"$log" 2>&1 || status=$?
+  {
+    echo "---- row: $name"
+    echo "command: run-activity $* --apk <pinned apk> --package org.billthefarmer.editor <classes.dex> $CLASS"
+    echo "exit status: $status (0 means create, start and resume returned and nothing was left to run)"
+    echo "key line: $(grep -E '^key: ' "$log" | tail -1 || true)"
+    echo "count line: $(grep -E '^count: ' "$log" | tail -1 || true)"
+    echo "last count text: $(grep -oE 'count_text=.*' "$log" | tail -1 || true)"
+    echo "last error: $(grep -E 'vm error|^error:' "$log" | tail -1 || true)"
+    echo "log: $log"
+  } >&2
+  echo "$status"
+}
+echo "==================== editor key delivery ===================="
+echo "binary: $BIN"
+echo "apk: $APK (sha256 verified)"
+echo "build (stated by the caller): ${ANYANDROID_BUILD:-not stated}"
+status_key=$(run_row "key, --key 65" "$WORK/key.log" --key 65)
+status_ctl=$(run_row "negative control, no --key" "$WORK/nokey.log")
+# The key row must have produced a non-empty count text, and the control row must not have produced one
+# anywhere in its run.
+if grep -qE "$nonempty" "$WORK/key.log"; then
+  echo "key row: the app set a non-empty count text (pass condition met)"
+else
+  echo "key row: the app set no non-empty count text (pass condition NOT met)"
+  fail=1
+fi
+if grep -qE "$nonempty" "$WORK/nokey.log"; then
+  echo "control row: the app set a non-empty count text without a key (the control is broken)"
+  fail=1
+else
+  echo "control row: no non-empty count text anywhere in the run (as required)"
+fi
+[ "$status_key" = 0 ] || { echo "key row exited $status_key"; fail=1; }
+[ "$status_ctl" = 0 ] || { echo "control row exited $status_ctl"; fail=1; }
+if [ "$WINDOW" = 1 ]; then
+  # The frame rows. Same two runs, with a window and --frame-out, so the text has to reach the pixels.
+  for row in key nokey; do
+    args=(--window --auto-close-ms 4000 --frame-out "$WORK/frame-$row.png" --fonts assets/fonts)
+    [ "$row" = key ] && args+=(--key 65)
+    status=0
+    "$BIN" run-activity "${args[@]}" --apk "$APK" --package org.billthefarmer.editor \
+      "$WORK/classes.dex" "$CLASS" >"$WORK/window-$row.log" 2>&1 || status=$?
+    echo "---- window row: $row"
+    echo "exit status: $status"
+    echo "count line: $(grep -E '^count: ' "$WORK/window-$row.log" | tail -1 || true)"
+    echo "last count text: $(grep -oE 'count_text=.*' "$WORK/window-$row.log" | tail -1 || true)"
+    echo "drawn: $(grep -iE 'non-white|pixels|presented|drawn' "$WORK/window-$row.log" | tail -2 | tr '\n' ' ' || true)"
+    echo "last error: $(grep -E 'vm error|^error:' "$WORK/window-$row.log" | tail -1 || true)"
+    if [ -s "$WORK/frame-$row.png" ]; then
+      echo "frame-$row: path $WORK/frame-$row.png, bytes $(wc -c <"$WORK/frame-$row.png" | tr -d ' '), sha256 $(sha256sum "$WORK/frame-$row.png" | cut -d' ' -f1)"
+    else
+      echo "frame-$row: NO FRAME WAS WRITTEN ($WORK/frame-$row.png is missing or empty)"
+      fail=1
+    fi
+    [ "$status" = 0 ] || { echo "window row $row exited $status"; fail=1; }
+    if [ "$row" = key ] && ! grep -qE "$nonempty" "$WORK/window-$row.log"; then
+      echo "window key row: the app set no non-empty count text (pass condition NOT met)"
+      fail=1
+    fi
+    if [ "$row" = nokey ] && grep -qE "$nonempty" "$WORK/window-$row.log"; then
+      echo "window control row: the app set a non-empty count text without a key"
+      fail=1
+    fi
+  done
+  if [ -s "$WORK/frame-key.png" ] && [ -s "$WORK/frame-nokey.png" ]; then
+    if cmp -s "$WORK/frame-key.png" "$WORK/frame-nokey.png"; then
+      echo "canary: the two frames are IDENTICAL, so the app's text did not reach the pixels (or the capture did not see it)"
+      fail=1
+    else
+      echo "canary: the two frames differ, as they must once the app draws its own text"
+    fi
+  fi
+else
+  echo "---- window rows: NOT RUN (no --window given; the window path is Windows only, so this job measures no frame)"
+fi
+echo "result: $([ $fail = 0 ] && echo PASS || echo FAIL)"
+echo "==========================================================="
+exit $fail

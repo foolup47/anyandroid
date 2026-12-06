@@ -127,6 +127,38 @@ public class View {
         return ViewTreeObserver.of(root);
     }
 
+    /**
+     * Delivers a key event the way the framework does: only the focused view receives it, and a down
+     * or an up goes to `onKeyDown` or `onKeyUp`. Written from the public API documentation. This is
+     * the view-level entry; the host calls it on the focused view because there is no window-level
+     * dispatcher in this shim yet (docs/DECISIONS.md entry 58).
+     */
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (!isFocused()) {
+            return false;
+        }
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            return onKeyDown(event.getKeyCode(), event);
+        }
+        return onKeyUp(event.getKeyCode(), event);
+    }
+
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        return false;
+    }
+
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        return false;
+    }
+
+    public boolean isFocused() {
+        return ViewHost.isFocused(handle);
+    }
+
+    public boolean requestFocus() {
+        return ViewHost.requestFocus(handle);
+    }
+
     /** AnyAndroid internal: the handle in the host's view tree. */
     public final int viewHandle() {
         return handle;

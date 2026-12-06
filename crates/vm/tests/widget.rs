@@ -58,6 +58,14 @@ impl UiBridge for StubUi {
     fn kind(&self, h: i32) -> i32 {
         self.0.borrow().kinds.get(h as usize).copied().unwrap_or(0)
     }
+    /// The first node of a kind, in handle order, which is what the host asks for when it has to find
+    /// the editor to type into. This stub records a kind per node, so the search is over that record.
+    fn first_of_kind(&self, kind: i32) -> i32 {
+        match self.0.borrow().kinds.iter().position(|k| *k == kind) {
+            Some(i) => i as i32,
+            None => -1,
+        }
+    }
     fn bar(&self) -> i32 {
         -1
     }

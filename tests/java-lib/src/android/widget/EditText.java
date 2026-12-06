@@ -77,6 +77,27 @@ public class EditText extends TextView {
         return mEditable;
     }
 
+    /**
+     * A typed character is appended to this view's own Editable, which is the path a device takes:
+     * the edit goes through the text object, so the app's TextWatcher sees it. The key event here is
+     * one the host synthesised from a single code point; it is not an IME and not a keyboard queue.
+     * Returns false when the key produces no character, as the framework does for keys it does not
+     * handle.
+     */
+    @Override
+    public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
+        int c = event.getUnicodeChar();
+        if (c == 0) {
+            return false;
+        }
+        Editable e = getText();
+        if (e == null) {
+            return false;
+        }
+        e.append(String.valueOf((char) c));
+        return true;
+    }
+
     public void setHint(CharSequence hint) {
         mHint = hint;
     }

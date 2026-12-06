@@ -51,6 +51,8 @@ pub trait UiBridge {
     /// again, which is the moment a device fires `ViewTreeObserver.OnGlobalLayoutListener`
     /// (docs/DECISIONS.md entry 53).
     fn layout_generation(&self) -> u64;
+    /// The handle of the first view of this kind in the tree, or -1. Kind 7 is EditText.
+    fn first_of_kind(&self, kind: i32) -> i32;
 }
 
 type Ret = Result<Option<u64>, VmError>;
