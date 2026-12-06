@@ -16,6 +16,9 @@ anyandroid-platform = { path = "../platform" }
 serde_json = "1"
 anyandroid-ui = { path = "../ui", optional = true }
 
+[dev-dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
 [features]
 # Skia CPU raster. Linux (and msvc) only: Skia publishes no prebuilt windows-gnu library.
 render = ["dep:anyandroid-ui"]

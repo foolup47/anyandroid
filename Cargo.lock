@@ -36,6 +36,7 @@ dependencies = [
  "anyandroid-ui",
  "anyandroid-vm",
  "serde_json",
+ "zip",
 ]
 
 [[package]]

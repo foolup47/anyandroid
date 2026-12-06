@@ -1,4 +1,5 @@
 mod apkres;
+mod theme;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -6,7 +7,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid api-usage [--json] [--filter TEXT] <app.apk>   (which android.* and java.* members the app references)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern]] <file.dex> <Lpkg/Activity;>   (no window yet)",
+        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid theme <app.apk> [--package NAME] [--style <style/Name|0xID>] [--json] [--aapt2-format] [--diff <aapt2-dump.txt>]   (what theme the app declares and what it resolves to; read-only)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid api-usage [--json] [--filter TEXT] <app.apk>   (which android.* and java.* members the app references)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern]] <file.dex> <Lpkg/Activity;>   (no window yet)",
         env!("CARGO_PKG_VERSION")
     );
     ExitCode::from(2)
@@ -486,6 +487,9 @@ fn main() -> ExitCode {
     }
     if args.first().map(String::as_str) == Some("run-activity") {
         return run_dex(&args[1..], true);
+    }
+    if args.first().map(String::as_str) == Some("theme") {
+        return theme::theme_cmd(&args[1..]);
     }
     if args.first().map(String::as_str) == Some("render-layout") {
         return render_layout(&args[1..]);

@@ -554,81 +554,91 @@ pub fn dump(t: &ResTable) -> String {
                 ty.entries.len()
             );
             for (eid, e) in &ty.entries {
-                o += &format!(
-                    "    resource 0x{:02x}{:02x}{:04x} {}/{}\n",
-                    p.id, tid, eid, ty.name, e.key
-                );
-                // The table's own order, which is the order aapt2 prints: it is the order the
-                // configs were written in, and sorting them any other way invents an order aapt2
-                // does not use.
-                for (ci, (c, en)) in e.configs.iter().enumerate() {
-                    let cname = config_name(c);
-                    match en {
-                        Entry::Simple(v) => {
-                            // A value that spans lines is indented to the same column as the line
-                            // it starts on, which is how aapt2 prints it.
-                            let text = indent_continuations(&value_text(t, &ty.name, v), "      ");
-                            match e.styled.get(ci).and_then(|s| s.as_ref()) {
-                                Some(spans) => {
-                                    o += &format!("      ({cname}) (styled string) {text}");
-                                    for (name, first, last) in spans {
-                                        o += &format!(" {name}:{first},{last}");
-                                    }
-                                    o.push('\n');
-                                }
-                                None => o += &format!("      ({cname}) {text}\n"),
+                o += &dump_resource(t, p.id, *tid, *eid, ty, e);
+            }
+        }
+    }
+    o
+}
+
+/// The same lines `dump` prints for one resource, for a caller that wants a named set of them.
+pub fn dump_ids(t: &ResTable, ids: &[u32]) -> String {
+    let mut o = String::new();
+    for id in ids {
+        if let Some((p, ty, e)) = t.entry_info(*id) {
+            o += &dump_resource(t, p.id, (*id >> 16) as u8, (*id & 0xffff) as u16, ty, e);
+        }
+    }
+    o
+}
+
+fn dump_resource(t: &ResTable, pid: u8, tid: u8, eid: u16, ty: &TypeInfo, e: &EntryInfo) -> String {
+    let mut o = String::new();
+    o += &format!(
+        "    resource 0x{:02x}{:02x}{:04x} {}/{}\n",
+        pid, tid, eid, ty.name, e.key
+    );
+    // The table's own order, which is the order aapt2 prints: it is the order the configs were
+    // written in, and sorting them any other way invents an order aapt2 does not use.
+    for (ci, (c, en)) in e.configs.iter().enumerate() {
+        let cname = config_name(c);
+        match en {
+            Entry::Simple(v) => {
+                // A value that spans lines is indented to the same column as the line it starts
+                // on, which is how aapt2 prints it.
+                let text = indent_continuations(&value_text(t, &ty.name, v), "      ");
+                match e.styled.get(ci).and_then(|s| s.as_ref()) {
+                    Some(spans) => {
+                        o += &format!("      ({cname}) (styled string) {text}");
+                        for (name, first, last) in spans {
+                            o += &format!(" {name}:{first},{last}");
+                        }
+                        o.push('\n');
+                    }
+                    None => o += &format!("      ({cname}) {text}\n"),
+                }
+            }
+            Entry::Complex { parent, items } => {
+                // Each complex type has its own shape in aapt2's dump; these are the ones an APK
+                // actually carries. Anything else falls back to a map.
+                match ty.name.as_str() {
+                    "id" => o += &format!("      ({cname}) (id)\n"),
+                    "attr" => o += &attr_dump(t, &cname, items),
+                    "array" => o += &array_dump(t, &cname, &ty.name, items),
+                    "style" => {
+                        o += &format!("      ({cname}) (style) size={}", items.len());
+                        let p = *parent;
+                        if p != 0 {
+                            // A framework parent is not in the app's table, so it prints as a
+                            // bare id, exactly as aapt2 prints it.
+                            match t.name_of(p) {
+                                Some(n) => o += &format!(" parent={n} (0x{p:08x})"),
+                                None => o += &format!(" parent=0x{p:08x}"),
                             }
                         }
-                        Entry::Complex { parent, items } => {
-                            // Each complex type has its own shape in aapt2's dump; these are the
-                            // ones an APK actually carries. Anything else falls back to a map.
-                            match ty.name.as_str() {
-                                "id" => o += &format!("      ({cname}) (id)\n"),
-                                "attr" => o += &attr_dump(t, &cname, items),
-                                "array" => o += &array_dump(t, &cname, &ty.name, items),
-                                "style" => {
-                                    o += &format!("      ({cname}) (style) size={}", items.len());
-                                    let p = *parent;
-                                    if p != 0 {
-                                        // A framework parent is not in the app's table, so it
-                                        // prints as a bare id, exactly as aapt2 prints it.
-                                        match t.name_of(p) {
-                                            Some(n) => o += &format!(" parent={n} (0x{p:08x})"),
-                                            None => o += &format!(" parent=0x{p:08x}"),
-                                        }
-                                    }
-                                    o.push('\n');
-                                    for (n, v) in items {
-                                        o += &format!(
-                                            "        {}={}\n",
-                                            style_item_label(t, *n),
-                                            value_text(t, &ty.name, v)
-                                        );
-                                    }
-                                }
-                                "plurals" => {
-                                    o += &format!(
-                                        "      ({cname}) (plurals) size={}\n",
-                                        items.len()
-                                    );
-                                    for (n, v) in items {
-                                        o += &format!(
-                                            "        {}={}\n",
-                                            quantity_label(*n),
-                                            value_text(t, &ty.name, v)
-                                        );
-                                    }
-                                }
-                                _ => {
-                                    o += &format!("      ({cname}) (map) size={}\n", items.len());
-                                    for (n, v) in items {
-                                        o += &format!(
-                                            "        0x{n:08x}={}\n",
-                                            value_text(t, &ty.name, v)
-                                        );
-                                    }
-                                }
-                            }
+                        o.push('\n');
+                        for (n, v) in items {
+                            o += &format!(
+                                "        {}={}\n",
+                                style_item_label(t, *n),
+                                value_text(t, &ty.name, v)
+                            );
+                        }
+                    }
+                    "plurals" => {
+                        o += &format!("      ({cname}) (plurals) size={}\n", items.len());
+                        for (n, v) in items {
+                            o += &format!(
+                                "        {}={}\n",
+                                quantity_label(*n),
+                                value_text(t, &ty.name, v)
+                            );
+                        }
+                    }
+                    _ => {
+                        o += &format!("      ({cname}) (map) size={}\n", items.len());
+                        for (n, v) in items {
+                            o += &format!("        0x{n:08x}={}\n", value_text(t, &ty.name, v));
                         }
                     }
                 }
@@ -636,41 +646,6 @@ pub fn dump(t: &ResTable) -> String {
         }
     }
     o
-}
-
-/// C's `%g` with the default precision of 6, which is how aapt2 prints a float. Rust's `{}` gives
-/// the shortest round-tripping form instead, so 0.017857144 would print with digits aapt2 drops.
-fn fmt_g(x: f32) -> String {
-    if x == 0.0 {
-        return "0".to_string();
-    }
-    let exp = x.abs().log10().floor() as i32;
-    if !(-4..6).contains(&exp) {
-        return format!("{x:e}");
-    }
-    let decimals = (5 - exp).max(0) as usize;
-    let s = format!("{x:.decimals$}");
-    if s.contains('.') {
-        s.trim_end_matches('0').trim_end_matches('.').to_string()
-    } else {
-        s
-    }
-}
-
-/// Indents every continuation line of a value by `indent`. A blank line stays blank: aapt2 does
-/// not leave trailing spaces behind.
-fn indent_continuations(s: &str, indent: &str) -> String {
-    let mut out = String::with_capacity(s.len() + indent.len());
-    for (i, line) in s.split('\n').enumerate() {
-        if i > 0 {
-            out.push('\n');
-            if !line.is_empty() {
-                out.push_str(indent);
-            }
-        }
-        out.push_str(line);
-    }
-    out
 }
 
 /// `ResTable_map::ATTR_TYPE`: inside an `<attr>` entry this item holds the format bitmask.
@@ -690,7 +665,7 @@ fn quantity_label(n: u32) -> String {
 }
 
 /// A style item's attr: `textSize(0x01010095)` when the attr is in this table, else its id.
-fn style_item_label(t: &ResTable, n: u32) -> String {
+pub fn style_item_label(t: &ResTable, n: u32) -> String {
     match t.name_of(n) {
         Some(name) => format!("{}(0x{n:08x})", name.rsplit('/').next().unwrap_or(&name)),
         None => format!("0x{n:08x}"),
@@ -776,6 +751,41 @@ fn array_dump(t: &ResTable, cname: &str, type_name: &str, items: &[(u32, Value)]
     }
     o.push_str("]\n");
     o
+}
+
+/// C's `%g` with the default precision of 6, which is how aapt2 prints a float. Rust's `{}` gives
+/// the shortest round-tripping form instead, so 0.017857144 would print digits aapt2 drops.
+fn fmt_g(x: f32) -> String {
+    if x == 0.0 {
+        return "0".to_string();
+    }
+    let exp = x.abs().log10().floor() as i32;
+    if !(-4..6).contains(&exp) {
+        return format!("{x:e}");
+    }
+    let decimals = (5 - exp).max(0) as usize;
+    let s = format!("{x:.decimals$}");
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        s
+    }
+}
+
+/// Indents every continuation line of a value by `indent`. A blank line stays blank: aapt2 does
+/// not leave trailing spaces behind.
+fn indent_continuations(s: &str, indent: &str) -> String {
+    let mut out = String::with_capacity(s.len() + indent.len());
+    for (i, line) in s.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+            if !line.is_empty() {
+                out.push_str(indent);
+            }
+        }
+        out.push_str(line);
+    }
+    out
 }
 
 /// aapt2's name for a configuration, in Android's qualifier order. Qualifiers the table does not

@@ -106,3 +106,63 @@ string arrays as one bracketed list four items per line, styled strings with the
 multi-line string indentation, `@empty`, `?attr/name`, `%g` float formatting, and the full set of
 config qualifiers aapt2 names (mcc/mnc, BCP 47 locales with script and variant, packed three-letter
 codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, density, version).
+
+## 8. Config-line order: resolved in the diagnostic, not in the dump
+
+- **Alternatives.** (a) Reimplement aapt2's config comparator so the dump matches it line for line.
+  (b) Sort config lines in the dump itself. (c) Keep the dump in the table's own order and make the
+  comparison order-insensitive where the order is noise.
+- **Chosen.** (c), by Ayman, 2026-12-06. `anyandroid theme --diff` compares each style's lines as a
+  set, so a reordered block still matches; `anyandroid resources` keeps printing the table's own
+  order. This resolves the second deviation in entry 7 at the diagnostic, not at the dump.
+- **Why.** The order of config blocks inside one entry carries no meaning in the table: a config is
+  a qualifier set and lookup matches qualifiers, not position. So the difference is display noise
+  from an older aapt2 build, and the comparison is the only place it can mislead. Sorting the dump
+  would have made it a copy of our opinion rather than of the table, and a comparator we wrote
+  ourselves would have become a second oracle nobody verified.
+- **Cost if wrong.** If config order ever did carry meaning, the diff would hide it. It does not:
+  the same lines in a different order describe the same resource.
+
+## 9. Three verdicts for `--diff`, and framework parents are not established
+
+- **Alternatives.** (a) Report `identical` when the comparable styles match and ignore what could
+  not be resolved. (b) Report a single `differs` verdict for both a content difference and an
+  unresolved style. (c) Three outcomes: differs, no difference but not established, identical.
+- **Chosen.** (c). `--diff` prints `differs in N of M style(s)` when lines differ, `no difference in
+  the M style(s) both sides resolve, but the comparison could not cover everything: not a clean
+  result` when a chain leaves the APK, and `identical in all M style(s)` only when every style in
+  every chain was found in both dumps. Exit code 0 only for the last.
+- **Why.** Every real app theme ends at a framework style (`0x01030224` for the editor's
+  `AppDarkBaseTheme`, `0x01030241` for opensudoku's whole theme), and that style is not in the APK,
+  so aapt2 cannot dump it either. Reporting a clean diff over the app-local part would claim a
+  resolution we do not have; that is the failure mode Ayman named. The three verdicts keep the
+  useful part visible without ever printing success for a comparison that stopped short.
+- **Cost if wrong.** The tool exits non-zero on every real app, so it cannot be a CI gate as it
+  stands. When we want one, the honest form is a flag that gates the app-local styles and reports
+  the framework links separately; that is a later decision, not a silent default.
+
+## 10. Framework attribute ids are labelled, not named
+
+- **Alternatives.** (a) Print the bare id. (b) Print a name from a framework attribute table we
+  generate. (c) Print the bare id with the fact attached.
+- **Chosen.** (c): `0x0101069a (framework attribute)`. App-local attributes keep their real name.
+- **Why.** A style in a real app sets framework attributes (`0x0101069a` in the notes theme), and a
+  bare id reads like an app resource we failed to name. A name table would need a source: the
+  attribute names live in AOSP's `attrs.xml`, which is exactly the AOSP-copying line we keep out of
+  this repo unless the header is reviewed and logged in NOTICE, and android-34.jar carries
+  signatures, not resource names.
+- **Cost if wrong.** The output is less readable than aapt2's `android:…` names. If the priority
+  order work needs to name framework attributes, that is the point to revisit, and it is a licence
+  question for Ayman rather than a formatting one.
+
+## 11. `--style` follows a style the manifest does not reach
+
+- **Alternatives.** Only follow themes the manifest declares; or accept extra roots on the command
+  line.
+- **Chosen.** `--style <style/Name|0xID|decimal>` adds a chain, repeatable, deduplicated against the
+  chains the manifest already produced.
+- **Why.** Several probe APKs and library-shaped apps declare no theme at all, and the priority-order
+  work will need to diff a single style directly. Without it the diagnostic is blind on exactly the
+  fixtures used to pin the dump format.
+- **Cost if wrong.** A root that repeats a manifest chain is skipped, so the output never shows the
+  same style twice; a root that is not in the table is reported as not established, like any other.
