@@ -408,15 +408,14 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
         return ExitCode::from(1);
     }
     let mut vm = anyandroid_vm::Vm::with_boot(&boot, &dex, Box::new(std::io::stdout()));
+    // The resource table goes in for both paths. It used to be installed only when `!window`, which
+    // made every Resources lookup on the windowed path fail with NotFoundException even though the
+    // APK's own table held the resource (the editor's array/typefaces, 0x7f010000). One call site,
+    // no branch: the windowed path resolves exactly what the no-window path resolves.
     if let Some(p) = apk_path.as_deref() {
-        if !window {
-            match apkres::ApkResources::from_apk(p) {
-                Ok(r) => vm.res = Some(Box::new(r)),
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::from(1);
-                }
-            }
+        if let Err(e) = apkres::install(&mut vm, p) {
+            eprintln!("error: {e}");
+            return ExitCode::from(1);
         }
     }
     vm.use_big_stack_budget();
@@ -1114,5 +1113,37 @@ mod api_usage_tests {
         assert_eq!(package_of("Ljava/lang/String;"), "java.lang");
         assert_eq!(package_of("Landroid/app/Activity$1;"), "android.app");
         assert_eq!(package_of("Lfoo;"), "foo");
+    }
+}
+
+#[cfg(test)]
+mod install_path_tests {
+    // The needle is assembled from two pieces on purpose: if it were written whole, this file would
+    // contain it and the check would match itself.
+    fn installs_behind_a_window_only_guard(src: &str) -> bool {
+        src.contains(concat!("if !", "window"))
+    }
+
+    /// The resource table is installed for every run that names an APK. A window-only guard here is
+    /// what made the editor's own `array/typefaces` fail with `Resources$NotFoundException` on the
+    /// window row while the APK's table held the array. This pair fails if that guard comes back.
+    #[test]
+    fn the_guarded_shape_is_recognised() {
+        let before = [
+            "        if !",
+            "window {\n            apkres::install(vm, p)?;\n",
+        ]
+        .concat();
+        assert!(installs_behind_a_window_only_guard(&before));
+    }
+
+    #[test]
+    fn the_resource_table_is_installed_on_both_paths() {
+        let src = include_str!("main.rs");
+        assert!(
+            !installs_behind_a_window_only_guard(src),
+            "the APK's resource table must be installed on the windowed path too"
+        );
+        assert!(src.contains("apkres::install(&mut vm, p)"));
     }
 }

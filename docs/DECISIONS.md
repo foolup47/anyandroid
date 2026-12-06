@@ -277,3 +277,31 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 - **Cost if wrong.** `EditText` looks more complete than it is until something draws the hint or
   moves a caret, which is why the fields are named in the tracker. When the window layer arrives, the
   hint and the caret become host work, not a rewrite of the class.
+
+## 16. The app's resource table is installed on both run paths
+
+- **Context.** CI run #20, row 2 (the window path, `--window`), got the editor past the no-window
+  wall, set up its content, and stopped on `android.content.res.Resources$NotFoundException: String
+  array resource ID #2130771968`, which is `0x7f010000`, the editor's `array/typefaces`. Nothing
+  drew. Row 1 on the same commit and the same APK resolved its resources fine.
+- **Cause.** `crates/cli/src/main.rs` installed the VM's resource bridge inside `if !window`, so the
+  windowed path ran with `vm.res == None` and every `Resources` lookup on it threw, including
+  lookups for resources the APK's own `resources.arsc` held.
+- **Alternatives.** Keep two install sites and remember both; or install once in the CLI before the
+  run path branches.
+- **Chosen.** One public `apkres::install(vm, apk)` called from the single site where `--apk` is
+  read, before the run path branches. No window condition anywhere in it.
+- **Why.** The table is a property of the app being run, not of how it is drawn. A condition that
+  depends on the drawing mode can only ever be wrong for one of the two modes, and the mode that is
+  not exercised locally is the one that breaks.
+- **What pins it.** Two tests, each for one half. `apkres::install_tests::installing_an_apk_supplies_its_table_to_the_vm`
+  drives the bridge end to end: it installs the `respath` fixture APK, then resolves `0x7f010001`
+  through `vm.res` and checks the fixture's real array, `["Mercury", @string/greeting, "مرحبا"]`,
+  including the reference in the middle. `install_path_tests::the_resource_table_is_installed_on_both_paths`
+  reads `main.rs` and fails if the window-only guard comes back; `install_path_tests::the_guarded_shape_is_recognised`
+  feeds the old shape to the same predicate so the guard test cannot pass by matching nothing.
+- **Not proven by these tests.** Neither test runs the window path. They show the table reaches the
+  VM and the call site has no mode branch. That the editor now draws on Windows is a claim for the
+  next CI run, not for this bundle.
+- **Cost if wrong.** If a future path needs a different table (a framework table, `--framework-res`),
+  it belongs in `ApkResources::framework`, not in a second install site.

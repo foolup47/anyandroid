@@ -18,6 +18,16 @@ pub struct ApkResources {
     framework: Option<ResTable>,
 }
 
+/// Installs an APK's resource table on a VM. Both run paths call this, with no branch: the windowed
+/// path resolves the same resources as the headless one. Installing it only when `!window` is what
+/// made the editor's own `array/typefaces` fail with `Resources$NotFoundException` on the window row
+/// while the APK's table held it all along.
+pub fn install(vm: &mut anyandroid_vm::Vm, apk: &str) -> Result<(), String> {
+    let r = ApkResources::from_apk(apk)?;
+    vm.res = Some(Box::new(r));
+    Ok(())
+}
+
 impl ApkResources {
     pub fn from_apk(path: &str) -> Result<ApkResources, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
@@ -101,6 +111,51 @@ impl ResourcesBridge for ApkResources {
             .id_of(def_type, name)
             .map(|v| v as i32)
             .unwrap_or(-1)
+    }
+}
+
+#[cfg(test)]
+mod install_tests {
+    use super::*;
+
+    fn empty_vm(boot: &anyandroid_dex::Dex) -> anyandroid_vm::Vm<'_> {
+        anyandroid_vm::Vm::with_boot(std::slice::from_ref(boot), boot, Box::new(std::io::sink()))
+    }
+
+    fn write_fixture(name: &str, hex: &str) -> String {
+        let hex: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
+        let bytes: Vec<u8> = (0..hex.len() / 2)
+            .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+            .collect();
+        let path =
+            std::env::temp_dir().join(format!("anyandroid-{name}-{}.apk", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn installing_an_apk_supplies_its_table_to_the_vm() {
+        let boot = anyandroid_dex::Dex::parse(anyandroid_vm::builtin_boot_dex().to_vec()).unwrap();
+        let mut vm = empty_vm(&boot);
+        assert!(vm.res.is_none(), "a fresh VM holds no table");
+        let apk = write_fixture("respath", include_str!("../../apk/tests/respath.apk.hex"));
+        install(&mut vm, &apk).expect("the fixture installs");
+        let res = vm.res.as_ref().expect("the table is installed");
+        // array/planets, a string array in the app's own package: the shape that failed on the
+        // window row as array/typefaces 0x7f010000 in the editor.
+        let planets = res
+            .string_array(0x7f01_0001)
+            .expect("array/planets resolves");
+        // The fixture's array is ["Mercury", @string/greeting, "مرحبا"]: a reference in the middle,
+        // which the bridge resolves, is the part that matters here.
+        assert_eq!(planets.len(), 3, "{planets:?}");
+        assert_eq!(planets[0], "Mercury");
+        assert_eq!(planets[2], "مرحبا");
+        assert!(
+            !planets[1].is_empty(),
+            "the reference in the array resolves"
+        );
+        let _ = std::fs::remove_file(&apk);
     }
 }
 
