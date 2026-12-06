@@ -10,6 +10,9 @@ Prints package, version, SDK levels, permissions, activities, launcher activity,
 
 Tests: `cargo test`. Set ANYANDROID_TEST_APK=path.apk to run the real-APK test.
 
+Before a bundle is cut, `bash scripts/gate.sh` runs every blocking row the Linux CI job runs, the
+boot DEX check included (docs/DECISIONS.md entry 75).
+
 ## M2 status: DEX parser + interpreter (subset)
 
 - `anyandroid run-dex <file.dex> 'Lpkg/Main;'` runs a static `main(String[])`.

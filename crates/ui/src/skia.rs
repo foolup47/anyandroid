@@ -59,6 +59,20 @@ impl FaceMetrics {
     fn line_height_px(&self, size_px: f32) -> f32 {
         ((self.ascent + self.descent + self.gap) * size_px).round()
     }
+
+    /// Where this face's baseline sits inside its own pinned line box, in pixels from the line's top.
+    ///
+    /// Entry 70 pinned the line's height and left the glyph's place inside that box to the text
+    /// stack, which places it by the ascent and descent its font backend reports. That backend reads
+    /// `hhea` on Linux and the `OS/2` win metrics on Windows, so the same 18px line put the glyph's
+    /// top one row lower on Windows and `crates/ui/tests/caret.rs` failed there with 4 against 3
+    /// (docs/DECISIONS.md entry 76). This is the same half-leading rule, from this face's own
+    /// numbers, so both platforms draw the glyph on the same row.
+    fn baseline_px(&self, size_px: f32) -> f32 {
+        let ascent = self.ascent * size_px;
+        let descent = self.descent * size_px;
+        (self.line_height_px(size_px) - (ascent + descent)) / 2.0 + ascent
+    }
 }
 
 /// The bytes of one SFNT table, by tag.
@@ -181,16 +195,17 @@ impl SkiaRenderer {
         })
     }
 
-    /// The line height this paragraph gets, in pixels, from the requested face's own `hhea` table.
+    /// The bundled face that answers for this text, when the text is a single face: the first family
+    /// in the list, and only if it covers every non-space character in the text.
     ///
-    /// Only a paragraph whose every character the requested face covers is pinned. When any
-    /// character falls through to another bundled face, the line holds two faces, and the height is
-    /// left to the text stack: Skia scales each run's ascent and descent to the pinned height using
-    /// that run's own metrics, so a second face on the line takes the line past the pinned number
-    /// (Roboto's 16 and Noto Sans Arabic's 30 at 14px measured 34 together, against 30 from the
-    /// stack's own metrics). Pinning only the single-face case keeps this change to the number it
-    /// was meant to fix (docs/DECISIONS.md entry 70).
-    fn pinned_line_height_px(&self, text: &str, size_px: f32, families: &[&str]) -> Option<f32> {
+    /// Only such a paragraph is pinned, in height and in baseline. When any character falls through to
+    /// another bundled face the line holds two faces and its height is left to the text stack: Skia
+    /// scales each run's ascent and descent to the pinned height using that run's own metrics, so a
+    /// second face on the line takes the line past the pinned number (Roboto's 16 and Noto Sans
+    /// Arabic's 30 at 14px measured 34 together, against 30 from the stack's own metrics). Pinning
+    /// only the single-face case keeps this to the number it was meant to fix (docs/DECISIONS.md
+    /// entry 70).
+    fn pinned_face(&self, text: &str, families: &[&str]) -> Option<&BundledFace> {
         let primary = self
             .faces
             .iter()
@@ -203,9 +218,21 @@ impl SkiaRenderer {
                 return None;
             }
         }
-        Some(primary.metrics.line_height_px(size_px))
+        Some(primary)
     }
 
+    /// The line height this paragraph gets, in pixels, from that face's own `hhea` table.
+    fn pinned_line_height_px(&self, text: &str, size_px: f32, families: &[&str]) -> Option<f32> {
+        Some(
+            self.pinned_face(text, families)?
+                .metrics
+                .line_height_px(size_px),
+        )
+    }
+
+    /// A laid-out paragraph, with the distance its baseline has to move to sit where the face's own
+    /// `hhea` table puts it. Every draw and every measurement of that baseline adds the shift, so the
+    /// glyph's row is the same on every platform (docs/DECISIONS.md entries 70 and 76).
     fn paragraph(
         &mut self,
         text: &str,
@@ -213,7 +240,7 @@ impl SkiaRenderer {
         argb: u32,
         max_width: Option<f32>,
         families: &[&str],
-    ) -> Paragraph {
+    ) -> (Paragraph, f32) {
         let mut ps = ParagraphStyle::new();
         let rtl = is_rtl(text);
         ps.set_text_direction(if rtl {
@@ -238,7 +265,11 @@ impl SkiaRenderer {
         b.add_text(text);
         let mut p = b.build();
         p.layout(max_width.unwrap_or(100_000.0).max(1.0));
-        p
+        let baseline_shift = match self.pinned_face(text, families) {
+            Some(face) => face.metrics.baseline_px(size_px) - p.alphabetic_baseline(),
+            None => 0.0,
+        };
+        (p, baseline_shift)
     }
 }
 
@@ -255,7 +286,7 @@ impl SkiaRenderer {
         size_px: f32,
         families: &[&str],
     ) -> (f32, f32, usize) {
-        let mut p = self.paragraph(text, size_px, 0xFF000000, None, families);
+        let (mut p, _) = self.paragraph(text, size_px, 0xFF000000, None, families);
         (
             p.longest_line().max(0.0).ceil(),
             p.height(),
@@ -284,13 +315,14 @@ impl Renderer for SkiaRenderer {
     }
 
     fn measure_text(&mut self, text: &str, size_px: f32, max_width: Option<f32>) -> TextMetrics {
-        let mut p = self.paragraph(text, size_px, 0xFF000000, max_width, &FAMILIES);
+        let (mut p, baseline_shift) =
+            self.paragraph(text, size_px, 0xFF000000, max_width, &FAMILIES);
         TextMetrics {
             // longest_line is the ink-box width; max_intrinsic_width would ignore wrapping. It is
             // about -3.4e38 for an empty paragraph, so it is clamped (docs/DECISIONS.md entry 50).
             width: p.longest_line().max(0.0).ceil(),
             height: p.height(),
-            baseline: p.alphabetic_baseline(),
+            baseline: p.alphabetic_baseline() + baseline_shift,
             rtl: is_rtl(text),
             unresolved_glyphs: p.unresolved_glyphs().unwrap_or(0),
         }
@@ -305,8 +337,8 @@ impl Renderer for SkiaRenderer {
         argb: u32,
         max_width: Option<f32>,
     ) {
-        let p = self.paragraph(text, size_px, argb, max_width, &FAMILIES);
-        p.paint(self.surface.canvas(), (x, y));
+        let (p, baseline_shift) = self.paragraph(text, size_px, argb, max_width, &FAMILIES);
+        p.paint(self.surface.canvas(), (x, y + baseline_shift));
     }
 
     fn measure_text_face(
@@ -319,11 +351,12 @@ impl Renderer for SkiaRenderer {
         if face == Face::Default {
             return self.measure_text(text, size_px, max_width);
         }
-        let mut p = self.paragraph(text, size_px, 0xFF000000, max_width, families_for(face));
+        let (mut p, baseline_shift) =
+            self.paragraph(text, size_px, 0xFF000000, max_width, families_for(face));
         TextMetrics {
             width: p.longest_line().max(0.0).ceil(),
             height: p.height(),
-            baseline: p.alphabetic_baseline(),
+            baseline: p.alphabetic_baseline() + baseline_shift,
             rtl: is_rtl(text),
             unresolved_glyphs: p.unresolved_glyphs().unwrap_or(0),
         }
@@ -342,8 +375,9 @@ impl Renderer for SkiaRenderer {
         if face == Face::Default {
             return self.draw_text(text, x, y, size_px, argb, max_width);
         }
-        let p = self.paragraph(text, size_px, argb, max_width, families_for(face));
-        p.paint(self.surface.canvas(), (x, y));
+        let (p, baseline_shift) =
+            self.paragraph(text, size_px, argb, max_width, families_for(face));
+        p.paint(self.surface.canvas(), (x, y + baseline_shift));
     }
 
     /// Where the pen stops after `text`, from the paragraph's own text boxes: the right edge of the
@@ -353,7 +387,7 @@ impl Renderer for SkiaRenderer {
         if chars == 0 {
             return 0.0;
         }
-        let p = self.paragraph(text, size_px, 0xFF000000, None, families_for(face));
+        let (p, _) = self.paragraph(text, size_px, 0xFF000000, None, families_for(face));
         let rects = p.get_rects_for_range(0..chars, RectHeightStyle::Tight, RectWidthStyle::Max);
         rects.iter().map(|b| b.rect.right).fold(0.0_f32, f32::max)
     }

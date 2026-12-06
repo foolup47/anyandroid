@@ -119,7 +119,14 @@ impl ActivityHost {
         }
         // A window gives the editor focus before it delivers a key; there is no window-level
         // dispatcher in this host yet, so focus is set here and the run says so.
-        let _ = vm.run_static("Landroid/view/ViewHost;", "focus", "(I)I", &[handle as u32]);
+        // A failed focus call must be visible: entry 75 is the run where this result was discarded,
+        // the boot DEX had no `focus`, and the editor was never focused while nothing said so.
+        match vm.run_static("Landroid/view/ViewHost;", "focus", "(I)I", &[handle as u32]) {
+            Ok(r) => eprintln!("focus: ViewHost.focus({handle}) returned {r:?}"),
+            Err(e) => eprintln!(
+                "focus: ViewHost.focus({handle}) FAILED: {e:?}; the editor is not focused"
+            ),
+        }
         let consumed = vm
             .run_static(
                 "Landroid/view/ViewHost;",

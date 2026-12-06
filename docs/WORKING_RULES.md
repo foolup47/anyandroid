@@ -67,3 +67,15 @@ next question about the same bytecode could not be answered until it was written
 shipped code and it does not belong in a bundle, but it does belong in the tree under a name that says
 what it is (`scripts/dev/`), because a tool the work depends on does not exist if it lives somewhere
 that does not survive.
+
+## The gate is a script, not a list
+
+A bundle is checked by running something, not by remembering something. AJ changed
+`tests/java-lib/src/android/view/ViewHost.java`; the list of checks kept for the bundle did not
+include `scripts/build-boot-dex.sh --check`, so every row that was run came back green and run #72
+failed on the one row that was not (docs/DECISIONS.md entry 75). The cost was a whole run, and the
+same stale DEX also hid the real defect behind it: the binary carried Java that had no `focus` method,
+the call that focused the editor returned an error that was discarded, and nothing printed.
+
+`scripts/gate.sh` is that list, in the order CI runs it. When a check matters, it goes there, and the
+next person does not have to know it exists.

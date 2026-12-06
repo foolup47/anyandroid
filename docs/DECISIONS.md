@@ -2500,3 +2500,84 @@ from an assertion.
 What run #71 does prove, and it is worth having: it carried entry 71 (commit ce33662 on 4f83d13) and both
 frames came back byte-identical to run #70's, printed with "round trip ok" against their own hashes. A
 docs-only bundle moved nothing, which is what a change of record with no product change should do.
+
+## 75. The boot DEX was stale, so the editor was never focused and no line said so (bundle AJ2)
+
+Run #72 (2b32f02 on ce33662) was red on both jobs. The Linux failure and the missing caret in the
+keyed frame are one defect with one cause.
+
+**What failed.** Linux step 13, `bash scripts/build-boot-dex.sh --check`: "boot dex is STALE: run
+scripts/build-boot-dex.sh (rebuilt copy saved to target/boot-dex-rebuilt.hex; rebuilt 146148 bytes,
+checked-in 146100 bytes)". AJ added `tests/java-lib/src/android/view/ViewHost.java`, and the boot DEX
+ships inside the binary as `anyandroid_vm::BUILTIN_BOOT_DEX`, so the binary run #72 built carried the
+Java from before AJ. The list of checks kept for the bundle did not include this one; every row that
+was run came back green.
+
+**What the stale DEX did.** The pre-AJ `ViewHost` has no `focus(I)I`. `crates/vm/src/host.rs`,
+`type_character`, called `vm.run_static("Landroid/view/ViewHost;", "focus", "(I)I", ...)` and threw the
+result away with `let _ =`. The call returned an error, nothing was focused, the print in
+`crates/ui/src/bridge.rs` `set_focused` (`focus: handle N focused=true`) never ran, and the keyed frame
+drew no caret. Findings 3 and 4 of that run are this one cause.
+
+**Entry 72's claim is withdrawn, and entry 72 stays as written.** It says the host "now records that
+focus as well, and every keyed run prints it: `focus: handle N focused=true`". The print existed; the
+call never reached it. A statement that a run prints something is a statement about a log, and the log
+is what settles it.
+
+**Fixed.** The DEX is rebuilt and checked in: 146148 bytes, 150 classes, sha256
+`bb8ca3a6e1f71780dfd0c4f32eba158fbb3f542c495a8aac47e7ad5d95033568`; `--check` now prints "boot dex is
+up to date (146148 bytes, sha256 bb8ca3a6...)". The discarded result is printed instead: a call that
+works prints `focus: ViewHost.focus(4) returned Some(1)`, and one that fails prints the error and says
+the editor is not focused, so a focus that does not happen cannot pass for a quiet run again.
+
+**Printed, from the headless keyed row** (`bash scripts/editor-key-delivery.sh`, Linux):
+
+    focus: handle 4 focused=true
+    focus: ViewHost.focus(4) returned Some(1)
+    key: typed 65 into handle 4 consumed=true count_text=Some("") -> Some("")
+
+The control row, same binary and same APK with no `--key`, prints no focus line at all.
+
+**The gate is a script now.** `scripts/gate.sh` runs the blocking Linux rows in CI's order, the boot
+DEX check among them, and README and docs/WORKING_RULES.md say so. A check that lives only in CI is a
+check the person cutting the bundle forgets.
+
+**What this does not show.** The caret in the real keyed frame. The frame rows are Windows only
+(`--window` refuses elsewhere), so the local keyed row is headless: it shows focus reached the tree, and
+`crates/ui/tests/caret.rs` shows the draw path puts a caret on a focused editor, but the keyed frame's
+content band is the CI run's measurement.
+
+**The general lesson.** The caret test drives the mock `UiHost` in `crates/vm/tests/widget.rs`, not the
+Java path, so it could not have caught this: a test on the mock says nothing about the Java path.
+
+## 76. The glyph's row inside the line comes from our own table (bundle AJ2)
+
+The second run #72 failure: `crates/ui/tests/caret.rs:96`, "the glyph's ink box before the caret is
+added: right edge, top, bottom", left (7,4,13) on Windows against right (7,3,13) on Linux. Entry 70
+pinned the line's height and left the glyph's place inside that line to the platform.
+
+**Cause.** SkParagraph places the baseline inside a height-overridden line by half-leading around the
+ascent and descent its font backend reports, and that backend reads a different table per platform:
+FreeType takes `hhea`, the Windows stack takes the `OS/2` win metrics. Roboto Mono's `hhea` is
+2146/-555/0 per 2048 units, so at 14px ascent is 14.671, descent 3.795, their sum 18.466, and the
+pinned line is round(18.466) = 18. The same half-leading rule gives (18 - 18.466)/2 + 14.671 = 14.438
+for the baseline; a backend reading the larger win metrics puts it about a pixel lower, which is the row
+the ink box gained on Windows. One number was pinned and the other was left to the platform.
+
+**Fix.** `FaceMetrics::baseline_px` computes that baseline from the face's own `hhea` numbers, and
+`paragraph()` returns the shift that moves the drawn baseline onto it. `draw_text`, `draw_text_face`
+and the baseline `measure_text` and `measure_text_face` report all add the shift. The expected number in
+the test did not move: on Linux the baseline was 14.301371 before and 14.437988 after, and the ink box
+is the same (7, 3, 13). What changed is where the number comes from.
+
+**Printed, before it is asserted** (`cargo test -p anyandroid-ui --test caret -- --nocapture`):
+
+    caret: advance=8.4 line_height=18 baseline=14.437988 glyph_ink=52 px box=(7, 3, 13) focused_ink=94 px box=(12, 2, 15)
+
+The test prints that line before its assertions now, so a later entry can quote a log instead of an
+assertion, which is the shape entry 74 corrected.
+
+**What this does not settle.** The Windows number is the CI run's to print: the cause here is read from
+the two metrics tables and the fix is in the code, and the run is what confirms both platforms now draw
+the same row. `crates/ui/tests/monospace.rs` never ran on Windows either, because the suite stopped at
+the caret binary; the next run is the first that says whether its rows pass there.

@@ -93,6 +93,17 @@ fn a_focused_editor_draws_the_caret_at_the_pen_position() {
     let top = 2.0;
     let bottom = m.height - 2.0;
 
+    // Printed before it is asserted, so the numbers a reader of docs/DECISIONS.md entry 76 sees come
+    // out of a log (run with -- --nocapture) and not out of the assertion alone.
+    eprintln!(
+        "caret: advance={advance} line_height={} baseline={} glyph_ink={} px box={:?} focused_ink={} px box={:?}",
+        m.height,
+        m.baseline,
+        text_only.0,
+        (text_only.1 .2, text_only.1 .1, text_only.1 .3),
+        focused.0,
+        (focused.1 .2, focused.1 .1, focused.1 .3)
+    );
     assert_eq!(
         (text_only.1 .2, text_only.1 .1, text_only.1 .3),
         (7, 3, 13),
