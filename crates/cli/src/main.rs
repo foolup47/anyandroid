@@ -272,7 +272,7 @@ fn run_activity_windowed(
         package: package.to_string(),
         host: None,
         #[cfg(feature = "render")]
-        ui,
+        ui: ui.clone(),
         down_time: 0,
         test_pattern,
         #[cfg(feature = "render")]
