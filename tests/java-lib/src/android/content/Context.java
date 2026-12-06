@@ -40,7 +40,10 @@ public abstract class Context {
         throw new UnsupportedOperationException("android.content.Context#getSystemService(" + name + ") is not implemented in AnyAndroid");
     }
 
-    public Object getResources() {
-        throw new UnsupportedOperationException("android.content.Context#getResources is not implemented in AnyAndroid (M4)");
+    private android.content.res.Resources resources;
+
+    public android.content.res.Resources getResources() {
+        if (resources == null) resources = new android.content.res.Resources();
+        return resources;
     }
 }

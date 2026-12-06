@@ -161,3 +161,26 @@ cleared = false -1
 ";
     assert_eq!(out, expected);
 }
+
+/// getResources(), Configuration and DisplayMetrics. No device or emulator oracle: the expected
+/// output follows the Android documentation (density is densityDpi/160, scaledDensity tracks
+/// density at fontScale 1, getResources hands back the same instance, and a resource lookup that is
+/// not wired yet throws a named exception instead of returning something plausible).
+#[test]
+fn resources_configuration_and_display_metrics() {
+    let out = with_vm(|vm, buf| {
+        ActivityHost::launch(vm, "LResourcesActivity;", "org.test.res").unwrap();
+        text(buf)
+    });
+    let expected = "\
+same resources = true
+metrics = 360x800 dpi=160 density=100 scaled=100
+config = 360x800 sw=360 dpi=160 fontScale=100
+config size mask = 2 touch=3 keys=1 nav=1
+config toString = {360x800 sw360 dpi160}
+metrics toString = DisplayMetrics{360x800, densityDpi=160}
+reset = 160 100
+getString throws = true
+";
+    assert_eq!(out, expected);
+}
