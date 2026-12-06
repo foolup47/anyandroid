@@ -79,6 +79,17 @@ public class Activity extends ContextThemeWrapper {
         return actionBar;
     }
 
+    /**
+     * Accepted, and does nothing. AOSP's Activity.invalidateOptionsMenu asks the window to invalidate
+     * its options panel, and only when the window has Window.FEATURE_OPTIONS_PANEL
+     * (core/java/android/app/Activity.java, read and logged in NOTICE): this shim has no window and
+     * no options panel, so the framework's own condition is false and a device would do nothing here
+     * either. The editor calls it from TextWatcher.afterTextChanged on the first change, so the call
+     * has to return rather than throw. When a menu exists this must invalidate it instead.
+     */
+    public void invalidateOptionsMenu() {
+    }
+
     public Intent getIntent() {
         return intent;
     }

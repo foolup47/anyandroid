@@ -27,3 +27,4 @@ github.com/billthefarmer/editor, src/main/java/org/billthefarmer/editor/Editor.j
 onCreate does with each intent action. No app source was copied and no app bytes are stored in this
 repository: the reading is recorded here and in docs/DECISIONS.md entry 56, and the pinned APK's
 bytecode remains the authority where the two disagree.
+android.app.Activity.invalidateOptionsMenu is written for AnyAndroid from the public API documentation and from reading AOSP core/java/android/app/Activity.java (its body acts only when the window has Window.FEATURE_OPTIONS_PANEL), Copyright The Android Open Source Project, Apache-2.0. No AOSP code was copied: this shim has no window and no options panel, so the method is accepted and does nothing, which is what the framework's own condition gives here.

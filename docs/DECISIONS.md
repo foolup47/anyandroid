@@ -1744,3 +1744,42 @@ Two tools in this repository were unable to say what happened, and both were shi
   happened. It is the family entries 36 and 57 record, fixed here at the source rather than written up.
   It goes first because `java-lib-test.sh` is the evidence path for every Java-library test in every
   bundle after it, and a harness that cannot report a failure makes that evidence unverifiable.
+
+## 59. Five framework members the editor's text change reaches (bundle AA0)
+
+The key path in bundle AA cannot run the app's own code to the end without these. Running the editor's
+`afterTextChanged` -> `wordCountText` path stopped five times, once per missing member, and each is
+implemented with the narrowest body that matches the framework's documented behaviour in this shim.
+
+- **`Activity.invalidateOptionsMenu()`**, accepted and does nothing. The editor's TextWatcher calls it
+  on the first change. AOSP's body acts only when the window has `Window.FEATURE_OPTIONS_PANEL`, and
+  this shim has no window and no options panel, so the framework's own condition is false here too
+  (AOSP `core/java/android/app/Activity.java`, read and logged in NOTICE). When a menu exists this
+  must invalidate it instead of returning.
+- **`java.util.Locale.getDefault()`**, a class with that one method. **This is a fidelity gap, not a
+  finished member.** The locale it returns carries no language and no country, and the formatter
+  ignores it, so `%d` writes ASCII digits where a device set to Arabic writes Arabic-Indic digits, and
+  a locale-sensitive conversion would have nothing to read. What would change when something reads
+  one: the host has to pass the device locale in (the Windows platform can query the user's locale),
+  `Locale` gains language, country and `toString`, and `%d` has to pick the locale's zero digit. Until
+  then the count text this app sets is ASCII on every device.
+- **`String.format(String, Object[])` and `String.format(Locale, String, Object[])`**, natives in the
+  VM sharing one implementation. Implemented: `%d`, `%s`, `%c`, `%%`, `%n`, with a width, the `-` and
+  `0` flags, and a precision for `%s`. **Absent, and each throws** `UnsupportedOperationException` with
+  the conversion named: `%f`, `%e`, `%E`, `%g`, `%G` (floating point), `%x`, `%X`, `%o` (radix), `%b`,
+  `%h`, `%a`; the flags `#`, `+`, the space flag, `,` and `(`; and positional arguments (`%1$s`). The
+  first app that needs one hits the throw at its own call site: the message names the conversion and
+  the frames name the app's method, so the gap appears as a named wall in a run rather than as wrong
+  output. Two further deviations, recorded rather than hidden: `%c` accepts a boxed `Character` only
+  (Java also takes an int code point), and a wrong argument type throws `IllegalArgumentException`
+  where Java throws `IllegalFormatConversionException`, because that class's constructor takes a
+  conversion character and a `Class` and neither exists in this shim.
+- **`EditText.length()`**, the length of the same Editable `getText()` hands out, which is what the app
+  counts.
+
+Evidence that the formatter agrees with a real Java: `tests/java-lib/FormatTest.java` runs on a JVM and
+on the interpreter with this library as the boot DEX, and the ten lines it prints are identical on both
+(fixture `crates/vm/tests/fixtures/lib/FormatTest.*`). One assumption is stated in the test rather than
+hidden: `%d` writes the locale's digits, so a JVM whose default locale uses non-ASCII digits prints
+different digits from this formatter, which writes ASCII; the CI JVMs are en-US, and such a machine
+fails loudly rather than passing quietly.

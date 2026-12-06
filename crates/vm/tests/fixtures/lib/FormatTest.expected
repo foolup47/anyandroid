@@ -1,0 +1,11 @@
+two ints = [1,1]
+newline = [12
+34]
+string, char, percent = [abc|x|%]
+width = [[   ab][ab   ]]
+zero pad = [[00042][42   ]]
+zero pad negative = [[-0042]]
+precision = [[ab]]
+null argument = [[null]]
+long = [9000000000]
+default locale = [7]

@@ -61,6 +61,14 @@ public class EditText extends TextView {
      * The returned Editable is one object for the life of the view and reads and writes the host's
      * node, so it never holds a stale copy of the text.
      */
+    /**
+     * The length of the text in this view, as AOSP's EditText.length is: the same Editable getText
+     * hands out, so it counts what the app would read. The editor calls it from wordCountText.
+     */
+    public int length() {
+        return getText().length();
+    }
+
     @Override
     public Editable getText() {
         if (mEditable == null) {

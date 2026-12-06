@@ -371,6 +371,197 @@ fn str_value_of_chars(vm: &mut Vm, a: &[u32]) -> Ret {
     ret_units(vm, u)
 }
 
+// ----- String.format -------------------------------------------------------------------------
+//
+// The editor's word-count text is String.format(Locale.getDefault(), "%d\n%d", words, length), so
+// the two overloads the app invokes have to resolve. This implements %d, %s, %c, %% and %n with a
+// width, a '-' or '0' flag, and a precision for %s, and throws for anything else rather than
+// printing something the format string did not ask for (docs/DECISIONS.md entry 58). It is not
+// localized: the conversions write ASCII digits whatever the Locale says, where a device in an
+// Arabic locale writes Arabic-Indic digits for %d.
+
+fn format_unsupported(what: &str) -> VmError {
+    java(
+        "Ljava/lang/UnsupportedOperationException;",
+        Some(&format!(
+            "String.format: {what} is not implemented in AnyAndroid"
+        )),
+    )
+}
+
+fn format_next(refs: &[u32], next: &mut usize) -> Result<u32, VmError> {
+    match refs.get(*next) {
+        Some(&a) => {
+            *next += 1;
+            Ok(a)
+        }
+        None => Err(format_unsupported("fewer arguments than conversions")),
+    }
+}
+
+/// Width and flags: a right-aligned field of spaces, left-aligned with '-', and zeros after the sign
+/// with '0', as java.util.Formatter documents them.
+fn format_pad(out: &mut String, s: &str, width: Option<usize>, zero: bool, left: bool) {
+    let w = width.unwrap_or(0);
+    let len = s.chars().count();
+    if len >= w {
+        out.push_str(s);
+        return;
+    }
+    let fill = w - len;
+    if left {
+        out.push_str(s);
+        for _ in 0..fill {
+            out.push(' ');
+        }
+    } else if zero {
+        let (sign, rest) = match s.chars().next() {
+            Some(c) if c == '-' || c == '+' => (Some(c), &s[c.len_utf8()..]),
+            _ => (None, s),
+        };
+        if let Some(c) = sign {
+            out.push(c);
+        }
+        for _ in 0..fill {
+            out.push('0');
+        }
+        out.push_str(rest);
+    } else {
+        for _ in 0..fill {
+            out.push(' ');
+        }
+        out.push_str(s);
+    }
+}
+
+fn str_format_impl(vm: &mut Vm, fmt: u32, args: u32) -> Result<String, VmError> {
+    let u = units(vm, fmt)?;
+    let refs: Vec<u32> = match vm.heap.get(args)? {
+        Obj::Array { data, .. } => data.clone(),
+        _ => {
+            return Err(format_unsupported(
+                "an argument list that is not an Object[]",
+            ))
+        }
+    };
+    let mut out = String::new();
+    let mut next = 0usize;
+    let mut i = 0usize;
+    while i < u.len() {
+        let c = u[i];
+        i += 1;
+        if c != b'%' as u16 {
+            out.push_str(&String::from_utf16_lossy(&[c]));
+            continue;
+        }
+        let (mut left, mut zero) = (false, false);
+        while i < u.len() {
+            let f = u[i] as u8 as char;
+            match f {
+                '-' => left = true,
+                '0' => zero = true,
+                '#' | '+' | ' ' | ',' | '(' => {
+                    return Err(format_unsupported(&format!("the flag '{f}'")));
+                }
+                _ => break,
+            }
+            i += 1;
+        }
+        let mut width = 0usize;
+        let mut has_width = false;
+        while i < u.len() && u[i] < 128 && (u[i] as u8).is_ascii_digit() {
+            width = width * 10 + (u[i] as usize - b'0' as usize);
+            has_width = true;
+            i += 1;
+        }
+        let mut precision = None;
+        if i < u.len() && u[i] == b'.' as u16 {
+            i += 1;
+            let mut p = 0usize;
+            while i < u.len() && u[i] < 128 && (u[i] as u8).is_ascii_digit() {
+                p = p * 10 + (u[i] as usize - b'0' as usize);
+                i += 1;
+            }
+            precision = Some(p);
+        }
+        if i >= u.len() {
+            return Err(format_unsupported(
+                "a format string that ends inside a conversion",
+            ));
+        }
+        let conv = u[i] as u8 as char;
+        i += 1;
+        let width = if has_width { Some(width) } else { None };
+        match conv {
+            '%' => out.push('%'),
+            'n' => out.push('\n'),
+            'd' => {
+                let a = format_next(&refs, &mut next)?;
+                if a == 0 {
+                    return Err(format_unsupported("%d on null"));
+                }
+                let class = vm.class_name(a)?;
+                if !matches!(
+                    class.as_str(),
+                    "Ljava/lang/Integer;"
+                        | "Ljava/lang/Short;"
+                        | "Ljava/lang/Byte;"
+                        | "Ljava/lang/Long;"
+                ) {
+                    // Java throws IllegalFormatConversionException here; its constructor takes a
+                    // conversion character and a Class, and neither exists in this shim.
+                    return Err(java(
+                        "Ljava/lang/IllegalArgumentException;",
+                        Some(&format!("String.format: %d on a {class}")),
+                    ));
+                }
+                let s = vm.display(a)?;
+                format_pad(&mut out, &s, width, zero, left);
+            }
+            's' => {
+                let a = format_next(&refs, &mut next)?;
+                let mut s = vm.display(a)?;
+                if let Some(p) = precision {
+                    s = s.chars().take(p).collect();
+                }
+                format_pad(&mut out, &s, width, zero, left);
+            }
+            'c' => {
+                let a = format_next(&refs, &mut next)?;
+                if a == 0 {
+                    return Err(format_unsupported("%c on null"));
+                }
+                let class = vm.class_name(a)?;
+                if class != "Ljava/lang/Character;" {
+                    return Err(java(
+                        "Ljava/lang/IllegalArgumentException;",
+                        Some(&format!("String.format: %c on a {class}")),
+                    ));
+                }
+                let v = match vm.heap.get(a)? {
+                    Obj::Boxed { v, .. } => *v,
+                    _ => return Err(format_unsupported("%c on a value that is not boxed")),
+                };
+                let s = String::from_utf16_lossy(&[v as u16]);
+                format_pad(&mut out, &s, width, zero, left);
+            }
+            other => return Err(format_unsupported(&format!("the conversion '%{other}'"))),
+        }
+    }
+    Ok(out)
+}
+
+fn str_format(vm: &mut Vm, a: &[u32]) -> Ret {
+    let s = str_format_impl(vm, a[0], a[1])?;
+    ret_str(vm, &s)
+}
+
+fn str_format_locale(vm: &mut Vm, a: &[u32]) -> Ret {
+    // a[0] is the Locale; see the note above on what it does not change.
+    let s = str_format_impl(vm, a[1], a[2])?;
+    ret_str(vm, &s)
+}
+
 // ----- StringBuilder -------------------------------------------------------------------------
 
 fn sb_with(vm: &mut Vm, recv: u32, add: Vec<u16>) -> Ret {
@@ -1110,6 +1301,8 @@ pub fn register(vm: &mut Vm) {
         ("Ljava/lang/String;->valueOf(Z)Ljava/lang/String;", str_value_of_bool),
         ("Ljava/lang/String;->valueOf(C)Ljava/lang/String;", str_value_of_char),
         ("Ljava/lang/String;->valueOf([C)Ljava/lang/String;", str_value_of_chars),
+        ("Ljava/lang/String;->format(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", str_format),
+        ("Ljava/lang/String;->format(Ljava/util/Locale;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", str_format_locale),
         ("Ljava/lang/StringBuilder;-><init>()V", noop),
         ("Ljava/lang/StringBuilder;-><init>(I)V", noop),
         ("Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V", sb_init_str),
