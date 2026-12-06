@@ -9,6 +9,8 @@ hits as "unresolved method", in whatever order apps touch it. This audit finds t
 
 It compiles tests/java-lib/src to a temporary directory (or reuses --classes), reads both sides with
 javap from the JDK's jdeps module, and compares name, parameter types and return type per class.
+Only public and protected members are compared: those are the ones app bytecode can resolve, and a
+private member is not part of the surface an app can hit.
 
 Output:
   * SIGNATURE DEVIATIONS - the framework has a member of this name and ours has a different
@@ -37,7 +39,8 @@ android.os.Handler$Callback android.os.Looper android.os.Message android.os.Mess
 android.os.SystemClock android.preference.PreferenceManager android.util.AndroidRuntimeException
 android.util.SuperNotCalledException android.view.ContextThemeWrapper android.view.MotionEvent
 android.view.View android.view.View$OnClickListener android.view.View$OnTouchListener android.view.ViewGroup
-android.widget.Button android.widget.LinearLayout android.widget.TextView""".split()
+android.widget.Button android.widget.LinearLayout android.widget.TextView
+android.graphics.Typeface android.text.Editable""".split()
 
 
 def table_classes():
@@ -85,7 +88,12 @@ def members(cp, cls):
     for line in out:
         s = line.strip()
         if s.startswith("descriptor:") and "(" in prev:
-            ms.append((prev.split("(")[0].split()[-1], s.split(":", 1)[1].strip()))
+            # Public and protected only: app bytecode resolves a member it can reach, and a private
+            # member of another class is not reachable at all. Comparing the private ones reported
+            # deviations no app can hit - a value type needs a private constructor taking its fields,
+            # which the framework's private constructor cannot have (docs/DECISIONS.md entry 33).
+            if prev.split()[0] in ("public", "protected"):
+                ms.append((prev.split("(")[0].split()[-1], s.split(":", 1)[1].strip()))
         prev = s
     return ms
 

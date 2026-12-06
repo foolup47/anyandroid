@@ -201,13 +201,15 @@ fn menus_are_data_and_unimplemented_members_say_so() {
         assert_eq!(
             nodes.texts,
             vec![
-                "hello".to_string(),
+                "done".to_string(),
                 "second".to_string(),
                 String::new(),
                 String::new(),
                 String::new()
             ],
-            "each EditText kept its own text; the containers hold none"
+            "each EditText kept its own text; the containers hold none. The first one ends as \"done\" \
+             because the fixture rewrites it through the Editable it got from getText(), which writes \
+             to this node and nowhere else"
         );
         text
     });
@@ -242,6 +244,19 @@ hscroll-count=1
 hscroll-x=0
 hscroll-by=UnsupportedOperationException
 edittext-selection=UnsupportedOperationException
+edittext-rawinputtype=20001
+edittext-selectable=true
+edittext-typeface=true,0
+typeface-create=true,false,true,0
+editable-same=true
+editable-length=5,first=h
+editable-replace=hi
+editable-insert=hi!
+editable-append=hi! there
+editable-delete= there
+editable-clear=0
+editable-text=done
+editable-range=IndexOutOfBoundsException
 ";
     assert_eq!(out, expected);
 }

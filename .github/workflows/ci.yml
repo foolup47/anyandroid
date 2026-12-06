@@ -59,8 +59,13 @@ jobs:
           name: boot-dex-rebuilt
           path: target/boot-dex-rebuilt.hex
           if-no-files-found: ignore
-      - name: Build the CLI (the Java library tests run it)
-        run: cargo build -p anyandroid-cli
+      - name: Build the CLI (the Java library tests run it, and the first-screen check needs the tree)
+        # --features render, because the host only gives an activity a view tree in that build
+        # (crates/cli/src/main.rs sets vm.ui under #[cfg(feature = "render")] when --apk is given).
+        # Without it, scripts/editor-first-screen.sh stops at setContentView with "no window is
+        # attached" and the step reads as the app failing when the binary was the problem
+        # (docs/DECISIONS.md entry 33).
+        run: cargo build -p anyandroid-cli --features render
       - name: Java library tests (against a real JVM)
         run: bash scripts/java-lib-test.sh
       - name: Framework signatures match android.jar
@@ -119,11 +124,15 @@ jobs:
           rm -rf target/editor
 
       - name: Editor first screen (the real activity, the pinned APK)
-        # The same script run before any UI claim locally. Non-blocking on purpose: a fetch failure
-        # must not redden the build for a network reason. It cannot pass quietly: the script exits
-        # non-zero and prints the exact sentence when the screen does not open.
+        # The same script run before any UI claim locally, on the same configuration: the binary from
+        # the step above, built with the render feature. Non-blocking on purpose: a fetch failure must
+        # not redden the build for a network reason. It cannot pass quietly: the script exits non-zero
+        # and prints the exact sentence when the screen does not open, and it names the build when the
+        # binary has no view tree at all.
         continue-on-error: true
         timeout-minutes: 10
+        env:
+          ANYANDROID_BIN: target/debug/anyandroid
         run: bash scripts/editor-first-screen.sh
 
       - uses: actions/upload-artifact@v4

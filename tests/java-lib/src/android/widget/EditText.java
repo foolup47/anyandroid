@@ -1,20 +1,22 @@
 package android.widget;
 
 import android.content.Context;
+import android.text.Editable;
 import android.util.AttributeSet;
 
 /**
  * Simplified EditText (written for AnyAndroid, not copied from AOSP): a TextView whose text the user
  * can edit. The text itself lives in the host's view tree, as TextView's does, so setText and getText
- * work; the hint, input type and ime options are kept as fields. Anything that needs an input
- * connection, a selection or the IME throws a named message and is listed in compat/tracker.json,
- * because a caret that does not exist cannot be moved.
+ * work, and getText hands out an Editable that reads and writes that same node; the hint, input type
+ * and ime options are kept as fields. Anything that needs an input connection, a selection or the IME
+ * throws a named message and is listed in compat/tracker.json, because a caret that does not exist
+ * cannot be moved.
  */
 public class EditText extends TextView {
     private CharSequence mHint;
-    private int mInputType;
     private int mImeOptions;
     private boolean mSingleLine;
+    private HostEditable mEditable;
 
     public EditText(Context context) {
         super(context);
@@ -47,6 +49,26 @@ public class EditText extends TextView {
         return WidgetKinds.KIND_EDIT_TEXT;
     }
 
+    /**
+     * The framework narrows TextView.getText() to Editable on EditText, and the dex resolves a member
+     * by its exact descriptor: the editor's bytecode carries
+     * {@code Landroid/widget/EditText;->getText()Landroid/text/Editable;}. Inheriting TextView's
+     * CharSequence-returning method would leave that invoke unresolved, and the signature audit
+     * cannot see it, because the audit compares the members a class declares and this one is
+     * inherited (docs/DECISIONS.md entry 33). The widget fixture pins it instead: its line compiles
+     * to that descriptor, so the test stops passing if this override goes away.
+     *
+     * The returned Editable is one object for the life of the view and reads and writes the host's
+     * node, so it never holds a stale copy of the text.
+     */
+    @Override
+    public Editable getText() {
+        if (mEditable == null) {
+            mEditable = new HostEditable(viewHandle());
+        }
+        return mEditable;
+    }
+
     public void setHint(CharSequence hint) {
         mHint = hint;
     }
@@ -60,11 +82,9 @@ public class EditText extends TextView {
     }
 
     public void setInputType(int type) {
-        mInputType = type;
-    }
-
-    public int getInputType() {
-        return mInputType;
+        // The framework transforms the type (a class and a variation are added) and then stores it;
+        // there is no input connection here, so the value is stored as given.
+        setRawInputType(type);
     }
 
     public void setImeOptions(int imeOptions) {

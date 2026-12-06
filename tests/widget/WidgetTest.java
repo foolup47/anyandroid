@@ -1,5 +1,7 @@
 import android.content.Context;
+import android.graphics.Typeface;
 import android.os.Looper;
+import android.text.Editable;
 import android.view.HostMenu;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -110,6 +112,44 @@ public class WidgetTest {
             System.out.println("edittext-selection=no exception");
         } catch (UnsupportedOperationException e) {
             System.out.println("edittext-selection=UnsupportedOperationException");
+        }
+
+        // The text wall (M5): the four setters the editor reaches in onCreate, and the Editable its
+        // getText() hands out. getText() is EditText's own covariant override, so the line below
+        // compiles to Landroid/widget/EditText;->getText()Landroid/text/Editable;, the descriptor the
+        // app's own bytecode names: the run proves it resolves (docs/DECISIONS.md entry 32).
+        field.setRawInputType(0x00020001);
+        System.out.println("edittext-rawinputtype=" + Integer.toHexString(field.getInputType()));
+        field.setTextIsSelectable(true);
+        System.out.println("edittext-selectable=" + field.isTextSelectable());
+        field.setTextSize(14.0f);
+        field.setTypeface(Typeface.MONOSPACE);
+        System.out.println("edittext-typeface=" + (field.getTypeface() == Typeface.MONOSPACE) + ","
+                + field.getTypeface().getStyle());
+        Typeface bold = Typeface.create(Typeface.SERIF, Typeface.BOLD);
+        Typeface mono = Typeface.create("monospace", Typeface.NORMAL);
+        System.out.println("typeface-create=" + bold.isBold() + "," + bold.isItalic() + ","
+                + (mono == Typeface.MONOSPACE) + "," + Typeface.DEFAULT.getStyle());
+        Editable editable = field.getText();
+        System.out.println("editable-same=" + (editable == field.getEditableText()));
+        System.out.println("editable-length=" + editable.length() + ",first=" + editable.charAt(0));
+        editable.replace(0, 5, "hi");
+        System.out.println("editable-replace=" + field.getText());
+        editable.insert(2, "!");
+        System.out.println("editable-insert=" + field.getText());
+        editable.append(" there");
+        System.out.println("editable-append=" + field.getText());
+        editable.delete(0, 3);
+        System.out.println("editable-delete=" + field.getText());
+        editable.clear();
+        System.out.println("editable-clear=" + editable.length());
+        editable.append("done");
+        System.out.println("editable-text=" + field.getText());
+        try {
+            editable.replace(0, 99, "x");
+            System.out.println("editable-range=no exception");
+        } catch (IndexOutOfBoundsException e) {
+            System.out.println("editable-range=IndexOutOfBoundsException");
         }
     }
 }

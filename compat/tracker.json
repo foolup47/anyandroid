@@ -2,10 +2,10 @@
   "updated": "2026-12-06",
   "milestone": "M5",
   "framework_apis": {
-    "implemented": 160,
+    "implemented": 175,
     "total": 49201,
-    "percent": 0.325,
-    "classes_with_any_member": 20,
+    "percent": 0.356,
+    "classes_with_any_member": 21,
     "classes_total": 2897,
     "stubs_that_throw": 35,
     "how_a_stub_is_listed": "the member's body throws UnsupportedOperationException with 'not implemented in AnyAndroid' in the message, or the member is named in compat/throwing-members.txt; listed whether or not the name and arity also exist on a superclass",
@@ -31,7 +31,11 @@
     "stored_not_drawn": [
       "android.app.ActionBar#setDisplayHomeAsUpEnabled/1",
       "android.app.ActionBar#setDisplayShowCustomEnabled/1",
-      "android.app.ActionBar#setSubtitle/1"
+      "android.app.ActionBar#setSubtitle/1",
+      "android.widget.TextView#setRawInputType/1",
+      "android.widget.TextView#setTextIsSelectable/1",
+      "android.widget.TextView#setTextSize/1",
+      "android.widget.TextView#setTypeface/1"
     ],
     "unimplemented_stubs": [
       "android.app.Activity#setContentView/1",

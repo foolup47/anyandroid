@@ -1,18 +1,18 @@
 # Known framework signature deviations, one per line.
 # A deviation that is not listed here fails the audit; a listed one that is gone
 # is reported so the list can shrink. Refresh with: signature-audit.py --update-baseline
-android.preference.PreferenceManager#android.preference.PreferenceManager -> arity 1, framework 0
 android.view.View#android.view.View -> parameters (I), framework (android.content.Context)
 android.view.View#getParent -> return android.view.ViewGroup, framework returns android.view.ViewParent
 android.view.ViewGroup#android.view.ViewGroup -> parameters (I), framework (android.content.Context)
 android.widget.Button#android.widget.Button -> parameters (I), framework (android.content.Context)
 android.widget.LinearLayout#android.widget.LinearLayout -> parameters (I), framework (android.content.Context)
 android.widget.TextView#android.widget.TextView -> parameters (I), framework (android.content.Context)
-# Handle constructors: the package-private internal seam a wrapper uses to take a node the host
-# already made. Not visible to app bytecode (package-private, and the framework has no such member),
-# so it is a deliberate deviation rather than a wall an app can hit. One line per class a node can be
-# wrapped in; the list of those classes is derived from crates/ui/src/view_kinds.rs, not kept here.
+# Handle constructors: the internal seam a wrapper uses to take a node the host already made. These
+# are public on the classes below, so app bytecode can reach them and the audit reports them; the one
+# on EditText is package-private, so the audit no longer compares it, because an app cannot declare a
+# class in android.widget and a package-private member there is therefore unreachable
+# (docs/DECISIONS.md entry 33). One line per class a node can be wrapped in; the list of those classes
+# is derived from crates/ui/src/view_kinds.rs, not kept here.
 android.widget.ScrollView#android.widget.ScrollView -> parameters (I), framework (android.content.Context)
 android.widget.HorizontalScrollView#android.widget.HorizontalScrollView -> parameters (I), framework (android.content.Context)
 android.widget.SeekBar#android.widget.SeekBar -> parameters (I), framework (android.content.Context)
-android.widget.EditText#android.widget.EditText -> parameters (I), framework (android.content.Context)

@@ -779,3 +779,84 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 - **Cost if wrong.** If the frame ever grows to tens of kilobytes the log becomes hard to read, and
   the fix is to drop the base64 and keep the artifact only. Until then the alternative is a green
   step whose evidence nobody can open.
+
+## 33. The text wall: an Editable over the host's node, Typeface as a value
+
+- **Context.** After entry 30 the run stopped on `unresolved method Landroid/widget/EditText;->
+  setRawInputType(I)V`, inside `onCreate`, on the local render build and on the Windows row of CI
+  for the first time at the same member. What the app actually calls is not what a census said: the
+  census counted 16 missing EditText members, the run reached five of them, and `anyandroid
+  api-usage` on the app's own dex names the real set: `setRawInputType(I)`, `setTextIsSelectable(Z)`,
+  `setTextSize(F)`, `setText(I)`, `setText(CharSequence)`, `setTypeface(Typeface)`,
+  `getText():Editable`, `getEditableText():Editable`, `Typeface.DEFAULT/MONOSPACE/SERIF` and
+  `Typeface.create(String,int)`.
+- **Chosen: the Editable is the node, not a copy.** `android.widget.HostEditable` (package-private)
+  reads `ViewHost.getText` and writes `ViewHost.setText`; `replace`, `insert`, `delete`, `clear` and
+  `append` are the framework's own methods over that node, `length`/`charAt`/`subSequence` come from
+  `CharSequence`. A buffer of our own would drift from the text the view draws the moment either
+  side changed, and there is no IME to keep them in step. Spans are not implemented: the app also
+  calls `Editable.setSpan/getSpans/removeSpan` and those stay walls, named in the tracker.
+- **`EditText.getText()` is narrowed to `Editable`, and that is a resolution fact, not a style
+  choice.** The app's bytecode carries `Landroid/widget/EditText;->getText()Landroid/text/Editable;`,
+  and the dex resolves by exact descriptor: inheriting `TextView`'s `CharSequence`-returning method
+  would leave that invoke unresolved, and the failure would read as "the app calls a method that does
+  not exist" while every gate stayed green. The signature audit cannot see it, because it compares
+  the members a class declares and this one is inherited. Its scope is what app bytecode can reach,
+  public and protected members of the classes in its list, and an inherited member is outside that
+  scope by construction. What pins the descriptor instead is the widget fixture: its line compiles to
+  that descriptor, so the VM test stops resolving if the override goes away.
+- **Typeface is a value: a family name and a style.** The three named families are singletons,
+  `create(String,int)` hands a known family's own object back so an identity comparison answers what
+  a device answers, and an unknown name is kept rather than mapped onto another family. Nothing draws
+  with the family: the paint path takes a size, a colour and a width and has no family parameter
+  (entry 24).
+- **Stored, not drawn, and each one says so.** `setTextSize`, `setTextIsSelectable`,
+  `setRawInputType` and `setTypeface` keep their value on the view; the paint path reads none of
+  them, so each carries the marker comment and the tracker lists all four. `getTextSize()` is
+  deliberately not declared: it returns pixels, the sp-to-px conversion needs display metrics the
+  view does not hold, and a wrong number under a right name is worse than a missing method.
+  `setText(int)` resolves through `Resources.getString`, which answers from the app's own table
+  through the host; a styled string would lose its spans, because `Resources.getText` still throws.
+- **The audit's visibility, corrected.** It compared private and package-private members too, and
+  flagged `Typeface`'s private `(String,int)` constructor as a new deviation. No app can reach a
+  private member of another class, so that was a deviation nobody could hit, and the fix belongs in
+  the audit rather than in a baseline line: it now compares public and protected members only, a new
+  case in `scripts/signature-audit-test.py` compiles a probe with one member of each visibility and
+  asserts the private one is skipped, and the baseline **shrank** by two entries that only existed
+  because of package-private members (`PreferenceManager`'s constructor and `EditText`'s handle
+  constructor). A baseline that shrinks is the tell that the entries described nothing.
+- **What is still a wall on this path.** `TextView.setTextAppearance(Context,int)`, which the app
+  calls, and the three span members above. Named here so the next run's sentence is expected rather
+  than new.
+- **What pins it.** `crates/vm/tests/widget.rs` (the fixture's `getText()` line resolves the narrowed
+  descriptor, and the Editable writes land on the host node: the first EditText's text is `done`
+  because the fixture rewrote it through the Editable), the tracker's four `stored_not_drawn` lines,
+  and the audit's deviation count, which is 9 and unchanged.
+- **Cost if wrong.** The text model is real and the span model is not, so an app that sets a
+  `BackgroundColorSpan` fails at the span and not here. That is the next class on the measured list,
+  not a surprise this entry hides.
+
+## 34. A check that ran a configuration nobody meant it to run
+
+- **The shape.** A check is only evidence about the thing it claims when it runs the same
+  configuration the claim is made in. When it does not, its failure is a fact about the pipeline that
+  reads exactly like a fact about the app, and the wrong reading is the natural one.
+- **First instance (entry 26).** `Bridge::inflate_layout` built a `Context`, inflated with a second,
+  throwaway one, then printed the first one's report: the report was always empty and the "did not
+  apply" lines could never appear.
+- **Second instance, 2026-12-06: the Linux `Editor first screen` step.** It ran the editor-first-screen
+  script against a binary built with `cargo build -p anyandroid-cli`, without `--features render`. The
+  host only gives an activity a view tree in a build with that feature (`crates/cli/src/main.rs` sets
+  `vm.ui` under `#[cfg(feature = "render")]` when `--apk` is given), so the app stopped at
+  `setContentView` with `no window is attached` after one line of output. Verified, not assumed: same
+  script, same APK, two binaries. The plain build printed one line and that sentence; the render build
+  printed the two inflater reports and stopped on `setRawInputType`, which is where the local run
+  stops. The sentence is about the build, and for a whole run it was read as the app.
+- **The rule.** A check has to pin its own configuration. Here the Linux job now builds the binary it
+  runs, with the feature, and passes it as `ANYANDROID_BIN`; the script names the configuration cause
+  when it sees that sentence, so the next time it appears it says "this binary has no view tree"
+  instead of looking like a wall in the app. And a wall is evidence about the repository only when a
+  CI step reproduced it: a local run is a fast signal, and the two are reported as different things.
+- **Cost if wrong.** A configuration failure that is labelled as an app wall sends the next bundle at
+  the wrong code. That is the most expensive kind of wrong this project has, because the bundle is
+  built, reviewed and shipped before anyone finds out.

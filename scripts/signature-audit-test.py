@@ -43,6 +43,41 @@ def check(name, cond, detail=""):
     return 1
 
 
+def visibility_case():
+    """Only the members app bytecode can resolve are compared.
+
+    A private member is not reachable from another class, so a private constructor with a different
+    descriptor than the framework's is not a wall: the Typeface value type needs one taking its
+    family and style, and reporting it as a deviation would have meant a baseline line for something
+    no app can call. The filter lives in members(); this pins it against a real javap run.
+    """
+    import importlib.util
+
+    sys.dont_write_bytecode = True
+    work = tempfile.mkdtemp(prefix="signature-audit-visibility-")
+    src = os.path.join(work, "Probe.java")
+    with open(src, "w") as f:
+        f.write("public class Probe {\n"
+                "    private Probe(String a, int b) {}\n"
+                "    public void visible() {}\n"
+                "    protected void guarded() {}\n"
+                "}\n")
+    has_javac = subprocess.run(["sh", "-c", "command -v javac"], capture_output=True).returncode == 0
+    javac = ["javac"] if has_javac else ["java", "-m", "jdk.compiler/com.sun.tools.javac.Main"]
+    r = subprocess.run(javac + ["-d", work, src], capture_output=True, text=True)
+    if r.returncode != 0:
+        return check("visibility: javac could not build the probe", False, r.stdout + r.stderr)
+    spec = importlib.util.spec_from_file_location("signature_audit", AUDIT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    names = sorted(n for n, _ in (mod.members(work, "Probe") or []))
+    fails = 0
+    fails += check("visibility: public member compared", "visible" in names, str(names))
+    fails += check("visibility: protected member compared", "guarded" in names, str(names))
+    fails += check("visibility: private constructor skipped", "Probe" not in names, str(names))
+    return fails
+
+
 def main():
     fails = 0
 
@@ -62,6 +97,8 @@ def main():
     code, out = run(CURRENT + [GONE], CURRENT)
     fails += check("new deviation: exit 1", code == 1, out)
     fails += check("new deviation: names it", "getResources" in out, out)
+
+    fails += visibility_case()
 
     if fails:
         print(str(fails) + " check(s) failed")
