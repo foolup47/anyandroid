@@ -17,3 +17,5 @@ The Java view classes (android.view.View, ViewGroup, MotionEvent, android.widget
 The android.view.ScaleGestureDetector (with its two nested listener types), android.view.ViewTreeObserver, android.text.Layout and android.text.style.BackgroundColorSpan shims, and View.getViewTreeObserver and TextView.getLayout, are written for AnyAndroid from the public API documentation. No AOSP source file was copied and no AOSP header was read for them, so nothing is attributed.
 
 java.io.File is written from the public API documentation and checked against the behaviour of a real JVM (tests/java-lib/FileTest.java); no OpenJDK source is used. android.os.Environment and android.os.Build are written for AnyAndroid from the public API documentation. No AOSP header was read for them.
+
+android.net.Uri and the Intent data members are written from the public API documentation (no AOSP source read, no oracle).

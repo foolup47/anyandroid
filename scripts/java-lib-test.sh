@@ -43,9 +43,10 @@ for src in tests/java-lib/*Test.java; do
     continue
   fi
   mkdir -p "$work/$name/app" "$work/$name/dex"
-  "${JAVAC[@]}" -nowarn -d "$work/$name/app" "$src"
+  # the boot classes on the class path give a test the android.* classes it uses (the JDK ignores the java.* ones)
+  "${JAVAC[@]}" -nowarn -cp "$work/boot" -d "$work/$name/app" "$src"
   # -Duser.dir=/ : our File resolves a relative path against "/", as Android does
-  java -Duser.dir=/ -cp "$work/$name/app" "$name" >"$work/$name/expected" 2>&1
+  java -Duser.dir=/ -cp "$work/$name/app:$work/boot" "$name" >"$work/$name/expected" 2>&1
   java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 24 --lib "$work/boot" --output "$work/$name/dex" \
     $(find "$work/$name/app" -name '*.class') 2>"$work/$name/d8.log" || { cat "$work/$name/d8.log"; fail=1; continue; }
   if "$BIN" run-dex --boot "$work/bootdex/classes.dex" "$work/$name/dex/classes.dex" "L$name;" \

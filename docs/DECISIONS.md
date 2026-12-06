@@ -1107,3 +1107,39 @@ instructions below are the user's side of the decision, stated in one place.
 **What the run did next.** The wall after this bundle is `unresolved method Landroid/content/Intent;->
 getData()Landroid/net/Uri;`: a new class (`android.net.Uri`). Not the stored-listener shape, so it stops
 there.
+
+## 41. `android.net.Uri`, `Intent.getData`/`setData` (2026-12-06)
+
+The wall after F was `unresolved method Landroid/content/Intent;->getData()Landroid/net/Uri;` (a local
+run, pinned render binary).
+
+- **Scope.** `Uri` with the members the app references that this wall reaches: `parse`, `fromFile`,
+  `encode(String)`, `encode(String,String)`, `decode`, `getScheme`, `getAuthority`, `getPath`,
+  `getEncodedPath`, `getLastPathSegment`, `getPathSegments`, plus `toString`, `equals`, `hashCode`
+  (Object overrides). `Intent` gets `getData` and `setData`, which store the Uri as plain data.
+  **Not added:** `Uri.Builder` (a separate class the app also references), `Uri.EMPTY` (nothing
+  references it), `Intent.setDataAndType` and the `Intent(String, Uri)` constructors, `ContentResolver`,
+  `ContentUris`, `DocumentsContract`, `MediaStore`, `FileProvider`. No authority registry, no
+  `content://` resolution.
+- **A Uri is a value over the string it was parsed from.** `parse` accepts any string without
+  validating it; the getters read what the string says. `fromFile(File)` is `"file://"` plus the File's
+  Android absolute path, percent-encoded as UTF-8 with upper-case hex, `/` kept. `getPath` decodes.
+  A malformed `%` escape is kept as written.
+- **No oracle.** `java.net.URI` is close but a different class with different rules, so nothing here is
+  checked against a JVM. `tests/java-lib/UriTest.java` is "written from the docs": hand-written
+  assertions that print `ok` or `FAIL`. It also runs on a JVM, but that only shows the interpreter agrees
+  with the JVM on this Java code, not that the Uri rules match Android. It checks the encoding round
+  trip (what `fromFile` encodes, `getPath` decodes back to the same path) for space, `%`, `#`, `?`,
+  `+&=`, `:`, accents, the euro sign, an emoji (4-byte) and Arabic.
+- **Do not fabricate intent data.** The harness launches with no intent, so `Intent.getData()` returns
+  null, truthfully, because that is the truth. No Uri is invented so the app has something to open: that
+  would put the app on a code path it never takes on a device and send us chasing a problem we made. If
+  the app then throws a NullPointerException on it, that is a finding about the app and comes back as
+  one. The question that follows is a harness question (whether the run launches with ACTION_MAIN
+  rather than ACTION_VIEW), not a Uri question.
+
+**What the run did next (local, pinned render binary).** Past `Intent.getData()` the run stops with
+`uncaught java.lang.NullPointerException`, no frames, after two "did not apply" inflater lines. The VM
+prints no stack for an uncaught exception, so where it is thrown is not known. Not read as a Uri or
+getData problem: the harness's Intent (`crates/vm/src/host.rs`) has no action either, so `getAction()`
+is also null.

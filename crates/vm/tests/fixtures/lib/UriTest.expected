@@ -1,0 +1,72 @@
+ok   scheme
+ok   authority
+ok   encodedPath
+ok   path decoded
+ok   last segment decoded
+ok   segments
+ok   toString is the input
+ok   file path
+ok   file authority empty
+ok   file last
+ok   unvalidated scheme
+ok   unvalidated path
+ok   empty path
+ok   empty last segment
+ok   empty segments
+ok   slash only last
+ok   colon after slash is no scheme
+ok   equals by string
+ok   hash by string
+ok   not equal
+ok   encode space
+ok   encode keeps unreserved
+ok   encode slash
+ok   encode allow
+ok   encode utf8 2 byte
+ok   encode utf8 3 byte
+ok   encode utf8 4 byte
+ok   encode percent
+ok   decode 3 byte
+ok   decode 4 byte
+ok   decode lower hex
+ok   decode bad escape kept
+ok   decode null
+ok   plain scheme
+ok   plain getPath round trip
+ok   plain reparsed
+ok   space scheme
+ok   space getPath round trip
+ok   space reparsed
+ok   percent scheme
+ok   percent getPath round trip
+ok   percent reparsed
+ok   hash and question scheme
+ok   hash and question getPath round trip
+ok   hash and question reparsed
+ok   plus and ampersand scheme
+ok   plus and ampersand getPath round trip
+ok   plus and ampersand reparsed
+ok   colon scheme
+ok   colon getPath round trip
+ok   colon reparsed
+ok   accent scheme
+ok   accent getPath round trip
+ok   accent reparsed
+ok   euro scheme
+ok   euro getPath round trip
+ok   euro reparsed
+ok   emoji scheme
+ok   emoji getPath round trip
+ok   emoji reparsed
+ok   arabic scheme
+ok   arabic getPath round trip
+ok   arabic reparsed
+ok   normalised scheme
+ok   normalised getPath round trip
+ok   normalised reparsed
+ok   fromFile text
+ok   no intent data is null
+ok   action intent data is null
+ok   setData returns this
+ok   getData after setData
+all ok
