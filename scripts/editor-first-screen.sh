@@ -45,7 +45,9 @@ echo "build (stated by the caller): ${ANYANDROID_BUILD:-not stated}"
 echo "exit status: $status (0 means the activity ran to completion)"
 echo "launch: $(grep -E '^launch: ' "$WORK/first-screen.log" | head -1 | sed 's/^launch: //' || true)"
 echo "last error: ${last:-none}"
-echo "thrown at (innermost first): $(grep -E '^    at ' "$WORK/first-screen.log" | sed 's/^    at //' | head -12 | paste -sd ';' - || true)"
+thrown=$(grep -E '^    at ' "$WORK/first-screen.log" | sed 's/^    at //' | head -12 | paste -sd ';' - || true)
+if [ -z "$thrown" ]; then case "$last" in "") thrown="none (no error)";; *uncaught*) thrown="no frames recorded (record unavailable: an uncaught exception with no frame lines in the log)";; *) thrown="no frames recorded (not an exception)";; esac; fi
+echo "thrown at (innermost first): $thrown"
 echo "frames: $(grep -oE 'frames: [0-9]+' "$WORK/first-screen.log" | tail -1 || echo 'none')"
 echo "output lines: $(wc -l <"$WORK/first-screen.log")"
 echo "log: $WORK/first-screen.log"

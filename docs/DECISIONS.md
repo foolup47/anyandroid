@@ -1298,3 +1298,36 @@ The wall after the launch change (entry 44) was `unresolved method Lorg/billthef
 **What the run did next (local, pinned render binary).** `editor-first-screen.sh` exits 0: the lifecycle
 ran to completion. That run has no window and `frames: none`, so it says nothing about a frame being
 drawn. It is the first time the script is green, and it is a lifecycle result, not a drawing result.
+
+## 47. The windowed path reports the frames too, and an empty frame list is never printed (2026-12-06)
+
+Run #44 printed four frames on the no-window row and `thrown at (innermost first):` with nothing after it
+on the windowed row, for the same NullPointerException. The label asserts the exception had no frames; it
+had four. A confident wrong answer, and worse than no label.
+
+- **Cause.** Entry 43 printed the frames only in the headless `run-activity` path. The windowed host
+  turns a VM error into a string (`map_err(|e| e.to_string())`) on four routes (launch, pump, touch,
+  close) and never printed them. The VM record was fine; nothing on the window path read it. An earlier
+  "windowed run showed two frames" was a headless run: `--window` runs only on Windows, and I should have
+  said I could not run that path here.
+- **Fix.** One helper, `vm_error_text`, prints the frames and returns the text; all four windowed routes
+  and the headless path go through it. `frame_lines` is its pure core: for an uncaught exception it
+  returns its frames, or one line `at <no Java frames recorded for this exception>` when the record is
+  not there, so the label can never be followed by silence. For an error that is not an exception (an
+  unresolved method) it returns nothing, and that is true.
+- **The rule: never print a label whose body is empty.** An empty list under a heading claims the list
+  is empty, and twice it was false: #44 row 2 (an exception with four frames) and #45 (an unresolved
+  method, which is not an exception at all, so the empty body was true for the wrong reason and still
+  unexplained). `editor-first-screen.sh` and the three CI rows now print either the frames, or
+  `no frames recorded (not an exception)`, or `no frames recorded (record unavailable: an uncaught
+  exception with no frame lines in the log)`, chosen by whether the last error line says `uncaught`.
+- **Lost, or read from the wrong place?** Never read. The only reader of `Vm::uncaught_frames` was the
+  headless `run-activity` branch of `main`; the four windowed routes never called it, so the record was
+  not cleared early and not lost on the way out of the frame, it was not looked at. That is a reading
+  of the code and of the #44 rows (same VM, same run, frames on the headless row), not a Windows run.
+  Other readers of the record are unaffected: there are none besides `vm_error_text`.
+- **Tested** by `frame_lines_tests` in `crates/cli/src/main.rs`: the frames of a real unwind, the
+  record-missing line, and no lines for a non-exception. **Not tested:** the windowed routes themselves.
+  They cannot run on Linux; they call the same helper, which is checked, and the evidence for the
+  windowed path is a windows CI run that fails inside the VM. If no exception is thrown there the fix
+  is not exercised, which does not make it moot: it is what keeps the next exception from being hidden.

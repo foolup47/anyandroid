@@ -75,6 +75,31 @@ fn run_dex(args: &[String], activity: bool) -> ExitCode {
 
 /// Launch an Activity (no window yet) and pump its message queue until nothing is pending.
 /// Default is virtual time (the clock jumps to each due time, deterministic); `--realtime` sleeps.
+/// Print the Java frames of an uncaught exception, then return the error's text. Every path that
+/// turns a VM error into a message goes through here, the windowed host included: the frames used to
+/// be printed only by the headless path, so a windowed run printed "thrown at:" with nothing after it,
+/// which reads as "no frames" when there were several (docs/DECISIONS.md entry 47). An exception with
+/// no recorded frames says so instead of printing nothing.
+fn vm_error_text(vm: &anyandroid_vm::Vm, e: &anyandroid_vm::VmError) -> String {
+    for line in frame_lines(vm, e) {
+        eprintln!("{line}");
+    }
+    e.to_string()
+}
+
+/// The `    at ...` lines for an error: the frames of an uncaught exception, innermost first, or one
+/// line saying none were recorded. Empty for an error that is not an exception.
+fn frame_lines(vm: &anyandroid_vm::Vm, e: &anyandroid_vm::VmError) -> Vec<String> {
+    if !matches!(e, anyandroid_vm::VmError::Uncaught { .. }) {
+        return Vec::new();
+    }
+    let frames = vm.uncaught_frames();
+    if frames.is_empty() {
+        return vec!["    at <no Java frames recorded for this exception>".to_string()];
+    }
+    frames.iter().map(|f| format!("    at {f}")).collect()
+}
+
 fn run_activity(
     vm: &mut anyandroid_vm::Vm,
     class: &str,
@@ -127,7 +152,7 @@ impl WindowedApp<'_, '_> {
         use anyandroid_vm::host::{Phase, Pump};
         self.vm.uptime_ms = now_ms;
         let host = self.host.as_mut().ok_or("no activity")?;
-        let p = host.pump(self.vm).map_err(|e| e.to_string())?;
+        let p = host.pump(self.vm).map_err(|e| vm_error_text(self.vm, &e))?;
         if host.phase == Phase::Destroyed {
             return Ok(Wake::Quit);
         }
@@ -174,7 +199,7 @@ impl anyandroid_platform::WindowHost for WindowedApp<'_, '_> {
     fn on_created(&mut self, now_ms: u64) -> Result<anyandroid_platform::Wake, String> {
         self.vm.uptime_ms = now_ms;
         let h = anyandroid_vm::host::ActivityHost::launch(self.vm, &self.class, &self.package)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| vm_error_text(self.vm, &e))?;
         self.host = Some(h);
         self.pump(now_ms)
     }
@@ -214,7 +239,7 @@ impl anyandroid_platform::WindowHost for WindowedApp<'_, '_> {
         }
         if let Some(h) = self.host.as_mut() {
             h.touch(self.vm, action, x as f32, y as f32, self.down_time, now_ms)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| vm_error_text(self.vm, &e))?;
         }
         // A click listener may have posted messages or called finish().
         self.pump(now_ms)
@@ -248,7 +273,9 @@ impl anyandroid_platform::WindowHost for WindowedApp<'_, '_> {
     fn on_close_requested(&mut self, now_ms: u64) -> Result<(), String> {
         self.vm.uptime_ms = now_ms;
         match self.host.as_mut() {
-            Some(h) => h.request_close(self.vm).map_err(|e| e.to_string()),
+            Some(h) => h
+                .request_close(self.vm)
+                .map_err(|e| vm_error_text(self.vm, &e)),
             None => Ok(()),
         }
     }
@@ -553,10 +580,8 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
         Err(e) => {
             // The frames come first, so the last line is still the "vm error" line that the scripts
             // and the CI rows read with `tail -1` (docs/DECISIONS.md entry 43).
-            for f in vm.uncaught_frames() {
-                eprintln!("    at {f}");
-            }
-            eprintln!("vm error: {e}");
+            let text = vm_error_text(&vm, &e);
+            eprintln!("vm error: {text}");
             ExitCode::from(1)
         }
     }
@@ -1385,5 +1410,70 @@ mod install_path_tests {
             "the APK's resource table must be installed on the windowed path too"
         );
         assert!(src.contains("apkres::install(&mut vm, p)"));
+    }
+}
+
+#[cfg(test)]
+mod frame_lines_tests {
+    use super::*;
+    use anyandroid_dex::build::{build, Class, Method, Op};
+
+    fn throwing_dex() -> anyandroid_dex::Dex {
+        let m = |sig: &'static str, regs, outs, code| Method {
+            sig,
+            access: 9,
+            regs,
+            ins: 0,
+            outs,
+            direct: true,
+            code,
+        };
+        anyandroid_dex::Dex::parse(build(&[Class {
+            name: "LT;",
+            superclass: "Ljava/lang/Object;",
+            methods: vec![
+                m(
+                    "LT;->inner()V",
+                    1,
+                    1,
+                    vec![
+                        Op::Const4(0, 0),
+                        Op::InvokeVirtual(vec![0], "Ljava/lang/String;->hashCode()I"),
+                        Op::ReturnVoid,
+                    ],
+                ),
+                m(
+                    "LT;->outer()V",
+                    0,
+                    0,
+                    vec![Op::InvokeStatic(vec![], "LT;->inner()V"), Op::ReturnVoid],
+                ),
+            ],
+        }]))
+        .unwrap()
+    }
+
+    #[test]
+    fn an_uncaught_exception_yields_its_frames_and_never_an_empty_list() {
+        let dex = throwing_dex();
+        let mut vm = anyandroid_vm::Vm::with_output(&dex, Box::new(std::io::sink()));
+        let e = vm.run_static("LT;", "outer", "()V", &[]).unwrap_err();
+        assert_eq!(
+            frame_lines(&vm, &e),
+            ["    at LT;->inner()V +0x1", "    at LT;->outer()V +0x0"]
+        );
+        // An uncaught exception whose record is not there says so; it does not print nothing.
+        let fresh = anyandroid_vm::Vm::with_output(&dex, Box::new(std::io::sink()));
+        let lost = anyandroid_vm::VmError::Uncaught {
+            class: "x".into(),
+            message: String::new(),
+        };
+        assert_eq!(
+            frame_lines(&fresh, &lost),
+            ["    at <no Java frames recorded for this exception>"]
+        );
+        // Not an exception (an unresolved method, say): no lines, and no claim of frames.
+        let other = anyandroid_vm::VmError::UnresolvedMethod("LX;->y()V".into());
+        assert!(frame_lines(&fresh, &other).is_empty());
     }
 }
