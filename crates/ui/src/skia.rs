@@ -97,6 +97,7 @@ impl SkiaRenderer {
         size_px: f32,
         argb: u32,
         max_width: Option<f32>,
+        families: &[&str],
     ) -> Paragraph {
         let mut ps = ParagraphStyle::new();
         let rtl = is_rtl(text);
@@ -108,7 +109,7 @@ impl SkiaRenderer {
         ps.set_text_align(TextAlign::Start);
         let mut ts = TextStyle::new();
         ts.set_font_size(size_px);
-        ts.set_font_families(&FAMILIES);
+        ts.set_font_families(families);
         ts.set_color(Color::new(argb));
         ps.set_text_style(&ts);
         let mut b = ParagraphBuilder::new(&ps, self.fonts.clone());
@@ -117,6 +118,28 @@ impl SkiaRenderer {
         let mut p = b.build();
         p.layout(max_width.unwrap_or(100_000.0).max(1.0));
         p
+    }
+}
+
+impl SkiaRenderer {
+    /// Measure `text` with an explicit family list instead of [`FAMILIES`].
+    ///
+    /// The renderer measures with `FAMILIES` everywhere. This exists so a test can ask what a
+    /// different family request measures, which is how the Linux-versus-Windows line-height
+    /// difference was narrowed down (docs/DECISIONS.md entry 52). It returns
+    /// `(width, height, unresolved_glyphs)` as `measure_text` does, unclamped width included.
+    pub fn measure_text_family(
+        &mut self,
+        text: &str,
+        size_px: f32,
+        families: &[&str],
+    ) -> (f32, f32, usize) {
+        let mut p = self.paragraph(text, size_px, 0xFF000000, None, families);
+        (
+            p.longest_line().max(0.0).ceil(),
+            p.height(),
+            p.unresolved_glyphs().unwrap_or(0),
+        )
     }
 }
 
@@ -140,7 +163,7 @@ impl Renderer for SkiaRenderer {
     }
 
     fn measure_text(&mut self, text: &str, size_px: f32, max_width: Option<f32>) -> TextMetrics {
-        let mut p = self.paragraph(text, size_px, 0xFF000000, max_width);
+        let mut p = self.paragraph(text, size_px, 0xFF000000, max_width, &FAMILIES);
         TextMetrics {
             // longest_line is the ink-box width; max_intrinsic_width would ignore wrapping. It is
             // about -3.4e38 for an empty paragraph, so it is clamped (docs/DECISIONS.md entry 50).
@@ -161,7 +184,7 @@ impl Renderer for SkiaRenderer {
         argb: u32,
         max_width: Option<f32>,
     ) {
-        let p = self.paragraph(text, size_px, argb, max_width);
+        let p = self.paragraph(text, size_px, argb, max_width, &FAMILIES);
         p.paint(self.surface.canvas(), (x, y));
     }
 

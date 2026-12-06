@@ -1536,6 +1536,31 @@ y = 0.
   and the probe was not re-run for this bundle; the pinned test is the evidence that the box did not
   move. The first two-line text still has to come from the app setting it (bundle P gives it a size;
   `wordCountText` gives it the text).
+- **What the Windows run found (run #53, this bundle).** `cargo test --all` failed on the Windows job:
+  three tests in `crates/ui/tests/bar_vertical.rs` read one pixel off, because one line of 14px text
+  measures 16px tall on Linux and 17px on Windows. `center_vertical_centers_the_view_in_the_bar` (:124)
+  and `the_editors_own_gravity_leaves_two_lines_at_the_top` (:110) report `left: 17.0, right: 16.0`;
+  `bottom_gravity_reaches_the_bottom_and_no_gravity_centers` gets 56 - 17 = 39 where it asserts 40.
+  Simulated on Linux by patching `measure_text` to return `height + 1.0`: the same 1 passed, 3 failed,
+  the same numbers. So the three failures carry no information beyond "the line is one pixel taller",
+  and the third name was found by reproducing the shape rather than by reading a log.
+- **The literal was a platform, not a rule.** `text_height()` returns `ceil(p.height())`; the probe
+  printed 16.0 and 16.0 was pinned as if it were the definition of a line. It is an observation of one
+  platform's Skia wearing a rule's clothes. Neither 16 nor 17 establishes a device's line height.
+- **What the font probe showed (local Linux, `crates/ui/tests/font_probe.rs`).** The renderer registers
+  the three bundled files with an asset font manager on a `FontCollection::new()`. At 14px, one and two
+  lines: "Roboto" (ours), "sans-serif" (not ours) and "NoSuchFamilyAnyAndroidProbe" all measure
+  w=8 h=16 and h=32, with `unresolved_glyphs` 0. So a name nothing can match is served silently by
+  something, and on this platform the family name selects nothing: the name is inert, and the
+  16-versus-17 difference is not a family-name substitution here. The bundled files do carry the
+  expected names ("Roboto", "Noto Sans Arabic", "Noto Emoji"), and the platform manager's own list on
+  Linux begins with Latin Modern Mono, which is not what the framework asks for. What is not measured:
+  the face a paragraph actually resolved to, because skia-safe 0.158 exposes no resolved typeface from
+  a `Paragraph`. The same test prints on Windows, and those numbers decide whether the same face is
+  measured differently there or a different face is served.
+- **Nothing was loosened to make it pass.** No tolerance, and no rewrite to assert only relationships
+  while the cause is unknown: a layout that differs per platform would make every future frame
+  comparison meaningless, so the red test is worth more than a green one that hides it.
 - **Not done, on purpose.** Child margins in the bar (unchanged from entry 51: `topMargin` and
   `bottomMargin` are part of the framework's TOP and BOTTOM arms and are not applied here) and
   `FILL_VERTICAL`. A child taller than the bar gets a negative y rather than being clamped, as the
