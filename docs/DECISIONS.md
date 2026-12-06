@@ -596,3 +596,30 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
   and the two tests name it. What the tests cannot see is a tag no app layout uses: the tag list comes
   from this app, so a class missing from both the table and every layout in it stays invisible until
   another app asks for it.
+
+## 27. The signature audit follows the surface, so its class list is derived
+
+- **Context.** Entry 26 made `EditText` a class an inflated node can be wrapped in. The audit's class
+  list was hand-kept and did not include it, so the class the shim had just started returning to app
+  bytecode was the one class not compared against `android.jar`. That is the same defect as entry 26
+  one level up: a list maintained by hand, next to a table maintained by hand, and no test that they
+  agree.
+- **Chosen.** `scripts/signature-audit.py` derives its view classes from
+  `crates/ui/src/view_kinds.rs`: every row's Java class is audited. If the table cannot be read, parses
+  to no rows, or parses to fewer rows than it declares, the audit exits 2 and says which, rather than
+  auditing a subset and passing. The output line now reads
+  `classes audited: 30 (8 from crates/ui/src/view_kinds.rs)`.
+- **Why.** Coverage follows the surface: any class a node can be wrapped in is part of the ABI app
+  bytecode sees. A class entering that surface unaudited is a hole, and a hand-kept list that falls
+  behind is how the hole opened.
+- **What it found, first run.** Four new deviations, all one shape: the package-private handle
+  constructor, `(I)` here against the framework's `(Context)`.
+  `android.widget.ScrollView#android.widget.ScrollView`, `...HorizontalScrollView#...`,
+  `...SeekBar#...` and `...EditText#...`. Nothing else: those four classes have no other deviation
+  from the framework, so there is no hidden wall behind them in the audit. They are recorded in the
+  baseline under a comment that classifies them: the handle constructor is the internal seam a wrapper
+  uses to take a node the host already made, it is package-private, and the framework has no such
+  member, so no app can call it. That is a deliberate deviation, not a refreshed baseline.
+- **Cost if wrong.** The audit now fails on any new deviation in eight view classes instead of four, so
+  a deliberate change to one of those classes needs a baseline line with its reason. That is the
+  intended cost.

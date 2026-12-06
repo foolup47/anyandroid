@@ -8,3 +8,11 @@ android.view.ViewGroup#android.view.ViewGroup -> parameters (I), framework (andr
 android.widget.Button#android.widget.Button -> parameters (I), framework (android.content.Context)
 android.widget.LinearLayout#android.widget.LinearLayout -> parameters (I), framework (android.content.Context)
 android.widget.TextView#android.widget.TextView -> parameters (I), framework (android.content.Context)
+# Handle constructors: the package-private internal seam a wrapper uses to take a node the host
+# already made. Not visible to app bytecode (package-private, and the framework has no such member),
+# so it is a deliberate deviation rather than a wall an app can hit. One line per class a node can be
+# wrapped in; the list of those classes is derived from crates/ui/src/view_kinds.rs, not kept here.
+android.widget.ScrollView#android.widget.ScrollView -> parameters (I), framework (android.content.Context)
+android.widget.HorizontalScrollView#android.widget.HorizontalScrollView -> parameters (I), framework (android.content.Context)
+android.widget.SeekBar#android.widget.SeekBar -> parameters (I), framework (android.content.Context)
+android.widget.EditText#android.widget.EditText -> parameters (I), framework (android.content.Context)

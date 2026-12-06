@@ -18,6 +18,7 @@ Output:
   * MISSING CLASS - classes we implement that android-34.jar does not have.
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -28,7 +29,8 @@ import zipfile
 JAVAP = ["java", "-m", "jdk.jdeps/com.sun.tools.javap.Main", "-s", "-p", "-cp"]
 FW = "target/tools/android-34.jar"
 BASELINE = "scripts/signature-audit.baseline"
-CLASSES = """android.app.Activity android.content.Context android.content.ContextWrapper
+TABLE = "crates/ui/src/view_kinds.rs"
+BASE_CLASSES = """android.app.Activity android.content.Context android.content.ContextWrapper
 android.content.Intent android.content.SharedPreferences android.content.SharedPreferences$Editor
 android.content.SharedPreferences$OnSharedPreferenceChangeListener android.os.Bundle android.os.Handler
 android.os.Handler$Callback android.os.Looper android.os.Message android.os.MessageQueue
@@ -36,6 +38,43 @@ android.os.SystemClock android.preference.PreferenceManager android.util.Android
 android.util.SuperNotCalledException android.view.ContextThemeWrapper android.view.MotionEvent
 android.view.View android.view.View$OnClickListener android.view.View$OnTouchListener android.view.ViewGroup
 android.widget.Button android.widget.LinearLayout android.widget.TextView""".split()
+
+
+def table_classes():
+    """The classes a node can be wrapped in, read from the one view-class table.
+
+    Coverage follows the surface: every class the shim wraps an inflated node in is part of the ABI
+    app bytecode sees, so every one of them is audited. Deriving the list here instead of keeping a
+    second hand-written list is the point: a hand-kept list that falls behind is exactly the defect
+    that cost bundle m5ac (docs/DECISIONS.md entry 26), where a class existed on the create path and
+    was missing from the inflation path while every gate stayed green.
+
+    A table that cannot be read, that parses to no rows, or that parses to fewer rows than it
+    declares is a failure that names the reason. It never becomes a shorter audit that passes.
+    """
+    try:
+        with open(TABLE) as f:
+            text = f.read()
+    except OSError as e:
+        sys.stderr.write("signature-audit: cannot read " + TABLE + ": " + str(e) + "\n")
+        sys.stderr.write("signature-audit: FAILING (the audit list is derived from it)\n")
+        sys.exit(2)
+    rows = re.findall(r'java:\s*"([A-Za-z0-9_.]+)"', text)
+    declared = len(re.findall(r"ViewClass\s*\{\s*kind:", text))
+    if not rows:
+        sys.stderr.write("signature-audit: no view classes parsed from " + TABLE + "\n")
+        sys.stderr.write("signature-audit: FAILING (a gate that cannot run must not pass)\n")
+        sys.exit(2)
+    if len(rows) != declared:
+        sys.stderr.write(
+            "signature-audit: " + TABLE + " declares " + str(declared) + " rows, "
+            + str(len(rows)) + " parsed\n")
+        sys.stderr.write("signature-audit: FAILING rather than auditing a subset\n")
+        sys.exit(2)
+    return rows
+
+
+CLASSES = BASE_CLASSES + [c for c in table_classes() if c not in BASE_CLASSES]
 
 
 def members(cp, cls):
@@ -164,7 +203,7 @@ def main():
     lines = [cls + "#" + n + " -> " + why for cls, n, why in deviations]
     if "--deviations-file" in sys.argv:
         lines = deviations_from_file(sys.argv[sys.argv.index("--deviations-file") + 1])
-    print("classes audited:", len(CLASSES))
+    print("classes audited:", len(CLASSES), "(" + str(len(table_classes())) + " from " + TABLE + ")")
     print("SIGNATURE DEVIATIONS:", len(deviations))
     for line in lines:
         print("   ", line)
