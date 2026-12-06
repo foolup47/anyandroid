@@ -32,6 +32,12 @@ public class Configuration {
     public int hardKeyboardHidden;
     public int navigation;
     public int navigationHidden;
+    public static final int UI_MODE_TYPE_MASK = 0x0f;
+    public static final int UI_MODE_TYPE_NORMAL = 0x01;
+    public static final int UI_MODE_NIGHT_MASK = 0x30;
+    public static final int UI_MODE_NIGHT_NO = 0x10;
+
+    public int uiMode;
     public int mcc;
     public int mnc;
     public float fontScale = 1f;
@@ -53,6 +59,7 @@ public class Configuration {
         hardKeyboardHidden = HARDKEYBOARDHIDDEN_YES;
         navigation = NAVIGATION_NONAV;
         navigationHidden = NAVIGATIONHIDDEN_YES;
+        uiMode = UI_MODE_TYPE_NORMAL | UI_MODE_NIGHT_NO;
         mcc = 0;
         mnc = 0;
         fontScale = 1f;

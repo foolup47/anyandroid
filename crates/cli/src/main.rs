@@ -1,3 +1,5 @@
+mod apkres;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::ExitCode;
@@ -405,6 +407,17 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
         return ExitCode::from(1);
     }
     let mut vm = anyandroid_vm::Vm::with_boot(&boot, &dex, Box::new(std::io::stdout()));
+    if let Some(p) = apk_path.as_deref() {
+        if !window {
+            match apkres::ApkResources::from_apk(p) {
+                Ok(r) => vm.res = Some(Box::new(r)),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::from(1);
+                }
+            }
+        }
+    }
     vm.use_big_stack_budget();
     #[cfg(feature = "render")]
     let ui = match apk_path.as_deref().map(|p| ui_for_apk(p, &fonts)) {
@@ -420,9 +433,11 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     };
     #[cfg(not(feature = "render"))]
     let _ = &fonts;
+    // --apk is useful without a renderer too: it supplies the resource table that
+    // android.content.res.Resources answers from. Only the windowed path needs `render`.
     #[cfg(not(feature = "render"))]
-    if apk_path.is_some() {
-        eprintln!("error: --apk needs a build with --features render");
+    if apk_path.is_some() && window {
+        eprintln!("error: --window with --apk needs a build with --features render");
         return ExitCode::from(1);
     }
     if activity && window {
