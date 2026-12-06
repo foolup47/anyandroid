@@ -5,6 +5,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ScrollView;
 
 /**
@@ -93,6 +94,16 @@ public class WidgetTest {
             System.out.println("scroll-to=no exception");
         } catch (UnsupportedOperationException e) {
             System.out.println("scroll-to=UnsupportedOperationException");
+        }
+        HorizontalScrollView sideways = new HorizontalScrollView(ctx);
+        sideways.addView(other);
+        System.out.println("hscroll-count=" + sideways.getChildCount());
+        System.out.println("hscroll-x=" + sideways.getScrollX());
+        try {
+            sideways.scrollBy(5, 0);
+            System.out.println("hscroll-by=no exception");
+        } catch (UnsupportedOperationException e) {
+            System.out.println("hscroll-by=UnsupportedOperationException");
         }
         try {
             field.setSelection(0);

@@ -104,6 +104,9 @@ public final class ViewHost {
                 case 4:
                     v = new android.widget.ScrollView(h);
                     break;
+                case 5:
+                    v = new android.widget.HorizontalScrollView(h);
+                    break;
                 default:
                     v = new View(h);
             }

@@ -172,20 +172,22 @@ fn menus_are_data_and_unimplemented_members_say_so() {
         // the constructor returned is the one setText and getText went through.
         assert_eq!(
             nodes.kinds,
-            vec![2, 2, 1, 4],
-            "two EditTexts, a LinearLayout node and a ScrollView node"
+            vec![2, 2, 1, 4, 5],
+            "two EditTexts, a LinearLayout, a ScrollView and a HorizontalScrollView"
         );
-        // Everything was removed except the one child the ScrollView took afterwards.
+        // Everything was removed from the LinearLayout; the two scrollers then took one freed child
+        // each, and nothing else is left.
         assert_eq!(
             nodes.children.len(),
-            1,
-            "the ScrollView holds the freed field, nothing else is left"
+            2,
+            "each scroller holds one of the freed views"
         );
         assert_eq!(
             nodes.texts,
             vec![
                 "hello".to_string(),
                 "second".to_string(),
+                String::new(),
                 String::new(),
                 String::new()
             ],
@@ -220,6 +222,9 @@ scroll-count=1
 scroll-y=0
 scroll-second=IllegalStateException
 scroll-to=UnsupportedOperationException
+hscroll-count=1
+hscroll-x=0
+hscroll-by=UnsupportedOperationException
 edittext-selection=UnsupportedOperationException
 ";
     assert_eq!(out, expected);

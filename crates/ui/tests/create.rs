@@ -83,6 +83,9 @@ fn a_view_built_in_code_is_a_node_with_its_kind() {
     let scroller = b.create(4).expect("a ScrollView node");
     assert_eq!(b.kind(scroller), 4, "a ScrollView is its own kind");
 
+    let sideways = b.create(5).expect("a HorizontalScrollView node");
+    assert_eq!(b.kind(sideways), 5, "sideways scrolling is its own kind");
+
     let err = b.create(9).expect_err("an unknown kind is refused");
     assert!(err.contains('9'), "{err}");
 }

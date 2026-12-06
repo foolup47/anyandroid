@@ -370,6 +370,7 @@ impl UiBridge for Bridge {
                 color: 0xFF00_0000,
             },
             4 => ViewKind::ScrollView { scroll_y: 0 },
+            5 => ViewKind::HorizontalScrollView { scroll_x: 0 },
             3 => ViewKind::Button {
                 text: String::new(),
                 size_px: 14.0 * density,
@@ -422,6 +423,7 @@ impl UiBridge for Bridge {
             Some(ViewKind::TextView { .. }) => 2,
             Some(ViewKind::Button { .. }) => 3,
             Some(ViewKind::ScrollView { .. }) => 4,
+            Some(ViewKind::HorizontalScrollView { .. }) => 5,
             _ => 0,
         }
     }

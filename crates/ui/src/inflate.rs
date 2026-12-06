@@ -118,6 +118,7 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
         },
         // A ScrollView in a layout is a one-child vertical container whose offset is never applied.
         "ScrollView" => ViewKind::ScrollView { scroll_y: 0 },
+        "HorizontalScrollView" => ViewKind::HorizontalScrollView { scroll_x: 0 },
         "View" => ViewKind::Plain,
         other => return Err(InflateError::UnknownView(other.to_string())),
     };

@@ -439,8 +439,31 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
   deviation even though it is an addition, so internal plumbing must never take the public
   constructor route. It offers a protected method, a package-private route or a helper declared in our
   own class, not a new public signature.
-- **Still in the baseline, named rather than hidden.** The `(int handle)` constructors on `View`,
-  `TextView`, `Button`, `LinearLayout` and `ScrollView` are the same species: public or protected
-  surface the framework does not have, kept because `ViewHost.wrap` must build a wrapper for a node
-  it did not create. Any replacement (a static factory, a package-private constructor) adds public
-  surface of its own, so this one is a tradeoff to decide, not an oversight to fix quietly.
+- **Still in the baseline, named rather than hidden, and decided.** The `(int handle)` constructors on
+  `View`, `TextView`, `Button`, `LinearLayout` and `ScrollView` are the same species: public or
+  protected surface the framework does not have, kept because `ViewHost.wrap` must build a wrapper
+  for a node it did not create. Decision: they go, package-private where the caller is in the same
+  package, which is invisible to an app and to the audit for the right reason rather than by being
+  excused. Where the caller cannot share the package, no new public route is invented: the shape is
+  proposed before any code. The test afterwards is that an app compiled against android.jar sees
+  exactly the framework's constructors and the baseline carries no deviation that exists only to
+  serve our own wrapper. Slot: after the inflater finishes the editor's layout and before Stage B,
+  as its own bundle, so a red run cannot confuse it with inflater work.
+
+## 22. HorizontalScrollView: the same shape as ScrollView, sideways
+
+- **Context.** CI run #25, row 2: past ScrollView, stopped on
+  `view class not implemented in AnyAndroid: HorizontalScrollView`. It is the second wall the run found
+  rather than the one we predicted, which is the third time in a row that the run has chosen the order.
+- **Chosen.** The same construct as entry 18, mirrored: `ViewKind::HorizontalScrollView { scroll_x }`,
+  measured and laid out as a horizontal container, `kind()` 5, `ViewHost.create(5)`, the inflater tag
+  `"HorizontalScrollView"`, and a Java class with one child, `getScrollX`, and `scrollTo`, `scrollBy`,
+  `smoothScrollTo`, `smoothScrollBy`, `fling`, `getMaxScrollAmount`, `setFillViewport` throwing named
+  messages. A second child throws `IllegalStateException("HorizontalScrollView can host only one direct
+  child")`.
+- **Not in this stage.** No layout maths and no drawing: the offset is a field nothing applies, and a
+  child added to one built in code has zero bounds and draws nothing. An inflated one is laid out as a
+  horizontal container by the code that already existed, and drawn unclipped where it lies.
+- **What pins it.** The widget fixture builds one in code and asserts child count, `getScrollX` and a
+  throwing member; `crates/ui/tests/create.rs` asserts kind 5 on a real node. The tracker lists all
+  seven throwing members, which is what the fix in entry 20 was for.

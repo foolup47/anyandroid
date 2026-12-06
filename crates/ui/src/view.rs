@@ -75,6 +75,10 @@ pub enum ViewKind {
     ScrollView {
         scroll_y: i32,
     },
+    /// HorizontalScrollView: the same, sideways.
+    HorizontalScrollView {
+        scroll_x: i32,
+    },
     TextView {
         text: String,
         size_px: f32,
@@ -163,6 +167,7 @@ impl View {
             }
             ViewKind::LinearLayout { vertical } => self.measure_linear(r, wspec, hspec, vertical),
             ViewKind::ScrollView { .. } => self.measure_linear(r, wspec, hspec, true),
+            ViewKind::HorizontalScrollView { .. } => self.measure_linear(r, wspec, hspec, false),
         }
     }
 
@@ -277,6 +282,7 @@ impl View {
         let vertical = match self.kind {
             ViewKind::LinearLayout { vertical } => Some(vertical),
             ViewKind::ScrollView { .. } => Some(true),
+            ViewKind::HorizontalScrollView { .. } => Some(false),
             _ => None,
         };
         if let Some(vertical) = vertical {
@@ -299,7 +305,10 @@ impl View {
         let (w, h) = (self.bounds.width(), self.bounds.height());
         let pad = self.effective_padding();
         match &self.kind {
-            ViewKind::Plain | ViewKind::LinearLayout { .. } | ViewKind::ScrollView { .. } => {}
+            ViewKind::Plain
+            | ViewKind::LinearLayout { .. }
+            | ViewKind::ScrollView { .. }
+            | ViewKind::HorizontalScrollView { .. } => {}
             ViewKind::TextView {
                 text,
                 size_px,
