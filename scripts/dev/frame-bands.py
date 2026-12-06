@@ -21,8 +21,11 @@ rather than a guess.
 --self-test builds a synthetic frame in memory with a known split and known filters, decodes it with
 the same code, and checks the counts: the measurer is measured before its numbers are believed.
 """
+import os
+import shutil
 import struct
 import sys
+import tempfile
 import zlib
 
 CHANNELS = {0: 1, 2: 3, 4: 2, 6: 4}
@@ -205,9 +208,18 @@ def self_test():
                 line[x * 4 : x * 4 + 4] = b"\x00\x00\xff\xff"
         rows.append((bytes(line), [0, 1, 2, 4, 0][y % 5]))
     blob = png(width, height, rows)
-    path = "/tmp/frame-bands-self-test.png"
-    open(path, "wb").write(blob)
-    bar, content, total = report(path, bar_height)
+    # A directory this test creates and removes: a hardcoded /tmp is a POSIX assumption, and on Windows
+    # there is no /tmp, so the self-test failed there and took the rest of that job's steps with it
+    # (docs/DECISIONS.md entry 63).
+    tmp = tempfile.mkdtemp(prefix="frame-bands-self-test-")
+    try:
+        path = os.path.join(tmp, "frame.png")
+        open(path, "wb").write(blob)
+        bar, content, total = report(path, bar_height)
+        width2, height2, colour_type, bit_depth, pixels, _ = decode(path)
+        box = bands(width2, height2, colour_type, pixels, bar_height)[2]
+    finally:
+        shutil.rmtree(tmp)
     problems = []
     if bar != 3:
         problems.append("bar %d, expected 3" % bar)
@@ -215,8 +227,6 @@ def self_test():
         problems.append("content %d, expected 2" % content)
     if total != 5:
         problems.append("total %d, expected 5" % total)
-    width2, height2, colour_type, bit_depth, pixels, _ = decode(path)
-    box = bands(width2, height2, colour_type, pixels, bar_height)[2]
     if box != [2, 7, 3, 7]:
         problems.append("content bounding box %r, expected [2, 7, 3, 7]" % (box,))
     if problems:

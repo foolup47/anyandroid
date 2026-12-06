@@ -1994,6 +1994,23 @@ log, with the row named above the block and the file's sha256 beside it, and che
 by decoding what it printed and hashing it: a block that decodes to anything other than the file's own
 hash is reported as a failed round trip and must not be read as a frame. Both frames are also added to the
 `windows-evidence` artifact, together with the three frames the band rows write.
+The artifact is kept for 90 days by the repository setting and no step can extend that, so it is a
+convenience and this entry is the record. For that reason the two frame hashes are here: the keyed frame
+printed sha256 `5488e8cda4fb2541e029342b4f2c2e59710f027e4671b44bafefd1032dab97d2` (3077 bytes) and the
+control `5689d91c559e7325c097571ba833fca01f9af053fbcf3152c6bf8140e7b37921` (2733 bytes) on run #63, and
+run #64 printed the same numbers, so a later reader can tell whether a re-run frame is the same image
+without an artifact that will be gone.
+
+**A measurement step took the evidence with it.** In run #66 this step sat ahead of the evidence steps and
+its instrument's self-test tried to create `/tmp/frame-bands-self-test.png`; Windows has no `/tmp`, the step
+failed, and the steps behind it - the editor's own layout in a window, window creation and lifecycle,
+synthetic mouse messages, the click reaching a Java listener, the frame readback, the screenshot - never
+ran, so the cost of the defect was the evidence rather than the measurement. That is the same shape as the
+rest of this chain: a check whose failure mode removes other evidence. The step is now last in the job,
+after the artifact upload, and both self-tests create and remove a temporary directory instead of assuming
+a path. Entry 62 named "the tracker's path handling on Windows is untested" as a gap, and the next script
+to trip over that gap was a different one in the same job, which is what a named gap is worth when nobody
+acts on it.
 
 **Three states for the milestone sentence.** Measured, on Windows: the app's own code computes its count
 text from its own editor's contents in answer to a delivered key, and the keyed frame differs from the

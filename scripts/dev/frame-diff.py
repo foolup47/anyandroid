@@ -21,7 +21,9 @@ scripts/dev/frame-bands.py so the two cannot disagree about what a pixel is.
 """
 import importlib.util
 import os
+import shutil
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -167,9 +169,12 @@ def self_test():
             rows.append((bytes(px), 0))
         return bands.png(width, height, rows, colour_type=2)
 
-    a = "/tmp/frame-diff-a.png"
-    b = "/tmp/frame-diff-b.png"
-    c = "/tmp/frame-diff-c.png"
+    # A directory this test creates and removes, not a hardcoded /tmp: see the note in frame-bands.py's
+    # self-test and docs/DECISIONS.md entry 63.
+    tmp = tempfile.mkdtemp(prefix="frame-diff-self-test-")
+    a = os.path.join(tmp, "a.png")
+    b = os.path.join(tmp, "b.png")
+    c = os.path.join(tmp, "c.png")
     open(a, "wb").write(frame((40, 40, 40), (255, 255, 255), {6: [(2, (0, 0, 0))]}))
     # b differs from a in one content pixel only.
     open(b, "wb").write(frame((40, 40, 40), (255, 255, 255), {6: [(3, (0, 0, 0))]}))
@@ -210,8 +215,10 @@ def self_test():
         problems.append("content census found %d distinct colours, expected 2" % distinct)
 
     if problems:
+        shutil.rmtree(tmp)
         print("self-test: FAILED " + "; ".join(problems))
         return 1
+    shutil.rmtree(tmp)
     print("self-test: ok, a 24x12 frame compared with itself reports no difference; a one-pixel change in "
           "the content band reports 2 (the pixel that moved) and 0 in the bar; a one-pixel change in the "
           "bar reports 1 and 0 in the content; and the colour census splits the bands by row, finds a "
