@@ -80,7 +80,13 @@ for src in tests/java-lib/*Test.java; do
   "$BIN" run-dex --boot "$work/bootdex/classes.dex" "$work/$name/dex/classes.dex" "L$name;" \
     >"$work/$name/actual" 2>"$work/$name/err" || vm_status=$?
   norm "$work/$name/expected"; norm "$work/$name/actual"
-  if [ $vm_status = 0 ] && diff -u "$work/$name/expected" "$work/$name/actual" >"$work/$name/diff"; then
+  # The diff is computed first and the exit status is read after it: with `[ $vm_status = 0 ] && diff`
+  # a VM that crashed left no diff file, and the failure was then reported as
+  # "line 93: .../diff: No such file or directory" instead of as the failure it was. A check that
+  # cannot report is worse than a missing check, because it looks like one (docs/DECISIONS.md
+  # entry 58).
+  diff -u "$work/$name/expected" "$work/$name/actual" >"$work/$name/diff" || true
+  if [ $vm_status = 0 ] && [ ! -s "$work/$name/diff" ]; then
     n=$(wc -l <"$work/$name/expected" | tr -d ' ')
     echo "ok   $name ($n lines)"
     summary+=("ok   $name ($n lines)")
@@ -89,6 +95,14 @@ for src in tests/java-lib/*Test.java; do
       python3 -c "import sys;print(open(sys.argv[1],'rb').read().hex())" "$work/$name/dex/classes.dex" >"crates/vm/tests/fixtures/lib/$name.dex.hex"
       cp "$work/$name/expected" "crates/vm/tests/fixtures/lib/$name.expected"
     fi
+  elif [ $vm_status != 0 ]; then
+    # The VM itself stopped. Say so, and show what it printed, before the diff: a diff against a
+    # crashed run says nothing about the cause.
+    echo "FAIL $name (the VM run exited $vm_status; what it printed is below)"
+    head -n "$DIFF_LINES" "$work/$name/err" 2>/dev/null || true
+    head -n "$DIFF_LINES" "$work/$name/actual" 2>/dev/null || true
+    summary+=("FAIL $name: the VM run exited $vm_status")
+    fail=1
   else
     total=$(wc -l <"$work/$name/diff" | tr -d ' ')
     echo "FAIL $name (vm exit $vm_status, diff $total lines, first $DIFF_LINES shown)"

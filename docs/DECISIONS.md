@@ -1717,3 +1717,30 @@ the process and not in the record, and the Windows answer we were waiting for di
   nobody could see, and was then read as if it had reported. The rule is in
   `docs/WORKING_RULES.md` as its fifth instance: a probe whose output is captured has produced no
   evidence, and the run being green makes it look as though it did.
+
+
+## 58. Two checks that could not report (bundle AA1)
+
+Two tools in this repository were unable to say what happened, and both were shipped that way.
+
+- **`scripts/java-lib-test.sh` reported a crashed interpreter as a missing file.** The comparison ran
+  inside `if [ $vm_status = 0 ] && diff ... >"$work/$name/diff"`, so when the VM exited non-zero the
+  diff file was never written; the next line read it anyway and the script died with
+  `line 93: .../diff: No such file or directory`. A Java-library test that stopped the interpreter was
+  therefore reported as a missing file, and nothing in the log named the test or the error. Fix: the
+  diff is computed first (`diff ... || true`) and the exit status is read after it; a non-zero VM exit
+  prints `FAIL <name> (the VM run exited N; what it printed is below)` followed by the VM's own stderr
+  and its partial output, and the summary records the same sentence. Verified by running it: a
+  deliberately broken test that formats with `%f` (the JVM runs it, this project's formatter throws)
+  produced that message and the VM's own error line, and the test was then deleted.
+- **`scripts/dev/dex-calls.py`, shipped in bundle Y, could not run at all.** The `strings_in()` branch
+  went in with the wrong indentation, so the module died with `IndentationError` at line 173 on every
+  invocation, and line 126 read `self.string(i + 1 and units[i + 1])`. Both are fixed, and the literals
+  are reachable as their own mode, `--strings <Lpkg/Class;>`, listed in the docstring. Verified by
+  running all three modes against the pinned APK: `--callers 'String;->format'` names the two call
+  sites, `--strings Lorg/billthefarmer/editor/Editor;` prints 287 lines, and the plain mode lists a
+  class's methods.
+- **Why this is one bundle.** Same defect in two files: a check whose own output does not say what
+  happened. It is the family entries 36 and 57 record, fixed here at the source rather than written up.
+  It goes first because `java-lib-test.sh` is the evidence path for every Java-library test in every
+  bundle after it, and a harness that cannot report a failure makes that evidence unverifiable.

@@ -13,6 +13,8 @@ anything else, and it does not follow virtual dispatch: an invoke-virtual of
 `TextView.setText(CharSequence)` is reported as written, not as whatever override it lands on.
 
     scripts/dev/dex-calls.py <app.apk|classes.dex> <Lpkg/Class;> [name-substring]
+    scripts/dev/dex-calls.py <app.apk|classes.dex> --callers <name-substring>
+    scripts/dev/dex-calls.py <app.apk|classes.dex> --strings <Lpkg/Class;>
 
 With no name substring it lists every method of the class. A lambda body lives in the class that
 declared it (`lambda$onCreate$0`), and its run/onGlobalLayout trampoline lives in a synthetic class
@@ -123,7 +125,7 @@ class Dex:
             op = units[i] & 0xFF
             if op == 0x1A:
                 if units[i + 1] < self.string_ids_size:
-                    out.append(self.string(i + 1 and units[i + 1]))
+                    out.append(self.string(units[i + 1]))
             elif op == 0x1B and i + 2 < len(units):
                 idx = units[i + 1] | (units[i + 2] << 16)
                 if idx < self.string_ids_size:
@@ -170,15 +172,29 @@ def main():
                     here = dex.method(idx)
                 except (struct.error, IndexError, ValueError):
                     continue
-                for text in dex.strings_in(code_off):
-                print("    string %r" % text)
-            for called in dex.invoked(code_off):
+                for called in dex.invoked(code_off):
                     try:
                         target = dex.method(called)
                     except (struct.error, IndexError, ValueError):
                         continue
                     if sub in target:
                         print("%s\n    calls %s" % (here, target))
+        return 0
+    if want == "--strings":
+        # Every const-string literal in the named class, method by method.
+        for name, data_off in dex.class_defs():
+            if name != sub:
+                continue
+            for idx, code_off in dex.methods_of(data_off):
+                if not code_off:
+                    continue
+                try:
+                    here = dex.method(idx)
+                except (struct.error, IndexError, ValueError):
+                    continue
+                print(here)
+                for text in dex.strings_in(code_off):
+                    print("    string %r" % text)
         return 0
     for name, data_off in dex.class_defs():
         if name != want:
