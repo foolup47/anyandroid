@@ -130,19 +130,51 @@ public class Resources {
          * (item 4) and therefore throws until that exists.
          */
         public boolean resolveAttribute(int resid, TypedValue outValue, boolean resolveRefs) {
+            if (!resolvePlain(resid, outValue)) {
+                outValue.type = TypedValue.TYPE_NULL;
+                outValue.data = 0;
+                outValue.string = null;
+                return false;
+            }
+            if (resolveRefs) dereference(outValue, new int[8], 0);
+            return true;
+        }
+
+        /** The value the theme's own styles give an attribute, without following anything. */
+        private boolean resolvePlain(int attr, TypedValue out) {
             for (int i = mStyleCount - 1; i >= 0; i--) {
-                if (resolveInChain(mStyles[i], resid, outValue)) {
-                    if (resolveRefs && outValue.type == TypedValue.TYPE_REFERENCE) {
-                        throw new UnsupportedOperationException(
-                                "android.content.res.Resources.Theme#resolveAttribute following a reference is not implemented in AnyAndroid (item 4: the ?attr second pass)");
+                if (resolveInChain(mStyles[i], attr, out)) return true;
+            }
+            return false;
+        }
+
+        /**
+         * The second pass: an `?attr` value is looked up again in the theme, following a chain of
+         * them until a value that is not an attribute is reached. A cycle, or a chain longer than
+         * the guard, throws: a theme that points at itself has no value to give, and returning the
+         * reference would look like a resolution.
+         */
+        private void dereference(TypedValue v, int[] seen, int depth) {
+            int steps = 0;
+            while (v.type == TypedValue.TYPE_ATTRIBUTE) {
+                if (depth >= seen.length || steps++ >= seen.length) {
+                    throw new IllegalStateException(
+                            "?attr chain is longer than " + seen.length + " steps in this theme, stopped");
+                }
+                int attr = v.data;
+                for (int i = 0; i < depth; i++) {
+                    if (seen[i] == attr) {
+                        throw new IllegalStateException(
+                                "?attr chain loops back on 0x" + Integer.toHexString(attr) + ", stopped");
                     }
-                    return true;
+                }
+                seen[depth] = attr;
+                depth++;
+                if (!resolvePlain(attr, v)) {
+                    throw new IllegalStateException(
+                            "?attr/0x" + Integer.toHexString(attr) + " is not set in this theme");
                 }
             }
-            outValue.type = TypedValue.TYPE_NULL;
-            outValue.data = 0;
-            outValue.string = null;
-            return false;
         }
 
         public TypedArray obtainStyledAttributes(int[] attrs) {
@@ -201,14 +233,19 @@ public class Resources {
                 }
                 // Steps 2 to 5: the candidate styles in priority order, each with its parents.
                 TypedValue out = new TypedValue();
+                boolean found = false;
                 for (int s = 0; s < styleCount; s++) {
                     if (resolveInChain(styles[s], attr, out)) {
-                        types[i] = out.type;
-                        datas[i] = out.data;
-                        strings[i] = out.string == null ? null : out.string.toString();
+                        found = true;
                         break;
                     }
                 }
+                if (!found) continue;
+                // An ?attr value is followed in the theme, which is the second pass.
+                if (out.type == TypedValue.TYPE_ATTRIBUTE) dereference(out, new int[8], 0);
+                types[i] = out.type;
+                datas[i] = out.data;
+                strings[i] = out.string == null ? null : out.string.toString();
             }
             return new TypedArray(mResources, mResources.metrics, types, datas, strings);
         }

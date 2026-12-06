@@ -8,6 +8,9 @@
     <style name="Prio" parent="PrioBase">
         <item name="android:textSize">12sp</item>
         <item name="myDefStyleAttr">@style/DefAttrStyle</item>
+        <item name="mySize">61sp</item>
+        <item name="loopA">?attr/loopB</item>
+        <item name="loopB">?attr/loopA</item>
     </style>
     <style name="ElemStyle">
         <item name="android:textSize">21sp</item>
@@ -17,5 +20,9 @@
     </style>
     <style name="DefResStyle">
         <item name="android:textSize">41sp</item>
+    </style>
+    <!-- The value is an ?attr reference: only the second pass can turn it into 61sp. -->
+    <style name="Indirect">
+        <item name="android:textSize">?attr/mySize</item>
     </style>
 </resources>

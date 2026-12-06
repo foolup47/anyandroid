@@ -224,3 +224,23 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
   so it is our reading of how the stack behaves, not something measured against a device. It would be
   falsified by a device where an earlier-applied style wins for the same attribute; nothing in the M4
   fixture or the editor's theme applies two styles to one theme, so nothing here depends on it yet.
+
+## 14. The ?attr second pass: in the shim, with a guard that throws
+
+- **Alternatives.** (a) Resolve `?attr` in Rust where the table is. (b) Resolve it in the shim, in the
+  same place the priority order lives, and let it throw when there is nothing to resolve.
+- **Chosen.** (b), item 4 of the themes chain. `Theme.dereference` follows a value of type
+  `TYPE_ATTRIBUTE` back into the theme, repeating until it reaches a value that is not an attribute.
+  A chain longer than eight steps throws, and so does a chain that comes back to an attribute it has
+  already visited; both say `?attr chain ... stopped` and name the attribute. A target the theme does
+  not set throws `?attr/0x... is not set in this theme` instead of leaving the reference in place.
+- **Why.** The second pass needs the theme stack, which is the shim's, so it belongs beside the
+  priority order rather than behind a native call per step. Throwing is the same rule as everywhere
+  else: an `?attr` that cannot be resolved has no value, and handing a reference to a caller that
+  asked for a value would look like a resolution. `resprio` pins both halves: `Indirect` sets
+  `android:textSize` to `?attr/mySize` and the theme sets `mySize` to 61sp, so the test reads 61; two
+  attributes that point at each other make the cycle case throw.
+- **What is still not followed.** A resource reference (`@string/...`, `@color/...`) is left as a
+  reference: turning one into a value needs the typed resource lookups (`getColor`, `getDimension`),
+  which are still unimplemented members with their named messages and are listed in
+  `compat/tracker.json`. The second pass here is about attributes, not resources.

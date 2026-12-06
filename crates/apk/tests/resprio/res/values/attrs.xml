@@ -2,4 +2,9 @@
 <resources>
     <!-- Stands in for a framework defStyle attribute: the theme names a style through it. -->
     <attr name="myDefStyleAttr" format="reference"/>
+    <!-- Reached only through ?attr/mySize, which is the second pass. -->
+    <attr name="mySize" format="dimension"/>
+    <!-- Two attributes that point at each other, to pin the cycle guard. -->
+    <attr name="loopA" format="reference"/>
+    <attr name="loopB" format="reference"/>
 </resources>

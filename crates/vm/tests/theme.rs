@@ -115,6 +115,8 @@ defstyle-attr=31
 defstyle-res=41
 theme=12
 theme-parent=11
+attr-indirect=61
+cycle=IllegalStateException
 nothing=-1
 ";
     assert_eq!(out, expected);

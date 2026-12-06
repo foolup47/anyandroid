@@ -1,9 +1,15 @@
 Binary APK
 Package name=anyandroid.resprio id=7f
-  type attr id=01 entryCount=1
-    resource 0x7f010000 attr/myDefStyleAttr
+  type attr id=01 entryCount=4
+    resource 0x7f010000 attr/loopA
       () (attr) type=reference
-  type style id=02 entryCount=5
+    resource 0x7f010001 attr/loopB
+      () (attr) type=reference
+    resource 0x7f010002 attr/myDefStyleAttr
+      () (attr) type=reference
+    resource 0x7f010003 attr/mySize
+      () (attr) type=dimension
+  type style id=02 entryCount=6
     resource 0x7f020000 style/DefAttrStyle
       () (style) size=1
         0x01010095=31.000000sp
@@ -13,10 +19,16 @@ Package name=anyandroid.resprio id=7f
     resource 0x7f020002 style/ElemStyle
       () (style) size=1
         0x01010095=21.000000sp
-    resource 0x7f020003 style/Prio
-      () (style) size=2 parent=style/PrioBase (0x7f020004)
+    resource 0x7f020003 style/Indirect
+      () (style) size=1
+        0x01010095=?attr/mySize
+    resource 0x7f020004 style/Prio
+      () (style) size=5 parent=style/PrioBase (0x7f020005)
         0x01010095=12.000000sp
-        myDefStyleAttr(0x7f010000)=@style/DefAttrStyle
-    resource 0x7f020004 style/PrioBase
+        loopA(0x7f010000)=?attr/loopB
+        loopB(0x7f010001)=?attr/loopA
+        myDefStyleAttr(0x7f010002)=@style/DefAttrStyle
+        mySize(0x7f010003)=61.000000sp
+    resource 0x7f020005 style/PrioBase
       () (style) size=1
         0x01010095=11.000000sp
