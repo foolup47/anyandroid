@@ -115,6 +115,21 @@ class Dex:
         start = code_off + 16
         return struct.unpack_from("<%dH" % size, self.d, start)
 
+    def strings_in(self, code_off):
+        """The const-string / const-string/jumbo literals in a method, in order."""
+        units = self.insns(code_off)
+        out = []
+        for i in range(len(units) - 1):
+            op = units[i] & 0xFF
+            if op == 0x1A:
+                if units[i + 1] < self.string_ids_size:
+                    out.append(self.string(i + 1 and units[i + 1]))
+            elif op == 0x1B and i + 2 < len(units):
+                idx = units[i + 1] | (units[i + 2] << 16)
+                if idx < self.string_ids_size:
+                    out.append(self.string(idx))
+        return out
+
     def invoked(self, code_off):
         """The methods an instruction array invokes, in the order their instruction appears."""
         units = self.insns(code_off)
@@ -155,7 +170,9 @@ def main():
                     here = dex.method(idx)
                 except (struct.error, IndexError, ValueError):
                     continue
-                for called in dex.invoked(code_off):
+                for text in dex.strings_in(code_off):
+                print("    string %r" % text)
+            for called in dex.invoked(code_off):
                     try:
                         target = dex.method(called)
                     except (struct.error, IndexError, ValueError):
@@ -174,6 +191,8 @@ def main():
             print("%s%s" % (sig, "" if code_off else "   (no code)"))
             if not code_off:
                 continue
+            for text in dex.strings_in(code_off):
+                print("    string %r" % text)
             for called in dex.invoked(code_off):
                 try:
                     print("    calls %s" % dex.method(called))

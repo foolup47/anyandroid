@@ -1663,3 +1663,34 @@ makes is the framework's own work and would spend the budget before `onCreate`.
 - **Not established.** The trace does not name the caller (the interpreter reports the callee and the
   value, not the calling frame), so the sequence is read by position against the static list rather
   than by call graph.
+
+
+## 56. On a launcher launch the editor's count is never set (bundle Y)
+
+Two witnesses, read not run: the pinned APK's bytecode (entries 54 and 55) and the app's published
+source. Both are readings; neither is a device.
+
+- **The arm.** `Editor.onCreate` switches on `intent.getAction()`. `ACTION_MAIN` does one thing: if
+  `savedInstanceState` is null it calls `lastFile()` or `defaultFile()` and breaks. It posts nothing.
+  The word count is posted from `afterTextChanged` inside the `TextWatcher` that `setListeners`
+  installs: `textView.removeCallbacks(updateWordCount); textView.postDelayed(updateWordCount,
+  UPDATE_DELAY)`. `updateWordCount` is `() -> wordCountText()`, which is the lambda the bytecode names
+  `lambda$onCreate$0` and wraps as `Editor$$ExternalSyntheticLambda32`.
+- **So the count is set only after a text change**, never on a plain launch. Our run's empty count is
+  what a device shows with an empty document and no edit: entry 48 recorded what `wordCountText`
+  formats and never established that it runs on launch. It does not.
+- **What this means for the milestone witness.** "The app draws its own screen" cannot be witnessed by
+  the count appearing at launch, because on a device it does not appear. The witness has to be an
+  input the app answers: either a delivered text change (the app then computes and sets the count and
+  draws the typed character in the content region) or a launch through the app's own VIEW or EDIT
+  intent with a file (the app reads the file, then draws its text and a real count). Both are inputs a
+  user would produce; neither invents app state.
+- **Provenance.** The published source was read at
+  `raw.githubusercontent.com/billthefarmer/editor/master/src/main/java/org/billthefarmer/editor/Editor.java`
+  (GPL-3.0), recorded in NOTICE. Its `build.gradle` says `versionName "1.98"`, `versionCode 198`, the
+  same version as the pinned APK, so the two witnesses are of the same build; where they ever
+  disagree the bytecode wins. On this question they agree: the trace shows the MAIN arm taking the
+  `defaultFile()` path and no `postDelayed` call, which is exactly what the source says that arm does.
+- **One thing the source settles that the bytecode left open.** The static call list's `postDelayed`
+  in `onCreate` is the `OPEN_NEW` arm's (`newFile()` then `postDelayed(() -> editClicked(null), ...)`),
+  not the count's, which is why it is unreachable for a launcher intent.

@@ -21,3 +21,9 @@ java.io.File is written from the public API documentation and checked against th
 android.net.Uri and the Intent data members are written from the public API documentation (no AOSP source read, no oracle).
 
 The action bar's placement of a custom view (crates/ui, the ActionBar view kind) is written for AnyAndroid from the public API documentation and from reading two AOSP source files to learn the behaviour: frameworks/base core/java/com/android/internal/widget/ActionBarView.java (onMeasure and onLayout, the horizontal and vertical layout_gravity arms) and core/java/com/android/internal/app/WindowDecorActionBar.java (setCustomView(int), which decides what layout params the custom view carries), Copyright The Android Open Source Project, Apache-2.0. No AOSP code was copied: the behaviour is re-implemented in Rust, and docs/DECISIONS.md entries 51 and 52 record what was learned and what was left out.
+
+The behaviour of org.billthefarmer.editor was read from its published source (GPL-3.0,
+github.com/billthefarmer/editor, src/main/java/org/billthefarmer/editor/Editor.java) to learn what its
+onCreate does with each intent action. No app source was copied and no app bytes are stored in this
+repository: the reading is recorded here and in docs/DECISIONS.md entry 56, and the pinned APK's
+bytecode remains the authority where the two disagree.
