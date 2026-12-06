@@ -65,6 +65,15 @@ and what it would have cost to be wrong. Short and factual; the work itself is i
   `::error::` and exit 1, so flipping it to blocking is one line and cannot pass quietly.
 - **Cost if wrong.** While it is non-blocking, a broken fetch does not fail the build. That is
   visible in the step's own log and in the block it prints.
+- **Two rows, because the ratchet hit its ceiling.** On 2026-12-06 the no-window run reached
+  `IllegalStateException: no window is attached: the host has not created a view tree` on both jobs:
+  the no-window mode refuses `setContentView`, so that row can measure no further and says nothing
+  about whether the app draws. The windows job now runs two rows on the same APK and activity: row 1
+  keeps the no-window measurement, row 2 runs the window path with Skia (`--window
+  --auto-close-ms 4000 --fonts assets/fonts`) and prints exit status, the exact last error, frames,
+  what it drew, the output-line count and the last 20 log lines. Row 2 fails the step if the Skia
+  binary is missing or the log is empty, so it cannot pass by printing nothing. The linux job keeps
+  row 1 only, and says why: the window path is Windows-only.
 
 ## 5. m5m: one temp file per test, not a shared one
 
@@ -244,3 +253,27 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
   reference: turning one into a value needs the typed resource lookups (`getColor`, `getDimension`),
   which are still unimplemented members with their named messages and are listed in
   `compat/tracker.json`. The second pass here is about attributes, not resources.
+
+## 15. The first widget chunk: data structures now, drawing later
+
+- **Alternatives.** Build the widget layer only when the window layer can draw it; or build the
+  classes that a real app constructs on its first screen now, with named messages where drawing or
+  input is missing.
+- **Chosen.** The second, scoped by main to five classes: `EditText`, `Menu`, `MenuItem`, `SubMenu`,
+  `HostMenu` plus `MenuInflater`. `SearchView`, `ScrollView` and `HorizontalScrollView` are held back
+  until the CI run shows where the editor actually stops, because they may never be constructed
+  before the first screen and their scrolling needs Rust-side clipping.
+- **Why.** The editor builds its UI in code and references `EditText` 24 times, so a missing class
+  stops the run at the first constructor; menus are plain data and cost little. A class that exists
+  with named messages turns a class-not-found into a statement of what is missing, which is the
+  difference between a wall we can read and one we cannot.
+- **What is data and what throws.** `HostMenu` keeps items, groups, visibility, enabled, checkable,
+  titles, icon resource ids and intents in Java, with no host seam; `Menu#performIdentifierAction`
+  throws because dispatching needs a window. `EditText` keeps the text in the host view tree as
+  `TextView` does, and keeps hint, input type, ime options and the single-line flag as fields that
+  nothing draws yet: those fields are recorded in the tracker as stored-but-not-shown rather than
+  presented as working. Selection, watchers, filters, `setError` and `setSelectAllOnFocus` throw
+  named messages. `MenuInflater#inflate` throws: reading a menu resource needs compiled XML.
+- **Cost if wrong.** `EditText` looks more complete than it is until something draws the hint or
+  moves a caret, which is why the fields are named in the tracker. When the window layer arrives, the
+  hint and the caret become host work, not a rewrite of the class.

@@ -36,6 +36,11 @@ public abstract class Context {
         return prefs;
     }
 
+    /** The inflater for menu resources. Reading one is not implemented yet, and says so. */
+    public android.view.MenuInflater getMenuInflater() {
+        return new android.view.MenuInflater(this);
+    }
+
     public Object getSystemService(String name) {
         throw new UnsupportedOperationException("android.content.Context#getSystemService(" + name + ") is not implemented in AnyAndroid");
     }
