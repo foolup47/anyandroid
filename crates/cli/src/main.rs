@@ -383,6 +383,7 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     let mut boot_paths: Vec<&String> = vec![];
     let mut rest: Vec<&String> = vec![];
     let mut realtime = false;
+    let mut trace = false;
     let mut window = false;
     let mut auto_close: Option<u64> = None;
     let mut package = "app".to_string();
@@ -394,7 +395,13 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     let mut frame_out: Option<std::path::PathBuf> = None;
     let mut i = 0;
     while i < args.len() {
-        if args[i] == "--window" {
+        if args[i] == "--trace" {
+            // --trace: print every call the app makes and the value we returned, bounded. A
+            // development instrument for a divergence between the bytecode and the run
+            // (docs/DECISIONS.md entry 55). It changes nothing about the run itself.
+            trace = true;
+            i += 1;
+        } else if args[i] == "--window" {
             window = true;
             i += 1;
         } else if args[i] == "--auto-close-ms" {
@@ -508,6 +515,10 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
         return ExitCode::from(1);
     }
     let mut vm = anyandroid_vm::Vm::with_boot(&boot, &dex, Box::new(std::io::stdout()));
+    // How many calls `--trace` prints before it goes quiet.
+    const TRACE_BOUND: u64 = 50_000;
+    vm.trace = trace;
+    vm.trace_budget = if trace { TRACE_BOUND } else { 0 };
     // The only host directory the app's files can reach, mounted at /storage/emulated/0. Kept alive
     // until this function returns, which removes a directory this run created.
     let sandbox = match Sandbox::create() {

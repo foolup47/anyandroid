@@ -191,6 +191,11 @@ pub struct Vm<'d> {
     by_name: HashMap<String, Option<ClassId>>,
     pub heap: Heap,
     pub out: Box<dyn Write>,
+    /// Print every call the interpreter makes, with the value it returned, up to `trace_budget`
+    /// lines (`--trace`). Off by default: a normal run prints nothing.
+    pub trace: bool,
+    /// How many more calls the trace may print before it goes quiet. The bound is announced once.
+    pub trace_budget: u64,
     pub max_steps: u64,
     pub max_depth: usize,
     pub native_stack_budget: usize,
@@ -381,6 +386,8 @@ impl<'d> Vm<'d> {
             by_name: HashMap::new(),
             heap: Heap::new(),
             out,
+            trace: false,
+            trace_budget: 0,
             max_steps: DEFAULT_MAX_STEPS,
             max_depth: MAX_DEPTH,
             native_stack_budget: DEFAULT_NATIVE_STACK,
@@ -1276,7 +1283,32 @@ impl<'d> Vm<'d> {
 
     // ----- calls ------------------------------------------------------------------------------
 
+    /// Print one line per call, then call the real thing. A development instrument
+    /// (docs/DECISIONS.md entry 55): it says which calls the run actually made and what we returned,
+    /// which a static read of the bytecode cannot say. Bounded, and the bound announces itself.
     fn invoke(&mut self, op: u8, midx: u32, args: Vec<u32>) -> Result<Option<u64>, VmError> {
+        // Only calls the app itself makes: a call executed while the boot dex is running is the
+        // framework's own work (regex compilation, string handling), not something the app asked us
+        // for, and tracing it would spend the whole budget before onCreate.
+        if !self.trace || self.trace_budget == 0 || self.cur != self.app_dex {
+            return self.invoke_inner(op, midx, args);
+        }
+        self.trace_budget -= 1;
+        let last = self.trace_budget == 0;
+        let sig = self.sig(midx);
+        let r = self.invoke_inner(op, midx, args);
+        match &r {
+            Ok(Some(v)) => eprintln!("trace: {sig} -> {v}"),
+            Ok(None) => eprintln!("trace: {sig} -> void"),
+            Err(e) => eprintln!("trace: {sig} -> error {e}"),
+        }
+        if last {
+            eprintln!("trace: bound reached; every later call is silent");
+        }
+        r
+    }
+
+    fn invoke_inner(&mut self, op: u8, midx: u32, args: Vec<u32>) -> Result<Option<u64>, VmError> {
         let d = self.dex();
         let id = *d
             .methods

@@ -1634,3 +1634,32 @@ follow virtual dispatch. Everything below is a reading of the pinned APK, not a 
   not take, or an earlier call in `onCreate` returns a value that changes the path. The next reading is
   `onCreate`'s control flow around that instruction, which needs a decoder that follows branches, not
   this one.
+
+
+## 55. `--trace`: what the run actually calls, and the divergence it found (bundle X)
+
+`run-activity --trace` prints one line per call the app makes, with the value we returned, up to a
+stated bound. It is a development instrument, off by default, and it changes nothing about the run. The
+line is `trace: <callee signature> -> <returned value or void>`; the bound is 50,000 calls, announced
+once when it is reached, and only calls made from the app's own dex are traced - a call the boot dex
+makes is the framework's own work and would spend the budget before `onCreate`.
+
+- **Why it exists.** The static read (`scripts/dev/dex-calls.py`, entry 54) says which branches exist.
+  It cannot say which one the run took. Diffing the run's call sequence against `onCreate`'s static
+  sequence makes the divergence visible, and the value returned on the line before it is the finding.
+- **The divergence.** The editor run's trace matches `onCreate`'s static sequence up to `setListeners`
+  and `getIntent`, then diverges at the intent's action switch: `getData()` returns 0 (null), two
+  `String.hashCode` calls return `3121519614` - which is `-1173447682` read unsigned, the correct
+  hashCode of `android.intent.action.MAIN` - and `String.equals` returns 1, so the app takes the arm
+  that opens the default file (`getExternalStorageDirectory`, `getDefaultFile`, `Uri.fromFile`,
+  `getPath`, `File.exists` -> 0, `getLastPathSegment`, `setTitle`, `setSubtitle`, `defaultFile`).
+  `EditText.postDelayed` never appears in the run at all.
+- **What that means, and what it does not.** The delayed post that calls `wordCountText` is in a
+  different arm of that switch from the one a launcher's ACTION_MAIN intent takes. So the count may not
+  be set on a device at launch either, and the expectation that the bar shows `"0\n0"` on the first
+  screen is now open rather than established: entry 48 recorded what `wordCountText` formats, not that
+  it runs on a plain launch. The next reading is which arm holds the post, and whether a device would
+  take it, before any further drawing work.
+- **Not established.** The trace does not name the caller (the interpreter reports the callee and the
+  value, not the calling frame), so the sequence is read by position against the static list rather
+  than by call graph.
