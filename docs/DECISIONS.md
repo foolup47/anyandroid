@@ -1789,3 +1789,60 @@ view's text; and `--key CODE` on both the headless and the windowed run.
 - **No widget fixture for this seam.** The editor run itself exercises it end to end, and a widget
   fixture would duplicate that through a stub host; if the seam later needs a narrower test, it should
   be written then, with the fixture regenerated in the same bundle.
+
+## 61. The frame run #63 measured, and the sentence it does not earn (bundle AB)
+
+The approved sentence for what the Windows runner now shows, verbatim:
+
+> On Windows, the app's own count text, computed by its own code from its own editor's contents, is
+> drawn in the app's own bar in answer to a delivered key; the app's own editor has not yet drawn a
+> character of its own.
+
+**The numbers, from run #63 (`1a36ee6`).** Keyed row: exit 0, `key: typed 65 into handle 4
+consumed=true count_text=Some("") -> Some("")`, then `count: a delivered post set the count text
+Some("") -> Some("1\n1")`, then a later layout pass whose count text is `Some("1\n1")` and
+`changed=no`; frame 360x749, 20205 of 269640 pixels not white, 3077 bytes, sha256 `5488e8cd…`,
+WM_PAINT 2, blits 2. Control row (same binary, no `--key`): exit 0, no key line, no count line,
+count text `Some("") -> Some("")`; 20160 non-white, 2733 bytes, sha256 `5689d91c…`, WM_PAINT 1,
+blits 1. The step's canary reports the two frames differ, PASS on both jobs. The lifecycle canary
+frames (`editor-activity-frame.png`, `editor-layout.png`) are untouched on #61, #62 and #63, so the
+change lives only in the keyed run inside the new step. The Linux job prints the same key and count
+lines headless, so the text path is not a Windows accident; only the frame is Windows.
+
+**Where the 45 extra pixels are, and what that is worth.** 20160 is exactly 360 x 56, the window's
+56px bar strip, and the control frame's 20160 is unchanged from the launch frame, so the keyed row's
+45 extra pixels are app-chosen text inside the bar. That attribution is arithmetic from the two
+whole-frame counts, not a band measurement, and the arithmetic alone cannot rule out a few pixels
+below the bar being offset by a few fewer in it.
+
+**The band split, which is what this bundle adds.** `scripts/dev/frame-bands.py` decodes the frame
+PNG the run wrote (standard library only, because the CI runner has no Pillow), and prints the
+non-white count per band with the boundaries named: `bar rows 0..55 (y < 56)`, `content rows 56..748
+(y >= 56)`, and `total bar + content`, so the three can be checked against the run's own whole-frame
+number without opening the image. When the content band is non-empty it also prints that band's
+bounding box, which is how one glyph in the top-left of the editor would be recognised as one glyph.
+`scripts/editor-key-delivery.sh --window` now prints those lines for both rows and a closing line
+naming the keyed row's content-band count against the control's. The counter is measured before it is
+believed: `--self-test` builds a synthetic 40x20 frame with 3 bar pixels and 2 content pixels through
+five different PNG row filters and requires 3 + 2 = 5 and a content box of x 2..3, y 7..7, and the
+same frame written by a different encoder (Pillow) decodes to the same split. The numbers the bands
+print for the real frames are not in this entry: they are printed by the first run that carries this
+bundle, and they are recorded when that run is read. Until then this entry claims only the arithmetic
+above.
+
+**The face.** The two digits are not our bundled Roboto. Run #60 measured all four family requests
+resolving to the same width and height as an impossible family name, on both platforms, so the family
+list selects nothing and the paragraph draws with the platform's default face. The 45 pixels are
+therefore app-chosen text in a face we did not choose.
+
+**The input path.** One synthesised `KeyEvent` through the app's own `dispatchKeyEvent`, delivered by
+the host's own pump; there is no key queue, no window-level dispatcher and no IME. Nothing here says
+anything about a real keyboard or a soft keyboard.
+
+**Not earned.** The milestone sentence does not move, and it is the word "editor" that keeps it where
+it is: the glyphs this run added are in the bar. What the run establishes is real and is the sentence
+at the top of this entry. What would move the sentence is a frame whose content band is non-zero in
+the shape of the typed character, which is the measurement this bundle adds.
+
+**Entry 60's "Frames: pending a run"** is answered by run #63 and this entry; it is left as written
+rather than edited, because a decision entry records what was known when it was taken.

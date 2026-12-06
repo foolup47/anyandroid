@@ -12,6 +12,11 @@
 # Two rows, same binary and same APK: one with --key 65, one without. The second is the negative
 # control, and it is what makes the first mean anything.
 #
+# With --window it also splits each frame's non-white count into the bar band and the content band
+# (scripts/dev/frame-bands.py), because one number for the whole frame cannot say whether the app drew
+# in its bar or in its editor, and that difference is the whole of the milestone sentence
+# (docs/DECISIONS.md entry 61).
+#
 # The script asserts nothing about the text it expects. It prints what the app produced, and the pass
 # condition is that the app's own count text is non-empty in the key row and empty in the control row
 # (docs/DECISIONS.md entry 60). With --window it also prints both frame hashes and both non-white
@@ -25,6 +30,10 @@ BIN=${ANYANDROID_BIN:-target/debug/anyandroid}
   exit 1
 }
 WINDOW=0; [ "${1:-}" = "--window" ] && WINDOW=1
+# Where the bar ends and the content begins, in frame rows. The window's own action bar is 56px high,
+# and 360 x 56 = 20160 is exactly the non-white count every launch frame has printed (docs/DECISIONS.md
+# entries 50 and 61), so the boundary is stated here and named in every line that uses it.
+BAR_HEIGHT=56
 APK=$(bash scripts/editor-apk.sh)
 WORK=target/editor
 mkdir -p "$WORK"
@@ -100,6 +109,21 @@ if [ "$WINDOW" = 1 ]; then
       echo "frame-$row: NO FRAME WAS WRITTEN ($WORK/frame-$row.png is missing or empty)"
       fail=1
     fi
+    if [ -s "$WORK/frame-$row.png" ]; then
+      # Where the pixels are. One number for the whole frame cannot tell an app that drew in its bar
+      # from one that drew in its editor, and the difference is the whole of the milestone sentence.
+      if bands=$(python3 scripts/dev/frame-bands.py "$WORK/frame-$row.png" --bar-height "$BAR_HEIGHT" 2>&1); then
+        printf '%s\n' "$bands" | sed 's/^/  /'
+      else
+        echo "  the band split FAILED on frame-$row.png, so this row says nothing about where its pixels are"
+        printf '%s\n' "$bands" | sed 's/^/  /'
+        fail=1
+      fi
+      printed=$(grep -oE '[0-9]+ of [0-9]+ pixels not white' "$WORK/window-$row.log" | tail -1 || true)
+      if [ -n "$printed" ]; then
+        echo "  the run printed: $printed (its first frames; the file on disk is the last one)"
+      fi
+    fi
     [ "$status" = 0 ] || { echo "window row $row exited $status"; fail=1; }
     if [ "$row" = key ] && ! grep -qE "$nonempty" "$WORK/window-$row.log"; then
       echo "window key row: the app set no non-empty count text (pass condition NOT met)"
@@ -116,6 +140,22 @@ if [ "$WINDOW" = 1 ]; then
       fail=1
     else
       echo "canary: the two frames differ, as they must once the app draws its own text"
+    fi
+    # The three numbers per row, side by side, and where the keyed row's extra pixels landed.
+    content_of() {
+      python3 scripts/dev/frame-bands.py "$1" --bar-height "$BAR_HEIGHT" |
+        awk '/^frame-bands: content rows/{for(i=1;i<=NF;i++) if($i=="non-white") print $(i-1)}'
+    }
+    for row in key nokey; do
+      echo "bands, $row row: $(python3 scripts/dev/frame-bands.py "$WORK/frame-$row.png" --bar-height "$BAR_HEIGHT" |
+        awk '/^frame-bands: total /{sub(/^frame-bands: total /,""); print}')"
+    done
+    key_content=$(content_of "$WORK/frame-key.png")
+    ctl_content=$(content_of "$WORK/frame-nokey.png")
+    if [ "${key_content:-x}" = 0 ]; then
+      echo "content band: the keyed row drew NOTHING below row $BAR_HEIGHT; the typed character did not reach the content region"
+    else
+      echo "content band: the keyed row drew ${key_content:-?} non-white pixels below row $BAR_HEIGHT (control: ${ctl_content:-?}), which is the app drawing in its own editor if it is the character"
     fi
   fi
 else
