@@ -727,6 +727,7 @@ fn render_layout(args: &[String]) -> ExitCode {
         let mut view = inflate(
             &lay,
             &Context {
+                report: std::cell::RefCell::new(Vec::new()),
                 table: &table,
                 device: &device,
                 density,

@@ -15,6 +15,42 @@ const ATTR_LAYOUT_WIDTH: u32 = 0x010100f4;
 const ATTR_LAYOUT_HEIGHT: u32 = 0x010100f5;
 const ATTR_TEXT: u32 = 0x0101014f;
 const ATTR_LAYOUT_WEIGHT: u32 = 0x01010181;
+const ATTR_LAYOUT_MARGIN: u32 = 0x010100f6;
+const ATTR_LAYOUT_MARGIN_LEFT: u32 = 0x010100f7;
+const ATTR_LAYOUT_MARGIN_TOP: u32 = 0x010100f8;
+const ATTR_LAYOUT_MARGIN_RIGHT: u32 = 0x010100f9;
+const ATTR_LAYOUT_MARGIN_BOTTOM: u32 = 0x010100fa;
+const ATTR_GRAVITY: u32 = 0x010100af;
+const ATTR_TYPEFACE: u32 = 0x01010096;
+const ATTR_FILL_VIEWPORT: u32 = 0x0101017a;
+const ATTR_INPUT_TYPE: u32 = 0x01010220;
+
+/// The name of a framework attribute we know, for the report the inflater prints. An attribute that
+/// is not here is printed by id alone, which is the honest form: we have no framework name table.
+fn attr_name(id: u32) -> Option<&'static str> {
+    Some(match id {
+        ATTR_ENABLED => "enabled",
+        ATTR_TEXT_SIZE => "textSize",
+        ATTR_TEXT_COLOR => "textColor",
+        ATTR_ORIENTATION => "orientation",
+        ATTR_ID => "id",
+        ATTR_PADDING => "padding",
+        ATTR_LAYOUT_WIDTH => "layout_width",
+        ATTR_LAYOUT_HEIGHT => "layout_height",
+        ATTR_TEXT => "text",
+        ATTR_LAYOUT_WEIGHT => "layout_weight",
+        ATTR_LAYOUT_MARGIN => "layout_margin",
+        ATTR_LAYOUT_MARGIN_LEFT => "layout_marginLeft",
+        ATTR_LAYOUT_MARGIN_TOP => "layout_marginTop",
+        ATTR_LAYOUT_MARGIN_RIGHT => "layout_marginRight",
+        ATTR_LAYOUT_MARGIN_BOTTOM => "layout_marginBottom",
+        ATTR_GRAVITY => "gravity",
+        ATTR_TYPEFACE => "typeface",
+        ATTR_FILL_VIEWPORT => "fillViewport",
+        ATTR_INPUT_TYPE => "inputType",
+        _ => return None,
+    })
+}
 
 #[derive(Debug)]
 pub enum InflateError {
@@ -38,6 +74,10 @@ pub struct Context<'a> {
     pub device: &'a DeviceConfig,
     /// dpi / 160
     pub density: f32,
+    /// What the inflater saw and did not apply, one line per tag. A silently dropped attribute makes
+    /// a frame look wrong with no log line, which is the failure this exists to prevent; the inflater
+    /// reports rather than throws, because Android itself ignores attributes it does not know.
+    pub report: std::cell::RefCell<Vec<String>>,
 }
 
 impl Context<'_> {
@@ -119,6 +159,11 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
         // A ScrollView in a layout is a one-child vertical container whose offset is never applied.
         "ScrollView" => ViewKind::ScrollView { scroll_y: 0 },
         "HorizontalScrollView" => ViewKind::HorizontalScrollView { scroll_x: 0 },
+        // A SeekBar exists so a layout with one inflates. Nothing draws it and no drag reaches it.
+        "SeekBar" => ViewKind::SeekBar {
+            progress: 0,
+            max: 100,
+        },
         "View" => ViewKind::Plain,
         other => return Err(InflateError::UnknownView(other.to_string())),
     };
@@ -145,6 +190,93 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
     }
     if let Some(a) = n.attr_by_id(ATTR_ENABLED) {
         v.enabled = !matches!(a.value, Value::Bool(false));
+    }
+    let margin = |id: u32| {
+        n.attr_by_id(id)
+            .and_then(|a| ctx.px(&a.value))
+            .map(|f| f.round() as i32)
+    };
+    if let Some(m) = margin(ATTR_LAYOUT_MARGIN) {
+        v.margins = [m; 4];
+    }
+    for (id, i) in [
+        (ATTR_LAYOUT_MARGIN_LEFT, 0),
+        (ATTR_LAYOUT_MARGIN_TOP, 1),
+        (ATTR_LAYOUT_MARGIN_RIGHT, 2),
+        (ATTR_LAYOUT_MARGIN_BOTTOM, 3),
+    ] {
+        if let Some(m) = margin(id) {
+            v.margins[i] = m;
+        }
+    }
+    if let Some(a) = n.attr_by_id(ATTR_GRAVITY) {
+        v.gravity = match a.value {
+            Value::Int(g) => g,
+            Value::Hex(g) => g as i32,
+            _ => 0,
+        };
+    }
+    if let Some(a) = n.attr_by_id(ATTR_TYPEFACE) {
+        v.typeface = match a.value {
+            Value::Int(t) => t,
+            Value::Hex(t) => t as i32,
+            _ => 0,
+        };
+    }
+    if let Some(a) = n.attr_by_id(ATTR_FILL_VIEWPORT) {
+        v.fill_viewport = matches!(a.value, Value::Bool(true));
+    }
+    // What this tag carries that we did not apply. Reported, not thrown: Android ignores attributes
+    // it does not know, and an app that inflates must not stop for one.
+    let mut unapplied: Vec<String> = Vec::new();
+    for a in &n.attrs {
+        let applied = a.res_id.is_some_and(|id| {
+            matches!(
+                id,
+                ATTR_ID
+                    | ATTR_LAYOUT_WIDTH
+                    | ATTR_LAYOUT_HEIGHT
+                    | ATTR_LAYOUT_WEIGHT
+                    | ATTR_PADDING
+                    | ATTR_ENABLED
+                    | ATTR_TEXT
+                    | ATTR_TEXT_SIZE
+                    | ATTR_TEXT_COLOR
+                    | ATTR_ORIENTATION
+                    | ATTR_LAYOUT_MARGIN
+                    | ATTR_LAYOUT_MARGIN_LEFT
+                    | ATTR_LAYOUT_MARGIN_TOP
+                    | ATTR_LAYOUT_MARGIN_RIGHT
+                    | ATTR_LAYOUT_MARGIN_BOTTOM
+                    | ATTR_GRAVITY
+                    | ATTR_FILL_VIEWPORT
+            )
+        });
+        if !applied {
+            let name = a
+                .res_id
+                .and_then(attr_name)
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| match a.res_id {
+                    Some(id) => format!("0x{id:08x}"),
+                    None => a.name.clone(),
+                });
+            unapplied.push(name);
+        }
+    }
+    if v.typeface != 0 {
+        unapplied.push(format!(
+            "typeface={} (recorded, not applied: no monospace font is bundled)",
+            v.typeface
+        ));
+    }
+    if !unapplied.is_empty() {
+        ctx.report.borrow_mut().push(format!(
+            "{} (line {}): {}",
+            n.tag,
+            n.line,
+            unapplied.join(", ")
+        ));
     }
     for c in &n.children {
         v.children.push(node(c, ctx)?);

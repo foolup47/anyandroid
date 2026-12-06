@@ -1,7 +1,8 @@
 # The editor's layouts, read from the APK
 
-What this is: every layout resource in `org.billthefarmer.editor` 1.98, its tags in order, and what each
-tag needs from us. Written to replace discovering the layout one failed CI run at a time.
+**The first screen has no walls left at the class level.** `layout/edit` (`0x7f060001`) is
+ScrollView > HorizontalScrollView > EditText, and all three classes exist. What remains for it is
+attribute work, listed below, and then the paint path.
 
 ## How it was read
 
@@ -33,7 +34,7 @@ Not a flat list. One chain, three deep, every node with exactly one child:
 ```
 ScrollView             id 0x7f05002d  w=-1 h=-1  fillViewport=true  margins 8dp left/right/bottom
   HorizontalScrollView id 0x7f05000f  w=-1 h=-2  fillViewport=true
-    EditText           id 0x7f050026  w=-2 h=-1  typeface=3 (monospace)  gravity=0x30 (TOP|START)
+    EditText           id 0x7f050026  w=-2 h=-1  typeface=3 (monospace)  gravity=0x30 (TOP)
                                                    inputType=0x00020001 (class TEXT, flag MULTI_LINE)
 ```
 
@@ -58,13 +59,14 @@ which is the same class of problem as a missing class, one level down:
 | Attribute | Value here | What is lost |
 | --- | --- | --- |
 | `typeface` | 3 = monospace | the editor draws its text in the default sans font, not monospace |
-| `gravity` | 0x30 = TOP\|START | the text draws at the default position instead of top-start |
+| `gravity` | 0x30 = TOP | nothing visible: TOP is where drawing already puts the text, and gravity is now applied for the other cases |
 | `inputType` | class TEXT, flag MULTI_LINE | nothing yet (no input connection exists), but it is a field an EditText should carry |
 | `fillViewport` | true, on both scrollers | nothing yet (the offset is never applied), and the Java setter throws if called from code |
 | `layout_marginLeft/Right/Bottom` | 8dp on the root | nothing measurable: the root is placed at 0,0, and margins are not implemented at all |
 
-Of these, `typeface` and `gravity` change the pixels of a first frame; `fillViewport` and the margins
-change geometry; `inputType` changes behaviour only.
+Of these, `typeface` changes the pixels of a first frame; `gravity`, `fillViewport` and the margins
+are now applied (gravity for TOP is a no-op, which is why this layout looks the same either way);
+`inputType` changes behaviour only and stays dropped and recorded.
 
 ## Across the whole app
 

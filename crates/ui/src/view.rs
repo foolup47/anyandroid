@@ -75,6 +75,12 @@ pub enum ViewKind {
     ScrollView {
         scroll_y: i32,
     },
+    /// SeekBar: a bar the user drags. The node exists so a layout with one inflates; nothing draws it
+    /// and no drag reaches it yet.
+    SeekBar {
+        progress: i32,
+        max: i32,
+    },
     /// HorizontalScrollView: the same, sideways.
     HorizontalScrollView {
         scroll_x: i32,
@@ -102,6 +108,16 @@ pub struct View {
     pub params: LayoutParams,
     /// left, top, right, bottom in px
     pub padding: [i32; 4],
+    /// Space around the view inside its parent, left, top, right, bottom in px.
+    pub margins: [i32; 4],
+    /// `android:gravity` as the framework packs it. Applied to text placement; TOP (0x30) is what
+    /// drawing already does, so an unset gravity and TOP look the same.
+    pub gravity: i32,
+    /// `android:fillViewport` on a scrolling container: stretch a smaller child to the viewport.
+    pub fill_viewport: bool,
+    /// `android:typeface`: 0 normal, 1 sans, 2 serif, 3 monospace. Recorded and reported; see
+    /// docs/DECISIONS.md entry 24 for why it is not applied yet.
+    pub typeface: i32,
     pub children: Vec<View>,
     pub enabled: bool,
     /// Filled in by `layout`: position relative to the parent.
@@ -119,6 +135,10 @@ impl View {
             id: 0,
             params: LayoutParams::default(),
             padding: [0; 4],
+            margins: [0; 4],
+            gravity: 0,
+            fill_viewport: false,
+            typeface: 0,
             children: Vec::new(),
             enabled: true,
             bounds: Rect::default(),
@@ -168,6 +188,10 @@ impl View {
             ViewKind::LinearLayout { vertical } => self.measure_linear(r, wspec, hspec, vertical),
             ViewKind::ScrollView { .. } => self.measure_linear(r, wspec, hspec, true),
             ViewKind::HorizontalScrollView { .. } => self.measure_linear(r, wspec, hspec, false),
+            // A SeekBar has no measured content of its own: it takes what the layout gives it.
+            ViewKind::SeekBar { .. } => {
+                self.measured = (resolve_size(0, wspec), resolve_size(0, hspec));
+            }
         }
     }
 
@@ -221,8 +245,13 @@ impl View {
             } else {
                 (c.measured.0, c.measured.1)
             };
-            used += cm;
-            cross_max = cross_max.max(cx);
+            let (m_main, m_cross) = if vertical {
+                (c.margins[1] + c.margins[3], c.margins[0] + c.margins[2])
+            } else {
+                (c.margins[0] + c.margins[2], c.margins[1] + c.margins[3])
+            };
+            used += cm + m_main;
+            cross_max = cross_max.max(cx + m_cross);
         }
         // Pass 2: leftover main-axis space is shared by weight (only when the axis has a fixed size).
         if total_weight > 0.0 && main_spec.mode() == MeasureSpec::EXACTLY {
@@ -259,7 +288,12 @@ impl View {
                     }
                 }
                 let _ = cur_cross;
-                used += new_main;
+                let m_main = if vertical {
+                    c.margins[1] + c.margins[3]
+                } else {
+                    c.margins[0] + c.margins[2]
+                };
+                used += new_main + m_main;
             }
         }
         let main_size = resolve_size(used + main_pad, main_spec);
@@ -288,13 +322,30 @@ impl View {
         if let Some(vertical) = vertical {
             let pad = self.effective_padding();
             let (mut x, mut y) = (pad[0], pad[1]);
+            let one_child = self.children.len() == 1;
+            let fill = self.fill_viewport;
+            let (box_w, box_h) = (self.bounds.width() as i32, self.bounds.height() as i32);
             for c in &mut self.children {
-                let (w, h) = c.measured;
-                c.layout(x, y, x + w, y + h);
+                let (mut w, mut h) = c.measured;
+                let (ml, mt, mr, mb) = (c.margins[0], c.margins[1], c.margins[2], c.margins[3]);
+                // fillViewport: a single child smaller than the content box is stretched to fill it,
+                // which is what the attribute means for a scrolling container.
+                if fill && one_child {
+                    let inner_w = (box_w - pad[0] - pad[2] - ml - mr).max(0);
+                    let inner_h = (box_h - pad[1] - pad[3] - mt - mb).max(0);
+                    if vertical {
+                        h = h.max(inner_h);
+                        w = w.max(inner_w);
+                    } else {
+                        w = w.max(inner_w);
+                        h = h.max(inner_h);
+                    }
+                }
+                c.layout(x + ml, y + mt, x + ml + w, y + mt + h);
                 if vertical {
-                    y += h;
+                    y += h + mt + mb;
                 } else {
-                    x += w;
+                    x += w + ml + mr;
                 }
             }
         }
@@ -308,21 +359,30 @@ impl View {
             ViewKind::Plain
             | ViewKind::LinearLayout { .. }
             | ViewKind::ScrollView { .. }
-            | ViewKind::HorizontalScrollView { .. } => {}
+            | ViewKind::HorizontalScrollView { .. }
+            | ViewKind::SeekBar { .. } => {}
             ViewKind::TextView {
                 text,
                 size_px,
                 color,
             } => {
                 let avail = (w - (pad[0] + pad[2]) as f32).max(0.0);
-                r.draw_text(
-                    text,
-                    x + pad[0] as f32,
-                    y + pad[1] as f32,
-                    *size_px,
-                    *color,
-                    Some(avail),
-                );
+                let m = r.measure_text(text, *size_px, Some(avail));
+                let inner_h = (h - (pad[1] + pad[3]) as f32).max(0.0);
+                // android:gravity. TOP (0x30) and LEFT are what drawing does with no gravity, so an
+                // unset gravity and the framework's default look the same.
+                let ty = match self.gravity & 0x70 {
+                    0x50 => y + h - pad[3] as f32 - m.height,
+                    0x10 => y + pad[1] as f32 + (inner_h - m.height) / 2.0,
+                    _ => y + pad[1] as f32,
+                };
+                let slack = (avail - m.width).max(0.0);
+                let tx = match self.gravity & 0x07 {
+                    0x05 => x + pad[0] as f32 + slack,
+                    0x01 => x + pad[0] as f32 + slack / 2.0,
+                    _ => x + pad[0] as f32,
+                };
+                r.draw_text(text, tx, ty, *size_px, *color, Some(avail));
             }
             ViewKind::Button {
                 text,

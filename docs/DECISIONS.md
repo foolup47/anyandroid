@@ -490,3 +490,38 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 - **Not verified here.** The window path does not exist on Linux, so the flag's own plumbing was
   checked by parsing and by the unit test, not by a windowed run. The first real use is the row that
   keeps the editor's frame.
+
+## 24. Attributes are applied, and the ones that are not are reported
+
+- **Why.** A dropped attribute is the same species as a silent stub: it makes a frame look wrong with
+  no log line. The inflater used to read ten attributes and ignore the rest without a word.
+- **Applied now.** `layout_margin` and the four per-side margins (measure and layout both account for
+  them), `gravity` (vertical TOP/CENTER/BOTTOM and horizontal LEFT/CENTER/RIGHT, applied in the text
+  draw), `fillViewport` (a single child smaller than the content box is stretched to fill it, which is
+  what the attribute means for a scrolling container).
+- **Recorded, reported, not applied.** `typeface`. The value is stored on the view, and the inflater
+  prints `typeface=3 (recorded, not applied: no monospace font is bundled)`. Applying it needs two
+  things that do not exist yet: a monospace font among the bundled OFL fonts, and a family parameter
+  on `Renderer::draw_text`, which today takes size, colour and width only. Naming the shortfall is
+  better than mapping monospace onto Roboto and calling it applied.
+- **Reported, never thrown.** After inflating, the inflater prints one line per tag that carried
+  anything it did not apply, with the attribute name from the compiled XML's own string pool:
+  `inflater: did not apply EditText (line 27): typeface=3 (...), inputType`. It reports rather than
+  throws because Android itself ignores attributes it does not know, and an app that inflates must not
+  stop for one. Every attribute in the file is covered, including ids we have no name for, which are
+  printed by id.
+- **What pins it.** The widget and create tests keep passing with margins, gravity, fillViewport and a
+  SeekBar node in the tree; `crates/ui/tests/create.rs` asserts kind 6. The report itself is exercised
+  by the editor's own layout on the next run, which is the only place a `typeface` attribute appears.
+
+## 25. SeekBar: a node, not a widget
+
+- **Context.** `layout/seek_bar` is LinearLayout > SeekBar, the only missing class in the app after
+  `docs/EDITOR_LAYOUT.md` was read.
+- **Chosen.** `ViewKind::SeekBar { progress, max }`, kind 6, the inflater tag `"SeekBar"`, and a Java
+  class with `getProgress`/`setProgress`/`getMax`/`setMax` as fields, the `OnSeekBarChangeListener`
+  interface declared so an app that implements it links, and `setOnSeekBarChangeListener` throwing a
+  named message. A SeekBar measures to zero and draws nothing.
+- **Why.** The class existing turns "class not found" into "a bar that is not drawn yet", which is a
+  wall we can read. A drag needs pointer input, a track and a thumb in the paint path, and none of
+  that is written.

@@ -78,15 +78,28 @@ impl UiState {
         };
         let bytes = (self.load)(&path).ok_or_else(|| format!("{path} is not in the APK"))?;
         let lay = anyandroid_apk::layout::parse(&bytes).map_err(|e| e.to_string())?;
-        inflate(
+        let ctx = Context {
+            table: &self.table,
+            device: &self.device,
+            density: self.density,
+            report: std::cell::RefCell::new(Vec::new()),
+        };
+        let view = inflate(
             &lay,
             &Context {
                 table: &self.table,
                 device: &self.device,
                 density: self.density,
+                report: std::cell::RefCell::new(Vec::new()),
             },
         )
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+        // A dropped attribute is the same species as a silent stub: it makes a frame look wrong with
+        // no log line. Report what this layout carried and we did not apply.
+        for line in ctx.report.borrow().iter() {
+            eprintln!("inflater: did not apply {line}");
+        }
+        Ok(view)
     }
 
     /// The window moved to a monitor with another scale: dp and sp mean other pixel sizes. The
@@ -385,6 +398,10 @@ impl UiBridge for Bridge {
             },
             4 => ViewKind::ScrollView { scroll_y: 0 },
             5 => ViewKind::HorizontalScrollView { scroll_x: 0 },
+            6 => ViewKind::SeekBar {
+                progress: 0,
+                max: 100,
+            },
             3 => ViewKind::Button {
                 text: String::new(),
                 size_px: 14.0 * density,
@@ -438,6 +455,7 @@ impl UiBridge for Bridge {
             Some(ViewKind::Button { .. }) => 3,
             Some(ViewKind::ScrollView { .. }) => 4,
             Some(ViewKind::HorizontalScrollView { .. }) => 5,
+            Some(ViewKind::SeekBar { .. }) => 6,
             _ => 0,
         }
     }

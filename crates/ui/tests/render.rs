@@ -40,6 +40,7 @@ fn build(device: &DeviceConfig, density: f32) -> (View, SkiaRenderer) {
     let mut view = inflate(
         &lay,
         &Context {
+            report: std::cell::RefCell::new(Vec::new()),
             table: &table,
             device,
             density,
