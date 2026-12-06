@@ -1,6 +1,6 @@
 {
-  "updated": "2026-12-05",
-  "milestone": "M4 4c",
+  "updated": "2026-12-06",
+  "milestone": "M5",
   "framework_apis": {
     "implemented": 74,
     "total": 49201,
@@ -75,7 +75,7 @@
     ]
   },
   "java_library": {
-    "status": "pre-M4: java.util.function (23 interfaces) and default methods on Map/Collection/Iterable/Iterator added; d8 now --min-api 24; FunctionTest matches a real JVM. Known missing: Collection.stream, List.sort, Comparator.naturalOrder/reversed/thenComparing, Integer.sum/max/min, remaining primitive function specialisations.",
+    "status": "M5: java.util.regex (Pattern/Matcher/PatternSyntaxException) added for the M5 launch path, with a JVM differential test. pre-M4: java.util.function (23 interfaces) and default methods on Map/Collection/Iterable/Iterator added; d8 now --min-api 24; FunctionTest matches a real JVM. Known missing: Collection.stream, List.sort, Comparator.naturalOrder/reversed/thenComparing, Integer.sum/max/min, remaining primitive function specialisations.",
     "approach": "hybrid, option C (user decision 2026-12-05): Rust natives where the VM or host must represent the object; Java boot DEX for pure logic",
     "licensing": "java.* written clean-room from the public API and observed JVM behaviour; AOSP libcore/ojluni is OpenJDK-derived GPLv2+Classpath Exception and is not used",
     "boot_dex_pipeline": "javac --patch-module java.base=src (class file 55; plain javac refuses java.*), d8 8.3.37 accepts it; scripts/boot-dex-spike.sh reproduces it",
@@ -115,10 +115,13 @@
       "java.util.Map.Entry",
       "java.util.NoSuchElementException",
       "java.util.Objects",
+      "java.util.regex.Matcher (find, matches, lookingAt, group, start, end, region, reset, usePattern, replaceAll, replaceFirst)",
+      "java.util.regex.Pattern (compile, matcher, pattern, flags; literals, classes, anchors, groups, alternation, greedy/lazy/possessive-as-greedy quantifiers, backreferences, \\Q...\\E, inline flags)",
+      "java.util.regex.PatternSyntaxException",
       "java.util.Set"
     ],
-    "boot_dex": "crates/vm/boot/classes.dex (51 classes, 44700 bytes), rebuilt by scripts/build-boot-dex.sh (fails on any d8 warning), --check in CI, embedded as anyandroid_vm::BUILTIN_BOOT_DEX. tests/java-lib/stubs holds Throwable/Exception/RuntimeException/Error, passed to d8 as --classpath only (the VM provides them; a test checks they are not in the dex)",
-    "differential_tests": "scripts/java-lib-test.sh: CollectionsTest, ErrorTest, BoxingTest (14 lines), LibraryTest (33), HashOrderTest (261, ~hundreds of insertion sequences incl. capacities, load factors, putAll, removals) identical to a real JVM; --update-fixtures stores the dex+expected under crates/vm/tests/fixtures/lib, replayed by cargo test (crates/vm/tests/lib.rs) without a JDK",
+    "boot_dex": "crates/vm/boot/classes.dex (89 classes, 84016 bytes), rebuilt by scripts/build-boot-dex.sh (fails on any d8 warning), --check in CI, embedded as anyandroid_vm::BUILTIN_BOOT_DEX. tests/java-lib/stubs holds Throwable/Exception/RuntimeException/Error, passed to d8 as --classpath only (the VM provides them; a test checks they are not in the dex)",
+    "differential_tests": "scripts/java-lib-test.sh: CollectionsTest, ErrorTest, BoxingTest (14 lines), LibraryTest (33), HashOrderTest (261, ~hundreds of insertion sequences incl. capacities, load factors, putAll, removals), RegexTest (91, incl. backreferences and the editor's own link pattern) identical to a real JVM; --update-fixtures stores the dex+expected under crates/vm/tests/fixtures/lib, replayed by cargo test (crates/vm/tests/lib.rs) without a JDK",
     "not_implemented": [
       "java.util.LinkedHashMap",
       "java.util.TreeMap",
@@ -127,7 +130,9 @@
       "java.util.Collections.unmodifiableMap/unmodifiableSet/shuffle/binarySearch",
       "java.lang.Double/Float boxes (valueOf, cache-less but missing compareTo/hashCode)",
       "java.util.Random",
-      "ArrayList.subList/addAll(int,..)/sort"
+      "ArrayList.subList/addAll(int,..)/sort",
+      "java.util.regex: lookahead, lookbehind, atomic groups, \\p{...} property classes, \\G, named backreferences (\\k<name>), character class intersection (&&); each throws PatternSyntaxException whose message says it is not implemented in AnyAndroid",
+      "java.util.regex: Pattern.split, Matcher.appendReplacement/appendTail/hitEnd/quoteReplacement, the MatchResult interface"
     ]
   },
   "expected_output_provenance": "Activity lifecycle / Handler order tests have NO oracle: expected output is written by hand from the Android docs. Golden to be recorded once from a sample app on a real Android device."

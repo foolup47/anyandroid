@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid api-usage [--json] <app.apk>   (which android.* and java.* members the app references)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern]] <file.dex> <Lpkg/Activity;>   (no window yet)",
+        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid api-usage [--json] [--filter TEXT] <app.apk>   (which android.* and java.* members the app references)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern]] <file.dex> <Lpkg/Activity;>   (no window yet)",
         env!("CARGO_PKG_VERSION")
     );
     ExitCode::from(2)
@@ -930,7 +930,16 @@ fn side_json(side: &UsageSide) -> serde_json::Value {
 /// with a count from the chosen APK. The number to read is `android.members`; the M5 gate is about 300.
 fn api_usage(args: &[String]) -> ExitCode {
     let json = args.iter().any(|a| a == "--json");
-    let Some(path) = args.iter().find(|a| !a.starts_with("--")) else {
+    // `--filter <text>` lists the matching member signatures instead of the summary. Its value is not
+    // the input path, so the path search below skips it.
+    let filter_pos = args.iter().position(|a| a == "--filter");
+    let filter = filter_pos.and_then(|i| args.get(i + 1)).cloned();
+    let Some(path) = args
+        .iter()
+        .enumerate()
+        .find(|(i, a)| !a.starts_with("--") && Some(*i) != filter_pos.map(|p| p + 1))
+        .map(|(_, a)| a)
+    else {
         return usage();
     };
     let path = Path::new(path);
@@ -950,6 +959,19 @@ fn api_usage(args: &[String]) -> ExitCode {
         count_side(dex, &mut sides);
     }
     let (android, support, java) = (&sides.android, &sides.support, &sides.java);
+    if let Some(f) = &filter {
+        let mut hits: Vec<&String> = [android, support, java]
+            .into_iter()
+            .flat_map(|s| s.methods.iter().chain(s.fields.iter()))
+            .filter(|s| s.contains(f.as_str()))
+            .collect();
+        hits.sort();
+        for s in &hits {
+            println!("{s}");
+        }
+        println!("{} members match {f}", hits.len());
+        return ExitCode::SUCCESS;
+    }
     if json {
         let v = serde_json::json!({
             "path": path.display().to_string(),

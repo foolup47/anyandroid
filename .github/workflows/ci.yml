@@ -67,6 +67,17 @@ jobs:
         run: |
           python3 scripts/ci-fixtures.py target/ci-fixtures
           cargo run -q -p anyandroid-cli --features render -- render-layout target/ci-fixtures/resfix.apk res/layout/main.xml target/ui-sample-cli.png
+      - name: api-usage on the fixture APK
+        run: |
+          set -o pipefail
+          # The gate from the M5 brief: how many distinct android.* and java.* members an app references.
+          # resfix.apk is a resources-only fixture with no classes.dex, so this runs on the dex fixture.
+          cargo run -q -p anyandroid-cli -- api-usage target/ci-fixtures/activity.dex | tee target/api-usage.log
+          grep -q '^android\.\*:' target/api-usage.log
+          # --json has to parse, and its totals have to agree with each other.
+          cargo run -q -p anyandroid-cli -- api-usage --json target/ci-fixtures/activity.dex > target/api-usage.json
+          python3 -c "import json; d=json.load(open('target/api-usage.json')); a=d['android']; assert a['members']==a['methods']+a['fields'] and a['members']>0, a; print('api-usage json ok:', a['members'], 'android members in', a['classes'], 'classes,', d['java']['members'], 'java members')"
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux-ui-sample
@@ -123,6 +134,17 @@ jobs:
         id: tests
         continue-on-error: true
         run: cargo test --all --target x86_64-pc-windows-msvc
+
+      - name: api-usage on the fixture APK
+        # Runs the plain (no renderer) build from the fixtures step. Not continue-on-error: this is a gate.
+        run: |
+          # resfix.apk is a resources-only fixture with no classes.dex, so this runs on the dex fixture.
+          target/win-plain/anyandroid.exe api-usage target/ci-fixtures/activity.dex | Tee-Object -FilePath target/api-usage.log
+          if (-not (Select-String -Path target/api-usage.log -Pattern '^android\.\*:' -Quiet)) { throw 'api-usage printed no android totals' }
+          $j = target/win-plain/anyandroid.exe api-usage --json target/ci-fixtures/activity.dex | ConvertFrom-Json
+          if ($j.android.members -ne ($j.android.methods + $j.android.fields)) { throw "api-usage json totals disagree: members $($j.android.members), methods $($j.android.methods), fields $($j.android.fields)" }
+          if ($j.android.members -le 0) { throw 'api-usage json reports no android members' }
+          "api-usage json ok: $($j.android.members) android members in $($j.android.classes) classes, $($j.java.members) java members"
 
       - name: Window creation and lifecycle (no renderer)
         id: window

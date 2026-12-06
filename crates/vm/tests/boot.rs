@@ -167,6 +167,43 @@ fn app_may_not_define_platform_classes() {
 }
 
 #[test]
+fn the_app_may_define_android_support_classes() {
+    // android.support.* is the old support library, which apps bundle inside their own dex. It is
+    // library code in the android.* namespace, not platform code, so it is not forbidden and it
+    // resolves to the app's copy. org.billthefarmer.editor ships three such classes (FileProvider).
+    let app = Dex::parse(build(&[value_class(
+        "Landroid/support/v4/content/FileProvider;",
+        5,
+    )]))
+    .unwrap();
+    assert!(Vm::forbidden_app_classes(&app).is_empty());
+    let boot = Dex::parse(build(&[value_class("Lpkg/Boot;", 1)])).unwrap();
+    let app2 = Dex::parse(build(&[
+        value_class("Landroid/support/v4/content/FileProvider;", 5),
+        class(
+            "LApp;",
+            vec![m(
+                "LApp;->main([Ljava/lang/String;)V",
+                2,
+                1,
+                0,
+                vec![
+                    Op::InvokeStatic(
+                        vec![],
+                        "Landroid/support/v4/content/FileProvider;->value()I",
+                    ),
+                    Op::MoveResult(0),
+                    Op::ReturnVoid,
+                ],
+            )],
+        ),
+    ]))
+    .unwrap();
+    // The call resolves and runs; a blocked class would fail with an unresolved error here.
+    assert!(run(&[boot], &app2, "LApp;").is_ok());
+}
+
+#[test]
 fn the_boot_dex_may_define_platform_classes() {
     // The block only applies to the app DEX: a platform class in the boot DEX is the normal case.
     let boot = Dex::parse(build(&[value_class("Ljava/lang/Thread;", 1)])).unwrap();

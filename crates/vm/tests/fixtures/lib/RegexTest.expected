@@ -1,0 +1,91 @@
+a+b / xxaaab yy ab -> [2,6 aaab][10,12 ab]
+[A-Za-z_][A-Za-z0-9_]* / foo_bar123 + baz -> [0,10 foo_bar123][13,16 baz]
+[^0-9]+ / ab12cd345 -> [0,2 ab][4,6 cd]
+\d+ / a1 bb22 ccc333 -> [1,2 1][5,7 22][11,14 333]
+\w+ / one two_3 four -> [0,3 one][4,9 two_3][10,14 four]
+\s+ / a b	c
+d -> [1,2  ][3,4 	][5,6 
+]
+\S+ /  a b  -> [1,2 a][3,4 b]
+\bcat\b / cat cats cat. -> [0,3 cat][9,12 cat]
+a{2,3} / a aa aaa aaaa -> [2,4 aa][5,8 aaa][9,12 aaa]
+a{2} / a aa aaa -> [2,4 aa][5,7 aa]
+a{2,} / a aa aaa -> [2,4 aa][5,8 aaa]
+a+? / aaa -> [0,1 a][1,2 a][2,3 a]
+a|ab / ab -> [0,1 a]
+colou?r / color colour -> [0,5 color][6,12 colour]
+a.c / abc a c a
+c -> [0,3 abc][4,7 a c]
+a.c / a
+c -> [0,3 a
+c]
+abc / ABC abc AbC -> [0,3 ABC][4,7 abc][8,11 AbC]
+(?i)abc / ABC abc -> [0,3 ABC][4,7 abc]
+^abc$ / abc
+abc -> 
+^abc$ / abc
+abc -> [0,3 abc][4,7 abc]
+abc$ / abc
+ -> [0,3 abc]
+\Aab / abc ab -> [0,2 ab]
+bc\z / abc bc
+ -> 
+bc\Z / abc bc
+ -> [4,6 bc]
+[a-]+ / a-b-c -> [0,2 a-][3,4 -]
+\t\n\x41\u0042 / 	
+AB -> [0,4 	
+AB]
+\Qa.c\E / a.c abc -> [0,3 a.c]
+a* / baaac -> [0,0 ][1,4 aaa][4,4 ][5,5 ]
+(?:ab)+ / ababab x ab -> [0,6 ababab][9,11 ab]
+(a(b|c)+d) / zzabcd abdd -> [2,6 abcd][7,10 abd]
+([a-z]+)@([a-z]+) / mail bob@example and eve@host -> [5,16 bob@example][21,29 eve@host]
+x(y)?z / xyz xz -> [0,3 xyz][4,6 xz]
+(\w+) \1 / hi hi ho ho -> [0,5 hi hi][6,11 ho ho]
+(a)(b)\2\1 / abba abab -> [0,4 abba]
+(x)?y\1 / y xy xyx -> [5,8 xyx]
+(([*~/+=]+)\b(\w| )+?\b\2)|(\b(_{1,2})(\w| )+?\5\b) / see ~/docs and __bold text__ here -> [15,28 __bold text__]
+find = true
+group0 = 12-345
+group1 = 12
+group2 = 345
+groupCount = 2
+start1 = 4
+end2 = 10
+find again = false
+alt find = true
+alt g1 = null
+alt g2 = b
+alt start1 = -1
+matches = true
+matches again = false
+lookingAt = true
+replaceAll = example at bob
+replaceAll lit = - b -
+replaceAll none = abc
+replaceAll empty = -b--c-
+region find = true
+region start = 2
+regionStart = 2
+regionEnd = 4
+region after = true
+reset find = true
+reset again = true
+reset start = 0
+usePattern before = false
+usePattern after = true
+usePattern group = b
+usePattern count = 0
+find(1) = true
+find(1) start = 2
+find(2) = true
+pattern = x+
+flags = 40
+toString = q
+bad ( = java.util.regex.PatternSyntaxException
+bad *a = java.util.regex.PatternSyntaxException
+bad a{3,1} = java.util.regex.PatternSyntaxException
+bad [a = java.util.regex.PatternSyntaxException
+bad a)b = java.util.regex.PatternSyntaxException
+bad (?<name = java.util.regex.PatternSyntaxException

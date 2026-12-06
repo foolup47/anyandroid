@@ -169,7 +169,14 @@ type DexIx = u8;
 type ClassId = usize;
 
 /// A class the app DEX may not define: the platform namespaces belong to the boot DEX.
+///
+/// `android.support.*` is the exception. That is the old support library, which apps bundle inside
+/// their own dex: library code that happens to sit in the `android.*` namespace, not platform code.
+/// A real app ships it (org.billthefarmer.editor has three such classes), so it must resolve.
 fn is_platform_ns(name: &str) -> bool {
+    if name.starts_with("Landroid/support/") {
+        return false;
+    }
     name.starts_with("Ljava/") || name.starts_with("Ljavax/") || name.starts_with("Landroid/")
 }
 
