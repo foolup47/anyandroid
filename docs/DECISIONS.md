@@ -1441,3 +1441,45 @@ paddingLeft and paddingRight of 16dp, measured 0 wide in the bar, not 32. Printi
   activity frame, which only Windows produces.
 - **Why its own bundle.** Bundle O changes where the bar puts its child. If that bundle also carried this
   measurement fix, a change in the bar could not be told apart from a change in a width.
+
+## 51. `layout_gravity` on the action bar's custom view (bundle O)
+
+The editor's custom view (`layout/custom`, one TextView) has `layout_gravity` 0x5 (RIGHT; aapt2 prints
+`0x00000005`). It was one of the four attributes the inflater recorded and did not apply (entry 48), and
+the bar forced every child to the size of its whole content box, so a wrap_content child could not sit
+anywhere but the left. Everything about the app here is a reading of the APK, not a run.
+
+- **Shape of the change.** `View.layout_gravity` (new field) is read from `android:layout_gravity`. The
+  bar now measures each child by what it asked for inside the content box (`child_spec` on the child's
+  own width and height) instead of forcing EXACTLY, and lays it out by the horizontal bits of its
+  gravity: RIGHT (5) flush right in the content box, CENTER_HORIZONTAL (1) centred, anything else at the
+  left, as before. A match_parent child still gets the whole box, so the existing bar tests, which put a
+  match_parent layout in the bar, pass unchanged.
+- **Not done, on purpose.** Vertical placement: the child still sits at the top of the content box (the
+  framework centres a custom view vertically by default; that is a second behaviour and comes back as
+  its own question). START and END are read as LEFT and RIGHT (their low three bits), with no layout
+  direction. Child margins are not applied in the bar. The vertical bits of `layout_gravity` are stored
+  and unused.
+- **A child that asked for wrap_content is now wrap_content in the bar.** That is a behaviour change for
+  every such child, which is why this is its own bundle. It depends on entry 50: with the empty-string
+  width bug, an empty wrap_content view measured 0 wide and gravity had nothing to place.
+- **Tested** by `crates/ui/tests/bar_gravity.rs` on the aapt2-built `respad` fixture (`bar_right` has the
+  editor's own attributes: wrap_content, paddingLeft and paddingRight 16dp, layout_gravity right;
+  `bar_center`, `bar_left`). Layout ids come from aapt2's dump of the resource table and the 0x5 from its
+  dump of the compiled layout. The positions are worked out from the documented meaning of RIGHT and
+  CENTER_HORIZONTAL in a 360px bar at density 1: right is (328, 360), centre is (164, 196), none is
+  (0, 32). No Android oracle for where Android puts the view. Checked by mutation: with the RIGHT arm
+  reduced to the left edge the right test fails with (0, 32) against (328, 360).
+- **What it did to the frame (local Linux, a throwaway probe test that was not shipped, not the Windows
+  editor_render sha).** The probe builds the window tree of the pinned editor APK (bar, `res/PG.xml`
+  content, 360x800, density 1) with and without the real custom view (`0x7f060000`) in the bar and
+  writes the frame. Before this bundle the custom view was laid out at (0, 0, 360, 56); after it is at
+  (328, 0, 360, 16): 32 by 16, flush right. The four frames (with and without the custom view, before and
+  after) are byte-identical, sha256 `16de303e6a4b014d...`. They are identical because the count text is
+  empty until the app sets it, so there is nothing to draw in that box either way. The bar background and
+  the white content are the same. So this bundle moves a box and not a pixel; it should not move
+  `editor-layout.png` (a bar with no custom view and `PG.xml`), and if the Windows sha differs from
+  #47's the cause is not this bundle's layout code.
+- **First text.** With an empty document, `wordCountText` makes `"0\n0"`. The box that text will be drawn
+  in is now the right box, 32px wide plus the text's own width, at the right end of the bar. The size is
+  still the 14px default, not `textAppearanceSmall` (bundle P).

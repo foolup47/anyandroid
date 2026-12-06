@@ -33,6 +33,7 @@ build respath respath
 build resstyle resstyle
 # Priority order: five styles that disagree on one attribute, one per step of the theme order.
 build resprio resprio
-# Per-side padding: the editor's count TextView uses paddingLeft and paddingRight.
+# Per-side padding and layout_gravity: the editor's count TextView uses paddingLeft, paddingRight and layout_gravity.
 build respad respad
 $T/aapt2 dump xmltree --file res/layout/pad.xml $W/app.apk > crates/apk/tests/respad.layout.expected
+$T/aapt2 dump xmltree --file res/layout/bar_right.xml $W/app.apk > crates/apk/tests/respad.bar_right.expected

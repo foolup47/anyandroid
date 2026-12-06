@@ -1,0 +1,7 @@
+N: android=http://schemas.android.com/apk/res/android (line=4)
+  E: TextView (line=4)
+    A: http://schemas.android.com/apk/res/android:layout_gravity(0x010100b3)=0x00000005
+    A: http://schemas.android.com/apk/res/android:paddingLeft(0x010100d6)=16.000000dp
+    A: http://schemas.android.com/apk/res/android:paddingRight(0x010100d8)=16.000000dp
+    A: http://schemas.android.com/apk/res/android:layout_width(0x010100f4)=-2
+    A: http://schemas.android.com/apk/res/android:layout_height(0x010100f5)=-2

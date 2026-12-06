@@ -198,6 +198,11 @@ pub struct View {
     /// `android:gravity` as the framework packs it. Applied to text placement; TOP (0x30) is what
     /// drawing already does, so an unset gravity and TOP look the same.
     pub gravity: i32,
+    /// `android:layout_gravity`, as the framework packs it: how this view sits inside its parent's
+    /// box. Only the action bar reads it (docs/DECISIONS.md entry 50), and only the horizontal bits
+    /// (LEFT 3, CENTER_HORIZONTAL 1, RIGHT 5, the same low three bits for START and END). The
+    /// vertical bits are stored and not used.
+    pub layout_gravity: i32,
     /// `android:fillViewport` on a scrolling container: stretch a smaller child to the viewport.
     pub fill_viewport: bool,
     /// `android:typeface`: 0 normal, 1 sans, 2 serif, 3 monospace. Recorded and reported; see
@@ -222,6 +227,7 @@ impl View {
             padding: [0; 4],
             margins: [0; 4],
             gravity: 0,
+            layout_gravity: 0,
             fill_viewport: false,
             typeface: 0,
             children: Vec::new(),
@@ -342,12 +348,16 @@ impl View {
         let pad = self.effective_padding();
         let inner_w = (w - pad[0] - pad[2]).max(0);
         let inner_h = (h - pad[1] - pad[3]).max(0);
+        // Each child is measured by what it asked for inside the content box, which is what
+        // `layout_gravity` needs: a wrap_content child has a width of its own to be placed by. A
+        // match_parent child gets the whole box exactly as before.
+        let (box_w, box_h) = (
+            MeasureSpec::make(inner_w, MeasureSpec::EXACTLY),
+            MeasureSpec::make(inner_h, MeasureSpec::EXACTLY),
+        );
         for c in &mut self.children {
-            c.measure(
-                r,
-                MeasureSpec::make(inner_w, MeasureSpec::EXACTLY),
-                MeasureSpec::make(inner_h, MeasureSpec::EXACTLY),
-            );
+            let (cw, ch) = (c.params.width, c.params.height);
+            c.measure(r, child_spec(box_w, 0, cw), child_spec(box_h, 0, ch));
         }
     }
 
@@ -485,11 +495,19 @@ impl View {
         if matches!(self.kind, ViewKind::ActionBar { .. }) {
             let pad = self.effective_padding();
             let (w, h) = (self.bounds.width() as i32, self.bounds.height() as i32);
+            let inner_w = (w - pad[0] - pad[2]).max(0);
             for c in &mut self.children {
                 let (cw, ch) = c.measured;
-                c.layout(pad[0], pad[1], pad[0] + cw, pad[1] + ch);
+                // Horizontal layout_gravity only. Vertical placement is unchanged: a child sits at the
+                // top of the content box.
+                let x = match c.layout_gravity & 0x07 {
+                    0x05 => pad[0] + (inner_w - cw).max(0),
+                    0x01 => pad[0] + (inner_w - cw).max(0) / 2,
+                    _ => pad[0],
+                };
+                c.layout(x, pad[1], x + cw, pad[1] + ch);
             }
-            let _ = (w, h);
+            let _ = h;
             return;
         }
         let vertical = match self.kind {

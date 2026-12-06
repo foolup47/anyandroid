@@ -15,6 +15,7 @@ const ATTR_PADDING_LEFT: u32 = 0x010100d6;
 const ATTR_PADDING_TOP: u32 = 0x010100d7;
 const ATTR_PADDING_RIGHT: u32 = 0x010100d8;
 const ATTR_PADDING_BOTTOM: u32 = 0x010100d9;
+const ATTR_LAYOUT_GRAVITY: u32 = 0x010100b3;
 const ATTR_LAYOUT_WIDTH: u32 = 0x010100f4;
 const ATTR_LAYOUT_HEIGHT: u32 = 0x010100f5;
 const ATTR_TEXT: u32 = 0x0101014f;
@@ -43,6 +44,7 @@ fn attr_name(id: u32) -> Option<&'static str> {
         ATTR_PADDING_TOP => "paddingTop",
         ATTR_PADDING_RIGHT => "paddingRight",
         ATTR_PADDING_BOTTOM => "paddingBottom",
+        ATTR_LAYOUT_GRAVITY => "layout_gravity",
         ATTR_LAYOUT_WIDTH => "layout_width",
         ATTR_LAYOUT_HEIGHT => "layout_height",
         ATTR_TEXT => "text",
@@ -238,6 +240,13 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
             _ => 0,
         };
     }
+    if let Some(a) = n.attr_by_id(ATTR_LAYOUT_GRAVITY) {
+        v.layout_gravity = match a.value {
+            Value::Int(g) => g,
+            Value::Hex(g) => g as i32,
+            _ => 0,
+        };
+    }
     if let Some(a) = n.attr_by_id(ATTR_TYPEFACE) {
         v.typeface = match a.value {
             Value::Int(t) => t,
@@ -275,6 +284,7 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
                     | ATTR_LAYOUT_MARGIN_RIGHT
                     | ATTR_LAYOUT_MARGIN_BOTTOM
                     | ATTR_GRAVITY
+                    | ATTR_LAYOUT_GRAVITY
                     | ATTR_FILL_VIEWPORT
             )
         });
