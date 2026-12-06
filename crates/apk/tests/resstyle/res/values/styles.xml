@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A parent chain: Grand -> Child -> Base, plus a style whose parent is the framework's, which
+         is not in this table and therefore prints as a bare id. This is the regression test for the
+         blind spot that made the old dump look correct: a style without a parent proved nothing. -->
+    <attr name="localAccent" format="color" />
+    <attr name="sizes" format="enum">
+        <enum name="small" value="1" />
+        <enum name="large" value="2" />
+    </attr>
+    <style name="Base">
+        <item name="android:textColor">#ff000000</item>
+        <item name="android:textSize">18sp</item>
+        <item name="localAccent">#ff336699</item>
+    </style>
+    <style name="Child" parent="Base">
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+        <item name="sizes">large</item>
+    </style>
+    <style name="Grand" parent="Child" />
+    <style name="FromFramework" parent="@android:style/Theme.Material" />
+    <string-array name="planets">
+        <item>Mercury</item>
+        <item>@string/greeting</item>
+        <item>مرحبا</item>
+        <item>Venus</item>
+        <item>Earth</item>
+    </string-array>
+    <string name="greeting">Hello</string>
+    <string name="multi">first line\nsecond line</string>
+    <string name="styled">Tap <b>here</b> to <i>continue</i></string>
+</resources>

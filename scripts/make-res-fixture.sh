@@ -25,3 +25,6 @@ build resfix resfix
 $T/aapt2 dump xmltree --file res/layout/main.xml $W/app.apk > crates/apk/tests/resfix.layout.expected
 # The resource path (Resources.getString / getStringArray) needs a string and a string array of its own.
 build respath respath
+# Styles: a parent chain, a framework parent, enum and flag items, a styled string and a multi-line
+# string. The theme work reads exactly these, and a style without a parent hides half of them.
+build resstyle resstyle

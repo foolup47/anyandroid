@@ -1,0 +1,41 @@
+Binary APK
+Package name=anyandroid.resstyle id=7f
+  type array id=01 entryCount=1
+    resource 0x7f010000 array/planets
+      () (array) size=5
+        ["Mercury", @string/greeting, "مرحبا", "Venus", 
+         "Earth"]
+  type attr id=02 entryCount=2
+    resource 0x7f020000 attr/localAccent
+      () (attr) type=color
+    resource 0x7f020001 attr/sizes
+      () (attr) type=enum size=2
+        large(0x7f030000)=0x00000002
+        small(0x7f030001)=0x00000001
+  type id id=03 entryCount=2
+    resource 0x7f030000 id/large
+      () (id)
+    resource 0x7f030001 id/small
+      () (id)
+  type string id=04 entryCount=3
+    resource 0x7f040000 string/greeting
+      () "Hello"
+    resource 0x7f040001 string/multi
+      () "first line
+      second line"
+    resource 0x7f040002 string/styled
+      () (styled string) "Tap here to continue" b:4,7 i:12,19
+  type style id=05 entryCount=4
+    resource 0x7f050000 style/Base
+      () (style) size=3
+        0x01010095=18.000000sp
+        0x01010098=#ff000000
+        localAccent(0x7f020000)=#ff336699
+    resource 0x7f050001 style/Child
+      () (style) size=2 parent=style/Base (0x7f050000)
+        0x01010098=?0x01010036
+        sizes(0x7f020001)=2
+    resource 0x7f050002 style/FromFramework
+      () (style) size=0 parent=0x01030224
+    resource 0x7f050003 style/Grand
+      () (style) size=0 parent=style/Child (0x7f050001)

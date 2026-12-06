@@ -101,3 +101,58 @@ fn malformed_tables_are_errors_not_panics() {
         let _ = layout::parse(&lay[..cut]);
     }
 }
+
+// The style fixture: a parent chain (Grand -> Child -> Base), a framework parent, enum and flag
+// items, a styled string with spans, a multi-line string and a string array that wraps. Its dump is
+// aapt2's own output, so this test compares our parse against the oracle for the shapes the theme
+// work reads. resfix's single style has no parent, which is what hid the parent line.
+fn style_apk() -> Vec<u8> {
+    let hex: String = include_str!("resstyle.apk.hex")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    (0..hex.len() / 2)
+        .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
+}
+
+fn style_entry(name: &str) -> Vec<u8> {
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(style_apk())).unwrap();
+    let mut v = Vec::new();
+    z.by_name(name).unwrap().read_to_end(&mut v).unwrap();
+    v
+}
+
+#[test]
+fn style_dump_matches_aapt2() {
+    let t = ResTable::parse(&style_entry("resources.arsc")).unwrap();
+    assert_eq!(arsc::dump(&t), include_str!("resstyle.resources.expected"));
+}
+
+#[test]
+fn style_parent_chain_is_parsed() {
+    let t = ResTable::parse(&style_entry("resources.arsc")).unwrap();
+    let child = t.id_of("style", "Child").unwrap();
+    let base = t.id_of("style", "Base").unwrap();
+    match t.resolve(child, &DeviceConfig::default()).unwrap() {
+        Entry::Complex { parent, items } => {
+            assert_eq!(*parent, base, "Child's parent is Base");
+            assert_eq!(items.len(), 2);
+        }
+        other => panic!("Child is not a complex entry: {other:?}"),
+    }
+    let grand = t.id_of("style", "Grand").unwrap();
+    match t.resolve(grand, &DeviceConfig::default()).unwrap() {
+        Entry::Complex { parent, items } => {
+            assert_eq!(*parent, child, "Grand's parent is Child");
+            assert!(items.is_empty());
+        }
+        other => panic!("Grand is not a complex entry: {other:?}"),
+    }
+    // A framework parent is an id this table does not hold, and stays a bare id.
+    let fw = t.id_of("style", "FromFramework").unwrap();
+    match t.resolve(fw, &DeviceConfig::default()).unwrap() {
+        Entry::Complex { parent, .. } => assert_eq!(*parent, 0x0103_0224),
+        other => panic!("FromFramework is not a complex entry: {other:?}"),
+    }
+}

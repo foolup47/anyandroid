@@ -87,15 +87,40 @@ fn decode_modified_utf8(s: &[u8]) -> String {
     String::from_utf16_lossy(&units)
 }
 
-#[derive(Debug)]
-pub(crate) struct Pool(pub(crate) Vec<String>);
+#[derive(Debug, Default)]
+pub(crate) struct Pool {
+    pub(crate) strings: Vec<String>,
+    /// Spans per string: (name, first char, last char). A styled string keeps the markup that
+    /// `<b>`-style tags become; the text on its own loses it.
+    pub(crate) spans: Vec<Vec<(String, u32, u32)>>,
+}
+
+/// Reads a string's span table: (name index, first char, last char) until the end marker.
+fn read_spans(b: &[u8], mut p: usize) -> Vec<(u32, u32, u32)> {
+    let mut out = Vec::new();
+    // A malformed table stops at the first unreadable word rather than running away.
+    while let (Some(name), Some(first), Some(last)) = (
+        u32_at(b, p).ok(),
+        u32_at(b, p + 4).ok(),
+        u32_at(b, p + 8).ok(),
+    ) {
+        if name == 0xffff_ffff || out.len() > 64 {
+            break;
+        }
+        out.push((name, first, last));
+        p += 12;
+    }
+    out
+}
 
 impl Pool {
     pub(crate) fn parse(b: &[u8], off: usize) -> Result<Pool, ApkError> {
         let hsize = u16_at(b, off + 2)? as usize;
         let count = u32_at(b, off + 8)? as usize;
+        let style_count = u32_at(b, off + 12)? as usize;
         let flags = u32_at(b, off + 16)?;
         let strings_start = u32_at(b, off + 20)? as usize;
+        let styles_start = u32_at(b, off + 24)? as usize;
         if count > b.len() / 4 || count > MAX_STRINGS {
             return err("string count too large");
         }
@@ -104,7 +129,19 @@ impl Pool {
             .checked_add(strings_start)
             .ok_or_else(|| ApkError::Axml("overflow".into()))?;
         let mut out = Vec::with_capacity(count);
+        let mut raw_spans: Vec<Vec<(u32, u32, u32)>> = Vec::with_capacity(count);
         for i in 0..count {
+            // The style offset array follows the string offset array; 0xffffffff means plain.
+            let style_off = if i < style_count {
+                u32_at(b, off + hsize + (count + i) * 4).unwrap_or(0xffff_ffff)
+            } else {
+                0xffff_ffff
+            };
+            raw_spans.push(if style_off == 0xffff_ffff {
+                Vec::new()
+            } else {
+                read_spans(b, off + styles_start + style_off as usize)
+            });
             let so = u32_at(b, off + hsize + i * 4)? as usize;
             let mut p = base
                 .checked_add(so)
@@ -141,10 +178,32 @@ impl Pool {
                 out.push(String::from_utf16_lossy(&units));
             }
         }
-        Ok(Pool(out))
+        // Span names are indexes into this same pool, so they resolve in a second pass.
+        let spans = raw_spans
+            .into_iter()
+            .map(|rs| {
+                rs.into_iter()
+                    .filter_map(|(n, first, last)| {
+                        out.get(n as usize).map(|s| (s.clone(), first, last))
+                    })
+                    .collect()
+            })
+            .collect();
+        Ok(Pool {
+            strings: out,
+            spans,
+        })
     }
     pub(crate) fn get(&self, i: u32) -> Option<String> {
-        self.0.get(i as usize).cloned()
+        self.strings.get(i as usize).cloned()
+    }
+
+    /// The spans of one string, empty when it is plain.
+    pub(crate) fn spans(&self, i: u32) -> &[(String, u32, u32)] {
+        self.spans
+            .get(i as usize)
+            .map(|v| v.as_slice())
+            .unwrap_or(&[])
     }
 }
 
