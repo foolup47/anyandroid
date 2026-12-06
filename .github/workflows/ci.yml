@@ -82,6 +82,13 @@ jobs:
           # The comparison logic has its own test: a baseline entry that is no longer a deviation
           # must be reported as FIXED and must not fail the run.
           python3 scripts/signature-audit-test.py
+      - name: API tracker fixtures (the shapes that have fooled it)
+        run: |
+          # The tracker has reported a wrong count twice, each time on a shape no fixture covered: an
+          # annotated class header, and a matching rule that ignored the hierarchy the signature list
+          # already gives us. This pins every shape found so far, including the inheritance rule and
+          # its negative case (a member the API declares on a descendant must stay unmatched).
+          python3 scripts/api-tracker-test.py
       - name: Render the sample layout
         run: |
           python3 scripts/ci-fixtures.py target/ci-fixtures
