@@ -59,12 +59,11 @@ jobs:
           name: boot-dex-rebuilt
           path: target/boot-dex-rebuilt.hex
           if-no-files-found: ignore
-      - name: Build the CLI (the Java library tests run it, and the first-screen check needs the tree)
+      - name: Build the CLI (the Java library tests run it)
         # --features render, because the host only gives an activity a view tree in that build
         # (crates/cli/src/main.rs sets vm.ui under #[cfg(feature = "render")] when --apk is given).
-        # Without it, scripts/editor-first-screen.sh stops at setContentView with "no window is
-        # attached" and the step reads as the app failing when the binary was the problem
-        # (docs/DECISIONS.md entry 33).
+        # The editor checks do not use this binary: it is overwritten by the api-usage step below.
+        # They build their own (docs/DECISIONS.md entry 36).
         run: cargo build -p anyandroid-cli --features render
       - name: Java library tests (against a real JVM)
         run: bash scripts/java-lib-test.sh
@@ -92,6 +91,17 @@ jobs:
           cargo run -q -p anyandroid-cli -- api-usage --json target/ci-fixtures/activity.dex > target/api-usage.json
           python3 -c "import json; d=json.load(open('target/api-usage.json')); a=d['android']; assert a['members']==a['methods']+a['fields'] and a['members']>0, a; print('api-usage json ok:', a['members'], 'android members in', a['classes'], 'classes,', d['java']['members'], 'java members')"
 
+      - name: Build the binary the editor checks run (own target directory)
+        # The two editor steps below used target/debug/anyandroid, which the "api-usage" step above
+        # rebuilds without the render feature: the file under test was overwritten by an unrelated
+        # step (docs/DECISIONS.md entry 36). This one builds into its own CARGO_TARGET_DIR, so nothing
+        # later can replace it, and it knows the feature set because it set it.
+        run: |
+          CARGO_TARGET_DIR=target/editor-render cargo build -p anyandroid-cli --features render
+          echo "ANYANDROID_BIN=$PWD/target/editor-render/debug/anyandroid" >> "$GITHUB_ENV"
+          echo "ANYANDROID_BUILD=cargo build -p anyandroid-cli --features render, CARGO_TARGET_DIR=target/editor-render, built by the step before this check" >> "$GITHUB_ENV"
+          sha256sum target/editor-render/debug/anyandroid
+
       - name: Editor launch progress (M5)
         # A progress meter today, the M5 acceptance later: it becomes blocking at the first frame.
         # Bounded: a VM that blocks on the window path must not hold the runner until the job timeout.
@@ -113,9 +123,11 @@ jobs:
             echo "::error::editor progress: no classes.dex inside the APK"; exit 1
           fi
           status=0
-          ./target/debug/anyandroid run-activity --apk "$apk" target/editor/classes.dex 'Lorg/billthefarmer/editor/Editor;' --package org.billthefarmer.editor > target/editor/out.log 2>&1 || status=$?
+          "$ANYANDROID_BIN" run-activity --apk "$apk" target/editor/classes.dex 'Lorg/billthefarmer/editor/Editor;' --package org.billthefarmer.editor > target/editor/out.log 2>&1 || status=$?
           echo "==================== editor launch progress (M5) ===================="
-          echo "row 1, no window (target/debug):"
+          echo "row 1, run-activity without --window"
+          echo "binary: $ANYANDROID_BIN"
+          echo "build (stated by this workflow): $ANYANDROID_BUILD"
           echo "exit status: $status (0 would mean the activity ran to completion)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out.log | tail -1 || true)"
           echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out.log | tail -1 || echo 'none (no --window, nothing drawn)')"
@@ -124,15 +136,12 @@ jobs:
           rm -rf target/editor
 
       - name: Editor first screen (the real activity, the pinned APK)
-        # The same script run before any UI claim locally, on the same configuration: the binary from
-        # the step above, built with the render feature. Non-blocking on purpose: a fetch failure must
-        # not redden the build for a network reason. It cannot pass quietly: the script exits non-zero
-        # and prints the exact sentence when the screen does not open, and it names the build when the
-        # binary has no view tree at all.
+        # The same script run before any UI claim locally, on the binary built by the step above.
+        # Non-blocking on purpose: a fetch failure must not redden the build for a network reason. It
+        # cannot pass quietly: the script exits non-zero and prints the exact last error line. It
+        # prints the build the caller states and names no cause of its own.
         continue-on-error: true
         timeout-minutes: 10
-        env:
-          ANYANDROID_BIN: target/debug/anyandroid
         run: bash scripts/editor-first-screen.sh
 
       - uses: actions/upload-artifact@v4
@@ -240,12 +249,14 @@ jobs:
           target/win-plain/anyandroid.exe run-activity --apk "$apk" target/editor/classes.dex 'Lorg/billthefarmer/editor/Editor;' --package org.billthefarmer.editor > target/editor/out.log 2>&1 || status=$?
           echo "==================== editor launch progress (M5) ===================="
           echo "row 1, no window (target/win-plain):"
+          echo "binary: target/win-plain/anyandroid.exe, built by step build_plain without --features render, copied in that step"
           echo "exit status: $status (0 would mean the activity ran to completion)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out.log | tail -1 || true)"
           echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out.log | tail -1 || echo 'none (no --window, nothing drawn)')"
           echo "output lines before it stopped: $(wc -l < target/editor/out.log)"
           # Row 2 cannot pass by printing nothing: a missing binary or an empty log is an error.
           echo "row 2, window (target/win-skia, --window --auto-close-ms 4000):"
+          echo "binary: target/win-skia/anyandroid.exe, built by step build_skia with --features render, copied in that step"
           if [ ! -x target/win-skia/anyandroid.exe ]; then
             echo "exit status: not run (the Skia binary is missing, so this row could not start)"
             echo "last error: target/win-skia/anyandroid.exe is missing"

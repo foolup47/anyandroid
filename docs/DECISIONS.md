@@ -882,3 +882,61 @@ has one UI thread, so there is no worker to hand it to.
 - **Cost if wrong.** An app that relies on its task running after `execute()` returns (for example
   taking a lock it holds) will behave differently. That needs a real scheduler and a second thread,
   which the single-UI-thread rule excludes for now.
+
+**Addendum to entry 35 (boot DEX size).** The boot DEX that shipped with entry 35 is 130,248 bytes, 131
+classes, sha256 `a36a5f9b08d78d8ea20ba3c270adfd0346a64e40a64644f9319c62af77d8994f`. An earlier local
+build of the same change, made before a sandbox reset and before the files were rewritten, measured
+130,292 bytes. That copy was discarded, not reconciled: a string constant in the rewritten sources
+differs. The tree and `bash scripts/build-boot-dex.sh --check` are the authority for the size.
+
+## 36. The check's configuration was never pinned (2026-12-06)
+
+Entry 34 says the Linux `Editor first screen` step ran a binary "built without `--features render`"
+and that the missing feature was the cause of `no window is attached`. That cause was not measured.
+It was read out of the sentence, and the script then printed it as a fact. Entry 34's account of the
+cause is withdrawn. Its observation stands: the sentence is raised when the host has no view tree, and
+the script did not know why there was none.
+
+- **What was actually wrong.** The check ran a configuration nobody meant, and then named a cause it
+  had not measured. The root is that the configuration was never pinned. The two editor steps ran
+  `target/debug/anyandroid`, a path that `cargo run -p anyandroid-cli -- api-usage` (an earlier step in
+  the same job, no feature) rebuilds without `render`. A check that shares a mutable artifact path with
+  unrelated steps is not pinned to a configuration. Same root as entry 26 (a report from the wrong
+  object), the signature-audit scope change, and the bundle path check.
+- **Reproduced locally, not yet in a CI log.** Build with `--features render`: the script stops at the
+  app's own wall. Run the plain `api-usage` command: the same path now holds a binary with a different
+  hash, and the script prints `no window is attached`. A CI log showing the step order is what makes
+  this evidence about the repository; until then it is a local result.
+- **The fix.** A step builds the binary the editor checks run into its own `CARGO_TARGET_DIR`
+  (`target/editor-render`) and exports `ANYANDROID_BIN` and `ANYANDROID_BUILD`. It knows the feature set
+  because it set it. `scripts/editor-first-screen.sh` no longer matches any sentence to a cause: it
+  prints the binary, the build the caller states (and says "not stated" when none is), the exit status
+  and the last error line. Both editor steps now use that binary, so "row 1" is a render build run
+  without `--window`; earlier Linux CI rows for it ran whichever binary the previous step left.
+- **No probe.** A probe that read the `--window` refusal message would be a cause read out of a string
+  again. Building the binary in the step makes the configuration a fact the step established.
+- **What Linux can and cannot establish.** Linux can establish that the app runs with no window,
+  through the inflater and into `onCreate`, as far as the next unresolved class. No window, no paint:
+  those stay on Windows, where `--window` is the only path (`run_window` is `cfg(windows)`; elsewhere it
+  returns `Unsupported`; a reading of the code, not a run). An `editor_render` pass on Windows proves
+  the layout, theme, inflate, measure, layout and draw pipeline with the app's own resources. It does
+  not prove the app's `onCreate` runs.
+- **Cost.** One more `cargo build` with Skia in CI. A local incremental build took 47 s; a clean CI build
+  has not been measured. Both editor steps keep `continue-on-error`.
+- **Was the Windows job's row 2 affected? No, by a reading of the workflow, not by a run.** The Windows
+  job never ran the editor from `target/debug`. `Build, no renderer` and `Build, with Skia` each run
+  `cargo build --release ... --target x86_64-pc-windows-msvc` and, in the same step, `cp` the result to
+  its own directory (`target/win-plain`, `target/win-skia`). The job's shell is bash, which GitHub runs
+  with `-e`, so the `cp` happens only if that build succeeded. Row 1 runs `target/win-plain` (no
+  render, by construction) and row 2 runs `target/win-skia` (`--features render`, by construction).
+  Later steps (`cargo test --all`, which builds into `target/` too) cannot replace those copies, and
+  row 2 refuses to run if `target/win-skia/anyandroid.exe` is missing. So the Windows binary was pinned
+  by copy-after-build: right by construction, not by agreeing with the local run. What it did not do
+  was print the build it ran; the row headings now say it.
+- **What this does to earlier wall positions.** The Windows row 2 positions (`setRawInputType`, then
+  `Executors.newSingleThreadExecutor`) stand on their own evidence, as readings of that workflow. The
+  `editor_render` pass (#34) uses `target/win-skia` too. Anything recorded from a Linux CI row before
+  this entry was a binary of unstated configuration, and counts only where Windows row 2 or a local run
+  with the render build also showed it. My earlier sentence that "row 1 ran whichever binary the
+  previous step left" is true of Linux only. Windows row 1 is the plain binary by name, which is what
+  the old Linux row was meant to be and was not.
