@@ -1609,3 +1609,28 @@ the event a device sends, and records what that proved and what it did not.
   framework allows), and it is exercised by the widget test; the app never calls it. It is listed in
   `compat/tracker.json` like any other implemented member, so the coverage figure moves by one for a
   reason recorded here rather than quietly.
+
+
+## 54. What sets the editor's count, read from the DEX (bundle W)
+
+`scripts/dev/dex-calls.py` (new, a development tool, not runtime code) parses a DEX and prints, for a
+method, the methods its instruction array invokes, and with `--callers` every method that invokes a
+given signature. It walks each method's own instruction array from its `code_item`, so the scan cannot
+run past that method, and it validates every index it reports against `method_ids_size`; it does not
+follow virtual dispatch. Everything below is a reading of the pinned APK, not a run.
+
+- **The mapping.** `Editor.onCreate` creates `Editor$$ExternalSyntheticLambda32` and passes it to
+  `EditText.postDelayed(Runnable, long)`. That class's `run()` calls `lambda$onCreate$0`, whose body
+  calls `Editor.wordCountText()` and nothing else, and `wordCountText()` is one of the two methods in
+  `Editor` that call `TextView.setText(CharSequence)`. So the count is set by a **delayed post**, not
+  by the global layout listener.
+- **What the listener we now fire actually is.** `Editor$$ExternalSyntheticLambda13`, the one listener
+  bundle V ran, is a different lambda; it is not in the `lambda$onCreate` family and it does not reach
+  `wordCountText`. That is why bundle V's dispatch ran one listener and changed no text.
+- **The wall this exposes.** A throwaway print in `View.postDelayed` and in
+  `MessageQueue.pollDue` (both since removed, boot DEX back to sha256 `98f2e8eb...`) showed the whole
+  editor run makes **no** `postDelayed` call at all, and `pollDue` runs once, at `now=0`, against an
+  empty queue. So `onCreate` does not reach the post on our path: the call sits behind a branch we do
+  not take, or an earlier call in `onCreate` returns a value that changes the path. The next reading is
+  `onCreate`'s control flow around that instruction, which needs a decoder that follows branches, not
+  this one.
