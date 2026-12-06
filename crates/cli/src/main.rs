@@ -320,7 +320,7 @@ struct Sandbox {
 }
 
 impl Sandbox {
-    fn create() -> Option<Sandbox> {
+    fn create() -> Result<Sandbox, String> {
         let (root, remove_on_drop) = match std::env::var_os("ANYANDROID_SANDBOX") {
             Some(d) if !d.is_empty() => (std::path::PathBuf::from(d), false),
             _ => (
@@ -329,17 +329,16 @@ impl Sandbox {
             ),
         };
         match std::fs::create_dir_all(&root) {
-            Ok(()) => Some(Sandbox {
+            Ok(()) => Ok(Sandbox {
                 root,
                 remove_on_drop,
             }),
-            Err(e) => {
-                eprintln!(
-                    "warning: no file sandbox at {}: {e}; every file will look empty",
-                    root.display()
-                );
-                None
-            }
+            // Fatal everywhere: a run with no sandbox would show the app an empty filesystem and a
+            // wall it hit could be an artifact of that, which a green run would hide (entry 42).
+            Err(e) => Err(format!(
+                "cannot create the file sandbox at {}: {e}",
+                root.display()
+            )),
         }
     }
 }
@@ -484,8 +483,14 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     let mut vm = anyandroid_vm::Vm::with_boot(&boot, &dex, Box::new(std::io::stdout()));
     // The only host directory the app's files can reach, mounted at /storage/emulated/0. Kept alive
     // until this function returns, which removes a directory this run created.
-    let sandbox = Sandbox::create();
-    vm.file_root = sandbox.as_ref().map(|s| s.root.clone());
+    let sandbox = match Sandbox::create() {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    vm.file_root = Some(sandbox.root.clone());
     // The resource table goes in for both paths. It used to be installed only when `!window`, which
     // made every Resources lookup on the windowed path fail with NotFoundException even though the
     // APK's own table held the resource (the editor's array/typefaces, 0x7f010000). One call site,

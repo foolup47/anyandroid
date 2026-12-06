@@ -160,6 +160,11 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+      # The Java library tests need the same JDK 11 as the linux job (see build-boot-dex.sh).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
 
       - name: Environment (what kind of session is this?)
         id: env
@@ -200,6 +205,15 @@ jobs:
         id: tests
         continue-on-error: true
         run: cargo test --all --target x86_64-pc-windows-msvc
+
+      - name: Java library tests (the Java shim, on the platform it ships on)
+        id: javalib
+        # continue-on-error so a failure here is a finding that shows in the summary and gates the
+        # job at the end, without hiding the later probes. It runs against the plain Windows build.
+        # FileTest is expected to print a skip with its reason here (a Windows JVM is not an oracle for
+        # POSIX paths); every other test must print ok. A failure is a finding about the shim on Windows.
+        continue-on-error: true
+        run: ANYANDROID_BIN=target/win-plain/anyandroid.exe bash scripts/java-lib-test.sh
 
       - name: Framework signatures match android.jar
         run: |
@@ -449,6 +463,7 @@ jobs:
             echo "| msvc link, no renderer | ${{ steps.build_plain.outcome }} |"
             echo "| msvc link, with Skia | ${{ steps.build_skia.outcome }} |"
             echo "| cargo test --all | ${{ steps.tests.outcome }} |"
+            echo "| Java library tests (FileTest skips on a Windows JVM, the rest run) | ${{ steps.javalib.outcome }} |"
             echo "| Window created, lifecycle order, per-monitor v2 active | ${{ steps.window.outcome }} |"
             echo "| Synthetic mouse messages reach the host | ${{ steps.mouse.outcome }} |"
             echo "| Click reaches a Java listener (Skia) | ${{ steps.click.outcome }} |"
@@ -458,6 +473,6 @@ jobs:
             echo
             echo "Mouse input here is synthetic window messages, not real input. The screenshot step fails if the window area is nearly all white, but open the artifact anyway."
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          for o in "${{ steps.build_plain.outcome }}" "${{ steps.build_skia.outcome }}" "${{ steps.tests.outcome }}" "${{ steps.window.outcome }}" "${{ steps.mouse.outcome }}" "${{ steps.click.outcome }}" "${{ steps.paint.outcome }}" "${{ steps.editor_render.outcome }}" "${{ steps.shot.outcome }}"; do
+          for o in "${{ steps.build_plain.outcome }}" "${{ steps.build_skia.outcome }}" "${{ steps.tests.outcome }}" "${{ steps.javalib.outcome }}" "${{ steps.window.outcome }}" "${{ steps.mouse.outcome }}" "${{ steps.click.outcome }}" "${{ steps.paint.outcome }}" "${{ steps.editor_render.outcome }}" "${{ steps.shot.outcome }}"; do
             [ "$o" = "success" ] || exit 1
           done

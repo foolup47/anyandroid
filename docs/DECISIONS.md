@@ -1143,3 +1143,34 @@ run, pinned render binary).
 prints no stack for an uncaught exception, so where it is thrown is not known. Not read as a Uri or
 getData problem: the harness's Intent (`crates/vm/src/host.rs`) has no action either, so `getAction()`
 is also null.
+
+## 42. Testing hardening: the Java tests on Windows, the probe, the sandbox (2026-12-06)
+
+Found by reading F's diff and the CI job's step list: the platform we ship on was not the platform the
+Java tests ran on, and nothing in the workflow said so.
+
+- **The windows job ran no Java library test.** `scripts/java-lib-test.sh` never executed on Windows, so
+  the Java shim (FileTest, UriTest and the other seven) was tested on Linux only, and the skip guard for
+  a non-POSIX separator was unreachable. The windows job now has a "Java library tests" step (JDK 11 via
+  setup-java, against the plain Windows build, `continue-on-error` with its outcome in the summary and in
+  the job's final gate, so it cannot hide and cannot hide the later probes). **Expected there:** FileTest
+  and UriTest print a skip with the reason (a Windows JVM gives Windows paths from `java.io.File`, so it
+  is no oracle for POSIX behaviour and UriTest builds its Uris from File paths); the other seven run. If
+  one fails on Windows that is a finding about the Java shim on the platform we ship. The step has not
+  run yet: the class path separator and path form (`;`, `cygpath -w`) are written untested for Windows.
+- **The separator probe.** `scripts/java-lib-test.sh` could skip FileTest because a failed `sed`
+  left the JVM's separator empty, which looks like the expected Windows skip. Now an empty answer fails
+  the step; a POSIX host (Linux, macOS) whose JVM does not report `/` fails; FileTest not running on a
+  POSIX host fails. Only a determined non-`/` separator on a non-POSIX host skips, with the reason.
+- **The sandbox that could not be made.** `Sandbox::create` used to print a warning and run with
+  no sandbox, so every file looked empty and a green run could hide it. It is now an error and the run
+  exits 1, everywhere, local and CI. Tested by `crates/cli/tests/sandbox.rs`. (The library-level
+  "no sandbox" test in `crates/vm/tests/files.rs` stays: it tests the VM's answer, not the CLI.)
+- **Windows refusal test.** The refusal set in `crates/vm/tests/files.rs` (32 strings, including drive
+  letter, UNC, backslash, device names, and the sandbox's own real host path) and the Java-side IO test
+  (`tests/file/FileIoTest.java`, run by that file with a sentinel beside the root and a secret outside
+  it) are not unix-gated and have no early return: only the symlink creation is `cfg(unix)`. The CI
+  windows job already runs `cargo test --all`, so they run there with no change. Nothing here is a
+  Windows result until a green windows job on the F commit or later has run them. Two lines of the IO
+  test are vacuous on Windows: `link-escape` and `link-dir` get no link there (none is created), so they
+  show "nothing there" for the wrong reason. A junction or symlink escape on Windows is not tested.

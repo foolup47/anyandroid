@@ -36,17 +36,26 @@ fail=0
 # FileTest compares our File with a real JVM's path logic, which is only the right answer on a POSIX
 # JVM: a Windows JVM would give Windows semantics. Skip it there, say why, and never skip it silently.
 jvm_sep=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *file.separator = //p')
+# An empty answer means this probe is broken, which must fail the step: it must never look like the
+# expected "not POSIX" skip. Only a determined non-"/" separator may skip FileTest.
+[ -n "$jvm_sep" ] || { echo "FAIL: could not read file.separator from the JVM (the probe is broken)"; exit 1; }
+case "$(uname -s)" in Linux|Darwin) host_posix=1 ;; *) host_posix=0 ;; esac
+if [ "$host_posix" = 1 ] && [ "$jvm_sep" != "/" ]; then echo "FAIL: a POSIX host whose JVM reports file.separator '$jvm_sep'"; exit 1; fi
+# Class path separator and path form for the JVM: a Windows JVM wants ";" and native paths.
+if [ "$jvm_sep" = "/" ]; then PSEP=":"; wp() { printf '%s' "$1"; }; else PSEP=";"; wp() { cygpath -w "$1" 2>/dev/null || printf '%s' "$1"; }; fi
 for src in tests/java-lib/*Test.java; do
   name=$(basename "$src" .java)
-  if [ "$name" = FileTest ] && [ "$jvm_sep" != "/" ]; then
+  # UriTest builds Uris from java.io.File paths, which on a Windows JVM are Windows paths, so it
+  # needs the same POSIX JVM as FileTest.
+  if { [ "$name" = FileTest ] || [ "$name" = UriTest ]; } && [ "$jvm_sep" != "/" ]; then
     echo "skip $name: this JVM's file.separator is '$jvm_sep', not '/', so it is not an oracle for POSIX paths"
     continue
   fi
   mkdir -p "$work/$name/app" "$work/$name/dex"
   # the boot classes on the class path give a test the android.* classes it uses (the JDK ignores the java.* ones)
-  "${JAVAC[@]}" -nowarn -cp "$work/boot" -d "$work/$name/app" "$src"
+  "${JAVAC[@]}" -nowarn -cp "$(wp "$work/boot")" -d "$work/$name/app" "$src"
   # -Duser.dir=/ : our File resolves a relative path against "/", as Android does
-  java -Duser.dir=/ -cp "$work/$name/app:$work/boot" "$name" >"$work/$name/expected" 2>&1
+  java -Duser.dir=/ -cp "$(wp "$work/$name/app")${PSEP}$(wp "$work/boot")" "$name" >"$work/$name/expected" 2>&1
   java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 24 --lib "$work/boot" --output "$work/$name/dex" \
     $(find "$work/$name/app" -name '*.class') 2>"$work/$name/d8.log" || { cat "$work/$name/d8.log"; fail=1; continue; }
   if "$BIN" run-dex --boot "$work/bootdex/classes.dex" "$work/$name/dex/classes.dex" "L$name;" \
@@ -61,4 +70,5 @@ for src in tests/java-lib/*Test.java; do
     echo "FAIL $name"; head -10 "$work/$name/err" 2>/dev/null || true; fail=1
   fi
 done
+if [ "$host_posix" = 1 ] && ! { [ -s "$work/FileTest/expected" ] && [ -s "$work/UriTest/expected" ]; }; then echo "FAIL: FileTest or UriTest did not run on a POSIX host"; fail=1; fi
 exit $fail
