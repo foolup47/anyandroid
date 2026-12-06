@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid theme <app.apk> [--package NAME] [--style <style/Name|0xID>] [--json] [--aapt2-format] [--diff <aapt2-dump.txt>]   (what theme the app declares and what it resolves to; read-only)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid api-usage [--json] [--filter TEXT] <app.apk>   (which android.* and java.* members the app references)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern]] <file.dex> <Lpkg/Activity;>   (no window yet)",
+        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid theme <app.apk> [--package NAME] [--style <style/Name|0xID>] [--json] [--aapt2-format] [--diff <aapt2-dump.txt>]   (what theme the app declares and what it resolves to; read-only)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR]   (needs the `render` build feature)\n       anyandroid api-usage [--json] [--filter TEXT] <app.apk>   (which android.* and java.* members the app references)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern] [--frame-out PATH]] <file.dex> <Lpkg/Activity;>   (no window yet)",
         env!("CARGO_PKG_VERSION")
     );
     ExitCode::from(2)
@@ -263,6 +263,7 @@ fn run_activity_windowed(
     clicks: Vec<(u64, i32, i32)>,
     verify_paint: bool,
     test_pattern: bool,
+    frame_out: Option<std::path::PathBuf>,
     #[cfg(feature = "render")] ui: Option<anyandroid_ui::bridge::Shared>,
 ) -> Result<(), String> {
     let mut app = WindowedApp {
@@ -284,7 +285,29 @@ fn run_activity_windowed(
         verify_paint,
         ..Default::default()
     };
-    anyandroid_platform::run_window(&opts, &mut app).map_err(|e| e.to_string())
+    let result = anyandroid_platform::run_window(&opts, &mut app).map_err(|e| e.to_string());
+    // Written after the loop, from the renderer's own surface. If no frame was drawn there is
+    // nothing to write, and the run says so rather than leaving an empty file behind.
+    if let Some(path) = frame_out {
+        #[cfg(feature = "render")]
+        match ui.as_ref().and_then(|u| u.borrow_mut().frame_png()) {
+            Some(png) => match std::fs::write(&path, &png) {
+                Ok(()) => eprintln!(
+                    "host: wrote the last frame to {} ({} bytes, PNG)",
+                    path.display(),
+                    png.len()
+                ),
+                Err(e) => eprintln!("host: could not write the frame to {}: {e}", path.display()),
+            },
+            None => eprintln!("host: no frame was produced, so --frame-out wrote nothing"),
+        }
+        #[cfg(not(feature = "render"))]
+        eprintln!(
+            "host: --frame-out {} needs a build with --features render, so nothing was written",
+            path.display()
+        );
+    }
+    result
 }
 
 fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
@@ -300,6 +323,7 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     let mut test_pattern = false;
     let mut clicks: Vec<(u64, i32, i32)> = vec![];
     let mut fonts = std::path::PathBuf::from("assets/fonts");
+    let mut frame_out: Option<std::path::PathBuf> = None;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--window" {
@@ -323,6 +347,14 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
         } else if args[i] == "--test-pattern" {
             test_pattern = true;
             i += 1;
+        } else if args[i] == "--frame-out" {
+            // --frame-out PATH: keep the last frame as a PNG. Additive: it changes nothing the run
+            // reports and nothing about when the app stops.
+            match args.get(i + 1) {
+                Some(p) => frame_out = Some(p.into()),
+                None => return usage(),
+            }
+            i += 2;
         } else if args[i] == "--fonts" {
             match args.get(i + 1) {
                 Some(p) => fonts = p.into(),
@@ -449,6 +481,7 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
             clicks,
             verify_paint,
             test_pattern,
+            frame_out,
             #[cfg(feature = "render")]
             ui,
         ) {

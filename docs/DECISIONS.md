@@ -467,3 +467,24 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 - **What pins it.** The widget fixture builds one in code and asserts child count, `getScrollX` and a
   throwing member; `crates/ui/tests/create.rs` asserts kind 5 on a real node. The tracker lists all
   seven throwing members, which is what the fix in entry 20 was for.
+
+## 23. `--frame-out`: the last frame kept as a PNG
+
+- **Why.** A run that reports "0 non-white in frame" cannot be checked by anyone afterwards, and a
+  frame described in prose is not evidence. The row needs to keep its pixels so a person can look at
+  them.
+- **Chosen.** `run-activity --frame-out PATH`. `UiState` records whether a frame was ever drawn
+  (`drawn`), and `frame_png()` encodes the renderer's own surface, so the image is the pixels that
+  were blitted, not a second drawing of the tree that could differ. The CLI writes the file after the
+  window loop ends.
+- **Additive by construction.** The flag changes nothing the row reports and nothing about when the
+  app stops. If no frame was drawn, nothing is written and the run says
+  `host: no frame was produced, so --frame-out wrote nothing` rather than leaving an empty or blank
+  file behind that could later be read as a picture of nothing. Without a `render` build the flag
+  writes nothing and says which build it needs.
+- **What pins it.** `crates/ui/tests/create.rs::the_last_frame_can_be_kept_as_a_png`: nothing before a
+  frame, a PNG signature and a plausible size after one, `None` on an unchanged tree, and the image
+  still available after the window stops asking for frames.
+- **Not verified here.** The window path does not exist on Linux, so the flag's own plumbing was
+  checked by parsing and by the unit test, not by a windowed run. The first real use is the row that
+  keeps the editor's frame.

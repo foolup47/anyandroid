@@ -151,3 +151,37 @@ fn a_container_takes_children_and_a_child_keeps_its_handle() {
     assert_eq!(b.child_count(group), 0);
     assert!(!b.remove_child_at(group, 0), "nothing left to remove");
 }
+
+#[test]
+fn the_last_frame_can_be_kept_as_a_png() {
+    let ui = state(240, 320);
+    let mut b = Bridge(ui.clone());
+    assert!(
+        ui.borrow_mut().frame_png().is_none(),
+        "no frame has been drawn, so there is nothing to keep"
+    );
+    b.inflate(LAYOUT_MAIN).expect("the fixture layout inflates");
+    assert!(
+        ui.borrow_mut().frame(240, 320).is_some(),
+        "an inflated tree draws a frame"
+    );
+    let png = ui.borrow_mut().frame_png().expect("a frame was drawn");
+    assert_eq!(
+        &png[..8],
+        &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a],
+        "the bytes are a PNG"
+    );
+    assert!(
+        png.len() > 200,
+        "{} bytes is too small to be a picture",
+        png.len()
+    );
+    assert!(
+        ui.borrow_mut().frame(240, 320).is_none(),
+        "an unchanged tree is not drawn again"
+    );
+    assert!(
+        ui.borrow_mut().frame_png().is_some(),
+        "the last frame is still available after the window stopped asking for new ones"
+    );
+}

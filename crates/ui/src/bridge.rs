@@ -39,6 +39,9 @@ pub struct UiState {
     /// Set when the picture is out of date (inflate, text change, density, new size). `frame`
     /// draws only then, so the window does not repaint itself in a loop.
     pub dirty: bool,
+    /// Whether a frame has ever been drawn. `frame_png` answers nothing until one has, so a caller
+    /// cannot mistake an empty surface for the app's picture.
+    pub drawn: bool,
 }
 
 impl UiState {
@@ -64,6 +67,7 @@ impl UiState {
             renderer,
             make_renderer,
             dirty: true,
+            drawn: false,
         }
     }
 
@@ -129,6 +133,15 @@ impl UiState {
         }
     }
 
+    /// The last frame as a PNG, if one has been drawn. It encodes the renderer's own surface, so the
+    /// image is the pixels that were blitted, not a second drawing of the tree.
+    pub fn frame_png(&mut self) -> Option<Vec<u8>> {
+        if !self.drawn {
+            return None;
+        }
+        Some(self.renderer.encode_png())
+    }
+
     pub fn relayout(&mut self) {
         self.dirty = true;
         let (w, h) = self.renderer.size();
@@ -152,6 +165,7 @@ impl UiState {
         }
         self.root.as_ref()?;
         self.dirty = false;
+        self.drawn = true;
         self.renderer.clear(0xFFFF_FFFF);
         let root = self.root.as_ref()?;
         root.draw(self.renderer.as_mut(), 0.0, 0.0);
