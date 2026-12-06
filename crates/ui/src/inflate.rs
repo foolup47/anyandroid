@@ -301,6 +301,10 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
             Value::Hex(t) => t as i32,
             _ => 0,
         };
+        // 3 is monospace, and a monospace face is bundled: the editor's own layout asks for it
+        // (docs/DECISIONS.md entry 73). 1 (sans) and 2 (serif) have no bundled face and stay
+        // recorded only.
+        v.face = crate::view::face_for_typeface(v.typeface);
     }
     if let Some(a) = n.attr_by_id(ATTR_FILL_VIEWPORT) {
         v.fill_viewport = matches!(a.value, Value::Bool(true));
@@ -335,6 +339,7 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
                     | ATTR_GRAVITY
                     | ATTR_LAYOUT_GRAVITY
                     | ATTR_FILL_VIEWPORT
+                    | ATTR_TYPEFACE
             )
         });
         if !applied {
@@ -349,9 +354,9 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
             unapplied.push(name);
         }
     }
-    if v.typeface != 0 {
+    if v.typeface != 0 && v.typeface != 3 {
         unapplied.push(format!(
-            "typeface={} (recorded, not applied: no monospace font is bundled)",
+            "typeface={} (recorded, not applied: no sans or serif face is bundled)",
             v.typeface
         ));
     }

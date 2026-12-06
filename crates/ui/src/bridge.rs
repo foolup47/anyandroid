@@ -687,4 +687,22 @@ impl UiBridge for Bridge {
             s.relayout();
         }
     }
+
+    /// Focus one view, the way a window does: one focus per window, and a focused editor draws a
+    /// caret (docs/DECISIONS.md entry 72). No relayout: focus changes what the next frame draws, not
+    /// where anything is measured or placed, so the host does not report a layout pass for it.
+    fn set_focused(&mut self, h: i32) {
+        let mut s = self.0.borrow_mut();
+        if let Some(root) = s.root.as_mut() {
+            root.clear_focus();
+        }
+        let focused = match s.view_mut(h) {
+            Some(v) => {
+                v.focused = true;
+                true
+            }
+            None => false,
+        };
+        eprintln!("focus: handle {h} focused={focused}");
+    }
 }

@@ -2390,3 +2390,113 @@ outstanding.
 **What is still open**, and only as the milestone sentence already puts it: a caret after the character, and
 the editor's text in the monospace face the app asks for, which we draw in Roboto. Neither is this
 milestone's subject, and M6 is not approved.
+
+## 72. The editor has focus, so it draws a caret (bundle AJ)
+
+The milestone sentence's second gap: a device shows a caret after the character and we drew none. The
+first thing to establish was the one entry 61 left open, whether the editor has focus in our run at all,
+because focus is what decides whether a device would draw a caret there.
+
+**The editor has focus.** The host focuses the editor before it delivers a key
+(`crates/vm/src/host.rs`, `type_character`: it calls `Landroid/view/ViewHost;focus` with the EditText's
+handle before `dispatchKey`, and says in a comment that a window gives the editor focus first). The host's
+view tree now records that focus as well, and every keyed run prints it: `focus: handle N focused=true`.
+So a device would draw a caret after the character, and the gap was ours.
+
+**Where a device puts it, from the framework.** AOSP `android-14.0.0_r1` `core/java/android/widget/Editor.java`,
+`updateCursorPosition()`: the caret's line is `layout.getLineForOffset(offset)`, its top and bottom are
+`getLineTop(line)` and `getLineBottom(line, false)`, its x is `layout.getPrimaryHorizontal(offset)`, and its
+width is the cursor drawable's intrinsic width. `core/res/res/values/themes_material.xml` gives Theme.Material
+`textCursorDrawable` as `@drawable/text_cursor_material`, and that drawable is a 2dp rectangle inside a 2dp
+inset. It blinks: `BLINK` is 500 and the cursor is shown while `showCursorDelta % (2 * BLINK) < BLINK`, so
+500ms on and 500ms off.
+
+**What we draw.** In the EditText's draw path, when the view is focused: a 2dp-wide bar, inset 2dp from the
+line's box on every side, starting at the pen position after the text, in the view's own text colour. The pen
+position is new on the renderer seam: `caret_offset` answers the advance after the text from the paragraph's
+own boxes (`RectWidthStyle::Max`), which is Android's `getPrimaryHorizontal` and not the ink width
+`measure_text` reports.
+
+**What a still frame does not show.** A device's caret blinks and ours does not: we draw it on in every
+frame, because the host has no clock that a draw depends on and a frame is a still. The entry says so rather
+than implying a frame settles it. Also not modelled: a selection (there is one caret and it sits at the end
+of the text), `setCursorVisible(false)`, and a caret in a focused TextView, which this shim only draws for
+EditText.
+
+**Measured, on the draw path.** The editor as the app inflates it (EditText, monospace, 14px) with the
+character "A": unfocused, 52 ink pixels in the box (0,3)-(7,13); focused, 94 ink pixels, and the extra 42
+are a solid bar in x 10..12, y 2..15. Those numbers follow from the geometry above: the advance of "A" in
+the monospace face is 8.4px, so the bar starts at 10.4 and covers columns 10 to 12, and the line is 18px
+tall, so with a 2dp inset it runs from row 2 to row 15. `crates/ui/tests/caret.rs` asserts the bar's edges
+against the pen position and the line box, and that the ink it adds is exactly its own rectangle. Mutation
+checked by setting the inset to 0: the geometry row fails and the unfocused row still passes.
+
+**The control frame, settled by measurement.** Entry 71 left open why the control frame was byte-identical
+across runs #68, #69 and #70 while the keyed frame moved. It draws no count text at all: counted on the
+decoded PNG, its bar band, y 0..55 across the full 360px width, is 20160 pixels of (33,33,33) and not one
+pixel of any other colour, and
+the only non-bar rows in the top 60 are 56..59, the content background. The keyed frame's bar ink is only in
+x 337..340 and only on rows 3..12 and 19..28, its two count lines 10 rows each with tops at 3 and 19, 16
+apart (at #68 the second line's top was 20). So the control had nothing for an inter-line change to move.
+
+**What is still open.** The frame measurement of the caret, keyed against control, is the CI run's: the box
+and the pixel count it adds, and nothing else in either frame moving. This entry records the local
+measurement and the geometry it comes from.
+
+## 73. The editor draws in a monospace face we bundle (bundle AJ)
+
+The milestone sentence's third gap: the app asks for a monospace face and we drew Roboto. This closes it
+for the value the app actually sets.
+
+**What the app asks for.** `res/PG.xml` line 27 carries `android:typeface(0x01010096)=3` on the editor,
+which is `Typeface.MONOSPACE`. Our inflater recorded it and reported it as not applied, because no
+monospace face was bundled (entry 24). It is applied now: `face_for_typeface(3)` answers the monospace face,
+1 and 2 stay recorded only, and the inflater's report for the editor's EditText reads
+`did not apply EditText (line 27): inputType` with typeface no longer in it (printed by a run of the CLI on
+the pinned APK).
+
+**What a device resolves that to, documented.** AOSP `android-14.0.0_r1` `data/fonts/fonts.xml` lines
+241-243: the family `monospace` is `DroidSansMono.ttf`, weight 400, normal style. We do not ship that file
+and this entry does not claim we match it.
+
+**What we draw.** Roboto Mono, from google/fonts at the commit `scripts/fetch-fonts.sh` already pins,
+sha256 66a80e79d17e4c7cabd162e2916578a4cc08fd19eef6e2a643305eae9c567b2b, its provenance and the licence
+strings from its own name table in NOTICE, its licence text in `assets/fonts/OFL-RobotoMono.txt`. It is
+registered as the family `Roboto Mono` and put first in the monospace family list, with the existing three
+faces behind it as fallbacks. Its `hhea` is 2146/-555/0 per 2048 units, so the pinned line height at 14px is
+`round(18.4639) = 18`.
+
+**Measured, through the renderer.** The same string in the editor before and after:
+
+- the advance of `"A"` at 14px: 9.13 in the default face, 8.40 in the monospace face
+- its ink width: 10 against 9; its line height: 16 against 18
+- `"iiii"` against `"WWWW"` at 14px: 13.62 and 49.68 in the default face, 33.61 and 33.61 in the
+  monospace one, which is what makes it a monospace face rather than a different font
+
+`crates/ui/tests/monospace.rs` asserts the typeface mapping, that an impossible family name falls back to
+Roboto's 16 while the monospace face gives 18 (so 18 is our own file answering and not a fallback), and the
+equal-advance property. Mutation checked by pointing the monospace list at Roboto: the height row and the
+advance row fail and the mapping row still passes. The ink box in the content band is the CI frame's
+measurement, not this one: the local evidence is the renderer's numbers above.
+
+**What this does not settle.** `TextView.setTypeface` still stores the typeface without drawing it, so the
+app's own typeface menu would not change the face it draws; only the layout attribute is applied. A device
+draws Droid Sans Mono and we draw Roboto Mono, so the glyphs and the advance differ from a device's even
+though both are monospaced. Sans and serif have no bundled face.
+
+## 74. Entry 71's numbers are what the tests assert, not what a log printed (bundle AJ)
+
+A correction to the record, in the shape entry 69 corrected entry 52's reasoning. Entry 71 said the three
+`bar_vertical` rows "now measure 16.0 twice and (40,56)". Run #71 (ce33662 on 4f83d13) printed no measured
+value for them: its tests step lists four test names with ok and no numbers, the Summary step's only related
+row is "cargo test --all success", and a grep of that step's whole log for 16.0, 17.0, 39.0 and 40.0 returns
+nothing. libtest captures a passing test's output, and those tests print nothing when they pass.
+
+So that sentence states the values the three tests assert and now pass, not a number a log printed. The
+equality between the measurement and the assertion is what the green row establishes, and that is the whole
+of it. The next stage makes the measurement printed, so a later entry can quote it from a log rather than
+from an assertion.
+
+What run #71 does prove, and it is worth having: it carried entry 71 (commit ce33662 on 4f83d13) and both
+frames came back byte-identical to run #70's, printed with "round trip ok" against their own hashes. A
+docs-only bundle moved nothing, which is what a change of record with no product change should do.

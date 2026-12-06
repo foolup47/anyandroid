@@ -46,6 +46,8 @@ pub trait UiBridge {
     fn enabled(&self, h: i32) -> bool;
     fn text(&self, h: i32) -> Option<String>;
     fn set_text(&mut self, h: i32, text: &str);
+    /// Focus one view and clear the focus on every other, the way a window does (entry 72).
+    fn set_focused(&mut self, h: i32);
     /// How many layout passes the tree has run. The host reports a finished pass to Java by
     /// comparing this with the value it saw last: a change means the tree was measured and placed
     /// again, which is the moment a device fires `ViewTreeObserver.OnGlobalLayoutListener`
@@ -190,6 +192,11 @@ fn get_text(vm: &mut Vm, a: &[u32]) -> Ret {
         None => Ok(Some(0)),
     }
 }
+fn set_focused(vm: &mut Vm, a: &[u32]) -> Ret {
+    ui(vm)?.set_focused(a[0] as i32);
+    Ok(None)
+}
+
 fn set_text(vm: &mut Vm, a: &[u32]) -> Ret {
     let text = if a[1] == 0 {
         String::new()
@@ -228,6 +235,7 @@ pub fn register(vm: &mut Vm) {
         ("barCustomView()I", bar_custom_view),
         ("getText(I)Ljava/lang/String;", get_text),
         ("setText(ILjava/lang/String;)V", set_text),
+        ("setFocused(I)V", set_focused),
     ];
     for (sig, f) in t {
         vm.register_native(&format!("{C}->{sig}"), *f);

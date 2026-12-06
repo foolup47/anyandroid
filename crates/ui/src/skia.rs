@@ -2,10 +2,10 @@
 //! Arabic shaping and right-to-left order work from the first TextView. Fonts are the bundled
 //! ones (see scripts/fetch-fonts.sh), never the system fonts, so measurements are the same everywhere.
 
-use crate::renderer::{Rect, Renderer, TextMetrics};
+use crate::renderer::{Face, Rect, Renderer, TextMetrics};
 use skia_safe::textlayout::{
-    FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TextAlign, TextDirection,
-    TextStyle, TypefaceFontProvider,
+    FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, RectHeightStyle, RectWidthStyle,
+    TextAlign, TextDirection, TextStyle, TypefaceFontProvider,
 };
 use skia_safe::{
     surfaces, AlphaType, Color, ColorType, EncodedImageFormat, FontMgr, ImageInfo, Paint, RRect,
@@ -15,17 +15,30 @@ use skia_safe::{
 /// Families in fallback order: Latin, Arabic, emoji.
 pub const FAMILIES: [&str; 3] = ["Roboto", "Noto Sans Arabic", "Noto Emoji"];
 
+/// The monospace face first, then the same fallbacks: what `android:typeface="monospace"` draws in
+/// (docs/DECISIONS.md entry 73).
+pub const MONOSPACE_FAMILIES: [&str; 4] =
+    ["Roboto Mono", "Roboto", "Noto Sans Arabic", "Noto Emoji"];
+
+/// The family list a face draws with.
+fn families_for(face: Face) -> &'static [&'static str] {
+    match face {
+        Face::Default => &FAMILIES,
+        Face::Monospace => &MONOSPACE_FAMILIES,
+    }
+}
+
 pub struct SkiaRenderer {
     surface: Surface,
     fonts: FontCollection,
     size: (i32, i32),
     /// The bundled faces, with the line metrics each one's own `hhea` table states.
-    faces: Vec<Face>,
+    faces: Vec<BundledFace>,
 }
 
 /// One bundled face: the family it was registered under, its own `hhea` metrics, and the typeface
 /// itself so the renderer can ask which characters it covers.
-struct Face {
+struct BundledFace {
     family: &'static str,
     metrics: FaceMetrics,
     typeface: skia_safe::Typeface,
@@ -135,11 +148,12 @@ impl SkiaRenderer {
             .ok_or_else(|| FontError::Bad("surface".into()))?;
         let mgr = FontMgr::new();
         let mut provider = TypefaceFontProvider::new();
-        let mut faces: Vec<Face> = Vec::new();
+        let mut faces: Vec<BundledFace> = Vec::new();
         for (file, family) in [
             ("Roboto.ttf", FAMILIES[0]),
             ("NotoSansArabic.ttf", FAMILIES[1]),
             ("NotoEmoji.ttf", FAMILIES[2]),
+            ("RobotoMono.ttf", MONOSPACE_FAMILIES[0]),
         ] {
             let path = font_dir.join(file);
             let bytes =
@@ -149,7 +163,7 @@ impl SkiaRenderer {
                 .ok_or_else(|| FontError::Bad(path.display().to_string()))?;
             provider.register_typeface(tf.clone(), family);
             if let Some(metrics) = read_face_metrics(&bytes) {
-                faces.push(Face {
+                faces.push(BundledFace {
                     family,
                     metrics,
                     typeface: tf,
@@ -293,6 +307,55 @@ impl Renderer for SkiaRenderer {
     ) {
         let p = self.paragraph(text, size_px, argb, max_width, &FAMILIES);
         p.paint(self.surface.canvas(), (x, y));
+    }
+
+    fn measure_text_face(
+        &mut self,
+        text: &str,
+        size_px: f32,
+        max_width: Option<f32>,
+        face: Face,
+    ) -> TextMetrics {
+        if face == Face::Default {
+            return self.measure_text(text, size_px, max_width);
+        }
+        let mut p = self.paragraph(text, size_px, 0xFF000000, max_width, families_for(face));
+        TextMetrics {
+            width: p.longest_line().max(0.0).ceil(),
+            height: p.height(),
+            baseline: p.alphabetic_baseline(),
+            rtl: is_rtl(text),
+            unresolved_glyphs: p.unresolved_glyphs().unwrap_or(0),
+        }
+    }
+
+    fn draw_text_face(
+        &mut self,
+        text: &str,
+        x: f32,
+        y: f32,
+        size_px: f32,
+        argb: u32,
+        max_width: Option<f32>,
+        face: Face,
+    ) {
+        if face == Face::Default {
+            return self.draw_text(text, x, y, size_px, argb, max_width);
+        }
+        let p = self.paragraph(text, size_px, argb, max_width, families_for(face));
+        p.paint(self.surface.canvas(), (x, y));
+    }
+
+    /// Where the pen stops after `text`, from the paragraph's own text boxes: the right edge of the
+    /// range measured with the widest width, which is the advance and not the ink.
+    fn caret_offset(&mut self, text: &str, size_px: f32, face: Face) -> f32 {
+        let chars = text.chars().count();
+        if chars == 0 {
+            return 0.0;
+        }
+        let p = self.paragraph(text, size_px, 0xFF000000, None, families_for(face));
+        let rects = p.get_rects_for_range(0..chars, RectHeightStyle::Tight, RectWidthStyle::Max);
+        rects.iter().map(|b| b.rect.right).fold(0.0_f32, f32::max)
     }
 
     fn pixels_bgra(&mut self) -> Vec<u8> {

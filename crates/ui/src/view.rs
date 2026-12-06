@@ -1,7 +1,17 @@
 //! View tree with Android's measure/layout/draw protocol. Written from the public API
 //! documentation (View.MeasureSpec, LinearLayout weights, TextView, Button).
 
-use crate::renderer::{Rect, Renderer};
+use crate::renderer::{Face, Rect, Renderer};
+
+/// The face an `android:typeface` value draws in: 3 is monospace, and a monospace face is bundled,
+/// so it is the one value that changes what is drawn. 1 (sans) and 2 (serif) have no bundled face
+/// and draw in the default one (docs/DECISIONS.md entry 73).
+pub fn face_for_typeface(typeface: i32) -> Face {
+    match typeface {
+        3 => Face::Monospace,
+        _ => Face::Default,
+    }
+}
 
 pub const MATCH_PARENT: i32 = -1;
 pub const WRAP_CONTENT: i32 = -2;
@@ -205,9 +215,14 @@ pub struct View {
     pub layout_gravity: i32,
     /// `android:fillViewport` on a scrolling container: stretch a smaller child to the viewport.
     pub fill_viewport: bool,
-    /// `android:typeface`: 0 normal, 1 sans, 2 serif, 3 monospace. Recorded and reported; see
-    /// docs/DECISIONS.md entry 24 for why it is not applied yet.
+    /// `android:typeface`: 0 normal, 1 sans, 2 serif, 3 monospace. 3 is applied as [`Face::Monospace`];
+    /// 1 and 2 have no bundled face and stay recorded only (docs/DECISIONS.md entries 24 and 73).
     pub typeface: i32,
+    /// The face this view's text draws in.
+    pub face: Face,
+    /// The window's focused view. One focus per window, and a focused EditText draws a caret
+    /// (docs/DECISIONS.md entry 72).
+    pub focused: bool,
     pub children: Vec<View>,
     pub enabled: bool,
     /// Filled in by `layout`: position relative to the parent.
@@ -230,6 +245,8 @@ impl View {
             layout_gravity: 0,
             fill_viewport: false,
             typeface: 0,
+            face: Face::Default,
+            focused: false,
             children: Vec::new(),
             enabled: true,
             bounds: Rect::default(),
@@ -272,7 +289,7 @@ impl View {
             | ViewKind::EditText { text, size_px, .. } => {
                 let avail = (wspec.mode() != MeasureSpec::UNSPECIFIED)
                     .then(|| (wspec.size() - ph).max(0) as f32);
-                let m = r.measure_text(&text, size_px, avail);
+                let m = r.measure_text_face(&text, size_px, avail, self.face);
                 let (minw, minh) = self.min_size();
                 let w = (m.width.ceil() as i32 + ph).max(minw);
                 let h = (m.height.ceil() as i32 + pv).max(minh);
@@ -605,7 +622,7 @@ impl View {
                 color,
             } => {
                 let avail = (w - (pad[0] + pad[2]) as f32).max(0.0);
-                let m = r.measure_text(text, *size_px, Some(avail));
+                let m = r.measure_text_face(text, *size_px, Some(avail), self.face);
                 let inner_h = (h - (pad[1] + pad[3]) as f32).max(0.0);
                 // android:gravity. TOP (0x30) and LEFT are what drawing does with no gravity, so an
                 // unset gravity and the framework's default look the same.
@@ -620,7 +637,25 @@ impl View {
                     0x01 => x + pad[0] as f32 + slack / 2.0,
                     _ => x + pad[0] as f32,
                 };
-                r.draw_text(text, tx, ty, *size_px, *color, Some(avail));
+                r.draw_text_face(text, tx, ty, *size_px, *color, Some(avail), self.face);
+                if self.focused && matches!(self.kind, ViewKind::EditText { .. }) {
+                    // The caret a device draws in a focused editor (docs/DECISIONS.md entry 72): the
+                    // Material cursor drawable is a 2dp bar inset 2dp inside its own bounds, placed
+                    // at the pen position, running from the line's top to its bottom.
+                    let caret_x = tx + r.caret_offset(text, *size_px, self.face);
+                    let inset = 2.0 * self.density;
+                    let width = 2.0 * self.density;
+                    r.fill_rect(
+                        Rect {
+                            left: caret_x + inset,
+                            top: ty + inset,
+                            right: caret_x + inset + width,
+                            bottom: ty + m.height - inset,
+                        },
+                        *color,
+                        0.0,
+                    );
+                }
             }
             ViewKind::Button {
                 text,
@@ -648,6 +683,14 @@ impl View {
         }
         for c in &self.children {
             c.draw(r, x, y);
+        }
+    }
+
+    /// Clear the focus flag on this view and every child: a window has one focused view.
+    pub fn clear_focus(&mut self) {
+        self.focused = false;
+        for c in &mut self.children {
+            c.clear_focus();
         }
     }
 

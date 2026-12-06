@@ -41,6 +41,8 @@ struct Nodes {
     texts: Vec<String>,
     /// (parent, child) in insertion order: enough to answer getChildCount and getChildAt.
     children: Vec<(i32, i32)>,
+    /// The last handle the host focused, or 0: the caret's own seam (docs/DECISIONS.md entry 72).
+    focused: i32,
 }
 
 #[derive(Clone, Default)]
@@ -112,6 +114,9 @@ impl UiBridge for StubUi {
     }
     fn text(&self, h: i32) -> Option<String> {
         self.0.borrow().texts.get(h as usize).cloned()
+    }
+    fn set_focused(&mut self, h: i32) {
+        self.0.borrow_mut().focused = h;
     }
     fn set_text(&mut self, h: i32, text: &str) {
         if let Some(t) = self.0.borrow_mut().texts.get_mut(h as usize) {

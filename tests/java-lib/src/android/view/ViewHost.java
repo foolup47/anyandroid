@@ -23,14 +23,22 @@ public final class ViewHost {
         return handle >= 0 && handle == focused;
     }
 
+    /**
+     * AnyAndroid internal: the host's view tree records the focus too, because a focused editor draws
+     * a caret there (docs/DECISIONS.md entry 72).
+     */
+    static native void setFocused(int handle);
+
     /** AnyAndroid internal: focus a view, and answer 1 (the host reports what it did). */
     public static int focus(int handle) {
         focused = handle;
+        setFocused(handle);
         return handle >= 0 ? 1 : 0;
     }
 
     static boolean requestFocus(int handle) {
         focused = handle;
+        setFocused(handle);
         return true;
     }
 
