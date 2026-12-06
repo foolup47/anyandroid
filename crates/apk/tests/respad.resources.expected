@@ -1,0 +1,5 @@
+Binary APK
+Package name=anyandroid.respad id=7f
+  type layout id=01 entryCount=1
+    resource 0x7f010000 layout/pad
+      () (file) res/layout/pad.xml type=XML

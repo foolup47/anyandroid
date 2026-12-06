@@ -1,0 +1,26 @@
+N: android=http://schemas.android.com/apk/res/android (line=5)
+  E: LinearLayout (line=5)
+    A: http://schemas.android.com/apk/res/android:orientation(0x010100c4)=1
+    A: http://schemas.android.com/apk/res/android:layout_width(0x010100f4)=-1
+    A: http://schemas.android.com/apk/res/android:layout_height(0x010100f5)=-1
+      E: TextView (line=9)
+        A: http://schemas.android.com/apk/res/android:paddingLeft(0x010100d6)=16.000000dp
+        A: http://schemas.android.com/apk/res/android:paddingRight(0x010100d8)=16.000000dp
+        A: http://schemas.android.com/apk/res/android:layout_width(0x010100f4)=-2
+        A: http://schemas.android.com/apk/res/android:layout_height(0x010100f5)=-2
+        A: http://schemas.android.com/apk/res/android:text(0x0101014f)="x" (Raw: "x")
+      E: TextView (line=15)
+        A: http://schemas.android.com/apk/res/android:padding(0x010100d5)=8.000000dp
+        A: http://schemas.android.com/apk/res/android:paddingTop(0x010100d7)=2.000000dp
+        A: http://schemas.android.com/apk/res/android:paddingBottom(0x010100d9)=4.000000dp
+        A: http://schemas.android.com/apk/res/android:layout_width(0x010100f4)=-2
+        A: http://schemas.android.com/apk/res/android:layout_height(0x010100f5)=-2
+        A: http://schemas.android.com/apk/res/android:text(0x0101014f)="x" (Raw: "x")
+      E: TextView (line=22)
+        A: http://schemas.android.com/apk/res/android:paddingLeft(0x010100d6)=1.000000dp
+        A: http://schemas.android.com/apk/res/android:paddingTop(0x010100d7)=2.000000dp
+        A: http://schemas.android.com/apk/res/android:paddingRight(0x010100d8)=3.000000dp
+        A: http://schemas.android.com/apk/res/android:paddingBottom(0x010100d9)=4.000000dp
+        A: http://schemas.android.com/apk/res/android:layout_width(0x010100f4)=-2
+        A: http://schemas.android.com/apk/res/android:layout_height(0x010100f5)=-2
+        A: http://schemas.android.com/apk/res/android:text(0x0101014f)="x" (Raw: "x")

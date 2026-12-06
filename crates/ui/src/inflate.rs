@@ -11,6 +11,10 @@ const ATTR_TEXT_COLOR: u32 = 0x01010098;
 const ATTR_ORIENTATION: u32 = 0x010100c4;
 const ATTR_ID: u32 = 0x010100d0;
 const ATTR_PADDING: u32 = 0x010100d5;
+const ATTR_PADDING_LEFT: u32 = 0x010100d6;
+const ATTR_PADDING_TOP: u32 = 0x010100d7;
+const ATTR_PADDING_RIGHT: u32 = 0x010100d8;
+const ATTR_PADDING_BOTTOM: u32 = 0x010100d9;
 const ATTR_LAYOUT_WIDTH: u32 = 0x010100f4;
 const ATTR_LAYOUT_HEIGHT: u32 = 0x010100f5;
 const ATTR_TEXT: u32 = 0x0101014f;
@@ -35,6 +39,10 @@ fn attr_name(id: u32) -> Option<&'static str> {
         ATTR_ORIENTATION => "orientation",
         ATTR_ID => "id",
         ATTR_PADDING => "padding",
+        ATTR_PADDING_LEFT => "paddingLeft",
+        ATTR_PADDING_TOP => "paddingTop",
+        ATTR_PADDING_RIGHT => "paddingRight",
+        ATTR_PADDING_BOTTOM => "paddingBottom",
         ATTR_LAYOUT_WIDTH => "layout_width",
         ATTR_LAYOUT_HEIGHT => "layout_height",
         ATTR_TEXT => "text",
@@ -190,6 +198,18 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
         let p = ctx.px(&a.value).unwrap_or(0.0).round() as i32;
         v.padding = [p; 4];
     }
+    // Per-side padding after `padding`, so a side that is named wins over the all-sides value, the
+    // same order the margins use. Left and right are physical sides here: start/end are not read.
+    for (id, i) in [
+        (ATTR_PADDING_LEFT, 0),
+        (ATTR_PADDING_TOP, 1),
+        (ATTR_PADDING_RIGHT, 2),
+        (ATTR_PADDING_BOTTOM, 3),
+    ] {
+        if let Some(a) = n.attr_by_id(id) {
+            v.padding[i] = ctx.px(&a.value).unwrap_or(0.0).round() as i32;
+        }
+    }
     if let Some(a) = n.attr_by_id(ATTR_ENABLED) {
         v.enabled = !matches!(a.value, Value::Bool(false));
     }
@@ -240,6 +260,10 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
                     | ATTR_LAYOUT_HEIGHT
                     | ATTR_LAYOUT_WEIGHT
                     | ATTR_PADDING
+                    | ATTR_PADDING_LEFT
+                    | ATTR_PADDING_TOP
+                    | ATTR_PADDING_RIGHT
+                    | ATTR_PADDING_BOTTOM
                     | ATTR_ENABLED
                     | ATTR_TEXT
                     | ATTR_TEXT_SIZE

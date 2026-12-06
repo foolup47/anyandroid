@@ -1331,3 +1331,40 @@ had four. A confident wrong answer, and worse than no label.
   They cannot run on Linux; they call the same helper, which is checked, and the evidence for the
   windowed path is a windows CI run that fails inside the VM. If no exception is thrown there the fix
   is not exercised, which does not make it moot: it is what keeps the next exception from being hidden.
+
+## 48. Per-side padding, and what the editor's action bar actually shows
+
+The inflater printed `did not apply TextView (line 12): 0x01010034, 0x010100b3, 0x010100d6, 0x010100d8`
+on every editor run. Resolved against the framework resource table with aapt2 (not from memory) they are
+`textAppearance`, `layout_gravity`, `paddingLeft` and `paddingRight`, all on one TextView: the only
+element of `layout/custom` (`res/bn.xml` in the pinned APK, id `id/count`). Everything below this line
+about the app is a reading of the APK's DEX and resources, not a run.
+
+- **The bar shows the custom view, not the title.** `Editor.onCreate` calls `setCustomView(0x7f060000)`
+  (`layout/custom`) and `setDisplayShowCustomEnabled` with a `true` argument. A custom view replaces the
+  title and the subtitle, so `Activity.title` (stored, entry 46) is not what a device shows in this bar,
+  and the bar draws no title. Drawing it would be content nobody chose, presented as the app's screen.
+- **The only text in the bar is the count.** The layout has no `android:text`. `Editor.wordCountText()`
+  formats `"%d\n%d"` and sets it on that TextView, so with an empty document it is two lines, `0` and `0`.
+- **The white content region is the empty EditText, not a rendering gap.** `layout/edit` has no text
+  either. Text drawing already exists (`Renderer::measure_text` and `draw_text` with RTL and emoji
+  fallback; TextView, EditText and Button draw through them), so a white region under the bar is what an
+  empty EditText on a white background looks like. A frame cannot tell a drawn empty EditText from a
+  region that was never drawn; do not read the white as either.
+- **This bundle (N) applies `paddingLeft`, `paddingTop`, `paddingRight`, `paddingBottom`** into the
+  existing padding array, after `padding`, so a named side wins over the all-sides value. Left and right
+  are physical sides; `paddingStart` and `paddingEnd` are not read. `layout_gravity` (bundle O) and
+  `textAppearance` (bundle P) are still reported as not applied, on purpose: each changes the frame and
+  each ships alone so a change to it can be attributed.
+- **Tested** by `crates/ui/tests/padding.rs` on a new fixture `respad` built by aapt2. The dp values are
+  read from aapt2's dump of the compiled layout, not typed in; the arithmetic (named side wins, each side
+  rounded at the density) is written from the documentation, no Android oracle. **Limit:** the helper that
+  computes the expectation uses the same dp-to-px rule as the inflater, so the helper alone proves that
+  aapt2's values reach the padding array and that a named side wins over `padding`; it does not prove the
+  formula. The formula is pinned only by the hand-written literals (16dp is 16, 24 and 32 at density 1,
+  1.5 and 2; at 1.5 child 2 gives `[2,3,5,6]`, where 1.5px and 4.5px round half up, and truncation would
+  give `[1,3,4,6]`). Checked by mutation: with the per-side code removed the test fails with `[0,0,0,0]`
+  against `[16,0,16,0]`; with `round()` replaced by truncation it fails at density 1.5.
+- **Before and after.** `render-layout` of `layout/custom` is all white before and after (one colour,
+  80640 pixels, byte-identical PNGs): the TextView has no text, so there is nothing to draw, and padding
+  moves only the box. That is a layout render, not the app's activity drawing and not Windows.
