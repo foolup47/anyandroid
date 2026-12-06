@@ -175,26 +175,6 @@ jobs:
         continue-on-error: true
         run: cargo test --all --target x86_64-pc-windows-msvc
 
-      - name: Framework signatures match android.jar
-        run: |
-          # The dex resolves by exact descriptor, so a member declared with a looser type than the
-          # framework is a wall an app hits later. This fails the job on any new deviation, and it
-          # fails (never skips) when android-34.jar cannot be fetched.
-          python3 scripts/signature-audit.py
-          # The comparison logic has its own test: a baseline entry that is no longer a deviation
-          # must be reported as FIXED and must not fail the run.
-          python3 scripts/signature-audit-test.py
-      - name: api-usage on the fixture APK
-        # Runs the plain (no renderer) build from the fixtures step. Not continue-on-error: this is a gate.
-        run: |
-          # resfix.apk is a resources-only fixture with no classes.dex, so this runs on the dex fixture.
-          set -o pipefail
-          target/win-plain/anyandroid.exe api-usage target/ci-fixtures/activity.dex | tee target/api-usage.log
-          grep -q '^android\.\*:' target/api-usage.log
-          # --json has to parse, and its totals have to agree with each other.
-          target/win-plain/anyandroid.exe api-usage --json target/ci-fixtures/activity.dex > target/api-usage.json
-          python3 -c "import json; d=json.load(open('target/api-usage.json')); a=d['android']; assert a['members']==a['methods']+a['fields'] and a['members']>0, a; print('api-usage json ok:', a['members'], 'android members in', a['classes'], 'classes,', d['java']['members'], 'java members')"
-
       - name: Editor launch progress (M5)
         # A progress meter today, the M5 acceptance later: it becomes blocking at the first frame.
         # Bounded: a VM that blocks on the window path must not hold the runner until the job timeout.
@@ -349,6 +329,17 @@ jobs:
           Get-Content target/shot.err -ErrorAction SilentlyContinue
           if ($n -lt 2000) { throw "client area looks blank ($n non-white pixels, expected thousands: the button alone is far more)" }
 
+      - name: api-usage on the fixture APK
+        # Runs the plain (no renderer) build from the fixtures step. Not continue-on-error: this is a gate.
+        run: |
+          # resfix.apk is a resources-only fixture with no classes.dex, so this runs on the dex fixture.
+          set -o pipefail
+          target/win-plain/anyandroid.exe api-usage target/ci-fixtures/activity.dex | tee target/api-usage.log
+          grep -q '^android\.\*:' target/api-usage.log
+          # --json has to parse, and its totals have to agree with each other.
+          target/win-plain/anyandroid.exe api-usage --json target/ci-fixtures/activity.dex > target/api-usage.json
+          python3 -c "import json; d=json.load(open('target/api-usage.json')); a=d['android']; assert a['members']==a['methods']+a['fields'] and a['members']>0, a; print('api-usage json ok:', a['members'], 'android members in', a['classes'], 'classes,', d['java']['members'], 'java members')"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -384,3 +375,16 @@ jobs:
           for o in "${{ steps.build_plain.outcome }}" "${{ steps.build_skia.outcome }}" "${{ steps.tests.outcome }}" "${{ steps.window.outcome }}" "${{ steps.mouse.outcome }}" "${{ steps.click.outcome }}" "${{ steps.paint.outcome }}" "${{ steps.shot.outcome }}"; do
             [ "$o" = "success" ] || exit 1
           done
+      # Ordering rule: nothing that is not the measurement may run before the measurement.
+      # The audit gates the branch on the linux job, where it runs before the editor step. Here it
+      # runs last, after the probes and the artifact upload, so a red gate can never hide the
+      # real-Windows evidence above it.
+      - name: Framework signatures match android.jar
+        run: |
+          # The dex resolves by exact descriptor, so a member declared with a looser type than the
+          # framework is a wall an app hits later. This fails the job on any new deviation, and it
+          # fails (never skips) when android-34.jar cannot be fetched.
+          python3 scripts/signature-audit.py
+          # The comparison logic has its own test: a baseline entry that is no longer a deviation
+          # must be reported as FIXED and must not fail the run.
+          python3 scripts/signature-audit-test.py
