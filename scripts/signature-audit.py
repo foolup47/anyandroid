@@ -124,11 +124,18 @@ def ensure_framework_jar():
     sys.exit(2)
 
 
+def deviations_from_file(path):
+    """Read a deviation list produced earlier (one "class#member -> detail" per line)."""
+    with open(path) as f:
+        return [l.strip() for l in f if l.strip() and not l.startswith("#")]
+
+
 def main():
-    ensure_framework_jar()
-    ours_dir = FW_OURS
+    ours_dir = FW_OURS if "--deviations-file" not in sys.argv else None
     deviations, only_ours, missing = [], [], []
-    for cls in CLASSES:
+    if ours_dir is not None:
+        ensure_framework_jar()
+    for cls in (CLASSES if ours_dir is not None else []):
         ours, fw = members(ours_dir, cls), members(FW, cls)
         if fw is None:
             missing.append(cls)
@@ -155,6 +162,8 @@ def main():
                 deviations.append((cls, n, "arity " + str(len(params(d))) + ", framework "
                                    + str(len(params(cands[0])))))
     lines = [cls + "#" + n + " -> " + why for cls, n, why in deviations]
+    if "--deviations-file" in sys.argv:
+        lines = deviations_from_file(sys.argv[sys.argv.index("--deviations-file") + 1])
     print("classes audited:", len(CLASSES))
     print("SIGNATURE DEVIATIONS:", len(deviations))
     for line in lines:
@@ -163,7 +172,7 @@ def main():
     print("MISSING CLASS:", len(missing), ", ".join(missing) if missing else "")
 
     if "--update-baseline" in sys.argv:
-        with open(BASELINE, "w") as f:
+        with open(baseline, "w") as f:
             f.write("# Known framework signature deviations, one per line.\n")
             f.write("# A deviation that is not listed here fails the audit; a listed one that is gone\n")
             f.write("# is reported so the list can shrink. Refresh with: signature-audit.py --update-baseline\n")
@@ -172,14 +181,15 @@ def main():
         print("baseline written:", BASELINE, len(lines), "entries")
         return 0
 
+    baseline = sys.argv[sys.argv.index("--baseline") + 1] if "--baseline" in sys.argv else BASELINE
     known = set()
-    if os.path.exists(BASELINE):
-        with open(BASELINE) as f:
+    if os.path.exists(baseline):
+        with open(baseline) as f:
             known = {l.strip() for l in f if l.strip() and not l.startswith("#")}
     new = [l for l in lines if l not in known]
     fixed = sorted(known - set(lines))
     if fixed:
-        print("FIXED since the baseline (remove these from", BASELINE + "):")
+        print("FIXED since the baseline (remove these from", baseline + "):")
         for line in fixed:
             print("   ", line)
     if new:

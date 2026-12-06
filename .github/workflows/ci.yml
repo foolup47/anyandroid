@@ -69,6 +69,9 @@ jobs:
           # framework is a wall an app hits later. This fails the job on any new deviation, and it
           # fails (never skips) when android-34.jar cannot be fetched.
           python3 scripts/signature-audit.py
+          # The comparison logic has its own test: a baseline entry that is no longer a deviation
+          # must be reported as FIXED and must not fail the run.
+          python3 scripts/signature-audit-test.py
       - name: Render the sample layout
         run: |
           python3 scripts/ci-fixtures.py target/ci-fixtures
@@ -147,6 +150,9 @@ jobs:
           # framework is a wall an app hits later. This fails the job on any new deviation, and it
           # fails (never skips) when android-34.jar cannot be fetched.
           python3 scripts/signature-audit.py
+          # The comparison logic has its own test: a baseline entry that is no longer a deviation
+          # must be reported as FIXED and must not fail the run.
+          python3 scripts/signature-audit-test.py
       - name: api-usage on the fixture APK
         # Runs the plain (no renderer) build from the fixtures step. Not continue-on-error: this is a gate.
         run: |
