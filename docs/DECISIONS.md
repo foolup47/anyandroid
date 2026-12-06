@@ -2350,3 +2350,43 @@ is not pinned to Roboto's height.
 **What this does not settle.** A paragraph with a fallback face on the line still takes whatever metrics the
 text stack reports, so it can still differ between Linux and Windows: the pin covers the faces we name, not
 the platform's. And whether a device measures `hhea` here is documented, not measured on a device.
+
+## 71. One number on both platforms, and the bar moved by one row (bundle AI)
+
+Run #70 (4f83d13 on 1ba8851) is the first run in which both jobs are green. All eleven Windows rows pass,
+including `cargo test --all`, which had been the only red row for three runs, and the re-raise step behind
+it passes too. The three `bar_vertical` rows that entry 69 left red now measure 16.0 twice and (40,56),
+because the line height is read from the face's `hhea` table instead of being whatever table the backend
+reports (entry 70).
+
+**The frames, counted on the decoded PNGs.** The keyed frame is 3087 bytes, sha256
+21108bbe2d35a46e1869059e2cef9651911ba9938520243ecbc08ecb07af03c6. The control is 2733 bytes, sha256
+5689d91c559e7325c097571ba833fca01f9af053fbcf3152c6bf8140e7b37921, byte-identical to the copies runs #68 and
+#69 produced, so the change reached nothing that frame draws.
+
+The bar band holds (33,33,33) at 20110 pixels, (188,188,188) at 20 and (116,116,116) at 18, the rest in
+antialiasing tones across nine distinct colours: the count text is still light, and its core and ring are
+the same 20 and 18 pixels run #68 counted. The content band holds 45 non-white pixels in x 0..8, y 59..68,
+identical to #68, and the two keyed rows still differ by 64 pixels there and by none in the bar. The keyed
+frame differs from the control in 50 pixels, in x 337..340, y 3..28.
+
+**The one thing that moved, and why.** The bar's ink now occupies rows 3..12 and 19..28; in #68 it occupied
+rows 3..12 and 20..29. The first line of the count text did not move at all, and the second line moved up
+exactly one row, because the distance between the two lines went from 17 to 16. That is the pinned height
+arriving on Windows, where the line box had been 17. Nothing else in either band changed: the same colours,
+the same pixel counts, the same content box, and the same 64 between the two keys.
+
+**What the change did to behaviour.** The line height is the same number on both platforms by construction,
+because it is read from the font file's own `hhea` table and handed to the layout rather than taken from
+whichever table the backend reports. The height on Linux is unchanged at every size tried, 13px 15, 14px 16,
+16px 19, 20px 23, 30px 35, because Linux was already reading `hhea`. The bar's line box is one pixel shorter
+on Windows, from 17 to 16, and that pixel is the whole of the frame difference above.
+
+**Entry 70's outstanding measurement, closed.** Entry 70 said the frames were expected to be unchanged on
+Linux and to move by a pixel or two inside the bar on Windows, with the content band and the count text's
+colour required to stay put. Run #70 shows exactly that, and it is the measurement entry 70 named as
+outstanding.
+
+**What is still open**, and only as the milestone sentence already puts it: a caret after the character, and
+the editor's text in the monospace face the app asks for, which we draw in Roboto. Neither is this
+milestone's subject, and M6 is not approved.
