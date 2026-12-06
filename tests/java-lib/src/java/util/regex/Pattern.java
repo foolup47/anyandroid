@@ -45,6 +45,8 @@ public final class Pattern {
     static final int OP_WB = 12;
     static final int OP_NWB = 13;
     static final int OP_BACKREF = 14;
+    static final int OP_CUT_START = 15;
+    static final int OP_CUT_END = 16;
 
     // Node kinds for the parsed tree.
     private static final int N_LITERAL = 0;
@@ -63,6 +65,7 @@ public final class Pattern {
     private static final int N_NWB = 13;
     private static final int N_EMPTY = 14;
     private static final int N_BACKREF = 15;
+    private static final int N_ATOMIC = 16;
 
     private final String regex;
     private final int flags;
@@ -274,15 +277,15 @@ public final class Pattern {
                 return atom;
             }
             boolean greedy = true;
+            boolean possessive = false;
             if (!atEnd()) {
                 char m = peek();
                 if (m == '?') {
                     pos = pos + 1;
                     greedy = false;
                 } else if (m == '+') {
-                    // A possessive quantifier behaves like a greedy one here: the engine never
-                    // needs to give characters back after a successful possessive repeat.
                     pos = pos + 1;
+                    possessive = true;
                 }
             }
             Node rep = new Node(N_REPEAT);
@@ -290,7 +293,13 @@ public final class Pattern {
             rep.min = min;
             rep.max = max;
             rep.greedy = greedy;
-            return rep;
+            if (!possessive) return rep;
+            // A possessive repeat is an atomic group around a greedy one: once it has matched, the
+            // engine may not backtrack into it.
+            rep.greedy = true;
+            Node atomic = new Node(N_ATOMIC);
+            atomic.child = rep;
+            return atomic;
         }
 
         /** Parses {n}, {n,} or {n,m} at the cursor; returns {min, max} or null when it is not one. */
@@ -390,7 +399,14 @@ public final class Pattern {
                 } else if (k == '=' || k == '!') {
                     throw error("lookahead is not implemented in AnyAndroid", start);
                 } else if (k == '>') {
-                    throw error("atomic groups are not implemented in AnyAndroid", start);
+                    pos = pos + 1;
+                    Node body2 = parseAlternation();
+                    if (atEnd() || peek() != ')') throw error("Unclosed group", start);
+                    pos = pos + 1;
+                    cur = savedFlags;
+                    Node atomic = new Node(N_ATOMIC);
+                    atomic.child = body2;
+                    return atomic;
                 } else if (k == '<') {
                     pos = pos + 1;
                     if (atEnd()) throw error("Unclosed group", start);
@@ -769,6 +785,10 @@ public final class Pattern {
                 emit(OP_NWB, 0, 0);
             } else if (kind == N_BACKREF) {
                 emit(OP_BACKREF, n.backref, n.flags);
+            } else if (kind == N_ATOMIC) {
+                emit(OP_CUT_START, 0, 0);
+                emitNode(n.child);
+                emit(OP_CUT_END, 0, 0);
             } else if (kind == N_CONCAT) {
                 for (int i = 0; i < n.kids.length; i = i + 1) emitNode(n.kids[i]);
             } else if (kind == N_ALT) {

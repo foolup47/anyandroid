@@ -131,3 +131,33 @@ fn closing_the_window_finishes_and_runs_the_teardown_in_order() {
         ["onDestroy finishing=true @0", "onStop @0", "onPause @0"]
     );
 }
+
+/// SharedPreferences through PreferenceManager, with no device or emulator oracle: the expected
+/// output is what the Android documentation says the shim must do. getDefaultSharedPreferences
+/// uses "<package>_preferences"; an editor stages changes until commit/apply; remove and clear take
+/// effect at commit; a registered listener hears each changed key once and nothing after
+/// unregistering; two names are two separate stores.
+#[test]
+fn preferences_through_preference_manager() {
+    let out = with_vm(|vm, buf| {
+        ActivityHost::launch(vm, "LPrefsActivity;", "org.test.prefs").unwrap();
+        text(buf)
+    });
+    let expected = "\
+default name = org.test.prefs_preferences
+missing = fallback 42 true
+contains before = false
+staged not applied = false
+commit = true
+after commit = 18 dark true
+same instance = true
+other is separate = true false
+other values = 1234567890123 15
+changed font
+font now = 20 notifications = 1
+after unregister = 22 notifications = 1
+removed = false gone
+cleared = false -1
+";
+    assert_eq!(out, expected);
+}

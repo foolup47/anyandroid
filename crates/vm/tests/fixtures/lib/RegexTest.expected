@@ -42,6 +42,14 @@ a* / baaac -> [0,0 ][1,4 aaa][4,4 ][5,5 ]
 (a(b|c)+d) / zzabcd abdd -> [2,6 abcd][7,10 abd]
 ([a-z]+)@([a-z]+) / mail bob@example and eve@host -> [5,16 bob@example][21,29 eve@host]
 x(y)?z / xyz xz -> [0,3 xyz][4,6 xz]
+a*a / aaa -> [0,3 aaa]
+a*+a / aaa -> 
+a++a / aaa -> 
+a{1,2}+a / aaa -> [0,3 aaa]
+(?>a+)a / aaa -> 
+(?>a|ab)c / abc ac -> [4,6 ac]
+\d++x / 123x 123 -> [0,4 123x]
+(a+)+b / aaab -> [0,4 aaab]
 (\w+) \1 / hi hi ho ho -> [0,5 hi hi][6,11 ho ho]
 (a)(b)\2\1 / abba abab -> [0,4 abba]
 (x)?y\1 / y xy xyx -> [5,8 xyx]

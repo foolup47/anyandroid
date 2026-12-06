@@ -63,6 +63,14 @@ public class RegexTest {
         findAll("(a(b|c)+d)", 0, "zzabcd abdd");
         findAll("([a-z]+)@([a-z]+)", 0, "mail bob@example and eve@host");
         findAll("x(y)?z", 0, "xyz xz");
+        findAll("a*a", 0, "aaa");
+        findAll("a*+a", 0, "aaa");
+        findAll("a++a", 0, "aaa");
+        findAll("a{1,2}+a", 0, "aaa");
+        findAll("(?>a+)a", 0, "aaa");
+        findAll("(?>a|ab)c", 0, "abc ac");
+        findAll("\\d++x", 0, "123x 123");
+        findAll("(a+)+b", 0, "aaab");
         findAll("(\\w+) \\1", 0, "hi hi ho ho");
         findAll("(a)(b)\\2\\1", 0, "abba abab");
         findAll("(x)?y\\1", 0, "y xy xyx");

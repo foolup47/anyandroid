@@ -20,6 +20,9 @@ public final class Matcher {
     private int[] stackPc = new int[32];
     private int[] stackPos = new int[32];
     private int[] stackGroups = new int[64];
+    private int[] stackCut = new int[32];
+    private int[] cuts = new int[16];
+    private int cutDepth;
     private int sp;
 
     Matcher(Pattern pattern, CharSequence input) {
@@ -221,6 +224,7 @@ public final class Matcher {
             sp = sp - 1;
             int pc = stackPc[sp];
             int pos = stackPos[sp];
+            cutDepth = stackCut[sp];
             for (int i = 0; i < slots; i = i + 1) cur[i] = stackGroups[sp * slots + i];
             while (true) {
                 steps = steps + 1;
@@ -316,6 +320,23 @@ public final class Matcher {
                     }
                     break;
                 }
+                if (op == Pattern.OP_CUT_START) {
+                    if (cutDepth == cuts.length) {
+                        int[] bigger = new int[cuts.length * 2];
+                        for (int i = 0; i < cuts.length; i = i + 1) bigger[i] = cuts[i];
+                        cuts = bigger;
+                    }
+                    cuts[cutDepth] = sp;
+                    cutDepth = cutDepth + 1;
+                    pc = pc + 1;
+                    continue;
+                }
+                if (op == Pattern.OP_CUT_END) {
+                    cutDepth = cutDepth - 1;
+                    sp = cuts[cutDepth];
+                    pc = pc + 1;
+                    continue;
+                }
                 if (op == Pattern.OP_BACKREF) {
                     int gs = cur[a * 2];
                     int ge = cur[a * 2 + 1];
@@ -355,15 +376,19 @@ public final class Matcher {
             stackGroups = gp;
             int[] ppc = new int[cap];
             int[] ppos = new int[cap];
+            int[] pcut = new int[cap];
             for (int i = 0; i < sp; i = i + 1) {
                 ppc[i] = stackPc[i];
                 ppos[i] = stackPos[i];
+                pcut[i] = stackCut[i];
             }
             stackPc = ppc;
             stackPos = ppos;
+            stackCut = pcut;
         }
         stackPc[sp] = pc;
         stackPos[sp] = pos;
+        stackCut[sp] = cutDepth;
         for (int i = 0; i < slots; i = i + 1) stackGroups[sp * slots + i] = cur[i];
         sp = sp + 1;
     }

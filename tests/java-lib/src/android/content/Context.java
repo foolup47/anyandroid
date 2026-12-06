@@ -1,19 +1,39 @@
 package android.content;
 
 import android.os.Looper;
+import java.util.HashMap;
 
 /**
  * Simplified Context (written for AnyAndroid, not copied from AOSP): what the host gives every
- * component. Resources, services, preferences and files are not implemented and throw a named
- * exception, so an app that needs one fails loudly and the tracker lists it.
+ * component. Shared preferences exist per app and name; resources, services and files are not
+ * implemented and throw a named exception, so an app that needs one fails loudly and the tracker
+ * lists it.
  */
 public abstract class Context {
+    public static final int MODE_PRIVATE = 0;
+    public static final int MODE_WORLD_READABLE = 1;
+    public static final int MODE_WORLD_WRITEABLE = 2;
+    public static final int MODE_MULTI_PROCESS = 4;
+
+    private static final HashMap<String, SharedPreferences> PREFS =
+            new HashMap<String, SharedPreferences>();
+
     public abstract String getPackageName();
 
     public abstract Looper getMainLooper();
 
     public Context getApplicationContext() {
         return this;
+    }
+
+    public SharedPreferences getSharedPreferences(String name, int mode) {
+        String key = getPackageName() + "/" + name;
+        SharedPreferences prefs = PREFS.get(key);
+        if (prefs == null) {
+            prefs = new SharedPreferencesImpl(key);
+            PREFS.put(key, prefs);
+        }
+        return prefs;
     }
 
     public Object getSystemService(String name) {
