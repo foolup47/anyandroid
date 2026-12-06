@@ -394,3 +394,53 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
   measurement counts before using it, and check the claim against the artifact itself (the APK's
   resource table, a dump, a run) before it shapes a plan. A proxy that agrees with a plausible story
   is the easiest kind to over-read.
+
+## 20. The tracker lists throwing members from the source, not from a signature gap
+
+- **What was wrong.** `unimplemented_stubs` was built by intersecting the throwing members the tracker
+  found in our Java with the API members of that same class. `ScrollView#scrollTo` and `#scrollBy`
+  exist on `android.view.View` in AOSP, so a throwing declaration in our `ScrollView` matched by name
+  and arity and was dropped from the list. The tracker read as complete while two members that throw
+  were invisible, which is worse than no list.
+- **Chosen.** The list is now every member whose body throws
+  `UnsupportedOperationException("... not implemented in AnyAndroid ...")`, read from
+  `tests/java-lib/src`, plus every line of `compat/throwing-members.txt`. No intersection with the API
+  signature list, and no filtering by class.
+- **How a new throwing member gets declared.** Normally you do nothing: write the throw with that
+  message and the next `scripts/api-tracker.py --update` lists it. Use `compat/throwing-members.txt`
+  when the scanner cannot see it, which today means a member that throws another exception type
+  (`IllegalStateException`, `IllegalArgumentException`) or one inside a nested class. Format:
+  `Class#member/arity`, one per line, `#` starts a comment. A line naming a member the shim does not
+  declare is a hard error, so the file cannot drift into fiction.
+- **What else is now visible.** `unimplemented_stubs_not_in_this_class_api` lists the throwing members
+  whose name and arity are not in that class's own API: inherited members like `ScrollView#scrollTo`
+  and `EditText#setError`, and helpers only we declare like `HostMenu#performIdentifierAction`. They
+  are listed rather than silently matched.
+- **Cost if wrong.** `stubs_that_throw` is now larger (27 rather than 15) because it counts inherited
+  members too. That is the honest number: they throw here.
+
+## 21. The kind an internal mechanism needs must not reach the public surface
+
+- **What happened.** Stage A carried the view kind from class to host with `View(Context, int kind)`,
+  `TextView(Context, int kind)` and `ViewGroup(Context, int kind)`. CI run #24 went red on the
+  signature audit before the editor step ran, naming all three: the framework has
+  `(Context, AttributeSet)` at that arity, so an extra int-taking constructor reads as a deviation.
+  It is the same mistake as `EditText(int handle)` one bundle earlier, moved one level up.
+- **Chosen.** The public constructors are the framework's again. `View(Context)` calls a protected
+  overridable `viewKind()` and passes the answer to `ViewHost.create`. Construction-time dispatch
+  reaches the subclass override, which is exactly what is wanted and is commented in `View.java` so
+  the next reader does not "fix" it into a field. `TextView` returns 2, `Button` 3, `LinearLayout` 1,
+  `ScrollView` 4, `View` 0. `ViewGroup(Context)` is public because the framework has it.
+- **The rule.** Nothing is added to the public surface of a framework class unless the framework has
+  it, and the audit stays green because the surface is right, never because the baseline moved. A
+  deviation is fixed in the signature, not in the baseline file.
+- **The audit's model, which will catch this again.** It pairs members by name and arity and compares
+  parameter and return types. An extra overload at an arity the framework already uses reads as a
+  deviation even though it is an addition, so internal plumbing must never take the public
+  constructor route. It offers a protected method, a package-private route or a helper declared in our
+  own class, not a new public signature.
+- **Still in the baseline, named rather than hidden.** The `(int handle)` constructors on `View`,
+  `TextView`, `Button`, `LinearLayout` and `ScrollView` are the same species: public or protected
+  surface the framework does not have, kept because `ViewHost.wrap` must build a wrapper for a node
+  it did not create. Any replacement (a static factory, a package-private constructor) adds public
+  surface of its own, so this one is a tradeoff to decide, not an oversight to fix quietly.

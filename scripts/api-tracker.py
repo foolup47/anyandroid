@@ -4,8 +4,13 @@
 total        = public/protected members (ctor, method, field) in the SDK API signature list
                (AOSP frameworks/base core/api/current.txt, tag android-14.0.0_r1, downloaded on first use)
 implemented  = members of tests/java-lib/src/android/** matched by (class, name, parameter count)
-unimplemented stubs = members whose body throws UnsupportedOperationException("... not implemented ...");
-               they link, but fail loudly, and they are not counted as implemented.
+unimplemented stubs = members whose body throws UnsupportedOperationException("... not implemented ..."),
+               plus every member listed in compat/throwing-members.txt. The list is read from the
+               source, not inferred from a signature comparison: a member that throws is listed even
+               when the name and arity also exist on a superclass (ScrollView#scrollTo is View's, and
+               it throws here, so it is listed). To declare a throwing member the scanner cannot see
+               (one that throws another exception type, say), add a line to compat/throwing-members.txt
+               as Class#member/arity; a line naming a member we do not declare is an error.
 An intentional no-op is a method whose body is only `// intentional no-op` (counted as implemented, listed).
 
   scripts/api-tracker.py            print the numbers
@@ -92,6 +97,23 @@ def parse_ours():
                 impl.add((cls, "field", m.group(1), -1))
     return impl, stubs, noops
 
+def declared_throwing():
+    """Members that throw but whose body the scanner does not read as a stub. Class#member/arity."""
+    p = os.path.join(ROOT, "compat", "throwing-members.txt")
+    out = set()
+    if not os.path.exists(p):
+        return out
+    for n, line in enumerate(open(p, encoding="utf-8"), 1):
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        m = re.match(r"([\w.$]+)#([\w<>]+)/(\d+)$", line)
+        if not m:
+            sys.exit("throwing-members.txt:%d: expected Class#member/arity, got %r" % (n, line))
+        cls, name, ar = m.group(1), m.group(2), int(m.group(3))
+        out.add((cls, "ctor" if name == "<init>" else "method", name, ar))
+    return out
+
 def weighted(usage_path, impl, stubs):
     """Share of android.* CALLS (not distinct methods) that hit an implemented API. Input: lines
     '<count>\\t<dex method sig>' from `JAVAUSE_ANDROID_OUT=f cargo run -p anyandroid-vm --example javause -- apps...`."""
@@ -120,6 +142,14 @@ def weighted(usage_path, impl, stubs):
 def main():
     api = parse_api(api_text())
     impl, stubs, noops = parse_ours()
+    declared = declared_throwing()
+    unknown = sorted(declared - impl - stubs)
+    if unknown:
+        sys.exit(
+            "throwing-members.txt names members this shim does not declare: "
+            + ", ".join("%s#%s/%d" % k for k in unknown)
+        )
+    stubs = stubs | declared
     hit = {k for k in impl if k in api}
     total = len(api)
     classes_total = len({k[0] for k in api})
@@ -128,10 +158,14 @@ def main():
         "implemented": len(hit), "total": total,
         "percent": round(100.0 * len(hit) / total, 3),
         "classes_with_any_member": classes_impl, "classes_total": classes_total,
-        "stubs_that_throw": len({k for k in stubs if k in api}),
+        "stubs_that_throw": len(stubs),
+        "how_a_stub_is_listed": "the member's body throws UnsupportedOperationException with 'not implemented in AnyAndroid' in the message, or the member is named in compat/throwing-members.txt; listed whether or not the name and arity also exist on a superclass",
+        "unimplemented_stubs_not_in_this_class_api": sorted(
+            "%s#%s/%d" % (k[0], k[2], k[3]) for k in stubs if k not in api
+        ),
         "intentional_no_ops": sorted("%s#%s" % (k[0], k[2]) for k in noops if k in api),
         "source": "AOSP frameworks/base core/api/current.txt @ android-14.0.0_r1 (public+protected ctor/method/field, by name and arity)",
-        "unimplemented_stubs": sorted("%s#%s/%d" % (k[0], k[2], k[3]) for k in stubs if k in api),
+        "unimplemented_stubs": sorted("%s#%s/%d" % (k[0], k[2], k[3]) for k in stubs),
     }
     if "--usage" in sys.argv:
         res["call_weighted"] = weighted(sys.argv[sys.argv.index("--usage") + 1], impl, stubs)

@@ -32,18 +32,24 @@ public class View {
     }
 
     /**
-     * A view built in code. The host makes a node with this kind and this object keeps its handle,
-     * so setText, getText and the geometry calls read and write the same node an inflated view uses.
+     * A view built in code. The host makes a node for it and this object keeps the handle, so
+     * setText, getText and the geometry calls read and write the same node an inflated view uses.
      * The node has no parent until something adds it, and adding a view to a container is not
      * implemented, so a view built in code is never drawn yet.
      */
-    protected View(Context context, int kind) {
-        this.handle = ViewHost.create(kind);
+    public View(Context context) {
+        this.handle = ViewHost.create(viewKind());
         ViewHost.register(this);
     }
 
-    public View(Context context) {
-        this(context, 0);
+    /**
+     * AnyAndroid internal: the node kind the host should make for this class. It is called from the
+     * constructor above, so the subclass override is already in effect when the node is made: Java
+     * dispatches a virtual call made during construction to the most derived override. That is what
+     * this needs, and it is not a bug to be "fixed" by moving it into a field.
+     */
+    protected int viewKind() {
+        return 0;
     }
 
     /** AnyAndroid internal: the handle in the host's view tree. */

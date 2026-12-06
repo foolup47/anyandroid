@@ -17,6 +17,11 @@ public class LinearLayout extends ViewGroup {
     }
 
     public LinearLayout(Context context) {
-        super(context, 1);
+        super(context);
+    }
+
+    /** AnyAndroid internal: a LinearLayout is a layout node in the host's view tree. */
+    protected int viewKind() {
+        return 1;
     }
 }

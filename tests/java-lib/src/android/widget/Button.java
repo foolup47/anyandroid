@@ -10,7 +10,12 @@ public class Button extends TextView {
     }
 
     public Button(Context context) {
-        super(context, 3);
+        super(context);
         setClickable(true);
+    }
+
+    /** AnyAndroid internal: a Button is a button node in the host's view tree. */
+    protected int viewKind() {
+        return 3;
     }
 }

@@ -20,7 +20,12 @@ public class ScrollView extends ViewGroup {
     }
 
     public ScrollView(Context context) {
-        super(context, 4);
+        super(context);
+    }
+
+    /** AnyAndroid internal: a ScrollView is its own node kind in the host's view tree. */
+    protected int viewKind() {
+        return 4;
     }
 
     @Override

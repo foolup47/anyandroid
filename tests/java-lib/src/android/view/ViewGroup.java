@@ -19,8 +19,8 @@ public abstract class ViewGroup extends View {
         super(handle);
     }
 
-    protected ViewGroup(Context context, int kind) {
-        super(context, kind);
+    public ViewGroup(Context context) {
+        super(context);
     }
 
     public void addView(View child) {

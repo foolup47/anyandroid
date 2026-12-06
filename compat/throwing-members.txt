@@ -1,0 +1,8 @@
+# Members of the shim that throw but whose body the tracker does not read as a stub, because they
+# throw another exception type or live in a nested class. The tracker reads throwing members from
+# the source; this file is for the ones it cannot see. A line naming a member we do not declare is
+# an error, so this list cannot drift into fiction.
+#
+# Format: Class#member/arity, one per line, '#' starts a comment.
+# Nothing yet: every member that throws today does it with UnsupportedOperationException and a
+# message that says "not implemented in AnyAndroid".
