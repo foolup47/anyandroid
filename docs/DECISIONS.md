@@ -2648,3 +2648,60 @@ configuration is part of the measurement").
 **What is still open.** Whether the Windows print says `freetype_in_build=false` and what hinting and
 edging it reports; that line is in the next run's log. Whether a build of Skia for Windows with
 FreeType is worth having is a decision about the project's CI, not a fix inside this bundle.
+
+## 78. The fallback paragraph is pinned too, from the face that answers (bundle AJ4)
+
+Run #74 (54c7810 on 1fe1d40) failed on Windows at `crates/ui/tests/monospace.rs:45`, "an impossible
+family falls back to Roboto, so 18 is our own file answering": left 17.0 against right 16.0. Both
+frames came back byte-identical to #73's, the caret binary passed on Windows, and two of the three
+monospace rows were green there for the first time.
+
+**Cause.** `pinned_face` took the family the paragraph asked for and returned `None` when it was not one
+we bundle, so a paragraph naming a family we do not have was never pinned, and its line height came
+from the platform's table after all: FreeType's `hhea` on Linux, the `OS/2` win metrics on Windows, 16
+against 17. That is entry 70's defect surviving inside the one path the pin excluded by construction,
+and it was not a test problem.
+
+**Fix.** Resolve the face that answers instead of assuming the requested one: the first requested
+family when we bundle it, otherwise the first bundled family, which is what the stack falls back to and
+what entry 69 measured (an impossible name gives Roboto's numbers). The coverage test is unchanged, so
+a line that falls through to a second face is still left to the text stack, and
+`crates/ui/tests/line_height.rs` still covers that case. The expected 16 does not move; what changed is
+that it is now true on Windows because the behaviour changed.
+
+**Printed, before the assertion** (`cargo test -p anyandroid-ui --test monospace -- --nocapture`):
+
+    monospace: line heights at 14px, bundled=18 default=16 impossible_name=16
+
+**Mutation checked.** With `FaceMetrics::line_height_px` perturbed by +1 the same line prints
+`bundled=19 default=17 impossible_name=17`, so the impossible-name paragraph moves with the pin now,
+which it could not do before this change.
+
+## 79. The numbers the entries quote are printed by the run (bundle AJ4)
+
+Entry 77 said the Windows typeface line would be in the next run's log. Run #74 showed it was not: the
+caret test passed on Windows, libtest captured its output, and the log carried no `caret: typeface=`
+line at all. That is the fourth time a claim about a printed line has not been carried by the log
+(entry 71's three values, entry 72's focus line, entry 77's expectation, this one), and entry 77 is not
+edited: this entry records that its expectation failed and why.
+
+**Fix, the same shape as the font probe's.** Both jobs gain a step that repeats two test targets with
+their output uncaptured, after the font probe and before any frame row:
+
+    cargo test -p anyandroid-ui --test caret --test monospace -- --nocapture
+
+(Windows adds `--target x86_64-pc-windows-msvc`.) It runs the same assertions a second time, so a
+failure in it is a real failure and not a formatting one, and it prints what the entries quote:
+
+    caret: advance=8.4 line_height=18 baseline=14.437988 glyph_ink=52 px box=(0, 3, 7, 13) focused_ink=94 px box=(0, 2, 12, 15)
+    caret: not asserted, they are the scaler's: the glyph's top row and its ink count. Asserted: advance, line height, baseline, the glyph's right edge and bottom, the caret's box, and the caret adding exactly its own rectangle.
+    caret: typeface=Roboto Mono hinting=Slight edging=AntiAlias subpixel=true linear_metrics=false freetype_in_build=true
+    monospace: line heights at 14px, bundled=18 default=16 impossible_name=16
+    monospace: advances, monospace iiii=33.61 WWWW=33.61, default iiii=13.62 WWWW=49.68
+
+Those are the Linux lines from this tree. The Windows lines are the run's, and the one that answers
+entry 77's open question is the third: whether `freetype_in_build` prints false there, and what hinting
+and edging its stack reports.
+
+**The gate runs the same row**, so the printed numbers are checked before a bundle is cut rather than
+only in CI.

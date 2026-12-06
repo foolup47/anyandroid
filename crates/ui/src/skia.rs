@@ -206,10 +206,17 @@ impl SkiaRenderer {
     /// only the single-face case keeps this to the number it was meant to fix (docs/DECISIONS.md
     /// entry 70).
     fn pinned_face(&self, text: &str, families: &[&str]) -> Option<&BundledFace> {
+        // The face that answers, not the face that was asked for. When the first requested family is
+        // not one we bundle, the stack falls back to the first family the collection holds, which is
+        // the first bundled one, and that face's numbers are the ones that decide the line: entry 69
+        // measured it, an impossible family name gives Roboto's numbers. Taking the requested family
+        // and giving up on a miss left exactly that paragraph unpinned, so its line height came from
+        // the platform's table after all - 16 on Linux, 17 on Windows (docs/DECISIONS.md entry 78).
         let primary = self
             .faces
             .iter()
-            .find(|f| families.first() == Some(&f.family))?;
+            .find(|f| families.first() == Some(&f.family))
+            .or_else(|| self.faces.first())?;
         for c in text.chars() {
             if c.is_whitespace() {
                 continue;

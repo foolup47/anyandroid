@@ -56,6 +56,12 @@ jobs:
       # answers the 16-versus-17 line height question on each platform.
       - name: Font probe (output uncaptured, it is the evidence)
         run: cargo test -p anyandroid-ui --test font_probe -- --nocapture
+      # The same trap as the font probe's, in the two tests whose numbers the entries quote: a passing
+      # test's stdout is captured and the log carries none of it, so the caret's geometry, the face's
+      # hinting and edging, and monospace's heights never reach a reader (docs/DECISIONS.md entry 79).
+      # These are the same assertions run a second time, with their output uncaptured.
+      - name: Text metrics printed (caret, monospace; output uncaptured, it is the evidence)
+        run: cargo test -p anyandroid-ui --test caret --test monospace -- --nocapture
       - name: Boot DEX is up to date
         run: bash scripts/build-boot-dex.sh --check
       - name: Keep the rebuilt boot DEX when the check fails
@@ -241,6 +247,12 @@ jobs:
 
       - name: Font probe (output uncaptured, it is the evidence)
         run: cargo test -p anyandroid-ui --test font_probe --target x86_64-pc-windows-msvc -- --nocapture
+
+      - name: Text metrics printed (caret, monospace; output uncaptured, it is the evidence)
+        # The caret geometry, the face's hinting, edging, subpixel flag and whether this Skia build has
+        # FreeType, and monospace's line heights and advances. A passing test's output is captured, so
+        # without this step none of those numbers reaches the log (docs/DECISIONS.md entries 77 and 79).
+        run: cargo test -p anyandroid-ui --test caret --test monospace --target x86_64-pc-windows-msvc -- --nocapture
 
       - name: Java library tests (the Java shim, on the platform it ships on)
         id: javalib

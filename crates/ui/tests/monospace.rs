@@ -40,6 +40,12 @@ fn the_bundled_monospace_file_is_the_one_that_answers() {
     let mono = r.measure_text_face("A", 14.0, None, Face::Monospace);
     let default = r.measure_text_face("A", 14.0, None, Face::Default);
     let fallback = r.measure_text_family("A", 14.0, &["NoSuchFamilyAnyAndroidProbe"]);
+    // Printed before it is asserted, because the run is what carries these numbers to a reader
+    // (docs/DECISIONS.md entries 77 and 79).
+    eprintln!(
+        "monospace: line heights at 14px, bundled={} default={} impossible_name={}",
+        mono.height, default.height, fallback.1
+    );
     assert_eq!(mono.height, 18.0, "the monospace face's line height");
     assert_eq!(default.height, 16.0, "the default face's line height");
     assert_eq!(
@@ -61,6 +67,9 @@ fn the_monospace_face_gives_every_character_the_same_advance() {
     // rather than of the strings.
     let narrow_default = r.caret_offset("iiii", 14.0, Face::Default);
     let wide_default = r.caret_offset("WWWW", 14.0, Face::Default);
+    eprintln!(
+        "monospace: advances, monospace iiii={narrow} WWWW={wide}, default iiii={narrow_default} WWWW={wide_default}"
+    );
     assert!(
         wide_default > narrow_default,
         "the default face is proportional: {wide_default} against {narrow_default}"

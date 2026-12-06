@@ -15,6 +15,7 @@ step cargo clippy --all-targets -- -D warnings
 step cargo clippy -p anyandroid-cli --features render --all-targets -- -D warnings
 step cargo test --all
 step cargo test -p anyandroid-ui --test font_probe -- --nocapture
+step cargo test -p anyandroid-ui --test caret --test monospace -- --nocapture
 # The boot DEX ships inside the binary. A stale one is a binary that does not carry the Java that was
 # just changed, and that failure shows up as a behaviour difference, not as a build error.
 step bash scripts/build-boot-dex.sh --check
