@@ -98,6 +98,21 @@ public class View {
         return uiHandler.postDelayed(action, delayMillis);
     }
 
+    /**
+     * Removes every pending execution of the runnable from the UI thread's queue. The return value is
+     * the documented one, which is NOT "it was queued": the Javadoc says it is true if the view could
+     * ask the Handler to remove the runnable, and that the runnable may or may not have been in the
+     * queue. Here the view always can, so it is always true; whether the runnable was removed is
+     * visible in whether it later runs (tests/widget/WidgetTest.java). A null action is not described
+     * by the documentation I read: it is treated as nothing to remove.
+     */
+    public boolean removeCallbacks(Runnable action) {
+        if (action != null && uiHandler != null) {
+            uiHandler.removeCallbacks(action);
+        }
+        return true;
+    }
+
     /** One observer per view here; the framework shares one per window. Nothing calls its listeners yet. */
     public ViewTreeObserver getViewTreeObserver() {
         if (viewTreeObserver == null) {

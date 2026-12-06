@@ -10,7 +10,9 @@
 # The script itself never names a cause for a failure: it prints the binary, the stated build, the
 # exit status and the last error line, and nothing it did not measure (docs/DECISIONS.md entry 36).
 #
-# Exits 0 only when the activity runs to completion. On failure it prints the exact error sentence and
+# Exits 0 when create, start and resume return and no message is left to run. This path never closes the
+# activity, so pause, stop and destroy are NOT run: 0 is not "ran to completion" (docs/DECISIONS.md entry 48).
+# On failure it prints the exact error sentence and
 # exits with the run's status, so it cannot pass by printing nothing. The APK is fetched, verified
 # against its sha256 and never committed.
 #
@@ -42,7 +44,7 @@ echo "==================== editor first screen ===================="
 echo "binary: $BIN"
 echo "apk: $APK (sha256 verified)"
 echo "build (stated by the caller): ${ANYANDROID_BUILD:-not stated}"
-echo "exit status: $status (0 means the activity ran to completion)"
+echo "exit status: $status (0 means create, start and resume returned and nothing was left to run; pause, stop and destroy are not run on this path)"
 echo "launch: $(grep -E '^launch: ' "$WORK/first-screen.log" | head -1 | sed 's/^launch: //' || true)"
 echo "last error: ${last:-none}"
 thrown=$(grep -E '^    at ' "$WORK/first-screen.log" | sed 's/^    at //' | head -12 | paste -sd ';' - || true)

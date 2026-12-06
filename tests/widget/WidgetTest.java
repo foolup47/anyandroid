@@ -246,6 +246,28 @@ public class WidgetTest {
         System.out.println("post-deferred=" + ran[0]);
         long next = Looper.dispatchDue();
         System.out.println("post-ran=" + ran[0] + ",delayed-ran=" + ran[1] + ",pending=" + (next != -1L));
+        // removeCallbacks: the return value is the documented "could ask the Handler" (always true
+        // here), so what it did is read from which runnable runs afterwards. Written from the docs.
+        final int[] kept = new int[2];
+        Runnable gone = new Runnable() {
+            public void run() {
+                kept[0]++;
+            }
+        };
+        Runnable stays = new Runnable() {
+            public void run() {
+                kept[1]++;
+            }
+        };
+        watched.post(gone);
+        watched.post(gone);
+        watched.post(stays);
+        boolean removedQueued = watched.removeCallbacks(gone);
+        boolean removedNeverQueued = watched.removeCallbacks(stays) && watched.removeCallbacks(now);
+        watched.post(stays);
+        Looper.dispatchDue();
+        System.out.println("remove-returned=" + removedQueued + "," + removedNeverQueued);
+        System.out.println("remove-ran=" + kept[0] + "," + kept[1]);
         watched.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             public void onFocusChange(View v, boolean hasFocus) {
                 System.out.println("focus-called=true");

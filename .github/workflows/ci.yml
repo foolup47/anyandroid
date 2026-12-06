@@ -128,7 +128,7 @@ jobs:
           echo "row 1, run-activity without --window"
           echo "binary: $ANYANDROID_BIN"
           echo "build (stated by this workflow): $ANYANDROID_BUILD"
-          echo "exit status: $status (0 would mean the activity ran to completion)"
+          echo "exit status: $status (0 would mean create, start and resume returned and no message was left to run; pause, stop and destroy are NOT run on this path)"
           echo "launch: $(grep -E '^launch: ' target/editor/out.log | head -1 | sed 's/^launch: //' || true)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out.log | tail -1 || true)"
           v=$(grep -E '^    at ' target/editor/out.log | sed 's/^    at //' | head -12 | paste -sd ';' - || true)
@@ -268,7 +268,7 @@ jobs:
           echo "==================== editor launch progress (M5) ===================="
           echo "row 1, no window (target/win-plain):"
           echo "binary: target/win-plain/anyandroid.exe, built by step build_plain without --features render, copied in that step"
-          echo "exit status: $status (0 would mean the activity ran to completion)"
+          echo "exit status: $status (0 would mean create, start and resume returned and no message was left to run; pause, stop and destroy are NOT run on this path)"
           echo "launch: $(grep -E '^launch: ' target/editor/out.log | head -1 | sed 's/^launch: //' || true)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out.log | tail -1 || true)"
           v=$(grep -E '^    at ' target/editor/out.log | sed 's/^    at //' | head -12 | paste -sd ';' - || true)
@@ -285,11 +285,11 @@ jobs:
             echo "::error::editor progress: target/win-skia/anyandroid.exe is missing, so the window row could not run"; exit 1
           fi
           wstatus=0
-          target/win-skia/anyandroid.exe run-activity --window --auto-close-ms 4000 --apk "$apk" --fonts assets/fonts target/editor/classes.dex 'Lorg/billthefarmer/editor/Editor;' --package org.billthefarmer.editor > target/editor/out-window.log 2>&1 || wstatus=$?
+          target/win-skia/anyandroid.exe run-activity --window --auto-close-ms 4000 --frame-out target/editor-activity-frame.png --apk "$apk" --fonts assets/fonts target/editor/classes.dex 'Lorg/billthefarmer/editor/Editor;' --package org.billthefarmer.editor > target/editor/out-window.log 2>&1 || wstatus=$?
           if [ ! -s target/editor/out-window.log ]; then
             echo "::error::editor progress: the window row produced no output at all"; exit 1
           fi
-          echo "exit status: $wstatus (0 would mean the activity ran to completion)"
+          echo "exit status: $wstatus (0 would mean create through destroy all returned, the window's auto-close having run pause, stop and destroy)"
           echo "launch: $(grep -E '^launch: ' target/editor/out-window.log | head -1 | sed 's/^launch: //' || true)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out-window.log | tail -1 || true)"
           v=$(grep -E '^    at ' target/editor/out-window.log | sed 's/^    at //' | head -12 | paste -sd ';' - || true)
@@ -298,6 +298,27 @@ jobs:
           echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out-window.log | tail -1 || echo 'none')"
           echo "drawn: $(grep -iE 'non-white|pixels|presented|drawn' target/editor/out-window.log | tail -2 | tr '\n' ' ' || true)"
           echo "output lines before it stopped: $(wc -l < target/editor/out-window.log)"
+          # The activity's own presented frame, written by --frame-out after the window closed. It is a
+          # different image from editor-layout.png (the render step's layout-only frame): the name says
+          # which, and both the path and the hash are printed so the two cannot be confused. If no frame
+          # was written, this block says so, because an absent line reads as fine.
+          if [ -s target/editor-activity-frame.png ]; then
+            af_bytes=$(wc -c < target/editor-activity-frame.png | tr -d ' ')
+            af_sha=$(sha256sum target/editor-activity-frame.png | cut -d' ' -f1)
+            echo "editor-activity-frame: path target/editor-activity-frame.png (the app's own activity, row 2; not target/editor-layout.png)"
+            echo "editor-activity-frame: bytes $af_bytes"
+            echo "editor-activity-frame: sha256 $af_sha"
+            echo "editor-activity-png: base64 begin"
+            base64 target/editor-activity-frame.png | tr -d '\n'
+            echo
+            echo "editor-activity-png: base64 end"
+            echo "editor-activity-png: bytes $af_bytes"
+            echo "editor-activity-png: sha256 $af_sha"
+            echo "| editor activity frame (row 2) | target/editor-activity-frame.png | $af_bytes bytes | sha256 $af_sha |" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "editor-activity-frame: NO FRAME WAS WRITTEN (target/editor-activity-frame.png is missing or empty): $(grep -E 'host: (wrote the last frame|no frame was produced|could not write)' target/editor/out-window.log | tail -1 || true)"
+            echo "| editor activity frame (row 2) | none written | | |" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "--- row 2 log, last 20 lines ---"
           tail -20 target/editor/out-window.log || true
           echo "==================================================================="
@@ -457,6 +478,7 @@ jobs:
           path: |
             target/window-screenshot.png
             target/editor-layout.png
+            target/editor-activity-frame.png
             target/*.log
             target/shot.err
             target/shot.out

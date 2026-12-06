@@ -1295,8 +1295,8 @@ The wall after the launch change (entry 44) was `unresolved method Lorg/billthef
   reads `notes.txt`) and an Activity that never calls it, which has stored nothing. Written from the
   docs.
 
-**What the run did next (local, pinned render binary).** `editor-first-screen.sh` exits 0: the lifecycle
-ran to completion. That run has no window and `frames: none`, so it says nothing about a frame being
+**What the run did next (local, pinned render binary).** `editor-first-screen.sh` exits 0: create, start
+and resume returned (corrected in entry 48: first written as "the lifecycle ran to completion", which it did not). That run has no window and `frames: none`, so it says nothing about a frame being
 drawn. It is the first time the script is green, and it is a lifecycle result, not a drawing result.
 
 ## 47. The windowed path reports the frames too, and an empty frame list is never printed (2026-12-06)
@@ -1368,3 +1368,52 @@ about the app is a reading of the APK's DEX and resources, not a run.
 - **Before and after.** `render-layout` of `layout/custom` is all white before and after (one colour,
   80640 pixels, byte-identical PNGs): the TextView has no text, so there is nothing to draw, and padding
   moves only the box. That is a layout render, not the app's activity drawing and not Windows.
+
+- **Correction: exit 0 on the Linux path was not "the lifecycle ran to completion".** The headless
+  `run-activity` path launches the activity (`performCreate`, `performStart`, `performResume`) and then
+  pumps the queue until it is idle. Nothing finishes or closes the activity, so `performPause`,
+  `performStop` and `performDestroy` never run there. Entry 46's text and the script's and CI's "ran to
+  completion" wording said more than that; they now say what ran. The three printed lines are the launch
+  line and two inflater lines, which is what three lines of a run that stops after `onResume` looks like.
+  The Windows window path ends with the window's auto-close, which does run pause, stop and destroy, and
+  that is where it reached `removeCallbacks`. **Measured, not read:** a throwaway build (not shipped) that
+  also called `request_close` after the launch, with the boot DEX of bundle N, printed
+  `close -> Err("unresolved method Landroid/widget/EditText;->removeCallbacks(Ljava/lang/Runnable;)Z")`
+  and exited 1 on Linux. The same call with the boot DEX of this bundle returned Ok and exited 0. So the
+  two platforms run the same VM and the same app code, there is no cfg difference, and the Linux 0 was
+  hollow only in what it was said to prove. Row 1 on Windows differs for a different reason: it is the
+  binary built without `--features render`, which refuses `setContentView`.
+
+## 49. `View.removeCallbacks`, and the activity's own presented frame gets a file (bundle Q)
+
+Windows run #47 row 2 stopped at `EditText.removeCallbacks(Runnable)`. It is `View.removeCallbacks`,
+reached from `Editor.onPause` (and `saveFile`, `afterTextChanged`, `checkHighlight`) when the window's
+auto-close runs pause. Found by reading the pinned APK's DEX (a decoder script), then by the measurement
+in entry 48's correction: the same wall on Linux when the activity is closed.
+
+- **`removeCallbacks` removes every pending execution of the runnable from the UI queue, and returns
+  true.** The documented return value is "true if this view could ask the Handler to remove the
+  runnable", and the documentation adds that the runnable may or may not have been in the queue. It was
+  asked for as "whether the runnable was actually there". Those differ, and this follows the
+  documentation: an app that branched on a stricter value would behave differently from a device. The
+  return value is therefore constant here, and that is the documented contract, not the entry-36
+  pattern (a confident answer nobody computed): what the call did is observable, and the test reads it
+  from which runnable runs afterwards. A null action is not described by the documentation I read; it
+  is treated as nothing to remove. The wording of the Javadoc was read from a mirror of it (Microsoft's
+  Android.Views.View reference), because the developer.android.com page did not return that member.
+- **Tested** in `tests/widget/WidgetTest.java` (replayed by `crates/vm/tests/widget.rs`): two posts of
+  one runnable and one of another, remove the first, post the second again, dispatch: the removed one
+  ran 0 times and the other once (`remove-ran=0,1`); returns `true` for a queued and a never-queued
+  runnable. Written from the docs, no oracle. Tracker: no new stored-only member; `scripts/api-tracker.py --update` leaves the
+  count at 200, so it does not count `View#removeCallbacks/1` as a new member and I did not find out why.
+  Stated here rather than explained.
+- **The activity row writes its frame.** Row 2 of "Editor launch progress" now passes
+  `--frame-out target/editor-activity-frame.png`; the host already wrote that file after the window loop
+  (`run_activity_windowed`), and nothing asked for it. The step prints the path, byte size and sha256
+  under `editor-activity-frame:` and the bytes as base64 between `editor-activity-png:` markers (the
+  scheme `editor_render` uses), appends a row to the step summary, and the artifact lists the file. If no
+  frame was written it prints `editor-activity-frame: NO FRAME WAS WRITTEN` with the host's own line. The
+  name cannot be confused with `editor-layout.png`, the render step's layout-only frame. Pixel-neutral:
+  nothing is drawn differently. **Not run:** the Windows window path; this is a workflow and CLI-flag
+  change that only CI on Windows exercises. On Linux the flag itself was exercised by the existing
+  `--frame-out` code path, not by this workflow step.
