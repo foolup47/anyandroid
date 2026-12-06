@@ -2171,3 +2171,117 @@ draws that colour. The Windows run's census is the only measurement of that.
 the whole chain and ends at 0xb3ffffff, and the editor's own layout `res/PG.xml` prints no appearance line at
 all, because its EditText declares no `textAppearance`. So the editor's black-on-white glyph does not change
 in this bundle, and a device would show it black for the same reason.
+
+## 67. The count text is drawn in the theme's colour (bundle AG, run #68)
+
+**Before, from #67 (bundle AE).** The bar band held (33,33,33) on 20110 pixels and 50 more: (0,0,0) x20,
+(27,27,27) x18 and (30,30,30) x2. Those 50 differ from the control frame in a 4x27 box at x 337..340,
+y 3..29: the app's own count text, black on a dark bar. The keyed frame is 3077 bytes, sha256
+`5488e8cda4fb2541e029342b4f2c2e59710f027e4671b44bafefd1032dab97d2`; the control frame is 2733 bytes,
+sha256 `5689d91c559e7325c097571ba833fca01f9af053fbcf3152c6bf8140e7b37921`.
+
+**After, from #68 (bundle AF1).** The same band now holds (33,33,33) on 20110 pixels, (188,188,188) x20,
+(116,116,116) x18, and twelve pixels spread over six two-pixel antialiasing tones: nine distinct colours
+where there were four. The same 20-pixel core and the same 18-pixel ring, in the same box, and still 50
+pixels differing from the control in x 337..340, y 3..29. The keyed frame is 3087 bytes, sha256
+`79fd259ca9e0c6f0b1d21af863e68dd80ee2a0c8bc77797e08af9d133cbe36af`; the control frame is 2733 bytes,
+sha256 `5689d91c...`, byte-identical to #67's. So the two runs differ in the count text's colour and agree
+in its geometry, and nothing outside that box moved at all.
+
+**Why that is the chain running rather than a pasted grey.** 0xB3 is 179 of 255, so the documented colour
+is white at 0.70196 alpha. Over the bar's 33: 0.70196 x 255 + 0.29804 x 33 = 188.8, and the core pixels
+are 188. A hand-picked composite would have landed on whatever number someone typed; this one is the
+documented value put through the alpha blend, and the ring at 116 is the same edge at partial coverage.
+
+**Provenance of each side.** #67's numbers were decoded from that run's printed base64 blocks and checked
+against the hashes printed beside them. #68's are from the frames that run printed, which the repository
+agent attached, and both hashes were checked again here.
+
+**What this does not settle.** The colour is documented, not measured (entry 66). This frame is evidence
+that the chain ran and that the value reached the pixels; it is not evidence that #b3ffffff is the value a
+device uses. If a pinned framework-res oracle later says otherwise, the frame changes again and entry 68's
+sentence changes with it.
+
+## 68. The milestone sentence moves: the colour clause is satisfied (bundle AG)
+
+Entry 64's sentence listed three things a device shows that we did not. The first was the count text in the
+theme's light colour rather than black, and run #68 draws it at (188,188,188) on the (33,33,33) bar
+(entry 67). The clause leaves the sentence rather than being deleted quietly, and entry 64 keeps the old
+sentence exactly as it was approved, because what was true at #67 is worth more than a tidy file.
+
+The sentence now reads, verbatim:
+
+> On Windows, the app's own launcher activity draws its own window and its own action bar, the app's own
+> count text is drawn in that bar, and the app's own editor draws the character typed into it, and the
+> activity completes its full lifecycle. What a device shows that we do not yet: a caret after the
+> character; and the app's editor text in the monospace face the app asks for, which we draw in Roboto.
+
+**The third clause was corrected in this same bundle, and why.** As first written here it said "the app's
+own bundled face rather than the platform default", carried over from entry 64. Entry 69 landed in the same
+bundle and contradicts it: the face the renderer draws is the Roboto this project bundles, chosen by the
+family list, not the platform's default. A sentence and an entry in one bundle may not disagree, so the
+clause was settled from the APK rather than from memory, and the APK says this:
+
+- It ships no font at all: `unzip -l` on the pinned APK lists no `.ttf`, `.otf` or `.ttc`, and no
+  `assets/` entry of any kind. There is no app-bundled face to draw.
+- It loads no face from anywhere: its dex references `android.graphics.Typeface` four times, and none of
+  them is `createFromAsset`. The members it does use are `DEFAULT`, `MONOSPACE`, `SERIF`,
+  `create(String, int)` and `EditText.setTypeface(Typeface)`, so every face it asks for is the platform's,
+  named by family: the dex carries the literals "monospace" and "serif".
+- Its own editor layout asks for monospace: `res/PG.xml` line 27 carries `android:typeface` (0x01010096) =
+  3, which is `Typeface.MONOSPACE`, and no `fontFamily`. Our inflater records that attribute and does not
+  apply it ("recorded, not applied: no monospace font is bundled"), so the editor's character is drawn in
+  Roboto.
+
+So the device half of the clause is the editor's text, not the count text: for the count text a device draws
+the platform's default sans, which on Android is Roboto, and we draw Roboto too, from our own file - the
+family matches and only the build of the file differs. The gap a person would see is the editor asking for
+monospace and getting Roboto.
+
+**The caveat that travels with the move.** The colour is documented, not measured: #b3ffffff read from
+AOSP's android-14.0.0_r1 resource files (entry 66). If a pinned framework-res oracle later shows a
+different value, this clause comes back with the corrected colour rather than the old black one.
+
+## 69. The three red rows are a metrics table, not a face (bundle AG)
+
+The three `bar_vertical` rows that are red on Windows only: line height 17.0 against 16.0 twice, and
+(39.0,56.0) against (40.0,56.0). The hypothesis was that the family list selects nothing, so the platform's
+default face is measured instead. The hypothesis is false, and this bundle changes no product code.
+
+**The family list selects a face.** Measured on Linux through the same `FontCollection` the renderer builds,
+in the shipped configuration (asset font manager only), at 14px, one line:
+
+- family ["Roboto"]: width 8, height 16
+- family ["Noto Sans Arabic"]: width 9, height 30
+- family ["Noto Emoji"]: width 18, height 16
+- family ["NoSuchFamilyAnyAndroidProbe"]: width 8, height 16
+
+A different requested family gives a different measurement, so selection works. Entry 52's identical numbers
+were not "nothing was selected": every request ends at Roboto's metrics, and an impossible name falls back
+to Roboto, which is the first family, so it measures like Roboto by construction rather than by accident.
+
+**The cause, from the font file.** `assets/fonts/Roboto.ttf` is a variable font (it carries `fvar`, `gvar`,
+`avar` and `HVAR`; `scripts/fetch-fonts.sh` downloads `Roboto[wdth,wght].ttf`), unitsPerEm 2048, and its
+two metric tables disagree at 14px:
+
+- hhea ascent 1900, descent -500, lineGap 0: (1900 + 500) / 2048 x 14 = 16.4062
+- OS/2 usWinAscent 1946, usWinDescent 512: (1946 + 512) / 2048 x 14 = 16.8027
+- OS/2 typo metrics: 14.6973, and `fsSelection` is 0x0040, so `USE_TYPO_METRICS` is not set
+
+A line height comes from the face's metrics, and which table a backend reports is the backend's choice:
+FreeType reports hhea and DirectWrite reports the OS/2 Windows metrics unless the font asks for the typo
+ones. 16.4062 rounds to 16, the Linux measurement; 16.8027 rounds to 17, the Windows one. The same file,
+measured through two backends.
+
+**The number that ties it, and what it is not.** Entry 52's Windows probe measured 17 for the impossible
+family name as well as for Roboto. Our own file's Windows metrics give 16.8027, and a platform default face
+need not be 17 at 14px, so the reading consistent with both numbers is that both requests landed on our
+Roboto and the metric table is the Windows one. That is an inference from two measurements and one table,
+not a measurement of which face the paragraph resolved to: skia-safe 0.158 exposes no resolved typeface
+from a `Paragraph`, which entry 52 already recorded.
+
+**What would make the two agree, and why it is not in this bundle.** Either pin the metric source in the
+renderer (compute the line height from hhea and set it explicitly, so no backend's choice reaches a
+layout), or ship a static Roboto whose tables agree. Both change how text is measured, which is a product
+decision and not a test fix. The expectation of 16.0 is not wrong on its own terms: it asserts a rounding
+of a table the platform picks. It is left failing for a decision rather than turned green.

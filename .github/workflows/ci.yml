@@ -555,6 +555,19 @@ jobs:
           ANYANDROID_BUILD="cargo build -p anyandroid-cli --features render, CARGO_TARGET_DIR=target/key-render, built by the key-delivery step above" \
             bash scripts/editor-frame-bands.sh
 
+      - name: 'Tests (whole workspace): re-raise the result the non-blocking step recorded'
+        # The tests step above is continue-on-error so every probe behind it still runs; on its own
+        # that leaves its tick green over a log that ends FAILED. This step carries its outcome, so a
+        # failing suite fails a step whose conclusion matches its log, and it sits after every probe so
+        # nothing is skipped. The Summary table still prints the cargo test --all row once.
+        if: always()
+        run: |
+          outcome="${{ steps.tests.outcome }}"
+          if [ "$outcome" != "success" ]; then
+            echo "cargo test --all on Windows ended '$outcome'; its log is the step above."
+            exit 1
+          fi
+
       - name: Summary
         if: always()
         run: |
