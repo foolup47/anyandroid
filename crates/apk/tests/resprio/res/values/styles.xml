@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Every step of the priority order sets the same attribute to a different value, so a test
+         can tell which step won instead of only that something was found. -->
+    <style name="PrioBase">
+        <item name="android:textSize">11sp</item>
+    </style>
+    <style name="Prio" parent="PrioBase">
+        <item name="android:textSize">12sp</item>
+        <item name="myDefStyleAttr">@style/DefAttrStyle</item>
+    </style>
+    <style name="ElemStyle">
+        <item name="android:textSize">21sp</item>
+    </style>
+    <style name="DefAttrStyle">
+        <item name="android:textSize">31sp</item>
+    </style>
+    <style name="DefResStyle">
+        <item name="android:textSize">41sp</item>
+    </style>
+</resources>

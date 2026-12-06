@@ -10,6 +10,12 @@ use anyandroid_vm::res::ResourcesBridge;
 pub struct ApkResources {
     table: ResTable,
     dev: DeviceConfig,
+    /// The framework's resource table, when whoever runs the tool supplies one (docs/DECISIONS.md
+    /// entry 13). It never comes from this repo: a framework style or attribute id that is not in the
+    /// app's own table resolves against this table when it is present, and is reported as not
+    /// established when it is not. Today it is always None, and `--framework-res <path>` on top of
+    /// this field is the intended shape.
+    framework: Option<ResTable>,
 }
 
 impl ApkResources {
@@ -22,7 +28,20 @@ impl ApkResources {
         Ok(ApkResources {
             table,
             dev: DeviceConfig::default(),
+            framework: None,
         })
+    }
+}
+
+impl ApkResources {
+    /// The table a style id belongs to: the framework's when a framework table is present and the id
+    /// is in the framework package, the app's otherwise. A chain can cross from one to the other,
+    /// which is what an app theme with a framework parent does.
+    fn style_table(&self, style: i32) -> &ResTable {
+        match (&self.framework, (style as u32) >> 24) {
+            (Some(f), 1) => f,
+            _ => &self.table,
+        }
     }
 }
 
@@ -45,6 +64,36 @@ impl ResourcesBridge for ApkResources {
             }
         }
         Some(out)
+    }
+
+    fn style_parent(&self, style: i32) -> i32 {
+        self.style_table(style)
+            .style_parent(style as u32, &self.dev) as i32
+    }
+
+    fn style_value_type(&self, style: i32, attr: i32) -> i32 {
+        match self
+            .table
+            .style_value_raw(style as u32, attr as u32, &self.dev)
+        {
+            Some((t, _)) => t as i32,
+            None => 0,
+        }
+    }
+
+    fn style_value_data(&self, style: i32, attr: i32) -> i32 {
+        match self
+            .table
+            .style_value_raw(style as u32, attr as u32, &self.dev)
+        {
+            Some((_, d)) => d as i32,
+            None => 0,
+        }
+    }
+
+    fn style_string(&self, style: i32, attr: i32) -> Option<String> {
+        self.table
+            .style_string(style as u32, attr as u32, &self.dev)
     }
 
     fn identifier(&self, name: &str, def_type: &str, _def_package: &str) -> i32 {

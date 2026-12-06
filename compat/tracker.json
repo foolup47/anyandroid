@@ -2,24 +2,22 @@
   "updated": "2026-12-06",
   "milestone": "M5",
   "framework_apis": {
-    "implemented": 74,
+    "implemented": 145,
     "total": 49201,
-    "percent": 0.15,
-    "classes_with_any_member": 11,
+    "percent": 0.295,
+    "classes_with_any_member": 14,
     "classes_total": 2897,
-    "stubs_that_throw": 9,
+    "stubs_that_throw": 7,
     "intentional_no_ops": [],
     "source": "AOSP frameworks/base core/api/current.txt @ android-14.0.0_r1 (public+protected ctor/method/field, by name and arity)",
     "unimplemented_stubs": [
-      "android.content.Context#getResources/0",
       "android.content.Context#getSystemService/1",
-      "android.os.Looper#getThread/0",
-      "android.view.ContextThemeWrapper#setTheme/1",
-      "android.view.View#<init>/1",
-      "android.widget.TextView#<init>/1",
-      "android.widget.LinearLayout#<init>/1",
-      "android.app.Activity#setContentView/1(View)",
-      "android.widget.Button#<init>/1"
+      "android.content.res.Resources#getColor/1",
+      "android.content.res.Resources#getDimension/1",
+      "android.content.res.Resources#getDimensionPixelSize/1",
+      "android.content.res.Resources#getDrawable/1",
+      "android.content.res.Resources#getText/1",
+      "android.os.Looper#getThread/0"
     ]
   },
   "components": {

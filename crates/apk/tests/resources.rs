@@ -156,3 +156,54 @@ fn style_parent_chain_is_parsed() {
         other => panic!("FromFramework is not a complex entry: {other:?}"),
     }
 }
+
+// The Java shim walks a theme's style stack itself, so the walker lives in the table and its stop
+// reasons are pinned here: a chain that leaves the APK must say so, and reading one style must not
+// quietly follow parents.
+#[test]
+fn style_chain_walks_parents_nearest_first_and_names_its_stop() {
+    let t = ResTable::parse(&style_entry("resources.arsc")).unwrap();
+    let dev = DeviceConfig::default();
+    let grand = t.id_of("style", "Grand").unwrap();
+    let child = t.id_of("style", "Child").unwrap();
+    let base = t.id_of("style", "Base").unwrap();
+    let (chain, why) = t.style_chain(grand, &dev);
+    assert_eq!(chain, vec![grand, child, base]);
+    assert!(why.is_empty(), "{why:?}");
+    // FromFramework's parent is a framework style this table does not hold.
+    let fw = t.id_of("style", "FromFramework").unwrap();
+    let (chain, why) = t.style_chain(fw, &dev);
+    assert_eq!(chain, vec![fw]);
+    assert_eq!(why.len(), 1, "{why:?}");
+    assert!(why[0].contains("framework style"), "{why:?}");
+}
+
+#[test]
+fn style_item_reads_one_style_and_style_value_raw_round_trips() {
+    let t = ResTable::parse(&style_entry("resources.arsc")).unwrap();
+    let dev = DeviceConfig::default();
+    let base = t.id_of("style", "Base").unwrap();
+    let child = t.id_of("style", "Child").unwrap();
+    const TEXT_SIZE: u32 = 0x01010095;
+    const TEXT_COLOR: u32 = 0x01010098;
+    // Base sets the size; Child inherits it, so a lookup on Child itself must miss.
+    assert!(t.style_item(base, TEXT_SIZE, &dev).is_some());
+    assert!(t.style_item(child, TEXT_SIZE, &dev).is_none());
+    // 18sp re-encodes to a complex value that decodes back to exactly 18sp.
+    let (ty, data) = t.style_value_raw(base, TEXT_SIZE, &dev).unwrap();
+    assert_eq!(ty, 0x05, "TYPE_DIMENSION");
+    assert_eq!(data & 0xf, 2, "COMPLEX_UNIT_SP");
+    let x = ((data & 0xffff_ff00) as i32) as f32 * (1.0 / 256.0);
+    assert_eq!(x, 18.0);
+    // A color keeps its ARGB word, and ?attr stays an attribute reference.
+    assert_eq!(
+        t.style_value_raw(base, TEXT_COLOR, &dev),
+        Some((0x1c, 0xff00_0000))
+    );
+    assert_eq!(
+        t.style_value_raw(child, TEXT_COLOR, &dev),
+        Some((0x02, 0x0101_0036))
+    );
+    // Only a string value answers with text.
+    assert!(t.style_string(base, TEXT_SIZE, &dev).is_none());
+}

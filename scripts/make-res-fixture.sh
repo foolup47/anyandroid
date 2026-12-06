@@ -18,6 +18,9 @@ build() {
   $T/aapt2 link -I $T/android-34.jar --manifest $F/AndroidManifest.xml --min-sdk-version 24 --target-sdk-version 34 -o $W/app.apk $W/res.zip
   (xxd -p $W/app.apk | tr -d "\n"; echo) > $stem.apk.hex
   $T/aapt2 dump resources $W/app.apk > $stem.resources.expected
+  # CI has no aapt2: it compares against these recorded files, so they carry the exact aapt2 and
+  # android.jar that produced them. A different aapt2 is a deliberate regeneration, not a re-bless.
+  { $T/aapt2 version 2>&1; echo "android-34.jar sha256 $(sha256sum $T/android-34.jar | cut -d' ' -f1)"; } > $stem.aapt2-version
   echo "ok: $1 -> $2.apk.hex ($(wc -c < $W/app.apk) bytes)"
 }
 
@@ -28,3 +31,5 @@ build respath respath
 # Styles: a parent chain, a framework parent, enum and flag items, a styled string and a multi-line
 # string. The theme work reads exactly these, and a style without a parent hides half of them.
 build resstyle resstyle
+# Priority order: five styles that disagree on one attribute, one per step of the theme order.
+build resprio resprio

@@ -30,6 +30,13 @@ and what it would have cost to be wrong. Short and factual; the work itself is i
   would have taught us nothing.
 - **Cost if wrong.** A day of dump formatting before any theme code, and it only pays off because
   the dump is the thing we will diff against for every later step.
+- **Which aapt2 produced the expected files.** CI has no aapt2, so what runs on every push is a
+  comparison against the recorded `*.expected` files, which is a fair substitute only for the exact
+  aapt2 build that wrote them: aapt2's output has changed shape between releases before. Each
+  fixture now records that build in a `*.aapt2-version` sidecar (aapt2's own version line plus the
+  sha256 of the android-34.jar used), stamped by `scripts/make-res-fixture.sh` when it regenerates.
+  The live comparison against aapt2 is a local measurement, not a CI gate. When aapt2 moves:
+  regenerate deliberately, read the diff, and decide; never re-bless the expected files blind.
 
 ## 3. Signature audit gate with a baseline
 
@@ -166,3 +173,54 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
   fixtures used to pin the dump format.
 - **Cost if wrong.** A root that repeats a manifest chain is skipped, so the output never shows the
   same style twice; a root that is not in the table is reported as not established, like any other.
+
+## 12. Attribute priority order: five documented steps, walked in the shim
+
+- **Alternatives.** (a) Resolve attributes in the Rust inflater, where the view tree is built today.
+  (b) Put the order in the Java shim and give it raw lookups. (c) Write the order twice, once per
+  side.
+- **Chosen.** (b), following entry 1. The table exposes four primitives (`style_parent`,
+  `style_value_type`, `style_value_data`, `style_string`) and one chain walker (`style_chain`); the
+  order itself lives in `Resources.Theme.obtainStyledAttributes` in the shim, and the tests that pin
+  it run through the interpreter with a fixture table. (c) is ruled out: two copies of a priority
+  order drift, and the drift would be invisible until a screen draws wrong.
+- **Why.** The order is app-visible policy, which is what the shim owns. The five steps, in the
+  order the Android documentation gives for `Theme.obtainStyledAttributes(set, attrs, defStyleAttr,
+  defStyleRes)`: the attribute set's own value, then the style named by the set's `style` attribute,
+  then the style named by `defStyleAttr`, then the `defStyleRes` style, then the theme's own value.
+  A style's parents are searched before moving to the next step, nearest style first.
+- **There is no oracle for this order.** aapt2 resolves resources, not priorities, and Robolectric
+  source stays unread (entry 6). The tests are written from the documentation and say so in the test
+  file, as the lifecycle tests do.
+- **Known gap, not a deviation.** Steps 3 and 4 point at framework styles (`Widget.Button` and
+  friends) through framework attribute ids (`buttonStyle`, `textViewStyle`). Those ids and styles
+  are not in the app's table and are not in the signature jar either, so a real Button's default
+  appearance cannot be established from what we hold. The resolver reports such a step as not
+  established instead of falling through to the next one, which would silently pick a lower-priority
+  value and look like a resolution. Supplying the framework resource table is a licence decision for
+  Ayman, and nothing here depends on it yet.
+
+## 13. Where framework resources come from, and what is ours
+
+- **Alternatives.** (a) Vendor AOSP-derived resource data into the repo so the framework styles and
+  attribute ids exist locally. (b) Resolve only against the app's table and report every framework
+  link as not established, for ever. (c) Keep resolution against the app's table, but give it an
+  optional framework-table provider supplied at run time by whoever runs the tool.
+- **Chosen.** (c), by main, 2026-12-06. Resolution takes an optional framework-table provider. With
+  one present, steps 3 and 4 of the priority order resolve against it like any other table; with
+  none, they are reported as not established, which is what the theme diagnostic already prints.
+  The loader is not written yet; `--framework-res <path>` on top of the seam is the intended shape.
+- **Why.** It keeps the repo free of AOSP-derived data while leaving the door open, the same way the
+  tool needs a real Windows to test the window layer. (a) is a licence decision, which is Ayman's to
+  make, so it is named here as the route not taken rather than quietly avoided. (b) would mean never
+  resolving a Button's real default.
+- **What is ours, and must look ours.** Where we cannot establish a framework default we fall back
+  to a value of our own: text size 14sp, text colour `#ff000000`, and the Button's colour. Those are
+  AnyAndroid defaults standing in for a framework default we could not establish, and any output
+  that shows one must say so. A plausible-looking value that a reader cannot tell apart from
+  Material's is the same failure as a silent stub.
+- **One choice we could not measure.** When more than one style is applied to a single theme, the
+  most recently applied style is searched first. The Android documentation does not state this order,
+  so it is our reading of how the stack behaves, not something measured against a device. It would be
+  falsified by a device where an earlier-applied style wins for the same attribute; nothing in the M4
+  fixture or the editor's theme applies two styles to one theme, so nothing here depends on it yet.

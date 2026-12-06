@@ -515,6 +515,41 @@ fn res_string(vm: &mut Vm, a: &[u32]) -> Ret {
     ret_str(vm, &s)
 }
 
+fn res_style_parent(vm: &mut Vm, a: &[u32]) -> Ret {
+    let style = a[0] as i32;
+    let p = vm.res.as_ref().map(|r| r.style_parent(style)).unwrap_or(0);
+    Ok(Some(p as i64 as u64))
+}
+
+fn res_style_type(vm: &mut Vm, a: &[u32]) -> Ret {
+    let (style, attr) = (a[0] as i32, a[1] as i32);
+    let t = vm
+        .res
+        .as_ref()
+        .map(|r| r.style_value_type(style, attr))
+        .unwrap_or(0);
+    Ok(Some(t as i64 as u64))
+}
+
+fn res_style_data(vm: &mut Vm, a: &[u32]) -> Ret {
+    let (style, attr) = (a[0] as i32, a[1] as i32);
+    let d = vm
+        .res
+        .as_ref()
+        .map(|r| r.style_value_data(style, attr))
+        .unwrap_or(0);
+    Ok(Some(d as i64 as u64))
+}
+
+fn res_style_string(vm: &mut Vm, a: &[u32]) -> Ret {
+    let (style, attr) = (a[0] as i32, a[1] as i32);
+    let s = match vm.res.as_ref().and_then(|r| r.style_string(style, attr)) {
+        Some(s) => s,
+        None => return Ok(Some(0)),
+    };
+    ret_str(vm, &s)
+}
+
 fn res_string_array(vm: &mut Vm, a: &[u32]) -> Ret {
     let id = a[0] as i32;
     let items = match vm.res.as_ref().and_then(|r| r.string_array(id)) {
@@ -1001,6 +1036,22 @@ pub fn register(vm: &mut Vm) {
         ("Ljava/lang/Class;->getSimpleName()Ljava/lang/String;", class_get_simple_name),
         ("Landroid/os/SystemClock;->uptimeMillis()J", system_uptime),
         ("Landroid/content/res/Resources;->hostString(I)Ljava/lang/String;", res_string),
+        (
+            "Landroid/content/res/Resources;->hostStyleParent(I)I",
+            res_style_parent,
+        ),
+        (
+            "Landroid/content/res/Resources;->hostStyleType(II)I",
+            res_style_type,
+        ),
+        (
+            "Landroid/content/res/Resources;->hostStyleData(II)I",
+            res_style_data,
+        ),
+        (
+            "Landroid/content/res/Resources;->hostStyleString(II)Ljava/lang/String;",
+            res_style_string,
+        ),
         (
             "Landroid/content/res/Resources;->hostStringArray(I)[Ljava/lang/String;",
             res_string_array,

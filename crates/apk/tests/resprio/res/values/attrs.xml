@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Stands in for a framework defStyle attribute: the theme names a style through it. -->
+    <attr name="myDefStyleAttr" format="reference"/>
+</resources>

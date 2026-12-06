@@ -215,7 +215,7 @@ impl Report {
         // application's theme, and one merged chain would misrepresent both.
         for d in &r.decls {
             let Some(id) = d.id else { continue };
-            let (chain, unresolved) = follow(table, id);
+            let (chain, unresolved) = table.style_chain(id, &DeviceConfig::default());
             r.chains.push((d.where_.clone(), chain));
             for u in unresolved {
                 if !r.unresolved.contains(&u) {
@@ -235,7 +235,7 @@ impl Report {
     /// Adds a chain from an explicit root, for `--style`, so a style the manifest does not reach
     /// can still be compared against aapt2.
     pub fn push_root(&mut self, table: &ResTable, where_: String, id: u32) {
-        let (chain, unresolved) = follow(table, id);
+        let (chain, unresolved) = table.style_chain(id, &DeviceConfig::default());
         // A root the manifest already reaches would only repeat itself in the report.
         if !self.chains.iter().any(|(_, c)| c.contains(&id)) {
             self.chains.push((where_, chain));
@@ -423,64 +423,7 @@ fn attr_label(table: &ResTable, id: u32) -> String {
     }
 }
 
-/// `style/Name (0x7f…)`, or the bare id when the table does not hold it.
-fn label(table: &ResTable, id: u32) -> String {
-    match table.name_of(id) {
-        Some(n) => format!("{n} (0x{id:08x})"),
-        None => format!("0x{id:08x}"),
-    }
-}
-
-/// Follows a style's parents. Stops at a parent that is not in this table, which is the normal case
-/// for a framework theme, and says so rather than pretending the chain ended.
-fn follow(table: &ResTable, id: u32) -> (Vec<u32>, Vec<String>) {
-    let mut chain = Vec::new();
-    let mut unresolved = Vec::new();
-    let mut cur = id;
-    let mut seen = std::collections::BTreeSet::new();
-    for _ in 0..32 {
-        if !seen.insert(cur) {
-            unresolved.push(format!(
-                "0x{cur:08x}: parent chain loops back on itself, stopped"
-            ));
-            break;
-        }
-        match table.resolve(cur, &DeviceConfig::default()) {
-            Some(Entry::Complex { parent, .. }) => {
-                chain.push(cur);
-                let p = *parent;
-                if p == 0 {
-                    return (chain, unresolved);
-                }
-                if table.name_of(p).is_none() {
-                    unresolved.push(format!(
-                        "{} has parent 0x{p:08x}, which is not in this APK (a framework style)",
-                        label(table, cur)
-                    ));
-                    return (chain, unresolved);
-                }
-                cur = p;
-            }
-            Some(Entry::Simple(_)) => {
-                chain.push(cur);
-                unresolved.push(format!(
-                    "{} is a simple value, not a style",
-                    label(table, cur)
-                ));
-                return (chain, unresolved);
-            }
-            None => {
-                // The declared id belongs in the chain: the diagnostic shows where it stopped.
-                chain.push(cur);
-                unresolved.push(format!("{} is not in this APK's table", label(table, cur)));
-                return (chain, unresolved);
-            }
-        }
-    }
-    unresolved.push("parent chain is deeper than 32, stopped".into());
-    (chain, unresolved)
-}
-
+/// What `--diff` concluded: the text to print, and whether the comparison was fully established.
 pub struct DiffOutcome {
     pub text: String,
     pub clean: bool,

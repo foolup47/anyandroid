@@ -70,6 +70,23 @@ fn complex_to_float(data: u32) -> f32 {
     ((data & 0xffff_ff00) as i32) as f32 * (1.0 / 256.0) * RADIX[((data >> 4) & 3) as usize]
 }
 
+fn unit_code(u: &Unit) -> u32 {
+    match u {
+        Unit::Px => 0,
+        Unit::Dp => 1,
+        Unit::Sp => 2,
+        Unit::Pt => 3,
+        Unit::In => 4,
+        Unit::Mm => 5,
+    }
+}
+
+/// A complex value as the table stores it: 24-bit signed mantissa, radix, unit.
+fn complex(x: f32, unit: u32, radix: u32) -> u32 {
+    let mantissa = ((x * 256.0).round() as i32) as u32 & 0xffff_ff00;
+    mantissa | (radix << 4) | unit
+}
+
 impl Value {
     pub fn decode(t: u8, d: u32, strings: &dyn Fn(u32) -> Option<String>) -> Value {
         match t {
@@ -332,6 +349,112 @@ impl ResTable {
             }
         }
         None
+    }
+
+    /// `style/Name (0x7f090002)`, or the bare id when the table does not hold it.
+    pub fn label(&self, id: u32) -> String {
+        match self.name_of(id) {
+            Some(n) => format!("{n} (0x{id:08x})"),
+            None => format!("0x{id:08x}"),
+        }
+    }
+
+    /// The parent style id of a style, 0 when it declares none (or is not a style at all).
+    pub fn style_parent(&self, id: u32, dev: &DeviceConfig) -> u32 {
+        match self.resolve(id, dev) {
+            Some(Entry::Complex { parent, .. }) => *parent,
+            _ => 0,
+        }
+    }
+
+    /// The value this one style sets for `attr`, without following its parents or the theme. `None`
+    /// means the style does not set that attribute.
+    pub fn style_item(&self, id: u32, attr: u32, dev: &DeviceConfig) -> Option<&Value> {
+        match self.resolve(id, dev)? {
+            Entry::Complex { items, .. } => items.iter().find(|(n, _)| *n == attr).map(|(_, v)| v),
+            Entry::Simple(_) => None,
+        }
+    }
+
+    /// The raw `Res_value` (type byte, data word) this one style sets for `attr`.
+    ///
+    /// The table holds decoded values, so this re-encodes them the way aapt2 stores them: a
+    /// dimension and a fraction are written with radix 1/256, which is exact for every value aapt2
+    /// produces. A string carries no data word; its text comes from `style_string`.
+    pub fn style_value_raw(&self, id: u32, attr: u32, dev: &DeviceConfig) -> Option<(u8, u32)> {
+        Some(match self.style_item(id, attr, dev)? {
+            Value::Null => (0x00, 0),
+            Value::Reference(r) => (0x01, *r),
+            Value::Attribute(a) => (0x02, *a),
+            Value::String(_) => (0x03, 0),
+            Value::Float(f) => (0x04, f.to_bits()),
+            Value::Dimension(x, u) => (0x05, complex(*x, unit_code(u), 0)),
+            Value::Fraction(x, pct) => (0x06, complex(*x, if *pct { 1 } else { 0 }, 0)),
+            Value::Int(i) => (0x10, *i as u32),
+            Value::Hex(h) => (0x11, *h),
+            Value::Bool(b) => (0x12, if *b { 0xffff_ffff } else { 0 }),
+            Value::Color(c) => (0x1c, *c),
+            Value::Other(t, d) => (*t, *d),
+        })
+    }
+
+    /// The text of a string value this one style sets for `attr`.
+    pub fn style_string(&self, id: u32, attr: u32, dev: &DeviceConfig) -> Option<String> {
+        match self.style_item(id, attr, dev)? {
+            Value::String(s) => Some(s.clone()),
+            _ => None,
+        }
+    }
+
+    /// A style and its parents, nearest first, stopping at the first parent this table does not
+    /// hold. The strings say why a walk stopped early, for a report that must not claim more than it
+    /// resolved.
+    pub fn style_chain(&self, id: u32, dev: &DeviceConfig) -> (Vec<u32>, Vec<String>) {
+        let mut chain = Vec::new();
+        let mut unresolved = Vec::new();
+        let mut cur = id;
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..32 {
+            if !seen.insert(cur) {
+                unresolved.push(format!(
+                    "0x{cur:08x}: parent chain loops back on itself, stopped"
+                ));
+                return (chain, unresolved);
+            }
+            match self.resolve(cur, dev) {
+                Some(Entry::Complex { parent, .. }) => {
+                    chain.push(cur);
+                    let p = *parent;
+                    if p == 0 {
+                        return (chain, unresolved);
+                    }
+                    if self.name_of(p).is_none() {
+                        unresolved.push(format!(
+                            "{} has parent 0x{p:08x}, which is not in this APK (a framework style)",
+                            self.label(cur)
+                        ));
+                        return (chain, unresolved);
+                    }
+                    cur = p;
+                }
+                Some(Entry::Simple(_)) => {
+                    chain.push(cur);
+                    unresolved.push(format!(
+                        "{} is a simple value, not a style",
+                        self.label(cur)
+                    ));
+                    return (chain, unresolved);
+                }
+                None => {
+                    // The id belongs in the chain: the report shows where the walk stopped.
+                    chain.push(cur);
+                    unresolved.push(format!("{} is not in this APK's table", self.label(cur)));
+                    return (chain, unresolved);
+                }
+            }
+        }
+        unresolved.push("parent chain is deeper than 32, stopped".into());
+        (chain, unresolved)
     }
 
     /// The best entry for this device. Simplified selection (Android's real order is MCC, MNC, locale,

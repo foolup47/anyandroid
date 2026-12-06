@@ -41,6 +41,20 @@ public abstract class Context {
     }
 
     private android.content.res.Resources resources;
+    private android.content.res.Resources.Theme theme;
+
+    /**
+     * This context's theme. Every context starts with an empty one; a style is applied with
+     * {@link #setTheme}. The order attributes resolve in lives in Resources.Theme.
+     */
+    public android.content.res.Resources.Theme getTheme() {
+        if (theme == null) theme = getResources().newTheme();
+        return theme;
+    }
+
+    public void setTheme(int resid) {
+        getTheme().applyStyle(resid, true);
+    }
 
     public android.content.res.Resources getResources() {
         if (resources == null) resources = new android.content.res.Resources();
