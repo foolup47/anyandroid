@@ -21,9 +21,13 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.request
+import zipfile
 
 JAVAP = ["java", "-m", "jdk.jdeps/com.sun.tools.javap.Main", "-s", "-p", "-cp"]
 FW = "target/tools/android-34.jar"
+BASELINE = "scripts/signature-audit.baseline"
 CLASSES = """android.app.Activity android.content.Context android.content.ContextWrapper
 android.content.Intent android.content.SharedPreferences android.content.SharedPreferences$Editor
 android.content.SharedPreferences$OnSharedPreferenceChangeListener android.os.Bundle android.os.Handler
@@ -90,16 +94,34 @@ def compile_sources():
 
 
 def ensure_framework_jar():
-    """android-34.jar is fetched the same way scripts/make-res-fixture.sh fetches it."""
+    """Fetch android-34.jar the way scripts/make-res-fixture.sh does, with a retry.
+
+    A missing jar must fail the run, never pass quietly: without the framework side there is
+    nothing to compare against, so an audit that "succeeds" would be a gate that cannot run.
+    """
     if os.path.exists(FW):
         return
     t = os.path.dirname(FW)
     os.makedirs(t, exist_ok=True)
-    subprocess.run(["curl", "-fsSL", "-o", os.path.join(t, "plat.zip"),
-                    "https://dl.google.com/android/repository/platform-34-ext7_r02.zip"], check=True)
-    subprocess.run(["unzip", "-o", "-q", "-j", os.path.join(t, "plat.zip"),
-                    "android-34/android.jar", "-d", t], check=True)
-    os.replace(os.path.join(t, "android.jar"), FW)
+    url = "https://dl.google.com/android/repository/platform-34-ext7_r02.zip"
+    zip_path = os.path.join(t, "plat.zip")
+    last = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as r, open(zip_path, "wb") as f:
+                f.write(r.read())
+            with zipfile.ZipFile(zip_path) as z:
+                with z.open("android-34/android.jar") as src, open(FW + ".tmp", "wb") as dst:
+                    dst.write(src.read())
+            os.replace(FW + ".tmp", FW)
+            os.remove(zip_path)
+            return
+        except Exception as e:  # network blip, proxy, DNS: retry, then fail loudly
+            last = e
+            time.sleep(5 * (attempt + 1))
+    sys.stderr.write("signature-audit: could not fetch " + url + " after 3 attempts: " + str(last) + "\n")
+    sys.stderr.write("signature-audit: FAILING (a gate that cannot run must not pass)\n")
+    sys.exit(2)
 
 
 def main():
@@ -132,13 +154,42 @@ def main():
             else:
                 deviations.append((cls, n, "arity " + str(len(params(d))) + ", framework "
                                    + str(len(params(cands[0])))))
+    lines = [cls + "#" + n + " -> " + why for cls, n, why in deviations]
     print("classes audited:", len(CLASSES))
     print("SIGNATURE DEVIATIONS:", len(deviations))
-    for cls, n, why in deviations:
-        print("   ", cls + "#" + n, "->", why)
+    for line in lines:
+        print("   ", line)
     print("ONLY OURS:", len(only_ours), "(helpers the framework does not declare)")
     print("MISSING CLASS:", len(missing), ", ".join(missing) if missing else "")
-    return 1 if deviations else 0
+
+    if "--update-baseline" in sys.argv:
+        with open(BASELINE, "w") as f:
+            f.write("# Known framework signature deviations, one per line.\n")
+            f.write("# A deviation that is not listed here fails the audit; a listed one that is gone\n")
+            f.write("# is reported so the list can shrink. Refresh with: signature-audit.py --update-baseline\n")
+            for line in lines:
+                f.write(line + "\n")
+        print("baseline written:", BASELINE, len(lines), "entries")
+        return 0
+
+    known = set()
+    if os.path.exists(BASELINE):
+        with open(BASELINE) as f:
+            known = {l.strip() for l in f if l.strip() and not l.startswith("#")}
+    new = [l for l in lines if l not in known]
+    fixed = sorted(known - set(lines))
+    if fixed:
+        print("FIXED since the baseline (remove these from", BASELINE + "):")
+        for line in fixed:
+            print("   ", line)
+    if new:
+        print("NEW DEVIATIONS (fail):", len(new))
+        for line in new:
+            print("   ", line)
+        print("Fix the signature, or refresh the baseline if the deviation is deliberate.")
+        return 1
+    print("no new deviations: all", len(lines), "are in the baseline")
+    return 0
 
 
 if __name__ == "__main__":

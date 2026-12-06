@@ -1,0 +1,11 @@
+# Known framework signature deviations, one per line.
+# A deviation that is not listed here fails the audit; a listed one that is gone
+# is reported so the list can shrink. Refresh with: signature-audit.py --update-baseline
+android.content.Context#getResources -> return java.lang.Object, framework returns android.content.res.Resources
+android.preference.PreferenceManager#android.preference.PreferenceManager -> arity 1, framework 0
+android.view.View#android.view.View -> parameters (I), framework (android.content.Context)
+android.view.View#getParent -> return android.view.ViewGroup, framework returns android.view.ViewParent
+android.view.ViewGroup#android.view.ViewGroup -> parameters (I), framework (android.content.Context)
+android.widget.Button#android.widget.Button -> parameters (I), framework (android.content.Context)
+android.widget.LinearLayout#android.widget.LinearLayout -> parameters (I), framework (android.content.Context)
+android.widget.TextView#android.widget.TextView -> parameters (I), framework (android.content.Context)

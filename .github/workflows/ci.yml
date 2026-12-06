@@ -63,6 +63,12 @@ jobs:
         run: cargo build -p anyandroid-cli
       - name: Java library tests (against a real JVM)
         run: bash scripts/java-lib-test.sh
+      - name: Framework signatures match android.jar
+        run: |
+          # The dex resolves by exact descriptor, so a member declared with a looser type than the
+          # framework is a wall an app hits later. This fails the job on any new deviation, and it
+          # fails (never skips) when android-34.jar cannot be fetched.
+          python3 scripts/signature-audit.py
       - name: Render the sample layout
         run: |
           python3 scripts/ci-fixtures.py target/ci-fixtures
@@ -135,6 +141,12 @@ jobs:
         continue-on-error: true
         run: cargo test --all --target x86_64-pc-windows-msvc
 
+      - name: Framework signatures match android.jar
+        run: |
+          # The dex resolves by exact descriptor, so a member declared with a looser type than the
+          # framework is a wall an app hits later. This fails the job on any new deviation, and it
+          # fails (never skips) when android-34.jar cannot be fetched.
+          python3 scripts/signature-audit.py
       - name: api-usage on the fixture APK
         # Runs the plain (no renderer) build from the fixtures step. Not continue-on-error: this is a gate.
         run: |
