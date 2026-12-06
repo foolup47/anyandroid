@@ -1,5 +1,6 @@
 import android.content.Context;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Looper;
 import android.text.TextWatcher;
 import android.text.Editable;
@@ -286,5 +287,8 @@ public class WidgetTest {
         });
         nested.setText("hi");
         System.out.println("watch-reentrant=" + nlog + "," + nested.getText());
+
+        // Bundle E: a real field the VM resolves (written from the docs; 34 is our choice, entry 39).
+        System.out.println("sdk-int=" + android.os.Build.VERSION.SDK_INT);
     }
 }

@@ -278,6 +278,7 @@ post-ran=1,delayed-ran=0,pending=true
 focus-stored=true
 longclick-stored=true
 watch-reentrant=BOABOA,hi!
+sdk-int=34
 ";
     assert_eq!(out, expected);
 }

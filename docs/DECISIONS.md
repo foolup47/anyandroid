@@ -1010,3 +1010,37 @@ does that path work". The approved scope was three parts, plus one shape.
 `Layout` helper catch in entry 37: a stub thrown from a helper counted as implemented because the tracker
 matches the message in the body. A structural marker (an annotation the tracker reads) should replace
 both. Not done here.
+
+**What the counts in this entry do not say.** The `implemented` and stub counts in `compat/tracker.json` are
+keyed to the declaring class: a member reached through a subclass does not move the number. D implemented
+`View.post`, `View.postDelayed` and a real `EditText.addTextChangedListener`, and `implemented` stayed at
+182. The figure undercounts, and it undercounts without saying so, so 182 is not the whole truth. It is
+the same blind spot as the `getActionBar` census (a call on a subclass resolved to a member it does not
+declare). Fixing the counter is a later item with its own entry; it is not part of E.
+
+## 39. `Build.VERSION.SDK_INT` is 34 (2026-12-06)
+
+The wall after D was `unresolved field Landroid/os/Build$VERSION;->SDK_INT:I` (a local run of
+`scripts/editor-first-screen.sh` on a render binary in its own target directory).
+
+- **The value, and why.** 34 is the API level of the `android-34.jar` that the signature audit checks every
+  signature against. The number states the surface this repository defines itself against, which is a fact
+  about the repo and not a guess about the app. Any other number would be a guess.
+- **Our choice, not a measurement.** Nobody has measured what the editor does on a device at any API
+  level, and this project does not. Same status as the executor semantics (entry 35).
+- **One place.** `android.os.Build.VERSION.SDK_INT`, in `tests/java-lib/src/android/os/Build.java`.
+  Changing it is one line. It is a real static field initialised at run time (`level()`), not a
+  compile-time constant, so a caller's read is a field read the VM resolves. The class declares
+  `SDK_INT` and nothing else: no `RELEASE`, `CODENAME` or device fields until something references them.
+- **The rule that matters.** If the app branches on `SDK_INT` into something we do not implement, that is
+  a wall to report. The number is not changed to route around it. Changing it to dodge a wall would leave
+  the branch that a modern device takes untested and the record wrong about what ran. If the number
+  itself looks wrong, that is a question with evidence, not a fix.
+- **Test.** `sdk-int=34` in the widget fixture, written from the docs (no device oracle).
+
+**What the run did next.** The very next wall is `unresolved method Landroid/os/Environment;->
+isExternalStorageManager()Z`. The app references two `Environment` members (`getExternalStorageDirectory`
+and `isExternalStorageManager`), and `java.io.File` is not in the shim at all (the app calls many
+`File` members, the `Context` getters return it). That is a new class and a member that has to answer
+something, not a stored pointer, so it stopped there. Whether this call is the branch on `SDK_INT` is
+not measured: the log shows the wall, not the branch.
