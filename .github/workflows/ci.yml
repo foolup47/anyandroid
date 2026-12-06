@@ -129,6 +129,7 @@ jobs:
           echo "binary: $ANYANDROID_BIN"
           echo "build (stated by this workflow): $ANYANDROID_BUILD"
           echo "exit status: $status (0 would mean the activity ran to completion)"
+          echo "launch: $(grep -E '^launch: ' target/editor/out.log | head -1 | sed 's/^launch: //' || true)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out.log | tail -1 || true)"
           echo "thrown at (innermost first): $(grep -E '^    at ' target/editor/out.log | sed 's/^    at //' | head -12 | paste -sd ';' - || true)"
           echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out.log | tail -1 || echo 'none (no --window, nothing drawn)')"
@@ -266,6 +267,7 @@ jobs:
           echo "row 1, no window (target/win-plain):"
           echo "binary: target/win-plain/anyandroid.exe, built by step build_plain without --features render, copied in that step"
           echo "exit status: $status (0 would mean the activity ran to completion)"
+          echo "launch: $(grep -E '^launch: ' target/editor/out.log | head -1 | sed 's/^launch: //' || true)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out.log | tail -1 || true)"
           echo "thrown at (innermost first): $(grep -E '^    at ' target/editor/out.log | sed 's/^    at //' | head -12 | paste -sd ';' - || true)"
           echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out.log | tail -1 || echo 'none (no --window, nothing drawn)')"
@@ -284,6 +286,7 @@ jobs:
             echo "::error::editor progress: the window row produced no output at all"; exit 1
           fi
           echo "exit status: $wstatus (0 would mean the activity ran to completion)"
+          echo "launch: $(grep -E '^launch: ' target/editor/out-window.log | head -1 | sed 's/^launch: //' || true)"
           echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out-window.log | tail -1 || true)"
           echo "thrown at (innermost first): $(grep -E '^    at ' target/editor/out-window.log | sed 's/^    at //' | head -12 | paste -sd ';' - || true)"
           echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out-window.log | tail -1 || echo 'none')"

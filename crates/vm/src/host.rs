@@ -28,13 +28,45 @@ pub enum Pump {
     WaitUntil(u64),
 }
 
+/// Give the launch Intent its action and category, then say what it carries, on stderr, before any
+/// lifecycle method runs, so a log states the launch instead of leaving it to be inferred.
+fn host_intent_setup(vm: &mut Vm, intent: u32) -> Result<(), VmError> {
+    let action = vm.new_string("android.intent.action.MAIN")?;
+    vm.call_virtual(
+        intent,
+        "setAction",
+        "(Ljava/lang/String;)Landroid/content/Intent;",
+        &[action],
+    )?;
+    let category = vm.new_string("android.intent.category.LAUNCHER")?;
+    vm.call_virtual(
+        intent,
+        "addCategory",
+        "(Ljava/lang/String;)Landroid/content/Intent;",
+        &[category],
+    )?;
+    let d = vm
+        .call_virtual(intent, "describeLaunch", "()Ljava/lang/String;", &[])?
+        .unwrap_or(0) as u32;
+    let text = match vm.heap.get(d) {
+        Ok(crate::Obj::Str(u)) => String::from_utf16_lossy(u),
+        _ => "(the Intent could not describe itself)".to_string(),
+    };
+    eprintln!("launch: {text}");
+    Ok(())
+}
+
 impl ActivityHost {
     /// Instantiate the Activity class, attach it, and run onCreate, onStart, onResume in that order.
     pub fn launch(vm: &mut Vm, class_desc: &str, package: &str) -> Result<ActivityHost, VmError> {
         let activity = vm.new_object(class_desc)?;
         vm.host_roots.push(activity);
         let pkg = vm.new_string(package)?;
+        // A launcher starts an app with ACTION_MAIN and CATEGORY_LAUNCHER and no data. That is the
+        // launch an app is built for; an Intent with no action is one no launcher sends
+        // (docs/DECISIONS.md entry 44). No data is supplied: inventing a Uri would be fabricating input.
         let intent = vm.new_object("Landroid/content/Intent;")?;
+        host_intent_setup(vm, intent)?;
         vm.call_virtual(
             activity,
             "attach",

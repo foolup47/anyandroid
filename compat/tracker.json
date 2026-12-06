@@ -2,9 +2,9 @@
   "updated": "2026-12-06",
   "milestone": "M5",
   "framework_apis": {
-    "implemented": 198,
+    "implemented": 200,
     "total": 49201,
-    "percent": 0.402,
+    "percent": 0.406,
     "classes_with_any_member": 27,
     "classes_total": 2897,
     "stubs_that_throw": 41,

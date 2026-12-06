@@ -1211,3 +1211,41 @@ just before 0x1c0 are `getIntent()`, `getData()` (answered null, correctly), `ge
 `hashCode()` on its result: a string switch on the intent's action. So it is `getAction()` returning
 null, because the harness Intent has no action. It is not the Uri. Whether the harness should launch with
 ACTION_MAIN is the open harness question, not decided here.
+
+## 44. The harness launches like a launcher (2026-12-06)
+
+Entry 43 showed the Editor wall past `Intent.getData()` was `getAction()` returning null: the app
+switches on the intent's action and the harness Intent had none. The harness now launches with what a
+launcher sends: `ACTION_MAIN` (`android.intent.action.MAIN`), `CATEGORY_LAUNCHER`
+(`android.intent.category.LAUNCHER`), and no data.
+
+**Why this is not a dodge.** The NPE went away because the harness changed, and that needs saying.
+A launcher starts an app with ACTION_MAIN, CATEGORY_LAUNCHER and no data. That is the launch this app is
+built for and the only one it meets in the field. Our harness launched it with no action at all, a state
+no launcher produces. The app branches on the action because it handles ACTION_VIEW and its siblings; a
+null action is not a case it can ever be in. So the harness measured a launch that does not exist, and
+the fix belongs in the harness.
+
+**The line that must not move.** Inventing a Uri so the app has something to open would have been
+fabricating data: putting the app on a path it would never take with a value that is not real. Launching
+with ACTION_MAIN is the opposite: it removes a state the app cannot meet and supplies the one it always
+meets. One invents an input; the other stops supplying an impossible one. A non-null action fixes this
+one call site and nothing else: the frames of entry 43 stay, so the next NPE is seen.
+
+- **The log states the launch.** `ActivityHost::launch` prints `launch: action=... categories=[...]
+  data=...` on stderr before onCreate, read from the Intent object itself (a package-private
+  `Intent.describeLaunch`, not framework API), not from a comment. `editor-first-screen.sh` and the CI
+  editor rows print a `launch:` line from it, in the spirit of "build (stated by the caller)". It is
+  printed on a failing launch too. The line is one more line in every activity run's log, so "output
+  lines" counts grow by one on a failing row and the passing-run count is unchanged only for runs that
+  print nothing else to stderr; compare counts within the same build.
+- **Shim:** `Intent.setAction` and `Intent.addCategory` (both referenced by the app; both store a value
+  and return this). Categories are kept in insertion order without duplicates, as a set would. No
+  `getCategories`, no constants, no flags, no extras.
+- **Not added:** ACTION_VIEW handling or a way to launch with a data Uri. That is a real capability on the
+  path to the app drawing its own screen with a file open, queued, and it decides what the app is asked
+  to draw, so it goes to the user first.
+- **Tested** by `tests/activity/IntentActivity.java`: the app sees `action=android.intent.action.MAIN
+  data=null`. The category is checked by the `launch:` line only (the app cannot read categories; no
+  getter exists here). "Written from the docs": no Android oracle for what a launcher sends beyond the
+  documented ACTION_MAIN/CATEGORY_LAUNCHER pair.

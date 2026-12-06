@@ -246,3 +246,14 @@ wrong kind throws = android.content.res.Resources$NotFoundException
 ";
     assert_eq!(out, expected);
 }
+
+#[test]
+fn the_host_launches_with_a_launchers_main_action_and_no_data() {
+    // What a launcher sends: ACTION_MAIN, CATEGORY_LAUNCHER, no data. The category is stated on the
+    // "launch:" line the host prints to stderr; the app side sees the action and that data is null.
+    let out = with_vm(|vm, buf| {
+        ActivityHost::launch(vm, "LIntentActivity;", "org.test.app").unwrap();
+        text(buf)
+    });
+    assert_eq!(out, "action=android.intent.action.MAIN data=null\n");
+}
