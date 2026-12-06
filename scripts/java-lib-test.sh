@@ -43,32 +43,69 @@ case "$(uname -s)" in Linux|Darwin) host_posix=1 ;; *) host_posix=0 ;; esac
 if [ "$host_posix" = 1 ] && [ "$jvm_sep" != "/" ]; then echo "FAIL: a POSIX host whose JVM reports file.separator '$jvm_sep'"; exit 1; fi
 # Class path separator and path form for the JVM: a Windows JVM wants ";" and native paths.
 if [ "$jvm_sep" = "/" ]; then PSEP=":"; wp() { printf '%s' "$1"; }; else PSEP=";"; wp() { cygpath -w "$1" 2>/dev/null || printf '%s' "$1"; }; fi
+# Line endings are normalised on BOTH sides before comparing: a Windows JVM writes CRLF and our VM
+# writes LF, and a difference that is only the line ending is not a difference in what the program
+# printed. CRLF and a lone CR both become LF. Nothing else is touched (docs/DECISIONS.md entry 45).
+norm() { sed -e 's/\r$//' -e 's/\r/\n/g' "$1" >"$1.n" && mv "$1.n" "$1"; }
+# A failing test shows at most this many lines of its diff, then a count of the rest, so one failure
+# cannot bury the summary. The full diff stays in $work/<test>/diff, and with KEEP_DIFFS=<dir> it is copied there.
+DIFF_LINES=${DIFF_LINES:-20}
+summary=()
 for src in tests/java-lib/*Test.java; do
   name=$(basename "$src" .java)
   # UriTest builds Uris from java.io.File paths, which on a Windows JVM are Windows paths, so it
   # needs the same POSIX JVM as FileTest.
   if { [ "$name" = FileTest ] || [ "$name" = UriTest ]; } && [ "$jvm_sep" != "/" ]; then
-    echo "skip $name: this JVM's file.separator is '$jvm_sep', not '/', so it is not an oracle for POSIX paths"
+    reason="this JVM's file.separator is '$jvm_sep', not '/', so it is not an oracle for POSIX paths"
+    echo "skip $name: $reason"
+    summary+=("skip $name: $reason")
     continue
   fi
   mkdir -p "$work/$name/app" "$work/$name/dex"
   # the boot classes on the class path give a test the android.* classes it uses (the JDK ignores the java.* ones)
-  "${JAVAC[@]}" -nowarn -cp "$(wp "$work/boot")" -d "$work/$name/app" "$src"
+  if ! "${JAVAC[@]}" -nowarn -cp "$(wp "$work/boot")" -d "$work/$name/app" "$src" >"$work/$name/javac.log" 2>&1; then
+    echo "FAIL $name (javac)"; head -20 "$work/$name/javac.log"; summary+=("FAIL $name: javac failed"); fail=1; continue
+  fi
   # -Duser.dir=/ : our File resolves a relative path against "/", as Android does
-  java -Duser.dir=/ -cp "$(wp "$work/$name/app")${PSEP}$(wp "$work/boot")" "$name" >"$work/$name/expected" 2>&1
-  java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 24 --lib "$work/boot" --output "$work/$name/dex" \
-    $(find "$work/$name/app" -name '*.class') 2>"$work/$name/d8.log" || { cat "$work/$name/d8.log"; fail=1; continue; }
-  if "$BIN" run-dex --boot "$work/bootdex/classes.dex" "$work/$name/dex/classes.dex" "L$name;" \
-      >"$work/$name/actual" 2>"$work/$name/err" && diff -u "$work/$name/expected" "$work/$name/actual"; then
-    echo "ok   $name ($(wc -l <"$work/$name/expected") lines)"
+  jvm_status=0
+  java -Duser.dir=/ -cp "$(wp "$work/$name/app")${PSEP}$(wp "$work/boot")" "$name" >"$work/$name/expected" 2>&1 || jvm_status=$?
+  if [ $jvm_status != 0 ]; then
+    echo "FAIL $name (the JVM run exited $jvm_status)"; head -20 "$work/$name/expected"; summary+=("FAIL $name: the JVM run exited $jvm_status"); fail=1; continue
+  fi
+  if ! java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 24 --lib "$work/boot" --output "$work/$name/dex" \
+      $(find "$work/$name/app" -name '*.class') 2>"$work/$name/d8.log"; then
+    cat "$work/$name/d8.log"; summary+=("FAIL $name: d8 failed"); fail=1; continue
+  fi
+  vm_status=0
+  "$BIN" run-dex --boot "$work/bootdex/classes.dex" "$work/$name/dex/classes.dex" "L$name;" \
+    >"$work/$name/actual" 2>"$work/$name/err" || vm_status=$?
+  norm "$work/$name/expected"; norm "$work/$name/actual"
+  if [ $vm_status = 0 ] && diff -u "$work/$name/expected" "$work/$name/actual" >"$work/$name/diff"; then
+    n=$(wc -l <"$work/$name/expected" | tr -d ' ')
+    echo "ok   $name ($n lines)"
+    summary+=("ok   $name ($n lines)")
     if [ $UPDATE = 1 ]; then
       mkdir -p crates/vm/tests/fixtures/lib
       python3 -c "import sys;print(open(sys.argv[1],'rb').read().hex())" "$work/$name/dex/classes.dex" >"crates/vm/tests/fixtures/lib/$name.dex.hex"
       cp "$work/$name/expected" "crates/vm/tests/fixtures/lib/$name.expected"
     fi
   else
-    echo "FAIL $name"; head -10 "$work/$name/err" 2>/dev/null || true; fail=1
+    total=$(wc -l <"$work/$name/diff" | tr -d ' ')
+    echo "FAIL $name (vm exit $vm_status, diff $total lines, first $DIFF_LINES shown)"
+    head -n "$DIFF_LINES" "$work/$name/diff"
+    [ "$total" -le "$DIFF_LINES" ] || echo "... $((total - DIFF_LINES)) more diff lines"
+    head -10 "$work/$name/err" 2>/dev/null || true
+    if [ -n "${KEEP_DIFFS:-}" ]; then mkdir -p "$KEEP_DIFFS"; cp "$work/$name/diff" "$KEEP_DIFFS/$name.diff"; fi
+    summary+=("FAIL $name: vm exit $vm_status, diff $total lines")
+    fail=1
   fi
 done
-if [ "$host_posix" = 1 ] && ! { [ -s "$work/FileTest/expected" ] && [ -s "$work/UriTest/expected" ]; }; then echo "FAIL: FileTest or UriTest did not run on a POSIX host"; fail=1; fi
+if [ "$host_posix" = 1 ] && ! { [ -s "$work/FileTest/expected" ] && [ -s "$work/UriTest/expected" ]; }; then
+  echo "FAIL: FileTest or UriTest did not run on a POSIX host"; summary+=("FAIL: FileTest or UriTest did not run on a POSIX host"); fail=1
+fi
+# The whole result in one block at the end, so the tail of the log is enough to read it.
+echo "==================== java library tests: summary ===================="
+printf '%s\n' "${summary[@]}"
+echo "result: $([ $fail = 0 ] && echo PASS || echo FAIL) ($(printf '%s\n' "${summary[@]}" | grep -c '^ok') ok, $(printf '%s\n' "${summary[@]}" | grep -c '^FAIL') FAIL, $(printf '%s\n' "${summary[@]}" | grep -c '^skip') skip)"
+echo "====================================================================="
 exit $fail

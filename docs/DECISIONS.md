@@ -1249,3 +1249,24 @@ one call site and nothing else: the frames of entry 43 stay, so the next NPE is 
   data=null`. The category is checked by the `launch:` line only (the app cannot read categories; no
   getter exists here). "Written from the docs": no Android oracle for what a launcher sends beyond the
   documented ACTION_MAIN/CATEGORY_LAUNCHER pair.
+
+## 45. The Java library test step can be read from its own tail (2026-12-06)
+
+Runs #41 onward went red on the Windows "Java library tests" step, on BoxingTest, with every line of the
+diff removed and added unchanged: the expected file came from the Windows JVM (CRLF) and the actual from
+our VM (LF). Every run from H on was red for a line ending, and nobody could see why because the diff was
+the whole log.
+
+- **Line endings are normalised on both sides before comparing**, in `scripts/java-lib-test.sh`
+  (`norm`): CRLF and a lone CR become LF, nothing else. This is stated in the script and here so it does
+  not look like a difference was swallowed: a difference that is only the line ending is not a difference
+  in what the program printed. The stored `.expected` fixtures are the normalised text. Tested by hand by
+  feeding the VM's output back as CRLF (still passes) and by replacing the VM with one that prints wrong
+  lines (fails). That test is not in the suite.
+- **A failing test shows a capped diff**: the first 20 lines (`DIFF_LINES`) and a count of the rest.
+  The full diff is kept in the work directory and copied to `KEEP_DIFFS=<dir>` when set. Capped, not
+  removed.
+- **A summary block ends the step**: one line per test, `ok`, `FAIL` or `skip` with the reason inline,
+  then `result: PASS|FAIL (n ok, n FAIL, n skip)`. The tail of the log carries everything. A javac, JVM
+  or d8 failure is a FAIL line in that block, not an early exit that skips it.
+- **Why.** A step whose output cannot be read is a step nobody reads. The log is part of the product.
