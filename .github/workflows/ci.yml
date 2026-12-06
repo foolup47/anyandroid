@@ -135,6 +135,7 @@ jobs:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
 
+
       - name: Environment (what kind of session is this?)
         id: env
         continue-on-error: true
@@ -215,7 +216,9 @@ jobs:
             echo "::error::editor progress: target/win-skia/anyandroid.exe is missing, so the window row could not run"; exit 1
           fi
           wstatus=0
-          target/win-skia/anyandroid.exe run-activity --window --auto-close-ms 4000 --apk "$apk" --fonts assets/fonts target/editor/classes.dex 'Lorg/billthefarmer/editor/Editor;' --package org.billthefarmer.editor > target/editor/out-window.log 2>&1 || wstatus=$?
+          # --frame-out keeps row 2's last frame as a PNG. It changes nothing about the exit status,
+          # the reported lines or when the app stops; it only adds a file when a frame exists.
+          target/win-skia/anyandroid.exe run-activity --window --auto-close-ms 4000 --frame-out target/editor/frame.png --apk "$apk" --fonts assets/fonts target/editor/classes.dex 'Lorg/billthefarmer/editor/Editor;' --package org.billthefarmer.editor > target/editor/out-window.log 2>&1 || wstatus=$?
           if [ ! -s target/editor/out-window.log ]; then
             echo "::error::editor progress: the window row produced no output at all"; exit 1
           fi
@@ -228,6 +231,14 @@ jobs:
           tail -20 target/editor/out-window.log || true
           echo "==================================================================="
           rm -rf target/editor
+
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editor-frame
+          path: target/editor/frame.png
+          if-no-files-found: warn
 
       - name: Window creation and lifecycle (no renderer)
         id: window
