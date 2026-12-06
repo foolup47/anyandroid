@@ -389,7 +389,9 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
   contains, and nothing about construction order.
 - **What would have answered it.** Reading the app's `resources.arsc` for `res/layout` entries and
   decompiling the compiled layout to see its tags, which is the same oracle (`aapt2`) already in the
-  repo. For the editor the answer was one command away and I did not run it.
+  repo. For the editor the answer was one command away and I did not run it. It has now been run:
+  `docs/EDITOR_LAYOUT.md` lists all seven layouts, their tag trees and what each tag needs, and it
+  says the first screen has no class walls left while the app has exactly one (`SeekBar`).
 - **Rule.** When a decision about what an app needs rests on a measurement, name what the
   measurement counts before using it, and check the claim against the artifact itself (the APK's
   resource table, a dump, a run) before it shapes a plan. A proxy that agrees with a plausible story
