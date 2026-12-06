@@ -860,3 +860,25 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 - **Cost if wrong.** A configuration failure that is labelled as an app wall sends the next bundle at
   the wrong code. That is the most expensive kind of wrong this project has, because the bundle is
   built, reviewed and shipped before anyone finds out.
+
+## 35. `Executors.newSingleThreadExecutor` runs the task on the calling thread (2026-12-06)
+
+The editor's launch path calls `Executors.newSingleThreadExecutor()` and hands it a task. AnyAndroid
+has one UI thread, so there is no worker to hand it to.
+
+- **What Android does.** The executor runs the task on its own worker thread. `execute()` returns
+  before the task starts.
+- **What ours does.** `InlineExecutorService.execute()` runs the task before it returns, on the
+  caller's thread. Nothing is queued. `shutdownNow()` returns an empty list.
+- **What pins it.** `tests/concurrency/ConcurrencyTest.java` is the only thing asserting this, and it
+  is written from the docs. There is no device oracle. The fixture pins our choice. It does not
+  measure Android's behaviour.
+- **Tracker label.** `compat/tracker.json` (`java_library.deviations`): "runs on the calling thread,
+  not a worker".
+- **Declared surface.** `Executor.execute`, `ExecutorService.shutdown/shutdownNow/isShutdown/
+  isTerminated`, `Executors.newSingleThreadExecutor`, `RejectedExecutionException`. `submit`,
+  `invokeAll`, `invokeAny` and `awaitTermination` are not declared: the editor references no Future,
+  Callable or TimeUnit.
+- **Cost if wrong.** An app that relies on its task running after `execute()` returns (for example
+  taking a lock it holds) will behave differently. That needs a real scheduler and a second thread,
+  which the single-UI-thread rule excludes for now.

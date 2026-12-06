@@ -131,7 +131,7 @@
     ]
   },
   "java_library": {
-    "status": "M5: java.util.regex (Pattern/Matcher/PatternSyntaxException) added for the M5 launch path, with a JVM differential test. pre-M4: java.util.function (23 interfaces) and default methods on Map/Collection/Iterable/Iterator added; d8 now --min-api 24; FunctionTest matches a real JVM. Known missing: Collection.stream, List.sort, Comparator.naturalOrder/reversed/thenComparing, Integer.sum/max/min, remaining primitive function specialisations.",
+    "status": "M5: java.util.concurrent (Executor, ExecutorService, Executors, RejectedExecutionException) added for the editor's launch path; \"single thread\" there means the calling thread, see deviations. java.util.regex (Pattern/Matcher/PatternSyntaxException) added for the M5 launch path, with a JVM differential test. pre-M4: java.util.function (23 interfaces) and default methods on Map/Collection/Iterable/Iterator added; d8 now --min-api 24; FunctionTest matches a real JVM. Known missing: Collection.stream, List.sort, Comparator.naturalOrder/reversed/thenComparing, Integer.sum/max/min, remaining primitive function specialisations.",
     "approach": "hybrid, option C (user decision 2026-12-05): Rust natives where the VM or host must represent the object; Java boot DEX for pure logic",
     "licensing": "java.* written clean-room from the public API and observed JVM behaviour; AOSP libcore/ojluni is OpenJDK-derived GPLv2+Classpath Exception and is not used",
     "boot_dex_pipeline": "javac --patch-module java.base=src (class file 55; plain javac refuses java.*), d8 8.3.37 accepts it; scripts/boot-dex-spike.sh reproduces it",
@@ -142,7 +142,8 @@
       "Map/Collection interfaces have no default methods yet (forEach, getOrDefault is abstract, removeIf, stream): apps implementing Map themselves would not link",
       "ArrayList has no modCount, so no ConcurrentModificationException (HashMap iterators are fail-fast)",
       "Enum.getDeclaringClass returns getClass(): wrong for enum constants that have their own body",
-      "Collections.unmodifiableList/emptyList are wrappers over ArrayList; their class names differ from the JDK's"
+      "Collections.unmodifiableList/emptyList are wrappers over ArrayList; their class names differ from the JDK's",
+      "Executors.newSingleThreadExecutor runs on the calling thread, not a worker: execute() has already run the task when it returns, nothing is queued, and shutdownNow returns an empty list. Android's executor returns before the task starts. submit, invokeAll, invokeAny and awaitTermination are not declared because the editor references neither Future, Callable nor TimeUnit (DECISIONS entry 35)"
     ],
     "next": "3c empty Win32 window (no Skia); later LinkedHashMap/TreeMap, default methods, Double/Float boxes",
     "implemented": [
@@ -161,6 +162,10 @@
       "java.util.Collection",
       "java.util.Collections.sort/reverse/swap/max/min/reverseOrder/emptyList/singletonList/unmodifiableList/emptyMap/emptySet",
       "java.util.Comparator",
+      "java.util.concurrent.Executor",
+      "java.util.concurrent.ExecutorService",
+      "java.util.concurrent.Executors.newSingleThreadExecutor (inline, calling thread)",
+      "java.util.concurrent.RejectedExecutionException",
       "java.util.ConcurrentModificationException",
       "java.util.HashMap",
       "java.util.HashMap.Node",
