@@ -1,11 +1,21 @@
 Binary APK
 Package name=anyandroid.respad id=7f
-  type layout id=01 entryCount=4
-    resource 0x7f010000 layout/bar_center
+  type layout id=01 entryCount=9
+    resource 0x7f010000 layout/bar_bottom
+      () (file) res/layout/bar_bottom.xml type=XML
+    resource 0x7f010001 layout/bar_center
       () (file) res/layout/bar_center.xml type=XML
-    resource 0x7f010001 layout/bar_left
+    resource 0x7f010002 layout/bar_left
       () (file) res/layout/bar_left.xml type=XML
-    resource 0x7f010002 layout/bar_right
+    resource 0x7f010003 layout/bar_nogravity
+      () (file) res/layout/bar_nogravity.xml type=XML
+    resource 0x7f010004 layout/bar_right
       () (file) res/layout/bar_right.xml type=XML
-    resource 0x7f010003 layout/pad
+    resource 0x7f010005 layout/bar_right_two_lines
+      () (file) res/layout/bar_right_two_lines.xml type=XML
+    resource 0x7f010006 layout/bar_top
+      () (file) res/layout/bar_top.xml type=XML
+    resource 0x7f010007 layout/bar_vcenter
+      () (file) res/layout/bar_vcenter.xml type=XML
+    resource 0x7f010008 layout/pad
       () (file) res/layout/pad.xml type=XML

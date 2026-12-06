@@ -496,18 +496,38 @@ impl View {
             let pad = self.effective_padding();
             let (w, h) = (self.bounds.width() as i32, self.bounds.height() as i32);
             let inner_w = (w - pad[0] - pad[2]).max(0);
+            let inner_h = (h - pad[1] - pad[3]).max(0);
             for c in &mut self.children {
                 let (cw, ch) = c.measured;
-                // Horizontal layout_gravity only. Vertical placement is unchanged: a child sits at the
-                // top of the content box.
+                // Horizontal placement: the low three bits of layout_gravity, which is what RIGHT,
+                // LEFT, CENTER_HORIZONTAL and their START/END spellings carry.
                 let x = match c.layout_gravity & 0x07 {
                     0x05 => pad[0] + (inner_w - cw).max(0),
                     0x01 => pad[0] + (inner_w - cw).max(0) / 2,
                     _ => pad[0],
                 };
-                c.layout(x, pad[1], x + cw, pad[1] + ch);
+                // Vertical placement: the vertical bits, as `ActionBarView.onLayout` reads them.
+                // CENTER_VERTICAL (0x10) centres inside the content box, TOP (0x30) and BOTTOM (0x50)
+                // are what they say, and a gravity of NO_GRAVITY is treated as CENTER_VERTICAL. A
+                // gravity that carries only horizontal bits, such as the editor's 0x5, matches no
+                // arm and gets 0, the top: that is the framework's behaviour, not an omission
+                // (docs/DECISIONS.md entry 52).
+                let vgravity = if c.layout_gravity == 0 {
+                    0x10
+                } else {
+                    c.layout_gravity & 0x70
+                };
+                let y = match vgravity {
+                    // The framework's own arithmetic for the centred case: it subtracts the child's
+                    // height from the content height and halves that, without adding the top
+                    // padding back. Kept as it is; the bar carries no padding here.
+                    0x10 => (inner_h - ch) / 2,
+                    0x30 => pad[1],
+                    0x50 => h - pad[3] - ch,
+                    _ => 0,
+                };
+                c.layout(x, y, x + cw, y + ch);
             }
-            let _ = h;
             return;
         }
         let vertical = match self.kind {

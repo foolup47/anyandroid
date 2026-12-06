@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written for AnyAndroid. The editor's count TextView as it is once the app has set its text:
+     the same attributes as bar_right, plus the two-line "0\n0" that Editor.wordCountText formats for
+     an empty document. The text is here to give the view a height to place; nothing reads it as
+     application data. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="right"
+    android:paddingLeft="16dp"
+    android:paddingRight="16dp"
+    android:text="0&#10;0" />

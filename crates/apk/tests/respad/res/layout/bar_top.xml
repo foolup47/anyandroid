@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written for AnyAndroid. layout_gravity top, the vertical bit the framework puts a child at the
+     content box's top for. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="top"
+    android:paddingLeft="16dp"
+    android:paddingRight="16dp" />

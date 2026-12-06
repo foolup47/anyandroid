@@ -1441,6 +1441,13 @@ paddingLeft and paddingRight of 16dp, measured 0 wide in the bar, not 32. Printi
   activity frame, which only Windows produces.
 - **Why its own bundle.** Bundle O changes where the bar puts its child. If that bundle also carried this
   measurement fix, a change in the bar could not be told apart from a change in a width.
+- **A sentinel is not a measurement.** This one is a different species from the defects around it, which
+  all produced a visible failure. Skia uses the most negative float to mean "no ink box". We took the
+  number and did arithmetic on it, and `f32` carried it silently into a layout: `ceil()` then `as i32`
+  saturated it, and `resolve_size` reported a width of 0. A picture drawn from that would have looked
+  right and been wrong, and all of us would have read it as a layout we had not finished. The rule: when
+  a library returns a value for a degenerate input, ask what it means before using it, and clamp at the
+  boundary where you learned it, which is `measure_text` here, so nothing downstream has to know.
 
 ## 51. `layout_gravity` on the action bar's custom view (bundle O)
 
@@ -1483,3 +1490,53 @@ anywhere but the left. Everything about the app here is a reading of the APK, no
 - **First text.** With an empty document, `wordCountText` makes `"0\n0"`. The box that text will be drawn
   in is now the right box, 32px wide plus the text's own width, at the right end of the bar. The size is
   still the 14px default, not `textAppearanceSmall` (bundle P).
+- **Correction (entry 52).** The parenthesis above, that the framework centres a custom view vertically
+  by default, was read from `DEFAULT_CUSTOM_GRAVITY` and does not cover a view that declares
+  `layout_gravity` itself. The editor's 0x5 carries no vertical bits, and the framework leaves such a
+  view at the top of the bar. Entry 52 has the source and the numbers.
+
+## 52. Vertical `layout_gravity` in the action bar (bundle O2)
+
+The vertical half of `layout_gravity` was stored and never read (entry 51). This bundle reads it. The
+rule is `ActionBarView.onLayout`'s, read from AOSP `frameworks/base`
+(`core/java/com/android/internal/widget/ActionBarView.java`, `refs/heads/main`, read 2026-12-06 and
+logged in NOTICE): take `gravity & 0x70` (the vertical mask); if the gravity is exactly `NO_GRAVITY`
+(0), treat it as `CENTER_VERTICAL`; `CENTER_VERTICAL` (0x10) centres the child in the content box,
+`TOP` (0x30) and `BOTTOM` (0x50) are what they say, and anything else (a gravity that carries only
+horizontal bits, such as the editor's 0x5, and `FILL_VERTICAL` 0x70) matches no arm and is placed at
+y = 0.
+
+- **The claim this replaces.** The report for bundle O said the framework centres a custom view
+  vertically. That came from `DEFAULT_CUSTOM_GRAVITY = Gravity.START | Gravity.CENTER_VERTICAL` and
+  `generateDefaultLayoutParams`, and it holds only for a custom view that brings no layout params of
+  its own. The editor's view brings one: `WindowDecorActionBar.setCustomView(int)` inflates the layout
+  into the action bar's own view group, so the view's params are `ActionBar.LayoutParams` carrying the
+  XML's `layout_gravity` = 0x5. `onLayout` masks 0x5 with 0x70, gets 0, matches no arm and leaves
+  `ypos` at 0.
+- **What that means for the editor.** The framework puts the count view at the TOP of the bar, not the
+  middle: two lines of 14px text are 32px in a 56px bar, at y = 0. Bundle O already did that
+  (y = pad[1] = 0), so this bundle does not move the editor's view. Centring it would be a deliberate
+  deviation from the framework, not a fidelity fix, and that is a separate decision.
+- **The framework's arithmetic, kept as it is.** The centred arm computes
+  `((paddedBottom - paddedTop) - childHeight) / 2` and does not add `paddedTop` back, so a padded bar
+  would centre slightly high. This bar carries no padding. The arithmetic is copied rather than
+  corrected because a correction here would be indistinguishable from a bug of ours later.
+- **Tested** by `crates/ui/tests/bar_vertical.rs` on four new `respad` layouts: `bar_vcenter`
+  (`layout_gravity` center_vertical; the test reads 0x10 from aapt2's dump of the compiled layout),
+  `bar_bottom`, `bar_nogravity` (no attribute at all), and `bar_right_two_lines` (the editor's own
+  attributes plus `android:text="0&#10;0"`, the two-line text `Editor.wordCountText` formats for an
+  empty document, so the box has a height worth placing). At density 1 in a 56px bar: centred empty
+  text, 16px tall, is at (20, 36); the editor's two-line case is at (0, 32); bottom is at (40, 56);
+  no gravity is at (20, 36), which is the `NO_GRAVITY` arm. `TOP` is not asserted separately: it lands
+  where a horizontal-only gravity lands, so no test could tell the two apart. Mutation: with the
+  `CENTER_VERTICAL` arm reduced to 0, the centred and the no-gravity tests fail with (0, 16) against
+  (20, 36). There is no Android oracle for the positions; they follow from the source named above.
+- **What it does to frames.** Nothing for the editor: its child's box is (328, 0, 360, 16) before and
+  after (empty text, 16px tall, gravity 0x5 so at the top). Entry 51's four frames therefore stand,
+  and the probe was not re-run for this bundle; the pinned test is the evidence that the box did not
+  move. The first two-line text still has to come from the app setting it (bundle P gives it a size;
+  `wordCountText` gives it the text).
+- **Not done, on purpose.** Child margins in the bar (unchanged from entry 51: `topMargin` and
+  `bottomMargin` are part of the framework's TOP and BOTTOM arms and are not applied here) and
+  `FILL_VERTICAL`. A child taller than the bar gets a negative y rather than being clamped, as the
+  framework does; nothing in the editor draws one.
