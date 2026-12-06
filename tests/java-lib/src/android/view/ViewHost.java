@@ -14,6 +14,14 @@ public final class ViewHost {
 
     static native int inflate(int layoutId);
 
+    /**
+     * AnyAndroid internal: a view the app constructed in Java rather than inflated. The host makes a
+     * node with this kind and returns its handle. kind: 0 plain View, 1 LinearLayout, 2 TextView
+     * (EditText is one), 3 Button. The node has no parent, because adding a view to a container is
+     * not implemented.
+     */
+    public static native int create(int kind);
+
     static native int findById(int id);
 
     static native int kind(int handle);

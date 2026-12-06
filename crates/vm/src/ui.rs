@@ -14,6 +14,9 @@ pub trait UiBridge {
     /// Inflate the layout resource `layout_id` as the window's content. Returns the root handle.
     fn inflate(&mut self, layout_id: u32) -> Result<i32, String>;
     fn find_by_id(&self, id: u32) -> i32;
+    /// A view the app constructed in Java, not inflated: a node with this kind and no parent.
+    /// Returns its handle. The handle is stable for the life of the tree.
+    fn create(&mut self, kind: i32) -> Result<i32, String>;
     /// 0 plain View, 1 LinearLayout, 2 TextView, 3 Button.
     fn kind(&self, h: i32) -> i32;
     fn view_id(&self, h: i32) -> i32;
@@ -50,6 +53,19 @@ fn inflate(vm: &mut Vm, a: &[u32]) -> Ret {
             "Ljava/lang/RuntimeException;",
             Some(&format!("inflating layout 0x{id:08x}: {e}")),
         )),
+    }
+}
+fn create_view(vm: &mut Vm, a: &[u32]) -> Ret {
+    let kind = a[0] as i32;
+    let bridge = vm.ui.as_mut().ok_or_else(|| {
+        java(
+            "Ljava/lang/IllegalStateException;",
+            Some("no view host: the host has not created a view tree, so a view cannot be created"),
+        )
+    })?;
+    match bridge.create(kind) {
+        Ok(h) => int(h),
+        Err(e) => Err(java("Ljava/lang/IllegalArgumentException;", Some(&e))),
     }
 }
 fn find_by_id(vm: &mut Vm, a: &[u32]) -> Ret {
@@ -108,6 +124,7 @@ pub fn register(vm: &mut Vm) {
     const C: &str = "Landroid/view/ViewHost;";
     let t: &[(&str, crate::NativeFn)] = &[
         ("inflate(I)I", inflate),
+        ("create(I)I", create_view),
         ("findById(I)I", find_by_id),
         ("kind(I)I", kind),
         ("idOf(I)I", id_of),

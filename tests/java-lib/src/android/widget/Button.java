@@ -10,6 +10,7 @@ public class Button extends TextView {
     }
 
     public Button(Context context) {
-        super(context);
+        super(context, 3);
+        setClickable(true);
     }
 }

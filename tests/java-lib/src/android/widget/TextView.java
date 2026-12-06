@@ -10,8 +10,13 @@ public class TextView extends View {
         super(handle);
     }
 
+    /** AnyAndroid internal: the node's kind in the host's view tree. */
+    protected TextView(Context context, int kind) {
+        super(context, kind);
+    }
+
     public TextView(Context context) {
-        super(context);
+        this(context, 2);
     }
 
     public CharSequence getText() {

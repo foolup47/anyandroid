@@ -4,8 +4,9 @@ import android.content.Context;
 
 /**
  * Simplified View (written for AnyAndroid, not copied from AOSP). The geometry, text and id live
- * in the host's native view tree; this class holds the listeners and the press state. Views come
- * from inflated layouts: creating one with a constructor is not implemented.
+ * in the host's native view tree; this class holds the listeners and the press state. A view can be
+ * inflated from a layout or built in code with a constructor; either way the host holds a node and
+ * this object keeps its handle, so both paths read and write the same tree.
  */
 public class View {
     public interface OnClickListener {
@@ -29,8 +30,18 @@ public class View {
         this.handle = handle;
     }
 
+    /**
+     * A view built in code. The host makes a node with this kind and this object keeps its handle,
+     * so setText, getText and the geometry calls read and write the same node an inflated view uses.
+     * The node has no parent until something adds it, and adding a view to a container is not
+     * implemented, so a view built in code is never drawn yet.
+     */
+    protected View(Context context, int kind) {
+        this.handle = ViewHost.create(kind);
+    }
+
     public View(Context context) {
-        throw new UnsupportedOperationException("android.view.View#<init>(Context) is not implemented in AnyAndroid: create views by inflating a layout");
+        this(context, 0);
     }
 
     /** AnyAndroid internal: the handle in the host's view tree. */

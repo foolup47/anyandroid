@@ -1,3 +1,5 @@
+import android.content.Context;
+import android.os.Looper;
 import android.view.HostMenu;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -10,6 +12,17 @@ import android.widget.EditText;
  * crates/vm/tests/widget.rs is written from what those classes document, not from a device.
  */
 public class WidgetTest {
+    /** The smallest context that can be handed to a view constructor: nothing here reads it. */
+    static final class Ctx extends Context {
+        public String getPackageName() {
+            return "org.test.widget";
+        }
+
+        public Looper getMainLooper() {
+            return null;
+        }
+    }
+
     public static void main(String[] args) {
         HostMenu menu = new HostMenu();
         MenuItem open = menu.add(Menu.NONE, 100, 0, "Open");
@@ -30,12 +43,22 @@ public class WidgetTest {
             System.out.println("menu-dispatch=UnsupportedOperationException");
         }
 
-        EditText field = new EditText(0);
+        Ctx ctx = new Ctx();
+        EditText field = new EditText(ctx);
         field.setHint("name");
         field.setInputType(1);
         field.setSingleLine(true);
+        System.out.println("edittext-handle-set=" + (field.viewHandle() >= 0));
         System.out.println("edittext-hint=" + field.getHint());
         System.out.println("edittext-inputtype=" + field.getInputType());
+        field.setText("hello");
+        System.out.println("edittext-text=" + field.getText());
+        System.out.println("edittext-id=" + field.getId());
+        System.out.println("edittext-parent=" + field.getParent());
+        System.out.println("edittext-width=" + field.getWidth());
+        EditText other = new EditText(ctx);
+        other.setText("second");
+        System.out.println("edittext-independent=" + other.getText() + "," + field.getText());
         try {
             field.setSelection(0);
             System.out.println("edittext-selection=no exception");

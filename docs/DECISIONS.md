@@ -280,7 +280,7 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 
 ## 16. The app's resource table is installed on both run paths
 
-- **Context.** CI run #20, row 2 (the window path, `--window`), got the editor past the no-window
+- **Context.** CI run #22, row 2 (the window path, `--window`), got the editor past the no-window
   wall, set up its content, and stopped on `android.content.res.Resources$NotFoundException: String
   array resource ID #2130771968`, which is `0x7f010000`, the editor's `array/typefaces`. Nothing
   drew. Row 1 on the same commit and the same APK resolved its resources fine.
@@ -294,14 +294,49 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 - **Why.** The table is a property of the app being run, not of how it is drawn. A condition that
   depends on the drawing mode can only ever be wrong for one of the two modes, and the mode that is
   not exercised locally is the one that breaks.
-- **What pins it.** Two tests, each for one half. `apkres::install_tests::installing_an_apk_supplies_its_table_to_the_vm`
+- **What pins it.** Two tests, each for one half, and neither one is a run of the window path. `apkres::install_tests::installing_an_apk_supplies_its_table_to_the_vm`
   drives the bridge end to end: it installs the `respath` fixture APK, then resolves `0x7f010001`
   through `vm.res` and checks the fixture's real array, `["Mercury", @string/greeting, "مرحبا"]`,
   including the reference in the middle. `install_path_tests::the_resource_table_is_installed_on_both_paths`
   reads `main.rs` and fails if the window-only guard comes back; `install_path_tests::the_guarded_shape_is_recognised`
   feeds the old shape to the same predicate so the guard test cannot pass by matching nothing.
-- **Not proven by these tests.** Neither test runs the window path. They show the table reaches the
-  VM and the call site has no mode branch. That the editor now draws on Windows is a claim for the
-  next CI run, not for this bundle.
+- **Not proven by these tests.** The call-site test is a source-shape assertion: it reads `main.rs`
+  and fails on a guarded shape. It says the branch is gone, not that the install happens. What
+  proves the install happens on the window path is the CI row, which prints the exit status, the
+  last error, frames, blits and non-white pixels from the real run. Neither test runs the window
+  path. That the editor now gets past `array/typefaces` on Windows is a claim for the next CI run,
+  not for this bundle.
 - **Cost if wrong.** If a future path needs a different table (a framework table, `--framework-res`),
   it belongs in `ApkResources::framework`, not in a second install site.
+
+## 17. A view built in code is a node in the same tree
+
+- **Context.** The widget chunk (entry 15) left `new EditText(context)` throwing `create views by
+  inflating a layout`, and the widget test used a handle constructor to get an object at all. The
+  editor builds its UI in code, so that throw is the next wall after the resource lookup.
+- **Alternatives.** Keep the handle constructor as the only way to make a view; or give Java views a
+  second, detached representation of their own.
+- **Chosen.** `ViewHost.create(int kind)` (native, registered in `crates/vm/src/ui.rs`, implemented
+  by `anyandroid_ui::bridge::Bridge::create`). `View(Context, int kind)` calls it and keeps the
+  handle; `TextView(context)` asks for kind 2, `Button(context)` for 3, `EditText(context)` inherits
+  TextView's, and `View(context)` asks for 0. The node is a real `View` in the tree's own type with
+  its kind, and every later call (`setText`, `getText`, `getId`, `getParent`, the geometry reads)
+  goes through that handle. `EditText(int handle)` is deleted: one way in, not two.
+- **Handles.** A created node's handle is `CREATED_BASE + i` (0x1000_0000 and up), above anything a
+  pre-order walk of a layout can produce, so a handle taken before `inflate` still names the same
+  view afterwards. An unknown kind is refused rather than quietly becoming a plain View.
+- **What a created view cannot do yet.** It has no parent and is never drawn: adding a view to a
+  container is not implemented, so `getWidth()` is 0 and no pixels come from it. `LinearLayout` has
+  no `(Context)` constructor for the same reason: a container with no children to add is not worth
+  pretending to have.
+- **Why.** The editor's first screen is code-built views. A view whose text lived somewhere other
+  than the host's tree would make `getText` wrong for the app, which is the failure this seam
+  exists to prevent.
+- **What pins it.** `crates/vm/tests/widget.rs` runs the Java fixture, which now builds two
+  `EditText`s with `new EditText(context)`, and asserts against the host stub that each asked for a
+  TextView node and each holds the text it was given. `crates/ui/tests/create.rs` drives the real
+  `Bridge`: kind, no parent, zero bounds, text round-trip, distinct handles per view, an unknown
+  kind refused, and a handle surviving a later `inflate`.
+- **Cost if wrong.** A created view that is never drawn is a view the app cannot see, and the editor
+  may reach for `addView` next; that is a separate piece of work (parenting and layout of code-built
+  children) and it is not in this stage.

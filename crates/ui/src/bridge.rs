@@ -18,6 +18,11 @@ pub type Shared = Rc<RefCell<UiState>>;
 
 pub struct UiState {
     pub root: Option<View>,
+    /// Views the app constructed in Java (`new TextView(context)`). Each is a real node with its
+    /// kind. It is not in the inflated tree and nothing draws it, because adding a view to a parent
+    /// is not implemented. Their handles come from `CREATED_BASE`, so inflating a layout later
+    /// cannot move a handle the app already holds.
+    pub detached: Vec<View>,
     /// The layout resource last inflated, kept to inflate again when the density changes.
     pub layout_id: Option<u32>,
     pub table: ResTable,
@@ -46,6 +51,7 @@ impl UiState {
         let renderer = make_renderer(width, height);
         UiState {
             root: None,
+            detached: Vec::new(),
             layout_id: None,
             table,
             device,
@@ -145,6 +151,33 @@ impl UiState {
     }
 }
 
+/// Handles for views the app created start here, above any handle a pre-order walk of a layout can
+/// produce, so a handle taken before `inflate` still names the same view afterwards.
+pub const CREATED_BASE: i32 = 0x1000_0000;
+
+impl UiState {
+    /// A handle names either a node in the inflated tree (a pre-order index, root 0) or a view the
+    /// app created (`CREATED_BASE` and up). -1 names nothing.
+    fn view(&self, h: i32) -> Option<&View> {
+        if h >= CREATED_BASE {
+            return self.detached.get((h - CREATED_BASE) as usize);
+        }
+        self.root.as_ref().and_then(|r| get(r, h))
+    }
+
+    fn view_mut(&mut self, h: i32) -> Option<&mut View> {
+        if h >= CREATED_BASE {
+            return self.detached.get_mut((h - CREATED_BASE) as usize);
+        }
+        self.root.as_mut().and_then(|r| get_mut(r, h))
+    }
+
+    /// Whether a handle names a node in the inflated tree, which is the only thing that gets drawn.
+    fn in_tree(&self, h: i32) -> bool {
+        h < CREATED_BASE
+    }
+}
+
 /// Pre-order handle: the root is 0.
 fn get(v: &View, h: i32) -> Option<&View> {
     fn walk<'a>(v: &'a View, h: i32, n: &mut i32) -> Option<&'a View> {
@@ -190,6 +223,33 @@ impl UiBridge for Bridge {
         Ok(0)
     }
 
+    fn create(&mut self, kind: i32) -> Result<i32, String> {
+        let mut s = self.0.borrow_mut();
+        let density = s.density;
+        let k = match kind {
+            0 => ViewKind::Plain,
+            1 => ViewKind::LinearLayout { vertical: true },
+            // 14sp is the default TextView text size the documentation gives, as the inflater uses.
+            2 => ViewKind::TextView {
+                text: String::new(),
+                size_px: 14.0 * density,
+                color: 0xFF00_0000,
+            },
+            3 => ViewKind::Button {
+                text: String::new(),
+                size_px: 14.0 * density,
+                color: 0xFF00_0000,
+            },
+            other => {
+                return Err(format!(
+                    "view kind {other} has no node in the host's view tree"
+                ))
+            }
+        };
+        s.detached.push(View::new(k, density));
+        Ok(CREATED_BASE + (s.detached.len() as i32 - 1))
+    }
+
     fn find_by_id(&self, id: u32) -> i32 {
         let s = self.0.borrow();
         let Some(root) = s.root.as_ref() else {
@@ -202,7 +262,7 @@ impl UiBridge for Bridge {
 
     fn kind(&self, h: i32) -> i32 {
         let s = self.0.borrow();
-        match s.root.as_ref().and_then(|r| get(r, h)).map(|v| &v.kind) {
+        match s.view(h).map(|v| &v.kind) {
             Some(ViewKind::LinearLayout { .. }) => 1,
             Some(ViewKind::TextView { .. }) => 2,
             Some(ViewKind::Button { .. }) => 3,
@@ -212,10 +272,7 @@ impl UiBridge for Bridge {
 
     fn view_id(&self, h: i32) -> i32 {
         let s = self.0.borrow();
-        s.root
-            .as_ref()
-            .and_then(|r| get(r, h))
-            .map_or(0, |v| v.id as i32)
+        s.view(h).map_or(0, |v| v.id as i32)
     }
 
     fn parent(&self, h: i32) -> i32 {
@@ -240,15 +297,12 @@ impl UiBridge for Bridge {
 
     fn child_count(&self, h: i32) -> i32 {
         let s = self.0.borrow();
-        s.root
-            .as_ref()
-            .and_then(|r| get(r, h))
-            .map_or(0, |v| v.children.len() as i32)
+        s.view(h).map_or(0, |v| v.children.len() as i32)
     }
 
     fn child_at(&self, h: i32, index: i32) -> i32 {
         let s = self.0.borrow();
-        let Some(v) = s.root.as_ref().and_then(|r| get(r, h)) else {
+        let Some(v) = s.view(h) else {
             return -1;
         };
         if index < 0 || index as usize >= v.children.len() {
@@ -263,7 +317,7 @@ impl UiBridge for Bridge {
 
     fn bounds(&self, h: i32) -> [i32; 4] {
         let s = self.0.borrow();
-        s.root.as_ref().and_then(|r| get(r, h)).map_or([0; 4], |v| {
+        s.view(h).map_or([0; 4], |v| {
             let b = v.bounds;
             [b.left as i32, b.top as i32, b.right as i32, b.bottom as i32]
         })
@@ -271,15 +325,12 @@ impl UiBridge for Bridge {
 
     fn enabled(&self, h: i32) -> bool {
         let s = self.0.borrow();
-        s.root
-            .as_ref()
-            .and_then(|r| get(r, h))
-            .is_some_and(|v| v.enabled)
+        s.view(h).is_some_and(|v| v.enabled)
     }
 
     fn text(&self, h: i32) -> Option<String> {
         let s = self.0.borrow();
-        match s.root.as_ref().and_then(|r| get(r, h)).map(|v| &v.kind) {
+        match s.view(h).map(|v| &v.kind) {
             Some(ViewKind::TextView { text, .. }) | Some(ViewKind::Button { text, .. }) => {
                 Some(text.clone())
             }
@@ -289,19 +340,15 @@ impl UiBridge for Bridge {
 
     fn set_text(&mut self, h: i32, new: &str) {
         let mut s = self.0.borrow_mut();
-        let changed = match s
-            .root
-            .as_mut()
-            .and_then(|r| get_mut(r, h))
-            .map(|v| &mut v.kind)
-        {
+        let changed = match s.view_mut(h).map(|v| &mut v.kind) {
             Some(ViewKind::TextView { text, .. }) | Some(ViewKind::Button { text, .. }) => {
                 *text = new.to_string();
                 true
             }
             _ => false,
         };
-        if changed {
+        // A view the app created is not in the tree, so a text change on it changes no pixels.
+        if changed && s.in_tree(h) {
             s.relayout();
         }
     }

@@ -16,10 +16,6 @@ public class EditText extends TextView {
     private int mImeOptions;
     private boolean mSingleLine;
 
-    public EditText(int handle) {
-        super(handle);
-    }
-
     public EditText(Context context) {
         super(context);
     }
