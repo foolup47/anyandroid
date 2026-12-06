@@ -757,3 +757,25 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 - **Why it is recorded.** The target is the user's to review, and this is the number he will be looking
   at when he does: the editor's first screen is not a small target, and the cost of it should be
   visible before more of it is spent rather than after.
+
+## 32. The frame travels in the step's log
+
+- **Context.** The `editor_render` step passed on 178b08f and nobody could look at the file it
+  produced: the token has no Actions read, the artifact download redirect is cross-origin, and a
+  download on the browser host cannot be read back. A frame exists and is unreachable, which is a
+  check whose result nobody can inspect.
+- **Chosen.** The step prints the PNG as base64 into its own log, between two marker lines, with the
+  byte size and sha256 on either side of it, and the step is blocking from now on: it has passed
+  once, and the run after the first pass is when a probe becomes a gate (entry 4).
+- **Rebuild.** `sed -n '/editor-render-png: base64 begin/,/editor-render-png: base64 end/p' log |
+  grep -v 'editor-render-png:' | tr -d '\n' | base64 -d > editor-layout.png`, then check both
+  checksums against the two pairs in the log. The recipe is in the step as a comment too.
+- **Why the log and not an artifact.** An artifact needs a route the reader actually has, and there
+  is none today. The log is the one surface both sides already read, and the PNG is the only part of
+  that step a person has to see.
+- **Bounded on purpose.** One image, a few kilobytes, printed once. This is a way to look at the
+  frame, not a channel for anything else; a second image or a blob that grows would be a different
+  decision and a different entry.
+- **Cost if wrong.** If the frame ever grows to tens of kilobytes the log becomes hard to read, and
+  the fix is to drop the base64 and keep the artifact only. Until then the alternative is a green
+  step whose evidence nobody can open.

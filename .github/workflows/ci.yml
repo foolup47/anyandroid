@@ -262,9 +262,8 @@ jobs:
         # Proves the paint path on Windows with the target app's own layout and resources: the window
         # tree is the action bar plus res/PG.xml, presented through the same blit and DC readback the
         # app uses. It does NOT run the app's onCreate and it is not the app drawing its own first
-        # screen (docs/DECISIONS.md entry 30). A progress meter today: it becomes blocking once it has
-        # passed once.
-        continue-on-error: true
+        # screen (docs/DECISIONS.md entry 30). Blocking since it passed once, on 178b08f: a probe that
+        # has produced a frame is a gate, and the run after the first pass is when it becomes one.
         timeout-minutes: 10
         run: |
           set -o pipefail
@@ -280,6 +279,26 @@ jobs:
           target/win-skia/anyandroid.exe render-layout "$apk" res/PG.xml target/editor-layout.png \
             --window --auto-close-ms 3000 --verify-paint --size 360x800 --fonts assets/fonts \
             2>&1 | tee target/editor-render.log
+          # The frame itself travels in this log. The uploaded artifact cannot be read back where the
+          # work is reviewed: the token has no Actions read, the download redirect is cross-origin,
+          # and a download on the browser host cannot be read back. So the bytes go out as base64 with
+          # the byte size and sha256 on either side, and they are checked on both sides. To rebuild:
+          #   sed -n '/editor-render-png: base64 begin/,/editor-render-png: base64 end/p' log \
+          #     | grep -v 'editor-render-png:' | tr -d '\n' | base64 -d > editor-layout.png
+          # One image, a few kilobytes: this is a way to look at the frame, not a channel.
+          if [ ! -s target/editor-layout.png ]; then
+            echo "::error::editor render: no frame was written, so there is nothing to carry out of the log"; exit 1
+          fi
+          frame_bytes=$(wc -c < target/editor-layout.png | tr -d ' ')
+          frame_sha=$(sha256sum target/editor-layout.png | cut -d' ' -f1)
+          echo "editor-render-png: bytes $frame_bytes"
+          echo "editor-render-png: sha256 $frame_sha"
+          echo "editor-render-png: base64 begin"
+          base64 target/editor-layout.png | tr -d '\n'
+          echo
+          echo "editor-render-png: base64 end"
+          echo "editor-render-png: bytes $frame_bytes"
+          echo "editor-render-png: sha256 $frame_sha"
           # It cannot pass by printing nothing: the readback summary and the frame file are both required.
           grep -q 'platform: paint summary' target/editor-render.log
           grep -q 'wrote the presented frame' target/editor-render.log
