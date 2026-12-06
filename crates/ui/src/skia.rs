@@ -142,8 +142,9 @@ impl Renderer for SkiaRenderer {
     fn measure_text(&mut self, text: &str, size_px: f32, max_width: Option<f32>) -> TextMetrics {
         let mut p = self.paragraph(text, size_px, 0xFF000000, max_width);
         TextMetrics {
-            // longest_line is the ink-box width; max_intrinsic_width would ignore wrapping.
-            width: p.longest_line().ceil(),
+            // longest_line is the ink-box width; max_intrinsic_width would ignore wrapping. It is
+            // about -3.4e38 for an empty paragraph, so it is clamped (docs/DECISIONS.md entry 50).
+            width: p.longest_line().max(0.0).ceil(),
             height: p.height(),
             baseline: p.alphabetic_baseline(),
             rtl: is_rtl(text),

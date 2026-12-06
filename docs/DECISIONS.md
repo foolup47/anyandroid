@@ -1417,3 +1417,27 @@ in entry 48's correction: the same wall on Linux when the activity is closed.
   nothing is drawn differently. **Not run:** the Windows window path; this is a workflow and CLI-flag
   change that only CI on Windows exercises. On Linux the flag itself was exercised by the existing
   `--frame-out` code path, not by this workflow step.
+
+## 50. An empty string measured -3.4e38 wide (bundle O0)
+
+Found while writing the test for `layout_gravity` (bundle O): the editor's count TextView, which has
+paddingLeft and paddingRight of 16dp, measured 0 wide in the bar, not 32. Printing the pieces showed
+`measure_text("")` returning a width of -3.4028235e38.
+
+- **Cause.** Skia's `Paragraph::longest_line()` is the most negative float for an empty paragraph.
+  `SkiaRenderer::measure_text` passed it through; a wrap_content TextView computed
+  `ceil(width) as i32 + padding`, which saturates to `i32::MIN + padding`, and `resolve_size` then
+  returned a width of 0 or less whatever the padding was. Every empty wrap_content text view had this,
+  not only the count: it was found there because that is where a number could be checked.
+- **Fix.** `measure_text` clamps the width to at least 0 (`longest_line().max(0.0)`). Nothing else.
+- **Tested** by `crates/ui/tests/text_empty.rs`: an empty string is exactly 0 wide with and without a
+  max width, and keeps a positive height; a one-character string keeps a positive width. The first test
+  fails on the unfixed code with `-3.4028235e38`. Written from the meaning of a width, no oracle.
+- **What it does to frames (local Linux render, not the Windows editor_render sha).** `render-layout`
+  of `res/PG.xml` and `res/bn.xml` at 360x800, density 2: the two images are all white before and after
+  and their sha256 did not change (see the report for the values). That is expected: both layouts are
+  empty text, and the empty EditText stretches to the viewport (fillViewport) whatever its measured width
+  was. The change is pixel-neutral in every frame we can render; it is not shown to be neutral in the
+  activity frame, which only Windows produces.
+- **Why its own bundle.** Bundle O changes where the bar puts its child. If that bundle also carried this
+  measurement fix, a change in the bar could not be told apart from a change in a width.
