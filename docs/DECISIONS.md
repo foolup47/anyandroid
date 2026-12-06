@@ -1792,6 +1792,10 @@ view's text; and `--key CODE` on both the headless and the windowed run.
 
 ## 61. The frame run #63 measured, and the sentence it does not earn (bundle AB)
 
+**Correction: the attribution in this entry is wrong.** The 45 pixels are below the bar, not inside it.
+Entry 63 records what run #64 measured and why this entry's arithmetic was applied to the wrong frame.
+The rest of this entry stands as it was taken, including the sentence it declines to earn.
+
 The approved sentence for what the Windows runner now shows, verbatim:
 
 > On Windows, the app's own count text, computed by its own code from its own editor's contents, is
@@ -1932,3 +1936,71 @@ So the tracker's path handling on Windows is untested, and nothing today would c
 neither job runs the tracker itself, only the fixtures, on linux. A path that broke on Windows would be
 found by whoever next ran the tool there, not by CI, and would show up as a crash rather than as a wrong
 number.
+
+## 63. Entry 61's attribution was wrong: the 45 pixels are below the bar (bundle AD)
+
+**What entry 61 claimed.** That the 45 extra non-white pixels in the keyed frame are the two glyphs of the
+app's count text inside the 56px bar, and that the content band measured zero. The reasoning was
+arithmetic: 20160 is exactly 360 x 56, so the bar strip accounts for the control frame's pixels and the
+keyed frame's 45 extra must be inside it.
+
+**What run #64 measured (`a9d0dc5`, the windows job, the band lines added by bundle AB).** Keyed row: bar
+rows 0..55 = 20160 non-white, content rows 56..748 = 45 non-white, total 20205, content bounding box
+x 0..8, y 59..68 (9x10). Control row: bar 20160, content 0, "content bounding box: none, the content band
+is pure white". So every pixel that changed is below row 56, in a 9x10 box at the top left of the content
+region, and the bar band is identical in both rows.
+
+**Why the arithmetic was wrong.** 20160 = 360 x 56 describes the control frame's own pixels: it says the
+bar strip is fully non-white and the content region fully white there. It says nothing about where the
+keyed frame's extra 45 pixels were, and I read it as if it did. The error is mine, not the tool's: the
+tool printed whole-frame counts, the band split was added by the same bundle, and it reversed the
+attribution on its first run. Two figures in this chain were produced by hand where a tool could have
+printed them, and both were wrong while looking plausible: the case count in entry 62, written as
+"twenty cases" when `scripts/api-tracker-test.py` printed 24, and the attribution in entry 61 corrected
+here. The rule from here on: any number or ordinal in an entry is either printed by a tool or countable
+by the reader from what the entry names.
+
+**What run #64 does not establish, stated as a claim to test rather than a fact.** First, that the 9x10
+box is the typed character. Its shape argues for a glyph and against a caret, which would be a vertical
+line, but shape is not a measurement. Second, whether the app's count text is drawn in the bar at all.
+The bar band is saturated at 20160 in both rows, so a light-on-dark glyph in the bar would *reduce* that
+count and it does not; and by the same reading, a non-white count over a saturated band can never say
+whether a glyph is there, because the band has no white pixels to lose. Neither point is asserted here.
+
+**The instrument this bundle adds, and what each part can show.** `scripts/dev/frame-diff.py` compares two
+frames and censuses colours; `scripts/editor-frame-bands.sh` runs three windowed rows of the same binary
+and APK, `--key 65`, `--key 66` and the control, and prints for each row the non-white count per band, the
+content bounding box and a colour census of the bar band, then the pixel difference between rows inside
+each band. Two keys in one run cannot be delivered - the CLI carries a single `--key` - so the second
+character is the discriminator: if the content box moves or changes shape between the two keyed rows, the
+box is the character.
+What each measurement can show, said in the script's own output so a reader meets it before the numbers:
+the per-band non-white count says where non-white pixels are, not what colour they are, and a band with no
+white pixels cannot register a glyph of any colour; the pixel difference between two rows says whether
+those two frames differ in that band, and a zero in the bar band means the two rows drew the same pixels
+there; the colour census says which colours are present and how many pixels each covers, so a flat band
+and a band with a mark are distinguishable, and it does not say which colour is text; the bounding box
+says where and how big, and whether it is the typed character is argued from the two keyed rows differing
+from each other, not from the box alone.
+Both tools have a `--self-test` that builds frames with a known answer and checks the measurement, because
+a measurement whose failure mode is "prints something plausible" has to be measured itself first.
+
+**The keyed frames are now retrievable, which they were not before.** Until this bundle,
+`scripts/editor-key-delivery.sh` wrote `target/editor/frame-key.png` and `frame-nokey.png`, printed their
+path, size, sha256 and band lines, and left the bytes on the runner. So every pixel claim about the keyed
+frame was a claim about numbers printed by a step, not about an image anyone could look at, and a question
+about the glyph cost a fresh run to answer. The script now prints each frame as a base64 block in the step
+log, with the row named above the block and the file's sha256 beside it, and checks the round trip itself
+by decoding what it printed and hashing it: a block that decodes to anything other than the file's own
+hash is reported as a failed round trip and must not be read as a frame. Both frames are also added to the
+`windows-evidence` artifact, together with the three frames the band rows write.
+
+**Three states for the milestone sentence.** Measured, on Windows: the app's own code computes its count
+text from its own editor's contents in answer to a delivered key, and the keyed frame differs from the
+control's only below the bar, in a 9x10 box at the top left of the editor's region. Not measured: that the
+box is the typed character rather than a caret or a mark; whether the count text is drawn in the bar at
+all; whether a real input path (an IME, a keyboard queue) works; and whether the glyph is our bundled
+Roboto or a platform face. What would settle each: the second character row for the box; the bar-band
+difference and colour census for the bar's text; the font instrument for the face; and a delivered text
+change from something other than a synthesised key for the input path. The milestone sentence does not
+move in this entry.

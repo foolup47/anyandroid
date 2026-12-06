@@ -371,6 +371,26 @@ jobs:
           ANYANDROID_BUILD="cargo build -p anyandroid-cli --features render, CARGO_TARGET_DIR=target/key-render, built by this step" \
             bash scripts/editor-key-delivery.sh --window
 
+      - name: 'Editor frame bands: where the text landed (frames: Windows only)'
+        # docs/DECISIONS.md entry 63. Three windowed rows of the same binary and APK: --key 65,
+        # --key 66 and no key. For each row it prints the non-white count split into the bar band
+        # (rows 0..55) and the content band (rows 56..), the content bounding box, and a colour census
+        # of the bar band; then the pixel difference between the rows inside each band. Two keys in one
+        # run cannot be delivered - the CLI carries a single --key - so the second character is the
+        # discriminator for whether the content box is the typed character rather than a caret or a
+        # fixed mark. It measures and does not assert: the pass condition stays with the key-delivery
+        # step above.
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          # Reuses the renderer build the step above made, so this step adds no build time.
+          if [ ! -x target/key-render/debug/anyandroid.exe ]; then
+            CARGO_TARGET_DIR=target/key-render cargo build -p anyandroid-cli --features render
+          fi
+          ANYANDROID_BIN="$PWD/target/key-render/debug/anyandroid.exe" \
+          ANYANDROID_BUILD="cargo build -p anyandroid-cli --features render, CARGO_TARGET_DIR=target/key-render, built by the key-delivery step above" \
+            bash scripts/editor-frame-bands.sh
+
       - name: The editor's own layout in a window (Skia, the real APK, no app code)
         id: editor_render
         # Proves the paint path on Windows with the target app's own layout and resources: the window
@@ -526,6 +546,11 @@ jobs:
             target/window-screenshot.png
             target/editor-layout.png
             target/editor-activity-frame.png
+            target/editor/frame-key.png
+            target/editor/frame-nokey.png
+            target/editor/bands-keyA.png
+            target/editor/bands-keyB.png
+            target/editor/bands-nokey.png
             target/*.log
             target/shot.err
             target/shot.out

@@ -91,6 +91,16 @@ fi
 [ "$status_ctl" = 0 ] || { echo "control row exited $status_ctl"; fail=1; }
 if [ "$WINDOW" = 1 ]; then
   # The frame rows. Same two runs, with a window and --frame-out, so the text has to reach the pixels.
+  #
+  # Each frame also travels in this log as base64, with the row it belongs to named above the block and
+  # its sha256 beside it, because a frame that only exists as a path dies with the runner: nobody can
+  # look at the glyph afterwards, and every pixel claim becomes a claim about printed numbers rather
+  # than about an image. Decode one with:
+  #   sed -n '/editor-key-frame-key: base64 begin/,/editor-key-frame-key: base64 end/p' log \
+  #     | grep -v 'editor-key-frame-key:' | tr -d '\n' | base64 -d > frame-key.png
+  # and check the file against the sha256 printed under the block. The round trip is checked here, by
+  # decoding what was printed and hashing it: a block that silently corrupts would be worse than no
+  # block, because it would be looked at and believed.
   for row in key nokey; do
     args=(--window --auto-close-ms 4000 --frame-out "$WORK/frame-$row.png" --fonts assets/fonts)
     [ "$row" = key ] && args+=(--key 65)
@@ -110,6 +120,21 @@ if [ "$WINDOW" = 1 ]; then
       fail=1
     fi
     if [ -s "$WORK/frame-$row.png" ]; then
+      # The frame itself, labelled with the row it came from so the two blocks cannot be swapped.
+      row_note="$([ "$row" = key ] && echo '--key 65' || echo 'no key, the negative control')"
+      frame_sha=$(sha256sum "$WORK/frame-$row.png" | cut -d' ' -f1)
+      echo "frame-$row: this block is the $row row ($row_note), sha256 $frame_sha"
+      b64=$(base64 "$WORK/frame-$row.png" | tr -d '\n')
+      echo "editor-key-frame-$row: base64 begin"
+      printf '%s\n' "$b64"
+      echo "editor-key-frame-$row: base64 end"
+      decoded=$(printf '%s' "$b64" | python3 -c "import base64,sys,hashlib; print(hashlib.sha256(base64.b64decode(sys.stdin.read())).hexdigest())" 2>/dev/null || true)
+      if [ "$decoded" = "$frame_sha" ]; then
+        echo "editor-key-frame-$row: round trip ok, the block above decodes to sha256 $decoded, which is the file's own hash"
+      else
+        echo "editor-key-frame-$row: ROUND TRIP FAILED, the block above decodes to '${decoded:-nothing}' but the file is $frame_sha; do not trust the block, and do not read a frame out of it"
+        fail=1
+      fi
       # Where the pixels are. One number for the whole frame cannot tell an app that drew in its bar
       # from one that drew in its editor, and the difference is the whole of the milestone sentence.
       if bands=$(python3 scripts/dev/frame-bands.py "$WORK/frame-$row.png" --bar-height "$BAR_HEIGHT" 2>&1); then
