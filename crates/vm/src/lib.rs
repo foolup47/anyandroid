@@ -5,6 +5,7 @@
 //! - strings are UTF-16 (`Vec<u16>`), converted from MUTF-8 at DEX load;
 //! - the heap is a struct owned by the `Vm`, never a global.
 
+pub mod files;
 pub mod heap;
 pub mod host;
 pub mod natives;

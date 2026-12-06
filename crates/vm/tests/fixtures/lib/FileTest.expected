@@ -1,0 +1,115 @@
+separator=/
+new[] path= name= parent=null abs=false absPath=/ canon=/ hash=1234321 str=
+new[/] path=/ name= parent=null abs=true absPath=/ canon=/ hash=1234366 str=/
+new[//] path=/ name= parent=null abs=true absPath=/ canon=/ hash=1234366 str=/
+new[///] path=/ name= parent=null abs=true absPath=/ canon=/ hash=1234366 str=/
+new[a] path=a name=a parent=null abs=false absPath=/a canon=/a hash=1234416 str=a
+new[a/] path=a name=a parent=null abs=false absPath=/a canon=/a hash=1234416 str=a
+new[a//b] path=a/b name=b parent=a abs=false absPath=/a/b canon=/a/b hash=1288101 str=a/b
+new[/a/b/] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+new[/a/./b] path=/a/./b name=b parent=/a/. abs=true absPath=/a/./b canon=/a/b hash=1437755605 str=/a/./b
+new[/a/../b] path=/a/../b name=b parent=/a/.. abs=true absPath=/a/../b canon=/b hash=1583625249 str=/a/../b
+new[..] path=.. name=.. parent=null abs=false absPath=/.. canon=/ hash=1232977 str=..
+new[.] path=. name=. parent=null abs=false absPath=/. canon=/ hash=1234367 str=.
+new[/..] path=/.. name=.. parent=/ abs=true absPath=/.. canon=/ hash=1205182 str=/..
+new[/../..] path=/../.. name=.. parent=/.. abs=true absPath=/../.. canon=/ hash=1388529713 str=/../..
+new[a/../b] path=a/../b name=b parent=a/.. abs=false absPath=/a/../b canon=/b hash=-1474243248 str=a/../b
+new[///a///b///] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+new[/zz-nx/a/b/../../../c] path=/zz-nx/a/b/../../../c name=c parent=/zz-nx/a/b/../../.. abs=true absPath=/zz-nx/a/b/../../../c canon=/c hash=1043719655 str=/zz-nx/a/b/../../../c
+new[x y/z] path=x y/z name=z parent=x y abs=false absPath=/x y/z canon=/x y/z hash=112822573 str=x y/z
+new[/a/b.txt] path=/a/b.txt name=b.txt parent=/a abs=true absPath=/a/b.txt canon=/a/b.txt hash=1934751030 str=/a/b.txt
+new[.hidden] path=.hidden name=.hidden parent=null abs=false absPath=/.hidden canon=/.hidden hash=954177225 str=.hidden
+new[/a/b/..] path=/a/b/.. name=.. parent=/a/b abs=true absPath=/a/b/.. canon=/a hash=1587305979 str=/a/b/..
+new[./a] path=./a name=a parent=. abs=false absPath=/./a canon=/a hash=1206097 str=./a
+new[a/.] path=a/. name=. parent=a abs=false absPath=/a/. canon=/a hash=1288081 str=a/.
+new[/a/b/c/../../..] path=/a/b/c/../../.. name=.. parent=/a/b/c/../.. abs=true absPath=/a/b/c/../../.. canon=/ hash=1441364391 str=/a/b/c/../../..
+new[..a] path=..a name=..a parent=null abs=false absPath=/..a canon=/..a hash=1206064 str=..a
+new[a..] path=a.. name=a.. parent=null abs=false absPath=/a.. canon=/a.. hash=1287280 str=a..
+new[/zz-nx/./.] path=/zz-nx/./. name=. parent=/zz-nx/. abs=true absPath=/zz-nx/./. canon=/zz-nx hash=307524919 str=/zz-nx/./.
+pc[null|b] path=b name=b parent=null abs=false absPath=/b canon=/b hash=1234419 str=b
+pc[null|/b] path=/b name=b parent=/ abs=true absPath=/b canon=/b hash=1233794 str=/b
+pc[null|] path= name= parent=null abs=false absPath=/ canon=/ hash=1234321 str=
+pc[null|b/] path=b name=b parent=null abs=false absPath=/b canon=/b hash=1234419 str=b
+pc[null|//b] path=/b name=b parent=/ abs=true absPath=/b canon=/b hash=1233794 str=/b
+pc[null|../c] path=../c name=c parent=.. abs=false absPath=/../c canon=/c hash=478789 str=../c
+pc[null|.] path=. name=. parent=null abs=false absPath=/. canon=/ hash=1234367 str=.
+pc[null|b/c] path=b/c name=c parent=b abs=false absPath=/b/c canon=/b/c hash=1286247 str=b/c
+pc[|b] path=/b name=b parent=/ abs=true absPath=/b canon=/b hash=1233794 str=/b
+pc[|/b] path=/b name=b parent=/ abs=true absPath=/b canon=/b hash=1233794 str=/b
+pc[|] path=/ name= parent=null abs=true absPath=/ canon=/ hash=1234366 str=/
+pc[|b/] path=/b name=b parent=/ abs=true absPath=/b canon=/b hash=1233794 str=/b
+pc[|//b] path=/b name=b parent=/ abs=true absPath=/b canon=/b hash=1233794 str=/b
+pc[|../c] path=/../c name=c parent=/.. abs=true absPath=/../c canon=/c hash=45693202 str=/../c
+pc[|.] path=/. name=. parent=/ abs=true absPath=/. canon=/ hash=1232974 str=/.
+pc[|b/c] path=/b/c name=c parent=/b abs=true absPath=/b/c canon=/b/c hash=263926 str=/b/c
+pc[/|b] path=/b name=b parent=/ abs=true absPath=/b canon=/b hash=1233794 str=/b
+pc[/|/b] path=/b name=b parent=/ abs=true absPath=/b canon=/b hash=1233794 str=/b
+pc[/|] path=/ name= parent=null abs=true absPath=/ canon=/ hash=1234366 str=/
+pc[/|b/] path=/b name=b parent=/ abs=true absPath=/b canon=/b hash=1233794 str=/b
+pc[/|//b] path=/b name=b parent=/ abs=true absPath=/b canon=/b hash=1233794 str=/b
+pc[/|../c] path=/../c name=c parent=/.. abs=true absPath=/../c canon=/c hash=45693202 str=/../c
+pc[/|.] path=/. name=. parent=/ abs=true absPath=/. canon=/ hash=1232974 str=/.
+pc[/|b/c] path=/b/c name=c parent=/b abs=true absPath=/b/c canon=/b/c hash=263926 str=/b/c
+pc[/a|b] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[/a|/b] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[/a|] path=/a name=a parent=/ abs=true absPath=/a canon=/a hash=1233795 str=/a
+pc[/a|b/] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[/a|//b] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[/a|../c] path=/a/../c name=c parent=/a/.. abs=true absPath=/a/../c canon=/c hash=1583625248 str=/a/../c
+pc[/a|.] path=/a/. name=. parent=/a abs=true absPath=/a/. canon=/a hash=269024 str=/a/.
+pc[/a|b/c] path=/a/b/c name=c parent=/a/b abs=true absPath=/a/b/c canon=/a/b/c hash=1437816296 str=/a/b/c
+pc[a|b] path=a/b name=b parent=a abs=false absPath=/a/b canon=/a/b hash=1288101 str=a/b
+pc[a|/b] path=a/b name=b parent=a abs=false absPath=/a/b canon=/a/b hash=1288101 str=a/b
+pc[a|] path=a name=a parent=null abs=false absPath=/a canon=/a hash=1234416 str=a
+pc[a|b/] path=a/b name=b parent=a abs=false absPath=/a/b canon=/a/b hash=1288101 str=a/b
+pc[a|//b] path=a/b name=b parent=a abs=false absPath=/a/b canon=/a/b hash=1288101 str=a/b
+pc[a|../c] path=a/../c name=c parent=a/.. abs=false absPath=/a/../c canon=/c hash=-1474243245 str=a/../c
+pc[a|.] path=a/. name=. parent=a abs=false absPath=/a/. canon=/a hash=1288081 str=a/.
+pc[a|b/c] path=a/b/c name=c parent=a/b abs=false absPath=/a/b/c canon=/a/b/c hash=92237529 str=a/b/c
+pc[/a/|b] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[/a/|/b] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[/a/|] path=/a name=a parent=/ abs=true absPath=/a canon=/a hash=1233795 str=/a
+pc[/a/|b/] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[/a/|//b] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[/a/|../c] path=/a/../c name=c parent=/a/.. abs=true absPath=/a/../c canon=/c hash=1583625248 str=/a/../c
+pc[/a/|.] path=/a/. name=. parent=/a abs=true absPath=/a/. canon=/a hash=269024 str=/a/.
+pc[/a/|b/c] path=/a/b/c name=c parent=/a/b abs=true absPath=/a/b/c canon=/a/b/c hash=1437816296 str=/a/b/c
+pc[a/b|b] path=a/b/b name=b parent=a/b abs=false absPath=/a/b/b canon=/a/b/b hash=92237526 str=a/b/b
+pc[a/b|/b] path=a/b/b name=b parent=a/b abs=false absPath=/a/b/b canon=/a/b/b hash=92237526 str=a/b/b
+pc[a/b|] path=a/b name=b parent=a abs=false absPath=/a/b canon=/a/b hash=1288101 str=a/b
+pc[a/b|b/] path=a/b/b name=b parent=a/b abs=false absPath=/a/b/b canon=/a/b/b hash=92237526 str=a/b/b
+pc[a/b|//b] path=a/b/b name=b parent=a/b abs=false absPath=/a/b/b canon=/a/b/b hash=92237526 str=a/b/b
+pc[a/b|../c] path=a/b/../c name=c parent=a/b/.. abs=false absPath=/a/b/../c canon=/a/c hash=-1133547682 str=a/b/../c
+pc[a/b|.] path=a/b/. name=. parent=a/b abs=false absPath=/a/b/. canon=/a/b hash=92237442 str=a/b/.
+pc[a/b|b/c] path=a/b/b/c name=c parent=a/b/b abs=false absPath=/a/b/b/c canon=/a/b/b/c hash=1627315722 str=a/b/b/c
+pc[//a|b] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[//a|/b] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[//a|] path=/a name=a parent=/ abs=true absPath=/a canon=/a hash=1233795 str=/a
+pc[//a|b/] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[//a|//b] path=/a/b name=b parent=/a abs=true absPath=/a/b canon=/a/b hash=268852 str=/a/b
+pc[//a|../c] path=/a/../c name=c parent=/a/.. abs=true absPath=/a/../c canon=/c hash=1583625248 str=/a/../c
+pc[//a|.] path=/a/. name=. parent=/a abs=true absPath=/a/. canon=/a hash=269024 str=/a/.
+pc[//a|b/c] path=/a/b/c name=c parent=/a/b abs=true absPath=/a/b/c canon=/a/b/c hash=1437816296 str=/a/b/c
+pc[/a/b/..|b] path=/a/b/../b name=b parent=/a/b/.. abs=true absPath=/a/b/../b canon=/a/b hash=-182661524 str=/a/b/../b
+pc[/a/b/..|/b] path=/a/b/../b name=b parent=/a/b/.. abs=true absPath=/a/b/../b canon=/a/b hash=-182661524 str=/a/b/../b
+pc[/a/b/..|] path=/a/b/.. name=.. parent=/a/b abs=true absPath=/a/b/.. canon=/a hash=1587305979 str=/a/b/..
+pc[/a/b/..|b/] path=/a/b/../b name=b parent=/a/b/.. abs=true absPath=/a/b/../b canon=/a/b hash=-182661524 str=/a/b/../b
+pc[/a/b/..|//b] path=/a/b/../b name=b parent=/a/b/.. abs=true absPath=/a/b/../b canon=/a/b hash=-182661524 str=/a/b/../b
+pc[/a/b/..|../c] path=/a/b/../../c name=c parent=/a/b/../.. abs=true absPath=/a/b/../../c canon=/c hash=1422312392 str=/a/b/../../c
+pc[/a/b/..|.] path=/a/b/../. name=. parent=/a/b/.. abs=true absPath=/a/b/../. canon=/a hash=-182661544 str=/a/b/../.
+pc[/a/b/..|b/c] path=/a/b/../b/c name=c parent=/a/b/../b abs=true absPath=/a/b/../b/c canon=/a/b/c hash=-370818240 str=/a/b/../b/c
+chain[/a/b/c]=[/a/b/c][/a/b][/a][/] canonFile=/a/b/c
+chain[a/b]=[a/b][a] canonFile=/a/b
+chain[/a]=[/a][/] canonFile=/a
+chain[a]=[a] canonFile=/a
+chain[/]=[/] canonFile=/
+chain[]=[] canonFile=/
+chain[/a/../b/./c]=[/a/../b/./c][/a/../b/.][/a/../b][/a/..][/a][/] canonFile=/b/c
+equals[/a/b]=111000 vsString=false vsNull=false
+equals[/a//b]=111000 vsString=false vsNull=false
+equals[/a/b/]=111000 vsString=false vsNull=false
+equals[a/b]=000100 vsString=false vsNull=false
+equals[/a/./b]=000010 vsString=false vsNull=false
+equals[/a/b/..]=000001 vsString=false vsNull=false
+null-path=NullPointerException
+null-child=NullPointerException

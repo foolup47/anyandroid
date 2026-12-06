@@ -1015,6 +1015,7 @@ fn sys_nanos(_: &mut Vm, _: &[u32]) -> Ret {
 pub fn register(vm: &mut Vm) {
     const SB: &str = "Ljava/lang/StringBuilder;";
     crate::ui::register(vm);
+    crate::files::register(vm);
     let t: &[(&str, crate::NativeFn)] = &[
         ("Ljava/lang/Object;-><init>()V", noop),
         ("Ljava/lang/Object;->hashCode()I", obj_hash),

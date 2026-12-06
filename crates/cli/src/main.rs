@@ -310,6 +310,48 @@ fn run_activity_windowed(
     result
 }
 
+/// The directory `java.io.File` sees as `/storage/emulated/0` (docs/DECISIONS.md entry 40). This is the
+/// one place it is chosen: `ANYANDROID_SANDBOX=<dir>` names a directory to use (created if missing and
+/// never deleted: it is yours), otherwise the run makes `<temp>/anyandroid-sandbox-<pid>` and removes it
+/// when it ends.
+struct Sandbox {
+    root: std::path::PathBuf,
+    remove_on_drop: bool,
+}
+
+impl Sandbox {
+    fn create() -> Option<Sandbox> {
+        let (root, remove_on_drop) = match std::env::var_os("ANYANDROID_SANDBOX") {
+            Some(d) if !d.is_empty() => (std::path::PathBuf::from(d), false),
+            _ => (
+                std::env::temp_dir().join(format!("anyandroid-sandbox-{}", std::process::id())),
+                true,
+            ),
+        };
+        match std::fs::create_dir_all(&root) {
+            Ok(()) => Some(Sandbox {
+                root,
+                remove_on_drop,
+            }),
+            Err(e) => {
+                eprintln!(
+                    "warning: no file sandbox at {}: {e}; every file will look empty",
+                    root.display()
+                );
+                None
+            }
+        }
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        if self.remove_on_drop {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+}
+
 fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     // run-dex [--boot <boot.dex>]... <file.dex> <LClass;>
     let mut boot_paths: Vec<&String> = vec![];
@@ -440,6 +482,10 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
         return ExitCode::from(1);
     }
     let mut vm = anyandroid_vm::Vm::with_boot(&boot, &dex, Box::new(std::io::stdout()));
+    // The only host directory the app's files can reach, mounted at /storage/emulated/0. Kept alive
+    // until this function returns, which removes a directory this run created.
+    let sandbox = Sandbox::create();
+    vm.file_root = sandbox.as_ref().map(|s| s.root.clone());
     // The resource table goes in for both paths. It used to be installed only when `!window`, which
     // made every Resources lookup on the windowed path fail with NotFoundException even though the
     // APK's own table held the resource (the editor's array/typefaces, 0x7f010000). One call site,

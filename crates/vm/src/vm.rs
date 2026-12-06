@@ -204,6 +204,9 @@ pub struct Vm<'d> {
     pub host_roots: Vec<u32>,
     /// What `SystemClock.uptimeMillis()` returns. The host sets it, so tests run on virtual time.
     pub uptime_ms: u64,
+    /// The directory `java.io.File` sees as `/storage/emulated/0`: the only host directory the app
+    /// can read or change. `None` means no sandbox, and every file operation answers "nothing there".
+    pub file_root: Option<std::path::PathBuf>,
     /// The window's view tree, when the host has one (M4 4c). `android.view.ViewHost` natives use it.
     pub ui: Option<Box<dyn crate::ui::UiBridge>>,
     /// The app's resource table, when the host has one (M5). `android.content.res.Resources`
@@ -324,6 +327,7 @@ impl<'d> Vm<'d> {
             box_cache: HashMap::new(),
             host_roots: Vec::new(),
             uptime_ms: 0,
+            file_root: None,
             ui: None,
             res: None,
             statics: HashMap::new(),

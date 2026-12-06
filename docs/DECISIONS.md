@@ -1044,3 +1044,66 @@ and `isExternalStorageManager`), and `java.io.File` is not in the shim at all (t
 `File` members, the `Context` getters return it). That is a new class and a member that has to answer
 something, not a stored pointer, so it stopped there. Whether this call is the branch on `SDK_INT` is
 not measured: the log shows the wall, not the branch.
+
+## 40. `java.io.File` over a sandbox, and the two Environment answers (2026-12-06)
+
+The wall after E was `unresolved method Landroid/os/Environment;->isExternalStorageManager()Z`
+(a local run on a render binary in its own target directory). The app also reaches `Environment.
+getExternalStorageDirectory()`, and `java.io.File` did not exist. This bundle adds all three. The
+instructions below are the user's side of the decision, stated in one place.
+
+- **`isExternalStorageManager()` is `true`.** On a desktop host the process already has whatever file
+  access the user has, so there is no permission boundary to model. `false` would send the app into a
+  request-permission flow (an `Intent` and `startActivity`) that cannot complete on this platform: a
+  dialog we cannot show and an answer that never comes. `true` is the honest answer to the question the
+  member asks. It is our choice, not measured. It buys one property: from here on a file failure is a
+  real file failure and not a permission wall.
+- **`getExternalStorageDirectory()` is `File("/storage/emulated/0")`**, and that path is the mount of
+  the sandbox (below).
+- **Identity versus IO, one rule.** A `File`'s identity is the Android-style POSIX path it was built with:
+  separator `/`, root `/`, `/`-separated everywhere, no host path ever shows. IO operations translate
+  that identity to a host path under the sandbox root. So `getAbsolutePath` returns an Android path and
+  no Windows path reaches the app.
+- **POSIX path logic, written out.** `java.io.File` here is explicit POSIX text handling, not
+  `java.nio.file.Path` or `std::path::Path` (those are host-native: backslashes and drive letters on the
+  Windows runner, so the same code would behave differently in CI and locally).
+- **The oracle.** `tests/java-lib/FileTest.java` runs on a real JVM and on our interpreter and the
+  outputs must match: 115 lines covering the constructors, `getName`, `getPath`, `getParent`,
+  `getParentFile`, `getAbsolutePath`, `getCanonicalPath`, `getCanonicalFile`, `isAbsolute`, `equals`,
+  `hashCode` and the normalisation of `.`, `..` and repeated separators. It is the first real oracle in
+  this project. `scripts/java-lib-test.sh` runs the JVM with `-Duser.dir=/` (our working directory) and
+  skips the test with a printed reason on a JVM whose `file.separator` is not `/`, because a Windows JVM
+  would answer with Windows semantics. cargo replays it from `crates/vm/tests/fixtures/lib/FileTest.*`
+  without a JDK.
+  **Where the oracle and ours disagree, left out of the test and stated here:** (1) `..` above the root.
+  A JVM keeps `/../b` for `/a/../../b` but gives `/` for `/..`; ours is POSIX realpath, which stays at
+  the root. Either way such a path is outside the mount, so it is refused. (2) A trailing separator made
+  by `File(parent, "/")`: the JVM's canonical form keeps the slash, ours drops it. Neither is claimed to
+  be Android's behaviour (Android's File is not the JDK's), only the JDK's.
+- **The sandbox root.** `crates/cli/src/main.rs` (`Sandbox`) is the one place it is chosen:
+  `ANYANDROID_SANDBOX=<dir>` names a directory (created if missing, never deleted), otherwise the run
+  creates `<temp>/anyandroid-sandbox-<pid>` and removes it when it ends. It reaches the interpreter as
+  `Vm::file_root`; with none, every file is an empty place. An empty sandbox means `exists()` is false,
+  which is a true answer and not a stub.
+- **What it will not do.** Only paths under `/storage/emulated/0` reach the disk (`crates/vm/src/files.rs`).
+  A path outside it is refused: it never touches the host and the operation answers as if nothing were
+  there. That covers `..` that climbs out, a host absolute path, a drive letter, a UNC path with either
+  slash, `/storage/emulated/1`, `/sdcard`, a relative path. Inside the mount a segment is refused when
+  it holds `\ : * ? " < > |` or a control character, is a Windows device name (CON, NUL, COM1, LPT9 ...),
+  or ends in a dot or space, on every host, so the answer does not depend on the OS. A symbolic link or
+  junction whose real location is outside the sandbox root is refused. The sandbox root itself is never
+  deleted (`delete()` on the mount answers false). The Rust test (`crates/vm/tests/files.rs`) checks 32
+  refused strings against `host_path` directly, a symlink escape (unix), and, after the Java fixture's
+  escape attempts, that a sentinel file next to the root and a file behind a link are untouched and that
+  nothing was created beside the root. A real file deleted on someone's machine is the failure that
+  matters here, which is why it has its own assertions.
+- **Declared surface.** The 19 members the editor references, plus `getParent`, `equals`, `hashCode` and
+  `toString`. The last three are overrides of `Object`; without them a `File` used as a map key or in a
+  string would be wrong, which is a wrong answer and not a missing feature. `listFiles()` sorts by name.
+  Nothing else (no streams, `createNewFile`, `renameTo`, `toURI`, `compareTo`).
+- **Not checked.** The IO half has no device oracle; it is written from the docs. Nothing here ran on
+  Windows, where path refusal of `:` and device names matters most.
+
+**What the run did next.** The wall after this bundle is `unresolved method Landroid/content/Intent;->
+getData()Landroid/net/Uri;`: a new class (`android.net.Uri`). Not the stored-listener shape, so it stops
+there.

@@ -2,10 +2,10 @@
   "updated": "2026-12-06",
   "milestone": "M5",
   "framework_apis": {
-    "implemented": 182,
+    "implemented": 184,
     "total": 49201,
-    "percent": 0.37,
-    "classes_with_any_member": 25,
+    "percent": 0.374,
+    "classes_with_any_member": 26,
     "classes_total": 2897,
     "stubs_that_throw": 41,
     "how_a_stub_is_listed": "the member's body throws UnsupportedOperationException with 'not implemented in AnyAndroid' in the message, or the member is named in compat/throwing-members.txt; listed whether or not the name and arity also exist on a superclass",
@@ -141,7 +141,7 @@
     ]
   },
   "java_library": {
-    "status": "M5: java.util.concurrent (Executor, ExecutorService, Executors, RejectedExecutionException) added for the editor's launch path; \"single thread\" there means the calling thread, see deviations. java.util.regex (Pattern/Matcher/PatternSyntaxException) added for the M5 launch path, with a JVM differential test. pre-M4: java.util.function (23 interfaces) and default methods on Map/Collection/Iterable/Iterator added; d8 now --min-api 24; FunctionTest matches a real JVM. Known missing: Collection.stream, List.sort, Comparator.naturalOrder/reversed/thenComparing, Integer.sum/max/min, remaining primitive function specialisations.",
+    "status": "M5: java.io.File (19 members the editor references, plus getParent/equals/hashCode/toString) added over a sandbox directory, with path logic checked against a real JVM (FileTest); see deviations. M5: java.util.concurrent (Executor, ExecutorService, Executors, RejectedExecutionException) added for the editor's launch path; \"single thread\" there means the calling thread, see deviations. java.util.regex (Pattern/Matcher/PatternSyntaxException) added for the M5 launch path, with a JVM differential test. pre-M4: java.util.function (23 interfaces) and default methods on Map/Collection/Iterable/Iterator added; d8 now --min-api 24; FunctionTest matches a real JVM. Known missing: Collection.stream, List.sort, Comparator.naturalOrder/reversed/thenComparing, Integer.sum/max/min, remaining primitive function specialisations.",
     "approach": "hybrid, option C (user decision 2026-12-05): Rust natives where the VM or host must represent the object; Java boot DEX for pure logic",
     "licensing": "java.* written clean-room from the public API and observed JVM behaviour; AOSP libcore/ojluni is OpenJDK-derived GPLv2+Classpath Exception and is not used",
     "boot_dex_pipeline": "javac --patch-module java.base=src (class file 55; plain javac refuses java.*), d8 8.3.37 accepts it; scripts/boot-dex-spike.sh reproduces it",
@@ -153,7 +153,8 @@
       "ArrayList has no modCount, so no ConcurrentModificationException (HashMap iterators are fail-fast)",
       "Enum.getDeclaringClass returns getClass(): wrong for enum constants that have their own body",
       "Collections.unmodifiableList/emptyList are wrappers over ArrayList; their class names differ from the JDK's",
-      "Executors.newSingleThreadExecutor runs on the calling thread, not a worker: execute() has already run the task when it returns, nothing is queued, and shutdownNow returns an empty list. Android's executor returns before the task starts. submit, invokeAll, invokeAny and awaitTermination are not declared because the editor references neither Future, Callable nor TimeUnit (DECISIONS entry 35)"
+      "Executors.newSingleThreadExecutor runs on the calling thread, not a worker: execute() has already run the task when it returns, nothing is queued, and shutdownNow returns an empty list. Android's executor returns before the task starts. submit, invokeAll, invokeAny and awaitTermination are not declared because the editor references neither Future, Callable nor TimeUnit (DECISIONS entry 35)",
+      "java.io.File: a File's identity is an Android POSIX path and IO answers only for paths under /storage/emulated/0, which maps to the sandbox directory (Vm.file_root); every other path is an empty place and is never touched. getCanonicalPath is lexical (no symbolic links to resolve) and keeps '..' at the root there, where a real JVM keeps '/../b' for '/a/../../b' but '/' for '/..'; a trailing separator made by File(parent, \"/\") is dropped from the canonical form, a real JVM keeps it (both left out of FileTest, DECISIONS entry 40). A relative path resolves against '/'. listFiles is sorted by name; the framework's order is unspecified. A segment with a character Windows treats specially, a device name, or a trailing dot or space is refused on every host, so the answer does not depend on the OS. Not declared: everything the editor does not reference (FileInputStream, list(), createNewFile, renameTo, toURI, compareTo ...)"
     ],
     "next": "3c empty Win32 window (no Skia); later LinkedHashMap/TreeMap, default methods, Double/Float boxes",
     "implemented": [
@@ -171,6 +172,7 @@
       "java.util.Arrays.toString",
       "java.util.Collection",
       "java.util.Collections.sort/reverse/swap/max/min/reverseOrder/emptyList/singletonList/unmodifiableList/emptyMap/emptySet",
+      "java.io.File (ctor x2, getName, getParent, getParentFile, getPath, isAbsolute, getAbsolutePath, getCanonicalPath, getCanonicalFile, exists, isFile, isDirectory, canRead, lastModified, length, delete, mkdirs, listFiles, equals, hashCode, toString, separator)",
       "java.util.Comparator",
       "java.util.concurrent.Executor",
       "java.util.concurrent.ExecutorService",

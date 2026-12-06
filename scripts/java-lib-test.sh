@@ -33,11 +33,19 @@ if [ -s "$work/boot-d8.log" ]; then echo "d8 warnings in the boot DEX build:"; c
 echo "classes: $(find "$work/boot" -name '*.class' | wc -l), boot dex: $(wc -c <"$work/bootdex/classes.dex") bytes"
 
 fail=0
+# FileTest compares our File with a real JVM's path logic, which is only the right answer on a POSIX
+# JVM: a Windows JVM would give Windows semantics. Skip it there, say why, and never skip it silently.
+jvm_sep=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *file.separator = //p')
 for src in tests/java-lib/*Test.java; do
   name=$(basename "$src" .java)
+  if [ "$name" = FileTest ] && [ "$jvm_sep" != "/" ]; then
+    echo "skip $name: this JVM's file.separator is '$jvm_sep', not '/', so it is not an oracle for POSIX paths"
+    continue
+  fi
   mkdir -p "$work/$name/app" "$work/$name/dex"
   "${JAVAC[@]}" -nowarn -d "$work/$name/app" "$src"
-  java -cp "$work/$name/app" "$name" >"$work/$name/expected" 2>&1
+  # -Duser.dir=/ : our File resolves a relative path against "/", as Android does
+  java -Duser.dir=/ -cp "$work/$name/app" "$name" >"$work/$name/expected" 2>&1
   java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 24 --lib "$work/boot" --output "$work/$name/dex" \
     $(find "$work/$name/app" -name '*.class') 2>"$work/$name/d8.log" || { cat "$work/$name/d8.log"; fail=1; continue; }
   if "$BIN" run-dex --boot "$work/bootdex/classes.dex" "$work/$name/dex/classes.dex" "L$name;" \
