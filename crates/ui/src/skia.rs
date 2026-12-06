@@ -19,6 +19,73 @@ pub struct SkiaRenderer {
     surface: Surface,
     fonts: FontCollection,
     size: (i32, i32),
+    /// The bundled faces, with the line metrics each one's own `hhea` table states.
+    faces: Vec<Face>,
+}
+
+/// One bundled face: the family it was registered under, its own `hhea` metrics, and the typeface
+/// itself so the renderer can ask which characters it covers.
+struct Face {
+    family: &'static str,
+    metrics: FaceMetrics,
+    typeface: skia_safe::Typeface,
+}
+
+/// A face's own vertical metrics, in em units, taken from its `hhea` table.
+///
+/// `descent` is positive (the table stores it negative).
+#[derive(Clone, Copy, Debug)]
+struct FaceMetrics {
+    ascent: f32,
+    descent: f32,
+    gap: f32,
+}
+
+impl FaceMetrics {
+    /// The face's line height at `size_px`, rounded to a whole pixel.
+    fn line_height_px(&self, size_px: f32) -> f32 {
+        ((self.ascent + self.descent + self.gap) * size_px).round()
+    }
+}
+
+/// The bytes of one SFNT table, by tag.
+fn sfnt_table<'a>(bytes: &'a [u8], tag: &[u8; 4]) -> Option<&'a [u8]> {
+    let num_tables = u16::from_be_bytes([*bytes.get(4)?, *bytes.get(5)?]) as usize;
+    for i in 0..num_tables {
+        let rec = 12 + 16 * i;
+        if bytes.get(rec..rec + 4)? == tag {
+            let off = u32::from_be_bytes(bytes.get(rec + 8..rec + 12)?.try_into().ok()?) as usize;
+            let len = u32::from_be_bytes(bytes.get(rec + 12..rec + 16)?.try_into().ok()?) as usize;
+            return bytes.get(off..off.checked_add(len)?);
+        }
+    }
+    None
+}
+
+/// Read a face's `hhea` metrics from its own bytes.
+///
+/// This is the table the device's text stack uses, and the one this build uses on Linux: FreeType
+/// takes `hhea` unless the font sets `USE_TYPO_METRICS` (bit 7 of the `OS/2` table's `fsSelection`),
+/// which the bundled Roboto does not (`fsSelection` is 0x0040). Windows' text stack instead takes
+/// the `OS/2` win metrics, and for Roboto those are 1946/512 against `hhea`'s 1900/-500 per 2048
+/// units, which at 14px is 16.80 against 16.41: a whole pixel of line height once rounded. Reading
+/// the numbers here and handing the layout an explicit height keeps either backend's choice of
+/// table out of a measurement (docs/DECISIONS.md entry 70).
+fn read_face_metrics(bytes: &[u8]) -> Option<FaceMetrics> {
+    let head = sfnt_table(bytes, b"head")?;
+    let upem = u16::from_be_bytes([*head.get(18)?, *head.get(19)?]) as f32;
+    if upem == 0.0 {
+        return None;
+    }
+    let hhea = sfnt_table(bytes, b"hhea")?;
+    let ascent = i16::from_be_bytes([*hhea.get(4)?, *hhea.get(5)?]) as f32;
+    let descent = i16::from_be_bytes([*hhea.get(6)?, *hhea.get(7)?]) as f32;
+    let gap = i16::from_be_bytes([*hhea.get(8)?, *hhea.get(9)?]) as f32;
+    Some(FaceMetrics {
+        ascent: ascent / upem,
+        descent: -descent / upem,
+        gap: gap / upem,
+    })
 }
 
 #[derive(Debug)]
@@ -68,6 +135,7 @@ impl SkiaRenderer {
             .ok_or_else(|| FontError::Bad("surface".into()))?;
         let mgr = FontMgr::new();
         let mut provider = TypefaceFontProvider::new();
+        let mut faces: Vec<Face> = Vec::new();
         for (file, family) in [
             ("Roboto.ttf", FAMILIES[0]),
             ("NotoSansArabic.ttf", FAMILIES[1]),
@@ -79,7 +147,14 @@ impl SkiaRenderer {
             let tf = mgr
                 .new_from_data(skia_safe::Data::new_copy(&bytes), None)
                 .ok_or_else(|| FontError::Bad(path.display().to_string()))?;
-            provider.register_typeface(tf, family);
+            provider.register_typeface(tf.clone(), family);
+            if let Some(metrics) = read_face_metrics(&bytes) {
+                faces.push(Face {
+                    family,
+                    metrics,
+                    typeface: tf,
+                });
+            }
         }
         let mut fonts = FontCollection::new();
         // Only the bundled fonts: no system font manager, so nothing depends on the machine.
@@ -88,7 +163,33 @@ impl SkiaRenderer {
             surface,
             fonts,
             size: (width, height),
+            faces,
         })
+    }
+
+    /// The line height this paragraph gets, in pixels, from the requested face's own `hhea` table.
+    ///
+    /// Only a paragraph whose every character the requested face covers is pinned. When any
+    /// character falls through to another bundled face, the line holds two faces, and the height is
+    /// left to the text stack: Skia scales each run's ascent and descent to the pinned height using
+    /// that run's own metrics, so a second face on the line takes the line past the pinned number
+    /// (Roboto's 16 and Noto Sans Arabic's 30 at 14px measured 34 together, against 30 from the
+    /// stack's own metrics). Pinning only the single-face case keeps this change to the number it
+    /// was meant to fix (docs/DECISIONS.md entry 70).
+    fn pinned_line_height_px(&self, text: &str, size_px: f32, families: &[&str]) -> Option<f32> {
+        let primary = self
+            .faces
+            .iter()
+            .find(|f| families.first() == Some(&f.family))?;
+        for c in text.chars() {
+            if c.is_whitespace() {
+                continue;
+            }
+            if primary.typeface.unichar_to_glyph(c as i32) == 0 {
+                return None;
+            }
+        }
+        Some(primary.metrics.line_height_px(size_px))
     }
 
     fn paragraph(
@@ -111,6 +212,12 @@ impl SkiaRenderer {
         ts.set_font_size(size_px);
         ts.set_font_families(families);
         ts.set_color(Color::new(argb));
+        // Pin the line height from the faces' own tables, so no backend's choice of table reaches
+        // the layout (docs/DECISIONS.md entry 70).
+        if let Some(height) = self.pinned_line_height_px(text, size_px, families) {
+            ts.set_height_override(true);
+            ts.set_height(height / size_px);
+        }
         ps.set_text_style(&ts);
         let mut b = ParagraphBuilder::new(&ps, self.fonts.clone());
         b.push_style(&ts);

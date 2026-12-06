@@ -38,3 +38,29 @@ selector that answers textColorTertiary) and values/colors_material.xml (the #b3
 No AOSP file is copied and no framework resource is stored in this repository: those values are
 written down in one table with their sources, labelled documented rather than measured, and
 docs/DECISIONS.md entry 66 records why and what would turn them into measurements.
+
+The line height the renderer pins (crates/ui/src/skia.rs, docs/DECISIONS.md entry 70) was written from
+FreeType's src/sfnt/sfobjs.c, read to learn the rule a text stack applies to a face's vertical metrics: if
+the OS/2 table exists and fsSelection bit 7 (USE_TYPO_METRICS) is set the sTypo* values are used, and
+otherwise the hhea table's ascender, descender and line gap are. The file is freetype/freetype at commit
+f5e0fe1e18c4 (2 December 2026), fetched 6 December 2026 from raw.githubusercontent.com, md5
+21abdb8a31eefe490cf3ed5b99738583. Its own header carries the copyright of David Turner, Robert Wilhelm and
+Werner Lemberg and says the file "is part of the FreeType project, and may only be used, modified, and
+distributed under the terms of the FreeType project license, LICENSE.TXT"; the file itself names neither
+the FTL nor the GPLv2, so no licence name is asserted here beyond that sentence. No FreeType code was
+copied: the rule is re-implemented in Rust over the font file's own bytes.
+
+The statement that Android's text stack reaches FreeType's metrics code (docs/DECISIONS.md entry 70) comes
+from reading AOSP external/skia src/ports/SkFontHost_FreeType.cpp, fetched 6 December 2026, only to
+establish that Android's Skia carries a FreeType font host. Its header reads "Copyright 2006 The Android
+Open Source Project" and "Use of this source code is governed by a BSD-style license that can be found in
+the LICENSE file"; it does not name Apache-2.0, so the licence recorded here is the BSD-style one the file
+states, and Skia is BSD-3-Clause as the renderer paragraph above records. No code was copied and nothing in
+that file was re-implemented: it was read to confirm the port exists.
+
+The SFNT table reader in crates/ui/src/skia.rs (the table directory, the head table's unitsPerEm, and the
+hhea table's ascender, descender and lineGap) is a clean re-implementation of the OpenType font format as
+documented in Microsoft's OpenType specification: the sfnt table directory, and the head and hhea table
+definitions at learn.microsoft.com/typography/opentype/spec/head and /hhea. No font-parsing source was
+copied. The font files it reads are the ones scripts/fetch-fonts.sh downloads, and only their head and hhea
+numbers are read at run time; no font data is stored in this repository.

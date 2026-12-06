@@ -2285,3 +2285,68 @@ renderer (compute the line height from hhea and set it explicitly, so no backend
 layout), or ship a static Roboto whose tables agree. Both change how text is measured, which is a product
 decision and not a test fix. The expectation of 16.0 is not wrong on its own terms: it asserts a rounding
 of a table the platform picks. It is left failing for a decision rather than turned green.
+
+## 70. The line height comes from the face's own `hhea` table, pinned in the renderer (bundle AH)
+
+Entry 69 left two routes to make Linux and Windows agree on the line height. The decision was the first
+one: compute the line height from the face's `hhea` metrics and set it explicitly, so no backend's choice of
+table reaches a layout. This bundle does that. The other route, shipping a static Roboto whose tables agree,
+is not taken.
+
+**Why the pinning is the right route.** The number then comes from one table we name, in the font file we
+ship, on every platform by construction. It also keeps the tests right for the reason they were written: the
+expectation of 16.0 at 14px is the number the documented chain points at, FreeType's `hhea` rule applied
+to this font, rather than a value the test chose, so 16.0 becomes correct because the behaviour changed,
+and no expectation was touched.
+
+**Where the hhea reading comes from, in a source that can be read.** FreeType decides a face's vertical
+metrics in `src/sfnt/sfobjs.c`, under the comment "Computing the ascender/descender/height is tricky"
+(freetype master, commit f5e0fe1e18c4 of 2026-12-02, file fetched 2026-12-06, md5
+21abdb8a31eefe490cf3ed5b99738583). Its own summary of the rule: if the `OS/2` table exists and `fsSelection`
+bit 7 (`USE_TYPO_METRICS`) is set, trust the font and use the `sTypo*` metrics; otherwise use the `hhea`
+table's metrics. The test it applies is `face->os2.version != 0xFFFFU && face->os2.fsSelection & 128`, and
+the bundled Roboto's `fsSelection` is 0x0040, so bit 7 is clear and the `hhea` branch is the one taken.
+Android's text stack reaches that code: the AOSP copy of Skia carries `src/ports/SkFontHost_FreeType.cpp`
+(fetched 2026-12-06), the FreeType port.
+
+What that chain does not include is a trace of Skia's own paragraph code down to the field it reads. The
+claim "a device measures `hhea` for this font" is therefore documented and consistent, not measured against
+an Android device. The measurement that does exist is our own Linux run, and it tells the two tables apart:
+at 20px `hhea` gives 23.4375, which rounds to 23, and the `OS/2` win metrics 24.0039, which rounds to 24,
+and the renderer measured 23; at 30px `hhea` gives 35.1562 and the win metrics 36.0059, and it measured 35.
+So this build's text path reports `hhea`, which is the table the pin now names.
+
+**What the change is.** `crates/ui/src/skia.rs` reads `head` and `hhea` from each bundled font's own bytes
+when it loads it, keeps `ascent`, `descent` and `lineGap` in em units per family, and for a paragraph whose
+every non-whitespace character the requested face covers sets an explicit height through Skia's
+`heightOverride`: `round((ascent + descent + lineGap) x size)` divided by the size. For Roboto at 14px that
+is `round(16.4062) = 16`, and the same table gives the number at every other size.
+
+**Only a single-face paragraph is pinned, and the measurement is why.** With two faces on the line the
+pinned height does not hold: Skia scales each run's ascent and descent to the pinned height by that run's
+own metrics, so the line takes the largest ascent plus the largest descent, not the pinned sum. Measured at
+14px through the renderer, with one pinned height of 30 for both runs, `"Hello مرحبا"` came out 34, against
+30 from the stack's own metrics before the change. A rule that pinned every paragraph would have grown every
+mixed-script line that way, so the pin applies only when the requested face covers every character, and a
+line that carries a fallback face keeps the text stack's metrics. For the bundled Noto Sans Arabic the two
+tables agree at 14px in any case (29.5680 from `hhea`, 30.366 from the win metrics, both rounding to 30), so
+the case left unsettled is not where the Linux and Windows numbers differ.
+
+**What the pin does to the numbers on Linux, measured.** Heights are unchanged at every size tried, which is
+the point: 13px 15, 14px 16, 16px 19, 20px 23, 30px 35 for one line, before and after. Two lines at 14px
+stay 32. The baseline inside the line box moves, because Skia scales ascent and descent to the pinned
+height: at 13px it was 12.060547 and is now 11.875, at 14px 12.988281 to 12.666667, at 16px 14.84375 to
+15.041666, at 20px 18.554688 to 18.208332, at 30px 27.832031 to 27.708334. The glyph raster does not move
+with it: `"12 characters"` at 14px drew 451 ink pixels in the box (5,6,88,16) before the change and 451 in
+the same box after, so the count text in the bar is the same pixels it was.
+
+**The test.** `crates/ui/tests/line_height.rs` reads `assets/fonts/Roboto.ttf` itself, works out both the
+`hhea` line height and the `OS/2` win one, asserts the two disagree at 14px and at 20px before it asserts
+anything, and then asserts the measurement is the `hhea` one. Its expected numbers are written from the
+tables, not from a device. Mutation-checked by making the renderer read the win metrics instead: 14px then
+measures 17 and two of the three rows fail. The third row asserts that a paragraph carrying a fallback face
+is not pinned to Roboto's height.
+
+**What this does not settle.** A paragraph with a fallback face on the line still takes whatever metrics the
+text stack reports, so it can still differ between Linux and Windows: the pin covers the faces we name, not
+the platform's. And whether a device measures `hhea` here is documented, not measured on a device.
