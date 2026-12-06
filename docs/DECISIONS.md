@@ -1270,3 +1270,31 @@ the whole log.
   then `result: PASS|FAIL (n ok, n FAIL, n skip)`. The tail of the log carries everything. A javac, JVM
   or d8 failure is a FAIL line in that block, not an early exit that skips it.
 - **Why.** A step whose output cannot be read is a step nobody reads. The log is part of the product.
+
+## 46. `Activity.setTitle(CharSequence)`: stored, not drawn (2026-12-06)
+
+The wall after the launch change (entry 44) was `unresolved method Lorg/billthefarmer/editor/Editor;->setTitle(Ljava/lang/CharSequence;)V`
+(a local run, pinned render binary).
+
+- **What it does.** `setTitle(CharSequence)` stores the title on the Activity. It is a real store and
+  nothing draws it: the window bar draws no text yet, so the member carries the `stored, not drawn`
+  marker and is listed in the tracker as such. Android also calls `onTitleChanged`; that is not
+  implemented here and is not claimed.
+- **No `getTitle`.** The app does not call `Activity.getTitle` (api-usage lists only MenuItem's). The
+  stored value is read through a package-private `storedTitle()` and `ActivityHost::stored_title`, the
+  harness's own accessor, not framework API.
+- **No `setTitle(int)`.** The app has no `setTitle(I)` on the Activity (only on AlertDialog.Builder,
+  a different class). If one is added it must store the resolved string, or throw a message naming the
+  resource id, never the int.
+- **Where the title comes from (a reading of the pinned APK's DEX, not a run).** `Editor.newFile(String)`,
+  `readFile(Uri)`, `defaultFile`, `lastFile` and `onRestoreInstanceState` call `setTitle` with a string
+  the app built: `Uri.getLastPathSegment()` of a file's Uri, or `FileUtils.getDisplayName(...)`. Not a
+  string resource. So drawing the title depends on the bar's text run, not on the string-resource
+  system.
+- **Tested** by `tests/activity/TitleActivity.java` (it calls `setTitle("notes" + ".txt")`; the host
+  reads `notes.txt`) and an Activity that never calls it, which has stored nothing. Written from the
+  docs.
+
+**What the run did next (local, pinned render binary).** `editor-first-screen.sh` exits 0: the lifecycle
+ran to completion. That run has no window and `frames: none`, so it says nothing about a frame being
+drawn. It is the first time the script is green, and it is a lifecycle result, not a drawing result.

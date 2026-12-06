@@ -29,6 +29,7 @@ public class Activity extends ContextThemeWrapper {
     private String packageName;
     private Handler uiHandler;
     private Intent intent;
+    private CharSequence title;
 
     public Activity() {
     }
@@ -38,6 +39,17 @@ public class Activity extends ContextThemeWrapper {
         this.packageName = packageName;
         this.intent = intent;
         attachBaseContext(new HostContext(packageName));
+    }
+
+    public void setTitle(CharSequence title) {
+        // stored, not drawn: the title is kept on the Activity and nothing draws it yet (the window
+        // bar draws no text). Android also calls onTitleChanged, which is not implemented here.
+        this.title = title;
+    }
+
+    /** What setTitle stored, for the host's log and tests. Package-private: getTitle is not framework API this app calls. */
+    CharSequence storedTitle() {
+        return title;
     }
 
     /** Inflates the layout resource as the window's content (the host must have a view tree). */

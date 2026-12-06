@@ -100,6 +100,22 @@ impl ActivityHost {
         })
     }
 
+    /// The title the Activity stored with `setTitle`, if any (nothing draws it yet).
+    pub fn stored_title(&self, vm: &mut Vm) -> Result<Option<String>, VmError> {
+        let t = vm
+            .call_virtual(
+                self.activity,
+                "storedTitle",
+                "()Ljava/lang/CharSequence;",
+                &[],
+            )?
+            .unwrap_or(0) as u32;
+        Ok(match vm.heap.get(t) {
+            Ok(crate::Obj::Str(u)) => Some(String::from_utf16_lossy(u)),
+            _ => None,
+        })
+    }
+
     pub fn is_finishing(&self, vm: &mut Vm) -> Result<bool, VmError> {
         Ok(vm
             .call_virtual(self.activity, "isFinishing", "()Z", &[])?

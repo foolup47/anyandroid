@@ -32,6 +32,7 @@
       "android.app.ActionBar#setDisplayHomeAsUpEnabled/1",
       "android.app.ActionBar#setDisplayShowCustomEnabled/1",
       "android.app.ActionBar#setSubtitle/1",
+      "android.app.Activity#setTitle/1",
       "android.view.View#setOnFocusChangeListener/1",
       "android.view.View#setOnLongClickListener/1",
       "android.view.ViewTreeObserver#addOnGlobalLayoutListener/1",

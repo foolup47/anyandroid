@@ -257,3 +257,16 @@ fn the_host_launches_with_a_launchers_main_action_and_no_data() {
     });
     assert_eq!(out, "action=android.intent.action.MAIN data=null\n");
 }
+
+#[test]
+fn set_title_stores_the_string_on_the_activity() {
+    let (stored, none) = with_vm(|vm, _| {
+        let h = ActivityHost::launch(vm, "LTitleActivity;", "org.test.app").unwrap();
+        let stored = h.stored_title(vm).unwrap();
+        // An Activity that never calls setTitle has stored nothing.
+        let h2 = ActivityHost::launch(vm, "LIntentActivity;", "org.test.app").unwrap();
+        (stored, h2.stored_title(vm).unwrap())
+    });
+    assert_eq!(stored.as_deref(), Some("notes.txt"));
+    assert_eq!(none, None);
+}
