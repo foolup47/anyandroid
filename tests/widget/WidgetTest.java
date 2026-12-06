@@ -2,6 +2,10 @@ import android.content.Context;
 import android.graphics.Typeface;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.style.BackgroundColorSpan;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.ViewTreeObserver;
 import android.view.HostMenu;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -151,5 +155,38 @@ public class WidgetTest {
         } catch (IndexOutOfBoundsException e) {
             System.out.println("editable-range=IndexOutOfBoundsException");
         }
+
+        // Bundle C (written from the docs, no device oracle): the editor's gesture, span, layout and
+        // tree-observer references.
+        ScaleGestureDetector.SimpleOnScaleGestureListener simple =
+                new ScaleGestureDetector.SimpleOnScaleGestureListener();
+        ScaleGestureDetector detector = new ScaleGestureDetector(new Ctx(), simple);
+        System.out.println("scale-factor=" + detector.getScaleFactor());
+        System.out.println("scale-simple=" + simple.onScale(detector) + "," + simple.onScaleBegin(detector));
+        try {
+            detector.onTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 1f, 1f, 0));
+            System.out.println("scale-touch=no exception");
+        } catch (UnsupportedOperationException e) {
+            System.out.println("scale-touch=UnsupportedOperationException");
+        }
+        System.out.println("span-color=" + Integer.toHexString(new BackgroundColorSpan(0xff112233).getBackgroundColor()));
+        try {
+            field.getLayout();
+            System.out.println("layout=no exception");
+        } catch (UnsupportedOperationException e) {
+            System.out.println("layout=UnsupportedOperationException");
+        }
+        ViewTreeObserver observer = field.getViewTreeObserver();
+        observer.addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+            public void onGlobalLayout() {
+                System.out.println("observer-called=true");
+            }
+        });
+        observer.addOnScrollChangedListener(new ViewTreeObserver.OnScrollChangedListener() {
+            public void onScrollChanged() {
+                System.out.println("observer-called=true");
+            }
+        });
+        System.out.println("observer-same=" + (observer == field.getViewTreeObserver()));
     }
 }

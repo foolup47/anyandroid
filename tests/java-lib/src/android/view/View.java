@@ -53,6 +53,16 @@ public class View {
         return WidgetKinds.KIND_VIEW;
     }
 
+    private ViewTreeObserver viewTreeObserver;
+
+    /** One observer per view here; the framework shares one per window. Nothing calls its listeners yet. */
+    public ViewTreeObserver getViewTreeObserver() {
+        if (viewTreeObserver == null) {
+            viewTreeObserver = new ViewTreeObserver();
+        }
+        return viewTreeObserver;
+    }
+
     /** AnyAndroid internal: the handle in the host's view tree. */
     public final int viewHandle() {
         return handle;

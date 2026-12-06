@@ -940,3 +940,41 @@ the script did not know why there was none.
   with the render build also showed it. My earlier sentence that "row 1 ran whichever binary the
   previous step left" is true of Linux only. Windows row 1 is the plain binary by name, which is what
   the old Linux row was meant to be and was not.
+- **Stated gap.** The Linux CI wall positions recorded before this entry have not been compiled into a
+  list. Doing that needs the run logs, and nothing here reconstructs them from memory or from a
+  transcript. Until someone does, "recorded from Linux CI before entry 36" means unchecked, not fine.
+
+## 37. Bundle C: the gesture, span, layout and tree-observer references (2026-12-06)
+
+The wall after bundle B was `unresolved class Landroid/view/ScaleGestureDetector;` (a local run of
+`scripts/editor-first-screen.sh` on the render build, not a CI run). C adds what the app references of
+that group, and no more:
+
+- `ScaleGestureDetector` (constructor, `getScaleFactor`, `onTouchEvent`) with `OnScaleGestureListener`
+  and `SimpleOnScaleGestureListener`. `getScaleFactor` returns 1.0, the documented value before a
+  gesture. `onTouchEvent` throws "not implemented in AnyAndroid": a scale gesture needs two pointers and
+  `MotionEvent` carries one. It is listed in the tracker.
+- `BackgroundColorSpan(int)` and `getBackgroundColor`. It keeps its colour; nothing draws a span.
+- `Layout` with the six members the app calls. `getLineStart` is abstract as in the framework, the other
+  five throw. `TextView.getLayout` throws. The host lays text out inside its own tree and does not hand
+  Java a line table.
+- `ViewTreeObserver` (`addOnGlobalLayoutListener`, `addOnScrollChangedListener` and their two listener
+  types) and `View.getViewTreeObserver`. The listeners are stored and never called ("stored, not drawn"
+  in the tracker). One observer per view here; the framework shares one per window.
+
+The expected lines in `tests/widget/WidgetTest.java` are written from the docs. There is no device
+oracle for any of it. The signature audit reports no new deviation and its baseline is unchanged.
+
+**What the run does next, and what it does not answer.** (Measured with a render binary built into its own
+target directory. An unpinned `target/debug` binary left over from the experiment below printed a different wall
+in the same session, which is entry 36 happening again.) After C the local run stops at
+`EditText.addTextChangedListener`, a throwing stub that was already in the tracker, not at a missing
+class. The executor is therefore not reached yet, and whether the app's task posts its result back to
+the UI thread is not measured. A throwaway local experiment (stubs turned into no-ops, reverted, not
+shipped) moved the wall to `unresolved method EditText.setOnFocusChangeListener` and no further:
+turning walls into no-ops to get to the executor is not a measurement of the app, so it was stopped.
+
+Tracker after C: 182 implemented members in 25 classes (175 in 21 at B), 42 throwing stubs (35), 9
+"stored, not drawn" (7). The first draft of `Layout` threw through a helper method, which the tracker
+does not recognise (a stub is a body that throws the named message), so its five stubs were counted as
+implemented. The throws are now inline, and the count above is the corrected one.

@@ -27,6 +27,11 @@ public class TextView extends View {
         super(context);
     }
 
+    public android.text.Layout getLayout() {
+        throw new UnsupportedOperationException(
+                "android.widget.TextView#getLayout is not implemented in AnyAndroid (the host keeps text layout in its view tree, not as a Layout object in Java)");
+    }
+
     /** AnyAndroid internal: a TextView is a text node in the host's view tree. */
     protected int viewKind() {
         return WidgetKinds.KIND_TEXT_VIEW;

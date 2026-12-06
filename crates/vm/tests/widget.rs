@@ -257,6 +257,12 @@ editable-delete= there
 editable-clear=0
 editable-text=done
 editable-range=IndexOutOfBoundsException
+scale-factor=1.0
+scale-simple=false,true
+scale-touch=UnsupportedOperationException
+span-color=ff112233
+layout=UnsupportedOperationException
+observer-same=true
 ";
     assert_eq!(out, expected);
 }
