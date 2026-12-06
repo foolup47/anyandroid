@@ -91,7 +91,7 @@ def parse_ours():
                     stubs.add(key)
                 elif "intentional no-op" in body:
                     noops.add(key); impl.add(key)
-                elif "stored, not drawn" in body:
+                elif "stored, not drawn" in body or "stored, not called" in body:
                     # The member exists and remembers a value, so it is not a stub; but nothing draws
                     # what it remembers, and the tracker has to say so rather than count it as done.
                     stored.add(key); impl.add(key)
@@ -169,7 +169,7 @@ def main():
         ),
         "intentional_no_ops": sorted("%s#%s" % (k[0], k[2]) for k in noops if k in api),
         "source": "AOSP frameworks/base core/api/current.txt @ android-14.0.0_r1 (public+protected ctor/method/field, by name and arity)",
-        "how_stored_not_drawn_is_listed": "the member's body carries the marker comment 'stored, not drawn' and says what it stores and what would draw it. The member is implemented, so it is not a throwing stub, but it is named here so nothing reads as working when it only remembers a value",
+        "how_stored_not_drawn_is_listed": "the member's body carries the marker comment 'stored, not drawn' (a value nothing draws) or 'stored, not called' (a listener nothing calls) and says what it stores and what would use it. The member is implemented, so it is not a throwing stub, but it is named here so nothing reads as working when it only remembers a value",
         "stored_not_drawn": sorted("%s#%s/%d" % (k[0], k[2], k[3]) for k in stored),
         "unimplemented_stubs": sorted("%s#%s/%d" % (k[0], k[2], k[3]) for k in stubs),
     }

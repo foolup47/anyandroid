@@ -1,9 +1,11 @@
 import android.content.Context;
 import android.graphics.Typeface;
 import android.os.Looper;
+import android.text.TextWatcher;
 import android.text.Editable;
 import android.text.style.BackgroundColorSpan;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.ScaleGestureDetector;
 import android.view.ViewTreeObserver;
 import android.view.HostMenu;
@@ -188,5 +190,101 @@ public class WidgetTest {
             }
         });
         System.out.println("observer-same=" + (observer == field.getViewTreeObserver()));
+
+        // Bundle D (written from the docs, no device oracle): watchers fire around every change made
+        // through the Editable and through setText, and View.post defers to the host's pump.
+        final StringBuilder events = new StringBuilder();
+        final EditText watched = new EditText(ctx);
+        watched.setText("ab");
+        watched.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                events.append("B(").append(s).append(",").append(start).append(",").append(count).append(",")
+                        .append(after).append(")");
+            }
+
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                events.append("O(").append(s).append(",").append(start).append(",").append(before).append(",")
+                        .append(count).append(")");
+            }
+
+            public void afterTextChanged(Editable s) {
+                events.append("A(").append(s).append(")");
+            }
+        });
+        watched.getText().append("c");
+        System.out.println("watch-append=" + events);
+        events.setLength(0);
+        watched.setText("xyz");
+        System.out.println("watch-settext=" + events);
+        events.setLength(0);
+        watched.getText().clear();
+        System.out.println("watch-clear=" + events);
+        events.setLength(0);
+        watched.setText("");
+        System.out.println("watch-settext-empty=" + events + "," + watched.getText().length());
+        try {
+            watched.addTextChangedListener(null);
+            System.out.println("watch-null=no exception");
+        } catch (NullPointerException e) {
+            System.out.println("watch-null=NullPointerException");
+        }
+        System.out.println("watch-other-node=" + new EditText(ctx).getText().length());
+
+        final int[] ran = new int[2];
+        Runnable now = new Runnable() {
+            public void run() {
+                ran[0]++;
+            }
+        };
+        Runnable later = new Runnable() {
+            public void run() {
+                ran[1]++;
+            }
+        };
+        System.out.println("post-returned=" + watched.post(now) + "," + watched.postDelayed(later, 60000L));
+        System.out.println("post-deferred=" + ran[0]);
+        long next = Looper.dispatchDue();
+        System.out.println("post-ran=" + ran[0] + ",delayed-ran=" + ran[1] + ",pending=" + (next != -1L));
+        watched.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            public void onFocusChange(View v, boolean hasFocus) {
+                System.out.println("focus-called=true");
+            }
+        });
+        System.out.println("focus-stored=true");
+        watched.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) {
+                System.out.println("longclick-called=true");
+                return true;
+            }
+        });
+        System.out.println("longclick-stored=true");
+
+        // Re-entrancy: a watcher that edits the text from afterTextChanged. The nested edit runs its
+        // own before/on/after round to completion inside the outer one, and the guard in the app's
+        // watcher is what ends it; the framework has no guard either.
+        final EditText nested = new EditText(ctx);
+        final StringBuilder nlog = new StringBuilder();
+        nested.addTextChangedListener(new TextWatcher() {
+            boolean inside;
+
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                nlog.append("B");
+            }
+
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                nlog.append("O");
+            }
+
+            public void afterTextChanged(Editable s) {
+                nlog.append("A");
+                if (!inside) {
+                    inside = true;
+                    s.append("!");
+                    inside = false;
+                }
+            }
+        });
+        nested.setText("hi");
+        System.out.println("watch-reentrant=" + nlog + "," + nested.getText());
     }
 }

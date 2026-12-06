@@ -24,12 +24,12 @@ public final class ViewTreeObserver {
     }
 
     public void addOnGlobalLayoutListener(OnGlobalLayoutListener listener) {
-        // stored, not drawn: the listener is kept and never called, because nothing reports a layout pass to Java yet
+        // stored, not called: the listener is kept and never called, because nothing reports a layout pass to Java yet
         layoutListeners.add(listener);
     }
 
     public void addOnScrollChangedListener(OnScrollChangedListener listener) {
-        // stored, not drawn: the listener is kept and never called, because nothing reports a scroll to Java yet
+        // stored, not called: the listener is kept and never called, because nothing reports a scroll to Java yet
         scrollListeners.add(listener);
     }
 }

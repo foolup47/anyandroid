@@ -123,9 +123,19 @@ public class EditText extends TextView {
                 "android.widget.EditText#getSelectionEnd is not implemented in AnyAndroid (needs an input connection)");
     }
 
+    /**
+     * The watcher is called around every change made through getText() and through setText: before,
+     * on and after, in that order (HostEditable.replace). The order and the arguments are written from
+     * the documentation; there is no device oracle.
+     */
     public void addTextChangedListener(android.text.TextWatcher watcher) {
-        throw new UnsupportedOperationException(
-                "android.widget.EditText#addTextChangedListener is not implemented in AnyAndroid (needs the editable text and its watchers)");
+        ((HostEditable) getText()).addWatcher(watcher);
+    }
+
+    @Override
+    void writeText(String text) {
+        HostEditable e = (HostEditable) getText();
+        e.replace(0, e.length(), text);
     }
 
     public void removeTextChangedListener(android.text.TextWatcher watcher) {

@@ -188,7 +188,7 @@ fn menus_are_data_and_unimplemented_members_say_so() {
         // returned is the one setText and getText went through.
         assert_eq!(
             nodes.kinds,
-            vec![7, 7, 1, 4, 5],
+            vec![7, 7, 1, 4, 5, 7, 7, 7],
             "two EditTexts (kind 7), a LinearLayout (1), a ScrollView (4) and a HorizontalScrollView (5)"
         );
         // Everything was removed from the LinearLayout; the two scrollers then took one freed child
@@ -205,7 +205,10 @@ fn menus_are_data_and_unimplemented_members_say_so() {
                 "second".to_string(),
                 String::new(),
                 String::new(),
-                String::new()
+                String::new(),
+                String::new(),
+                String::new(),
+                "hi!".to_string()
             ],
             "each EditText kept its own text; the containers hold none. The first one ends as \"done\" \
              because the fixture rewrites it through the Editable it got from getText(), which writes \
@@ -263,6 +266,18 @@ scale-touch=UnsupportedOperationException
 span-color=ff112233
 layout=UnsupportedOperationException
 observer-same=true
+watch-append=B(ab,2,0,1)O(abc,2,0,1)A(abc)
+watch-settext=B(abc,0,3,3)O(xyz,0,3,3)A(xyz)
+watch-clear=B(xyz,0,3,0)O(,0,3,0)A()
+watch-settext-empty=B(,0,0,0)O(,0,0,0)A(),0
+watch-null=NullPointerException
+watch-other-node=0
+post-returned=true,true
+post-deferred=0
+post-ran=1,delayed-ran=0,pending=true
+focus-stored=true
+longclick-stored=true
+watch-reentrant=BOABOA,hi!
 ";
     assert_eq!(out, expected);
 }

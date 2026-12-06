@@ -978,3 +978,35 @@ Tracker after C: 182 implemented members in 25 classes (175 in 21 at B), 42 thro
 "stored, not drawn" (7). The first draft of `Layout` threw through a helper method, which the tracker
 does not recognise (a stub is a body that throws the named message), so its five stubs were counted as
 implemented. The throws are now inline, and the count above is the corrected one.
+
+## 38. Bundle D: watchers that fire, a deferred `post`, and two stored listeners (2026-12-06)
+
+D is the next step toward the question "does the app's task post its result back to the UI thread, and
+does that path work". The approved scope was three parts, plus one shape.
+
+1. **`addTextChangedListener` is real.** `HostEditable` owns the text, so it calls the watchers: every
+   `beforeTextChanged`, then the write, then every `onTextChanged`, then every `afterTextChanged`, for any
+   change made through `getText()` and through `setText`. `setText` reaches it through a package-private
+   hook (`TextView.writeText`, overridden in `EditText`), so no public member was added. A watcher that
+   never fires would leave the app believing its text was unchanged, which is why this one is not a
+   stored pointer. Re-entrancy is tested: a watcher that appends from `afterTextChanged` runs the nested
+   round to completion inside the outer one (`BOABOA`, text `hi!`). The guard that stops a loop is the
+   app's own, as on Android; the fixture's watcher has one. `removeTextChangedListener` still throws and
+   is in the tracker. The expected order and arguments are written from the docs, with no device oracle.
+   Changes the host would make by itself (typing) do not reach watchers: nothing reports them to Java.
+2. **`View.post` and `postDelayed` defer.** They queue on the main looper's `MessageQueue`. Nothing runs
+   until the host pumps (`Looper.dispatchDue`, called by `ActivityHost::pump`), so a `post` made inside
+   our inline executor (entry 35) runs after the caller returns, as on Android. The fixture asserts it:
+   the runnable has not run when `post` returns, runs at the next pump, and a 60 s delay stays pending.
+   Deviation: the framework holds a `post` made before the view is attached until it is attached; here
+   the queue takes it at once.
+3. **Stored listeners.** The pre-approved shape: a method whose only effect is to keep a listener
+   reference that nothing calls. `View.setOnFocusChangeListener` and `View.setOnLongClickListener` (the
+   latter added when it became the next wall), plus the two `ViewTreeObserver` registrations from C. Each
+   carries the marker comment `stored, not called`, and the tracker lists it under `stored_not_drawn`.
+
+`scripts/api-tracker.py` recognised only the marker `stored, not drawn`. It now also recognises
+`stored, not called`. That is still a string match in a body, the same weakness as entry 36 and as the
+`Layout` helper catch in entry 37: a stub thrown from a helper counted as implemented because the tracker
+matches the message in the body. A structural marker (an annotation the tracker reads) should replace
+both. Not done here.

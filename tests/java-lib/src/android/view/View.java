@@ -1,6 +1,8 @@
 package android.view;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.widget.WidgetKinds;
 
 /**
@@ -16,6 +18,14 @@ public class View {
 
     public interface OnTouchListener {
         boolean onTouch(View v, MotionEvent event);
+    }
+
+    public interface OnFocusChangeListener {
+        void onFocusChange(View v, boolean hasFocus);
+    }
+
+    public interface OnLongClickListener {
+        boolean onLongClick(View v);
     }
 
     public static final int NO_ID = -1;
@@ -54,6 +64,39 @@ public class View {
     }
 
     private ViewTreeObserver viewTreeObserver;
+    private OnFocusChangeListener focusChangeListener;
+    private OnLongClickListener longClickListener;
+
+    public void setOnLongClickListener(OnLongClickListener l) {
+        // stored, not called: the listener is kept and never called, because MotionEvent has no
+        // press duration to report a long press and the host sends no long-press event
+        longClickListener = l;
+    }
+    private Handler uiHandler;
+
+    public void setOnFocusChangeListener(OnFocusChangeListener l) {
+        // stored, not called: the listener is kept and never called, because the host has no focus
+        // model (no input connection, no key events) to report a focus change to Java
+        focusChangeListener = l;
+    }
+
+    /**
+     * Queues the runnable on the UI thread's message queue and returns. It does not run until the
+     * host pumps the queue (Looper.dispatchDue), so a caller that posts from inside an executor or a
+     * listener sees the runnable run after that code returns, as on Android. The framework holds a
+     * post made before the view is attached until it is; here the queue takes it at once and the host
+     * pumps it whenever it pumps, which is a simplification.
+     */
+    public boolean post(Runnable action) {
+        return postDelayed(action, 0L);
+    }
+
+    public boolean postDelayed(Runnable action, long delayMillis) {
+        if (uiHandler == null) {
+            uiHandler = new Handler(Looper.getMainLooper());
+        }
+        return uiHandler.postDelayed(action, delayMillis);
+    }
 
     /** One observer per view here; the framework shares one per window. Nothing calls its listeners yet. */
     public ViewTreeObserver getViewTreeObserver() {

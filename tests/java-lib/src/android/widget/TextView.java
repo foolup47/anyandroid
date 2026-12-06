@@ -43,7 +43,12 @@ public class TextView extends View {
     }
 
     public void setText(CharSequence text) {
-        ViewHost.setText(viewHandle(), text == null ? "" : text.toString());
+        writeText(text == null ? "" : text.toString());
+    }
+
+    /** AnyAndroid internal: the one place setText writes the node; EditText routes it through its watchers. */
+    void writeText(String text) {
+        ViewHost.setText(viewHandle(), text);
     }
 
     /**
