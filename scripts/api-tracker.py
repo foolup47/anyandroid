@@ -65,7 +65,7 @@ def parse_api(text):
     return members
 
 def parse_ours():
-    impl, stubs, noops = set(), set(), set()
+    impl, stubs, noops, stored = set(), set(), set(), set()
     base = os.path.join(ROOT, "tests", "java-lib", "src")
     for d, _, fs in os.walk(os.path.join(base, "android")):
         for f in fs:
@@ -91,11 +91,15 @@ def parse_ours():
                     stubs.add(key)
                 elif "intentional no-op" in body:
                     noops.add(key); impl.add(key)
+                elif "stored, not drawn" in body:
+                    # The member exists and remembers a value, so it is not a stub; but nothing draws
+                    # what it remembers, and the tracker has to say so rather than count it as done.
+                    stored.add(key); impl.add(key)
                 else:
                     impl.add(key)
             for m in re.finditer(r"^    public\s+(?:static\s+)?(?:final\s+)?[\w<>\[\]., ]+?\s+(\w+)\s*(?:=|;)", src, re.M):
                 impl.add((cls, "field", m.group(1), -1))
-    return impl, stubs, noops
+    return impl, stubs, noops, stored
 
 def declared_throwing():
     """Members that throw but whose body the scanner does not read as a stub. Class#member/arity."""
@@ -141,7 +145,7 @@ def weighted(usage_path, impl, stubs):
 
 def main():
     api = parse_api(api_text())
-    impl, stubs, noops = parse_ours()
+    impl, stubs, noops, stored = parse_ours()
     declared = declared_throwing()
     unknown = sorted(declared - impl - stubs)
     if unknown:
@@ -165,6 +169,8 @@ def main():
         ),
         "intentional_no_ops": sorted("%s#%s" % (k[0], k[2]) for k in noops if k in api),
         "source": "AOSP frameworks/base core/api/current.txt @ android-14.0.0_r1 (public+protected ctor/method/field, by name and arity)",
+        "how_stored_not_drawn_is_listed": "the member's body carries the marker comment 'stored, not drawn' and says what it stores and what would draw it. The member is implemented, so it is not a throwing stub, but it is named here so nothing reads as working when it only remembers a value",
+        "stored_not_drawn": sorted("%s#%s/%d" % (k[0], k[2], k[3]) for k in stored),
         "unimplemented_stubs": sorted("%s#%s/%d" % (k[0], k[2], k[3]) for k in stubs),
     }
     if "--usage" in sys.argv:

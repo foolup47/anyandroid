@@ -106,6 +106,16 @@ pub enum ViewKind {
         size_px: f32,
         color: u32,
     },
+    /// The window's root: the action bar strip above the activity's content, stacked vertically.
+    /// Host-only. No layout names it and no Java class wraps it, so `kind_num` reports the plain
+    /// kind; the app never holds a handle to it except through `getParent`, which then gets a plain
+    /// View, as it would from any internal decor view.
+    WindowRoot,
+    /// The action bar strip. Host-only for the same reason. It fills its bounds with `color` and
+    /// lays its children out in its content box, which is where a custom view goes.
+    ActionBar {
+        color: u32,
+    },
 }
 
 impl ViewKind {
@@ -122,6 +132,13 @@ impl ViewKind {
             ViewKind::HorizontalScrollView { .. } => 5,
             ViewKind::SeekBar { .. } => 6,
             ViewKind::EditText { .. } => 7,
+            // Host-only nodes: nothing in a layout names them, so they have no row in the table and
+            // no class of their own. They are containers, though, and they report a container kind
+            // because of what `getParent` does with it: `View.getParent` casts its answer to
+            // ViewGroup, so a plain kind here would make the activity's own content root throw a
+            // ClassCastException. On Android the content's parent is a ViewGroup too (the content
+            // frame inside the decor), so a LinearLayout is the closest honest answer.
+            ViewKind::WindowRoot | ViewKind::ActionBar { .. } => 1,
         }
     }
 
@@ -262,6 +279,75 @@ impl View {
             ViewKind::SeekBar { .. } => {
                 self.measured = (resolve_size(0, wspec), resolve_size(0, hspec));
             }
+            ViewKind::WindowRoot => self.measure_window_root(r, wspec, hspec),
+            ViewKind::ActionBar { .. } => self.measure_action_bar(r, wspec, hspec),
+        }
+    }
+
+    /// The window: the bar takes the height its params ask for, the content takes the rest. The bar
+    /// is child 0 and the content child 1, which is the order `UiState` builds and re-builds.
+    fn measure_window_root(
+        &mut self,
+        r: &mut dyn Renderer,
+        wspec: MeasureSpec,
+        hspec: MeasureSpec,
+    ) {
+        let w = if wspec.mode() == MeasureSpec::UNSPECIFIED {
+            0
+        } else {
+            wspec.size()
+        };
+        let h = if hspec.mode() == MeasureSpec::UNSPECIFIED {
+            0
+        } else {
+            hspec.size()
+        };
+        self.measured = (w, h);
+        let bar_h = match self.children.first() {
+            Some(bar) => {
+                let bh = bar.params.height.max(0);
+                self.children[0].measure(
+                    r,
+                    MeasureSpec::make(w, MeasureSpec::EXACTLY),
+                    MeasureSpec::make(bh, MeasureSpec::EXACTLY),
+                );
+                self.children[0].measured.1
+            }
+            None => 0,
+        };
+        if let Some(content) = self.children.get_mut(1) {
+            let rest = (h - bar_h).max(0);
+            content.measure(
+                r,
+                MeasureSpec::make(w, MeasureSpec::EXACTLY),
+                MeasureSpec::make(rest, MeasureSpec::EXACTLY),
+            );
+        }
+    }
+
+    /// The bar takes the height the window gave it and measures its children into its content box,
+    /// which is what a custom view is laid out in.
+    fn measure_action_bar(&mut self, r: &mut dyn Renderer, wspec: MeasureSpec, hspec: MeasureSpec) {
+        let w = if wspec.mode() == MeasureSpec::UNSPECIFIED {
+            0
+        } else {
+            wspec.size()
+        };
+        let h = if hspec.mode() == MeasureSpec::UNSPECIFIED {
+            0
+        } else {
+            hspec.size()
+        };
+        self.measured = (w, h);
+        let pad = self.effective_padding();
+        let inner_w = (w - pad[0] - pad[2]).max(0);
+        let inner_h = (h - pad[1] - pad[3]).max(0);
+        for c in &mut self.children {
+            c.measure(
+                r,
+                MeasureSpec::make(inner_w, MeasureSpec::EXACTLY),
+                MeasureSpec::make(inner_h, MeasureSpec::EXACTLY),
+            );
         }
     }
 
@@ -383,6 +469,29 @@ impl View {
             right: rr as f32,
             bottom: b as f32,
         };
+        if matches!(self.kind, ViewKind::WindowRoot) {
+            // Bar at the top, content directly under it, both the full width. The heights are the
+            // measured ones, so the content never overlaps the bar: that is the invariant the bar
+            // exists for, and `crates/ui/tests/bar.rs` asserts it.
+            let w = self.bounds.width() as i32;
+            let mut y = 0;
+            for c in &mut self.children {
+                let ch = c.measured.1;
+                c.layout(0, y, w, y + ch);
+                y += ch;
+            }
+            return;
+        }
+        if matches!(self.kind, ViewKind::ActionBar { .. }) {
+            let pad = self.effective_padding();
+            let (w, h) = (self.bounds.width() as i32, self.bounds.height() as i32);
+            for c in &mut self.children {
+                let (cw, ch) = c.measured;
+                c.layout(pad[0], pad[1], pad[0] + cw, pad[1] + ch);
+            }
+            let _ = (w, h);
+            return;
+        }
         let vertical = match self.kind {
             ViewKind::LinearLayout { vertical } => Some(vertical),
             ViewKind::ScrollView { .. } => Some(true),
@@ -430,7 +539,23 @@ impl View {
             | ViewKind::LinearLayout { .. }
             | ViewKind::ScrollView { .. }
             | ViewKind::HorizontalScrollView { .. }
-            | ViewKind::SeekBar { .. } => {}
+            | ViewKind::SeekBar { .. }
+            | ViewKind::WindowRoot => {}
+            // The bar's own background. `color` is the theme's bar background where the theme
+            // declares one; where it does not, it is the documented Material default, and the
+            // tracker says which (docs/DECISIONS.md entry 29).
+            ViewKind::ActionBar { color } => {
+                r.fill_rect(
+                    Rect {
+                        left: x,
+                        top: y,
+                        right: x + w,
+                        bottom: y + h,
+                    },
+                    *color,
+                    0.0,
+                );
+            }
             ViewKind::TextView {
                 text,
                 size_px,

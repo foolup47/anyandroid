@@ -82,9 +82,11 @@ fn out(b: &Buf) -> String {
     String::from_utf8(b.0.lock().unwrap().clone()).unwrap()
 }
 
+/// The middle of child `i` of the activity's content. The window's root holds the action bar at 0
+/// and the content at 1, so the app's own tree starts one level down.
 fn center(ui: &Shared, i: usize) -> (f32, f32) {
     let s = ui.borrow();
-    let b = s.root.as_ref().unwrap().children[i].bounds;
+    let b = s.root.as_ref().unwrap().children[1].children[i].bounds;
     ((b.left + b.right) / 2.0, (b.top + b.bottom) / 2.0)
 }
 
@@ -93,11 +95,12 @@ fn java_sees_the_inflated_tree() {
     run(|_, _, ui, buf| {
         let s = ui.borrow();
         let r = s.root.as_ref().unwrap();
-        let b = r.children[1].bounds;
+        // children[0] is the action bar, children[1] the content the activity inflated.
+        let b = r.children[1].children[1].bounds;
         let go =
             format!("go bounds={},{},{},{}", b.left, b.top, b.right, b.bottom).replace(".0", "");
         let want = format!(
-            "title=Hello \u{645}\u{631}\u{62d}\u{628}\u{627} \u{1F600} world go=Hello\nsame wrapper=true\nmissing=null\nchildren=3 rootParent=null\n{go}\n"
+            "title=Hello \u{645}\u{631}\u{62d}\u{628}\u{627} \u{1F600} world go=Hello\nsame wrapper=true\nmissing=null\nchildren=3 rootParentIsNull=false\n{go}\n"
         );
         // The println bytes are UTF-8 of the Java string; compare as text.
         assert!(
@@ -118,7 +121,7 @@ fn press_and_release_inside_clicks_and_text_changes() {
         assert!(host.touch(vm, 1, x, y, 100, 130).unwrap());
         assert!(out(buf).ends_with("click 1 on go=true\n"), "{}", out(buf));
         // setText went through the native tree.
-        match &ui.borrow().root.as_ref().unwrap().children[0].kind {
+        match &ui.borrow().root.as_ref().unwrap().children[1].children[0].kind {
             ViewKind::TextView { text, .. } => assert_eq!(text, "clicked 1"),
             k => panic!("{k:?}"),
         }
@@ -146,7 +149,7 @@ fn a_textview_with_a_listener_is_clickable_and_a_plain_one_is_not() {
     run(|vm, host, ui, buf| {
         let (x, y) = {
             let s = ui.borrow();
-            let b = s.root.as_ref().unwrap().children[0].bounds;
+            let b = s.root.as_ref().unwrap().children[1].children[0].bounds;
             (b.left + 2.0, b.top + 2.0)
         };
         host.touch(vm, 0, x, y, 1, 1).unwrap();
@@ -155,7 +158,7 @@ fn a_textview_with_a_listener_is_clickable_and_a_plain_one_is_not() {
         // Third child: no click listener, only a touch listener that returns false. Not handled.
         let (tx, ty, local) = {
             let s = ui.borrow();
-            let b = s.root.as_ref().unwrap().children[2].bounds;
+            let b = s.root.as_ref().unwrap().children[1].children[2].bounds;
             (b.left + 7.0, b.top + 5.0, (7.0f32, 5.0f32))
         };
         assert!(!host.touch(vm, 0, tx, ty, 5, 5).unwrap());

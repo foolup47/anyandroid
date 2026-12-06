@@ -35,6 +35,31 @@ public final class ViewHost {
 
     static native int findById(int id);
 
+    /**
+     * AnyAndroid internal: the action bar's node, or -1 when the host has no window. The bar exists
+     * from the moment the window does, before any content, because an activity asks for it in
+     * onCreate and may set its custom view before it inflates anything.
+     */
+    static native int bar();
+
+    /** AnyAndroid internal: stored on the bar, not drawn (the custom view replaces the title). */
+    public static native void barSetSubtitle(String subtitle);
+
+    public static native void barSetHomeAsUp(boolean enabled);
+
+    public static native void barSetShowCustom(boolean enabled);
+
+    /** AnyAndroid internal: inflate a layout into the bar's content region; returns its handle. */
+    public static native int barSetCustomView(int layoutId);
+
+    static native int barCustomView();
+
+    /** AnyAndroid internal: the bar's custom view, wrapped, or null when none is set. */
+    public static View customView() {
+        int h = barCustomView();
+        return h < 0 ? null : wrap(h);
+    }
+
     static native int kind(int handle);
 
     static native int idOf(int handle);

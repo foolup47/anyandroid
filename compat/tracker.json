@@ -2,10 +2,10 @@
   "updated": "2026-12-06",
   "milestone": "M5",
   "framework_apis": {
-    "implemented": 152,
+    "implemented": 160,
     "total": 49201,
-    "percent": 0.309,
-    "classes_with_any_member": 19,
+    "percent": 0.325,
+    "classes_with_any_member": 20,
     "classes_total": 2897,
     "stubs_that_throw": 35,
     "how_a_stub_is_listed": "the member's body throws UnsupportedOperationException with 'not implemented in AnyAndroid' in the message, or the member is named in compat/throwing-members.txt; listed whether or not the name and arity also exist on a superclass",
@@ -27,6 +27,12 @@
     ],
     "intentional_no_ops": [],
     "source": "AOSP frameworks/base core/api/current.txt @ android-14.0.0_r1 (public+protected ctor/method/field, by name and arity)",
+    "how_stored_not_drawn_is_listed": "the member's body carries the marker comment 'stored, not drawn' and says what it stores and what would draw it. The member is implemented, so it is not a throwing stub, but it is named here so nothing reads as working when it only remembers a value",
+    "stored_not_drawn": [
+      "android.app.ActionBar#setDisplayHomeAsUpEnabled/1",
+      "android.app.ActionBar#setDisplayShowCustomEnabled/1",
+      "android.app.ActionBar#setSubtitle/1"
+    ],
     "unimplemented_stubs": [
       "android.app.Activity#setContentView/1",
       "android.content.Context#getSystemService/1",

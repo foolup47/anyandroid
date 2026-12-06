@@ -135,6 +135,30 @@ fn every_row_builds_a_kind_that_reports_its_own_number() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
+/// Kinds that exist only in the host's tree: no layout names them, so they have no row. They report
+/// a container kind (LinearLayout), because the only way one of their handles reaches the shim is
+/// through `getParent`, which casts to ViewGroup.
+fn host_only_kinds() -> Vec<ViewKind> {
+    vec![ViewKind::WindowRoot, ViewKind::ActionBar { color: 0 }]
+}
+
+#[test]
+fn host_only_kinds_report_a_container_kind_and_have_no_row() {
+    for kind in host_only_kinds() {
+        assert_eq!(
+            kind.kind_num(),
+            1,
+            "{kind:?} is host-only and a container: a plain kind would make getParent throw"
+        );
+    }
+    assert!(
+        VIEW_CLASSES
+            .iter()
+            .all(|c| c.tag != "WindowRoot" && c.tag != "ActionBar"),
+        "a host-only kind must not appear in the table of classes app bytecode can see"
+    );
+}
+
 #[test]
 fn the_enum_covers_the_whole_table() {
     assert_eq!(

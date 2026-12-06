@@ -30,7 +30,7 @@ JAVAP = ["java", "-m", "jdk.jdeps/com.sun.tools.javap.Main", "-s", "-p", "-cp"]
 FW = "target/tools/android-34.jar"
 BASELINE = "scripts/signature-audit.baseline"
 TABLE = "crates/ui/src/view_kinds.rs"
-BASE_CLASSES = """android.app.Activity android.content.Context android.content.ContextWrapper
+BASE_CLASSES = """android.app.ActionBar android.app.Activity android.content.Context android.content.ContextWrapper
 android.content.Intent android.content.SharedPreferences android.content.SharedPreferences$Editor
 android.content.SharedPreferences$OnSharedPreferenceChangeListener android.os.Bundle android.os.Handler
 android.os.Handler$Callback android.os.Looper android.os.Message android.os.MessageQueue

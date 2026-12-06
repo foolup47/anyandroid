@@ -42,6 +42,15 @@ pub struct UiState {
     /// Whether a frame has ever been drawn. `frame_png` answers nothing until one has, so a caller
     /// cannot mistake an empty surface for the app's picture.
     pub drawn: bool,
+    /// The bar's custom view, if the app set one. Kept as a node so rebuilding the window tree
+    /// re-attaches this one instead of numbering a new one, which would change its handle.
+    pub bar_custom: Option<View>,
+    /// Stored on the bar and not drawn. The custom view replaces the title and the subtitle
+    /// (documented behaviour of `setDisplayShowCustomEnabled`), so the subtitle is recorded and the
+    /// tracker says "stored, not drawn" for it rather than pretending a strip draws it.
+    pub bar_subtitle: String,
+    pub bar_home_as_up: bool,
+    pub bar_show_custom: bool,
 }
 
 impl UiState {
@@ -56,7 +65,7 @@ impl UiState {
     ) -> UiState {
         let renderer = make_renderer(width, height);
         UiState {
-            root: None,
+            root: Some(window_root(density)),
             detached: Vec::new(),
             next_handle: CREATED_BASE,
             layout_id: None,
@@ -68,7 +77,59 @@ impl UiState {
             make_renderer,
             dirty: true,
             drawn: false,
+            bar_custom: None,
+            bar_subtitle: String::new(),
+            bar_home_as_up: false,
+            bar_show_custom: false,
         }
+    }
+
+    /// Put `content` under the bar and number the whole tree. The one place the window's shape is
+    /// built: bar at index 0, content at index 1, always, so a rebuild cannot move a view.
+    fn set_content(&mut self, content: View) {
+        let mut root = window_root(self.density);
+        if let Some(custom) = self.bar_custom.clone() {
+            root.children[0].children.push(custom);
+        }
+        root.children.push(content);
+        let mut next = 0;
+        assign_handles(&mut root, &mut next);
+        self.next_handle = self.next_handle.max(next);
+        self.root = Some(root);
+        self.relayout();
+    }
+
+    /// The bar node. It exists from the moment the window does, before any content, because the app
+    /// asks for the action bar in `onCreate` and may set a custom view before it inflates anything.
+    fn bar(&self) -> Option<&View> {
+        self.root.as_ref().and_then(|r| r.children.first())
+    }
+
+    fn bar_handle(&self) -> i32 {
+        self.bar().map_or(-1, |b| b.handle)
+    }
+
+    fn bar_custom_handle(&self) -> i32 {
+        self.bar()
+            .and_then(|b| b.children.first())
+            .map_or(-1, |c| c.handle)
+    }
+
+    /// Inflate `layout_id` into the bar's content region. Its nodes are numbered in `BAR_BASE`, so
+    /// nothing the app already holds moves.
+    fn set_bar_custom_view(&mut self, layout_id: u32) -> Result<i32, String> {
+        let mut v = self.inflate_layout(layout_id)?;
+        let mut next = BAR_BASE;
+        assign_handles(&mut v, &mut next);
+        self.bar_custom = Some(v.clone());
+        if let Some(root) = self.root.as_mut() {
+            if let Some(bar) = root.children.first_mut() {
+                bar.children.clear();
+                bar.children.push(v);
+            }
+        }
+        self.relayout();
+        Ok(self.bar_custom_handle())
     }
 
     fn inflate_layout(&mut self, layout_id: u32) -> Result<View, String> {
@@ -119,12 +180,10 @@ impl UiState {
         if let Some(r) = self.root.as_ref() {
             collect(r, &mut texts);
         }
-        if let Ok(mut v) = self.inflate_layout(id) {
-            // The inflated nodes are numbered again from 0, in the same pre-order, so a handle the
-            // app holds for an inflated view names the same view after the density change.
-            let mut next = 0;
-            assign_handles(&mut v, &mut next);
-            let mut i = 0;
+        if let Ok(v) = self.inflate_layout(id) {
+            // The window is rebuilt at the new density, bar included, in the same shape, so a handle
+            // the app holds for an inflated view still names the same view afterwards.
+            self.set_content(v);
             fn apply(v: &mut View, texts: &[Option<String>], i: &mut usize) {
                 if let (
                     Some(Some(t)),
@@ -138,8 +197,10 @@ impl UiState {
                 *i += 1;
                 v.children.iter_mut().for_each(|c| apply(c, texts, i));
             }
-            apply(&mut v, &texts, &mut i);
-            self.root = Some(v);
+            let mut i = 0;
+            if let Some(root) = self.root.as_mut() {
+                apply(root, &texts, &mut i);
+            }
             self.relayout();
         }
     }
@@ -187,6 +248,39 @@ impl UiState {
 /// Handles for views the app created start here, above any handle a pre-order walk of a layout can
 /// produce, so a created view and an inflated one can never be confused for each other.
 pub const CREATED_BASE: i32 = 0x1000_0000;
+
+/// The action bar's height in dp: the documented `actionBarSize` for the Material theme. It is not
+/// read from framework-res, because this repository has no framework-res oracle; the tracker and
+/// docs/DECISIONS.md entry 29 say so in those words rather than presenting it as resolved.
+pub const ACTION_BAR_HEIGHT_DP: f32 = 56.0;
+
+/// The bar's background where the theme declares none. In a Material theme the action bar is drawn
+/// with `?android:attr/colorPrimary`, and for the dark `Theme.Material` that is the documented
+/// `primary_material_dark`, #212121. Written from the documentation: the value lives in framework-res,
+/// which this repository has no oracle for (docs/DECISIONS.md entry 29). It is not resolved from the
+/// app's theme, and the tracker says so.
+pub const ACTION_BAR_DEFAULT_COLOR: u32 = 0xFF21_2121;
+
+/// Handles for the bar's own subtree (a custom view). A separate range on purpose: putting a custom
+/// view into the bar must not renumber the activity's content, because a handle the app already
+/// holds has to keep naming the same view.
+pub const BAR_BASE: i32 = 0x2000_0000;
+
+/// The window's tree before any content: the bar, alone. The content is child 1 and is added by
+/// `set_content`, which is the only place the shape is built, so every rebuild has the same shape and
+/// the same handle numbers.
+fn window_root(density: f32) -> View {
+    let mut root = View::new(ViewKind::WindowRoot, density);
+    let mut bar = View::new(
+        ViewKind::ActionBar {
+            color: ACTION_BAR_DEFAULT_COLOR,
+        },
+        density,
+    );
+    bar.params.height = (ACTION_BAR_HEIGHT_DP * density).round() as i32;
+    root.children.push(bar);
+    root
+}
 
 impl UiState {
     /// The node a handle names: a node of the inflated tree, or a view the app created or removed.
@@ -348,23 +442,12 @@ fn assign_handles(v: &mut View, next: &mut i32) {
     }
 }
 
-/// Pre-order handle: the root is 0.
-fn get(v: &View, h: i32) -> Option<&View> {
-    fn walk<'a>(v: &'a View, h: i32, n: &mut i32) -> Option<&'a View> {
-        if *n == h {
-            return Some(v);
-        }
-        *n += 1;
-        v.children.iter().find_map(|c| walk(c, h, n))
+/// The first node in the tree with this id. 0 is `View.NO_ID` and matches nothing.
+fn find_id(v: &View, id: u32) -> Option<&View> {
+    if v.id == id && id != 0 {
+        return Some(v);
     }
-    if h < 0 {
-        return None;
-    }
-    walk(v, h, &mut 0)
-}
-
-fn count(v: &View) -> i32 {
-    1 + v.children.iter().map(count).sum::<i32>()
+    v.children.iter().find_map(|c| find_id(c, id))
 }
 
 pub struct Bridge(pub Shared);
@@ -372,14 +455,15 @@ pub struct Bridge(pub Shared);
 impl UiBridge for Bridge {
     fn inflate(&mut self, layout_id: u32) -> Result<i32, String> {
         let mut s = self.0.borrow_mut();
-        let mut view = s.inflate_layout(layout_id)?;
-        let mut next = 0;
-        assign_handles(&mut view, &mut next);
-        s.next_handle = s.next_handle.max(next);
+        let content = s.inflate_layout(layout_id)?;
         s.layout_id = Some(layout_id);
-        s.root = Some(view);
-        s.relayout();
-        Ok(0)
+        s.set_content(content);
+        // The handle of the view the app inflated, not of the window's own root: the app's tree is
+        // the content, and the bar above it belongs to the window, as it does on Android.
+        Ok(s.root
+            .as_ref()
+            .and_then(|r| r.children.get(1))
+            .map_or(0, |c| c.handle))
     }
 
     fn create(&mut self, kind: i32) -> Result<i32, String> {
@@ -422,14 +506,38 @@ impl UiBridge for Bridge {
         let Some(root) = s.root.as_ref() else {
             return -1;
         };
-        (0..count(root))
-            .find(|h| get(root, *h).is_some_and(|v| v.id == id && id != 0))
-            .unwrap_or(-1)
+        // A search by identity, not by position: a node's handle is its identity, and the bar's
+        // custom view is numbered in its own range, so position and handle are not the same number.
+        find_id(root, id).map_or(-1, |v| v.handle)
     }
 
     fn kind(&self, h: i32) -> i32 {
         let s = self.0.borrow();
         s.view(h).map_or(0, |v| v.kind.kind_num())
+    }
+
+    fn bar(&self) -> i32 {
+        self.0.borrow().bar_handle()
+    }
+
+    fn bar_set_subtitle(&mut self, subtitle: &str) {
+        self.0.borrow_mut().bar_subtitle = subtitle.to_string();
+    }
+
+    fn bar_set_home_as_up(&mut self, enabled: bool) {
+        self.0.borrow_mut().bar_home_as_up = enabled;
+    }
+
+    fn bar_set_show_custom(&mut self, enabled: bool) {
+        self.0.borrow_mut().bar_show_custom = enabled;
+    }
+
+    fn bar_set_custom_view(&mut self, layout_id: u32) -> Result<i32, String> {
+        self.0.borrow_mut().set_bar_custom_view(layout_id)
+    }
+
+    fn bar_custom_view(&self) -> i32 {
+        self.0.borrow().bar_custom_handle()
     }
 
     fn view_id(&self, h: i32) -> i32 {

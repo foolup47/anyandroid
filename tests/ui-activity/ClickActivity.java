@@ -21,7 +21,7 @@ public class ClickActivity extends Activity {
         log("same wrapper=" + (findViewById(0x7f040000) == go));
         log("missing=" + findViewById(0x7f0400ff));
         ViewGroup root = go.getParent();
-        log("children=" + root.getChildCount() + " rootParent=" + root.getParent());
+        log("children=" + root.getChildCount() + " rootParentIsNull=" + (root.getParent() == null));
         log("go bounds=" + go.getLeft() + "," + go.getTop() + "," + go.getRight() + "," + go.getBottom());
         View third = root.getChildAt(2);
         third.setOnTouchListener(new View.OnTouchListener() {

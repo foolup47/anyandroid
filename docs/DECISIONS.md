@@ -396,6 +396,16 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
   measurement counts before using it, and check the claim against the artifact itself (the APK's
   resource table, a dump, a run) before it shapes a plan. A proxy that agrees with a plausible story
   is the easiest kind to over-read.
+- **Third instance, 2026-12-06: an inherited member is invisible to it.** Sizing the ActionBar wall,
+  `anyandroid api-usage --filter getActionBar` answered "0 members match", while the run died on
+  `getActionBar`. The invoke in the dex is owned by the app's own subclass
+  (`Lorg/billthefarmer/editor/Editor;->getActionBar()Landroid/app/ActionBar;`); resolution walks up to
+  `Activity` at runtime, but api-usage counts references whose owner is `android.*` or `java.*`, so a
+  framework member the app inherits and calls through its own class does not appear. **An api-usage
+  count is a floor, not a total, and it undercounts precisely the framework members an app gets by
+  inheritance.** Any plan sized from that census is sized from a floor: worth knowing before M6 is
+  scoped. The other two instances are the layout claim above and the signature audit's pairing by
+  name and arity (entry 21's neighbour); all three are the same mistake, a number read as the thing.
 
 ## 20. The tracker lists throwing members from the source, not from a signature gap
 
@@ -623,3 +633,70 @@ codes, layout direction, sw/w/h dp, screen size, long, round, ui mode, night, de
 - **Cost if wrong.** The audit now fails on any new deviation in eight view classes instead of four, so
   a deliberate change to one of those classes needs a baseline line with its reason. That is the
   intended cost.
+
+## 29. The action bar is a strip in the window's tree
+
+- **Context.** With entry 26 landed, the editor's first screen inflates and the run stops on
+  `unresolved method Lorg/billthefarmer/editor/Editor;->getActionBar()Landroid/app/ActionBar;`. The
+  whole wall is six members: `Activity.getActionBar()`, and `getCustomView()`, `setCustomView(int)`,
+  `setSubtitle(CharSequence)`, `setDisplayHomeAsUpEnabled(boolean)`,
+  `setDisplayShowCustomEnabled(boolean)` on `ActionBar`. No fields.
+- **Does the theme have a bar? Measured, yes.** `Editor` declares no theme, so it inherits the
+  application theme `style/AppDarkTheme` (`0x7f090003`), whose chain is `AppDarkBaseTheme`
+  (`0x7f090002`) and then `android:style/Theme.Material` (`0x01030224`, the name resolved from
+  `android.R$style` in `target/tools/android-34.jar`). Neither app style sets `windowActionBar`
+  (`0x010102cd`), `windowNoTitle` (`0x01010056`) or `actionBarSize` (`0x010102eb`): `AppDarkTheme`'s
+  13 items are app attributes (menu drawables) and `AppDarkBaseTheme`'s one framework item,
+  `0x0101069a = true`, is a private attribute. So the three come from `Theme.Material`, which has a
+  bar. If the theme had said no bar, `getActionBar()` would have to return null and the whole shape
+  of the work would change; it does not.
+- **What is measured and what is written from the documentation.** Measured: the style ids, the
+  chain, the names, and that the three attributes are absent from the app's styles. Written from the
+  documentation, and labelled wherever it appears: `windowActionBar = true`, `windowNoTitle = false`,
+  `actionBarSize = 56dp`, and the bar's colour. Those live in framework-res, and this repository has
+  no framework-res oracle: `target/tools/plat.zip` ships `android.jar`, which carries the `R`
+  constants, not the resources. A framework-res APK pinned by sha256 is the fix, and it is approved
+  as its own work after the frame, not before it.
+- **Chosen.** A real strip, not an object holding five values. The window's tree is
+  `ViewKind::WindowRoot` with the bar at child 0 and the activity's content at child 1; the content is
+  measured into what the bar leaves and laid out from the bar's bottom edge, so it can never be drawn
+  under the strip. The bar exists before any content, because the app asks for it in `onCreate` and
+  sets its custom view before it inflates anything. `setCustomView(int)` inflates into the bar's
+  content region and numbers those nodes in their own range (`BAR_BASE`, `0x2000_0000`), so putting a
+  custom view in the bar cannot renumber a handle the app already holds.
+- **Two host-only kinds, and why they are not in the table.** `WindowRoot` and `ActionBar` are nodes
+  no layout names and no Java class wraps, so they have no row in `view_kinds.rs` and no class of
+  their own. They report kind 1 (LinearLayout) to the shim, because `View.getParent()` casts its
+  answer to `ViewGroup`: a plain kind would make the activity's own content root throw a
+  `ClassCastException` on `getParent()`, and on Android the content's parent is a ViewGroup too.
+- **Stored, not drawn, and named as such.** `setSubtitle`, `setDisplayHomeAsUpEnabled` and
+  `setDisplayShowCustomEnabled` remember their argument and draw nothing. They are listed in
+  `compat/tracker.json` under `stored_not_drawn`, which the tracker generates from a marker comment in
+  each body, so the list cannot be written by hand and cannot drift. The subtitle is not drawn even
+  when no custom view is set yet, because the app does set one and a custom view replaces the title
+  and the subtitle (the documented behaviour of `setDisplayShowCustomEnabled`). Main's instruction was
+  to draw the subtitle; the framework behaviour is the honest reading, it was raised before the code
+  was written, and main agreed.
+- **Omitted, and named.** The home-as-up indicator (needs a theme drawable this build does not have),
+  the bar's elevation and ripple, and any title/subtitle text path. No decor view, no window insets, no
+  status bar: the strip is a strip.
+- **The frame, looked at.** Rendered headlessly (the window tree with the editor's real
+  `layout/edit` as content and its real `layout/custom` in the bar, 720x1280 at density 2, no app and
+  no window): a dark grey strip across the top 112 px and a white area below it, nothing else.
+  80640 non-white pixels, which is exactly 720x112, so the strip is the only thing drawn. That is the
+  expected first frame for this app: the EditText carries no text at `onCreate` and the custom view is
+  a TextView with no text and no background, so the text area is white and the bar is uniform. It
+  proves the tree, the measure, the layout and the draw of the strip; it does not prove the app paints
+  on Windows, and nothing here should be read as if it did.
+- **Audited.** `android.app.ActionBar` was added to `scripts/signature-audit.py`'s class list in the
+  same bundle, because it is now part of the ABI app bytecode calls. No new deviations: its public
+  members match the framework's descriptors exactly, and its two package-private test helpers appear
+  as "only ours", which no app can call.
+- **What pins it.** `crates/ui/tests/bar.rs`: the bar exists before any content; the content starts at
+  the bar's bottom edge and reaches the window's bottom; a custom view from the fixture APK is
+  measured into the bar's content box and laid out inside the bar; a handle the app holds still names
+  its view after the whole tree is rebuilt at another density; and the three stored members add no
+  node. `crates/ui/tests/click.rs` now reads the app's tree one level down (content is child 1).
+- **Cost if wrong.** A strip that should not exist would cover the top of the app's own screen. The
+  theme read says it should exist, and the content is measured below it rather than under it, so the
+  failure mode is a visible wrong colour, not a hidden one.

@@ -25,6 +25,18 @@ pub trait UiBridge {
     fn remove_all_children(&mut self, parent: i32);
     /// 0 plain View, 1 LinearLayout, 2 TextView, 3 Button.
     fn kind(&self, h: i32) -> i32;
+    /// The action bar's node handle, or -1 when the window has no bar. The bar exists as soon as the
+    /// window does, before any content, because an activity asks for it in `onCreate`.
+    fn bar(&self) -> i32;
+    /// Stored on the bar and not drawn: the custom view replaces the title and the subtitle, and the
+    /// tracker records these three as stored rather than pretending the strip draws them.
+    fn bar_set_subtitle(&mut self, subtitle: &str);
+    fn bar_set_home_as_up(&mut self, enabled: bool);
+    fn bar_set_show_custom(&mut self, enabled: bool);
+    /// Inflate `layout_id` into the bar's content region and return that view's handle.
+    fn bar_set_custom_view(&mut self, layout_id: u32) -> Result<i32, String>;
+    /// The handle of the bar's custom view, or -1 when the app has not set one.
+    fn bar_custom_view(&self) -> i32;
     fn view_id(&self, h: i32) -> i32;
     fn parent(&self, h: i32) -> i32;
     fn child_count(&self, h: i32) -> i32;
@@ -130,6 +142,41 @@ fn height(vm: &mut Vm, a: &[u32]) -> Ret {
 fn enabled(vm: &mut Vm, a: &[u32]) -> Ret {
     Ok(Some(ui(vm)?.enabled(a[0] as i32) as u64))
 }
+fn bar(vm: &mut Vm, _a: &[u32]) -> Ret {
+    int(ui(vm)?.bar())
+}
+fn bar_set_subtitle(vm: &mut Vm, a: &[u32]) -> Ret {
+    let subtitle = if a[0] == 0 {
+        String::new()
+    } else {
+        String::from_utf16_lossy(&units(vm, a[0])?)
+    };
+    ui(vm)?.bar_set_subtitle(&subtitle);
+    Ok(None)
+}
+fn bar_set_home_as_up(vm: &mut Vm, a: &[u32]) -> Ret {
+    ui(vm)?.bar_set_home_as_up(a[0] != 0);
+    Ok(None)
+}
+fn bar_set_show_custom(vm: &mut Vm, a: &[u32]) -> Ret {
+    ui(vm)?.bar_set_show_custom(a[0] != 0);
+    Ok(None)
+}
+fn bar_set_custom_view(vm: &mut Vm, a: &[u32]) -> Ret {
+    match ui(vm)?.bar_set_custom_view(a[0]) {
+        Ok(h) => int(h),
+        Err(e) => Err(java(
+            "Ljava/lang/RuntimeException;",
+            Some(&format!(
+                "inflating layout 0x{:08x} into the action bar: {e}",
+                a[0]
+            )),
+        )),
+    }
+}
+fn bar_custom_view(vm: &mut Vm, _a: &[u32]) -> Ret {
+    int(ui(vm)?.bar_custom_view())
+}
 fn get_text(vm: &mut Vm, a: &[u32]) -> Ret {
     match ui(vm)?.text(a[0] as i32) {
         Some(t) => Ok(Some(vm.new_string(&t)? as u64)),
@@ -166,6 +213,12 @@ pub fn register(vm: &mut Vm) {
         ("width(I)I", width),
         ("height(I)I", height),
         ("isEnabled(I)Z", enabled),
+        ("bar()I", bar),
+        ("barSetSubtitle(Ljava/lang/String;)V", bar_set_subtitle),
+        ("barSetHomeAsUp(Z)V", bar_set_home_as_up),
+        ("barSetShowCustom(Z)V", bar_set_show_custom),
+        ("barSetCustomView(I)I", bar_set_custom_view),
+        ("barCustomView()I", bar_custom_view),
         ("getText(I)Ljava/lang/String;", get_text),
         ("setText(ILjava/lang/String;)V", set_text),
     ];

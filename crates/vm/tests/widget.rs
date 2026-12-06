@@ -58,6 +58,20 @@ impl UiBridge for StubUi {
     fn kind(&self, h: i32) -> i32 {
         self.0.borrow().kinds.get(h as usize).copied().unwrap_or(0)
     }
+    fn bar(&self) -> i32 {
+        -1
+    }
+    fn bar_set_subtitle(&mut self, _subtitle: &str) {}
+    fn bar_set_home_as_up(&mut self, _enabled: bool) {}
+    fn bar_set_show_custom(&mut self, _enabled: bool) {}
+    fn bar_set_custom_view(&mut self, id: u32) -> Result<i32, String> {
+        Err(format!(
+            "this fixture has no layouts (asked for 0x{id:08x})"
+        ))
+    }
+    fn bar_custom_view(&self) -> i32 {
+        -1
+    }
     fn view_id(&self, _h: i32) -> i32 {
         0
     }

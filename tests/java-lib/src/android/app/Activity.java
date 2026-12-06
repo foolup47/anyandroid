@@ -53,6 +53,20 @@ public class Activity extends ContextThemeWrapper {
         return ViewHost.findViewById(id);
     }
 
+    private ActionBar actionBar;
+
+    /**
+     * The action bar. The window's theme here is a Material theme with a bar (docs/DECISIONS.md
+     * entry 29), so this is never null; without a window the object exists but its host calls throw
+     * the named "no window is attached" error, which is what the no-window test mode expects.
+     */
+    public ActionBar getActionBar() {
+        if (actionBar == null) {
+            actionBar = new ActionBar();
+        }
+        return actionBar;
+    }
+
     public Intent getIntent() {
         return intent;
     }

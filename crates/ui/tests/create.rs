@@ -103,8 +103,17 @@ fn a_created_view_keeps_its_handle_when_a_layout_is_inflated() {
         "created handles live above the tree's"
     );
 
-    let root_handle = b.inflate(LAYOUT_MAIN).expect("the fixture layout inflates");
-    assert_eq!(root_handle, 0);
+    let content_handle = b.inflate(LAYOUT_MAIN).expect("the fixture layout inflates");
+    assert_eq!(
+        content_handle, 2,
+        "inflate answers the activity's content view: the window's root is 0, the action bar 1, the \
+         content 2"
+    );
+    assert_eq!(
+        b.parent(content_handle),
+        0,
+        "the content sits under the window's root, next to the bar"
+    );
 
     // The app still holds the same handle, and it still names its own node.
     assert_eq!(b.kind(field), 2);
