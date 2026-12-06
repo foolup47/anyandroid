@@ -8,6 +8,7 @@
 pub mod heap;
 pub mod host;
 pub mod natives;
+pub mod res;
 pub mod stats;
 pub mod ui;
 pub mod vm;

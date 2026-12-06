@@ -184,3 +184,65 @@ getString throws = true
 ";
     assert_eq!(out, expected);
 }
+
+/// The host resource table behind Resources.getString / getStringArray / getIdentifier. The table
+/// here is fixed by the test (1 a string, 2 a string array, everything else absent), so this pins
+/// the seam: values come from the host, a missing id or the wrong kind is a NotFoundException.
+struct TestResources;
+
+impl anyandroid_vm::res::ResourcesBridge for TestResources {
+    fn string(&self, id: i32) -> Option<String> {
+        if id == 1 {
+            Some("Hello".to_string())
+        } else {
+            None
+        }
+    }
+
+    fn string_array(&self, id: i32) -> Option<Vec<String>> {
+        if id == 2 {
+            Some(vec![
+                "one".to_string(),
+                "two".to_string(),
+                "three".to_string(),
+            ])
+        } else {
+            None
+        }
+    }
+
+    fn identifier(&self, name: &str, def_type: &str, _def_package: &str) -> i32 {
+        if name == "hello" && def_type == "string" {
+            1
+        } else {
+            -1
+        }
+    }
+}
+
+#[test]
+fn string_resources_come_from_the_host_table() {
+    let out = on_big_stack(|| {
+        let hex = include_str!("fixtures/activity/classes.dex.hex");
+        let boot = [Dex::parse(anyandroid_vm::builtin_boot_dex()).unwrap()];
+        let app = Dex::parse(unhex(hex)).unwrap();
+        let buf = Buf::default();
+        let mut vm = Vm::with_boot(&boot, &app, Box::new(buf.clone()));
+        vm.use_big_stack_budget();
+        vm.res = Some(Box::new(TestResources));
+        ActivityHost::launch(&mut vm, "LResValuesActivity;", "org.test.res").unwrap();
+        text(&buf)
+    });
+    let expected = "\
+string = Hello
+array length = 3
+item 0 = one
+item 1 = two
+item 2 = three
+identifier = 1
+unknown identifier = -1
+missing string throws = android.content.res.Resources$NotFoundException
+wrong kind throws = android.content.res.Resources$NotFoundException
+";
+    assert_eq!(out, expected);
+}

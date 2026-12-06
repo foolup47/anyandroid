@@ -506,6 +506,36 @@ fn class_enum_constants(vm: &mut Vm, a: &[u32]) -> Ret {
     let proto = format!("()[{cls}");
     vm.call_static(&cls, "values", &proto, &[])
 }
+fn res_string(vm: &mut Vm, a: &[u32]) -> Ret {
+    let id = a[0] as i32;
+    let s = match vm.res.as_ref().and_then(|r| r.string(id)) {
+        Some(s) => s,
+        None => return Ok(Some(0)),
+    };
+    ret_str(vm, &s)
+}
+
+fn res_string_array(vm: &mut Vm, a: &[u32]) -> Ret {
+    let id = a[0] as i32;
+    let items = match vm.res.as_ref().and_then(|r| r.string_array(id)) {
+        Some(v) => v,
+        None => return Ok(Some(0)),
+    };
+    Ok(Some(vm.new_string_array(&items)? as u64))
+}
+
+fn res_identifier(vm: &mut Vm, a: &[u32]) -> Ret {
+    let name = String::from_utf16_lossy(&units(vm, a[0])?);
+    let def_type = String::from_utf16_lossy(&units(vm, a[1])?);
+    let def_package = String::from_utf16_lossy(&units(vm, a[2])?);
+    let id = vm
+        .res
+        .as_ref()
+        .map(|r| r.identifier(&name, &def_type, &def_package))
+        .unwrap_or(-1);
+    Ok(Some(id as i64 as u64))
+}
+
 fn system_uptime(vm: &mut Vm, _: &[u32]) -> Ret {
     Ok(Some(vm.uptime_ms))
 }
@@ -970,6 +1000,15 @@ pub fn register(vm: &mut Vm) {
         ("Ljava/lang/Class;->getName()Ljava/lang/String;", class_get_name),
         ("Ljava/lang/Class;->getSimpleName()Ljava/lang/String;", class_get_simple_name),
         ("Landroid/os/SystemClock;->uptimeMillis()J", system_uptime),
+        ("Landroid/content/res/Resources;->hostString(I)Ljava/lang/String;", res_string),
+        (
+            "Landroid/content/res/Resources;->hostStringArray(I)[Ljava/lang/String;",
+            res_string_array,
+        ),
+        (
+            "Landroid/content/res/Resources;->hostIdentifier(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I",
+            res_identifier,
+        ),
         ("Ljava/lang/Class;->getCanonicalName()Ljava/lang/String;", class_canonical_name),
         ("Ljava/lang/Class;->getEnumConstants()[Ljava/lang/Object;", class_enum_constants),
         ("Ljava/util/Arrays;->copyOf([Ljava/lang/Object;I)[Ljava/lang/Object;", arrays_copy_of),

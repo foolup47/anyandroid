@@ -206,6 +206,9 @@ pub struct Vm<'d> {
     pub uptime_ms: u64,
     /// The window's view tree, when the host has one (M4 4c). `android.view.ViewHost` natives use it.
     pub ui: Option<Box<dyn crate::ui::UiBridge>>,
+    /// The app's resource table, when the host has one (M5). `android.content.res.Resources`
+    /// natives use it.
+    pub res: Option<Box<dyn crate::res::ResourcesBridge>>,
     statics: HashMap<StaticKey, u64>,
     strings: HashMap<(DexIx, u32), u32>,
     initialized: HashSet<usize>,
@@ -322,6 +325,7 @@ impl<'d> Vm<'d> {
             host_roots: Vec::new(),
             uptime_ms: 0,
             ui: None,
+            res: None,
             statics: HashMap::new(),
             strings: HashMap::new(),
             initialized: HashSet::new(),
@@ -1435,6 +1439,18 @@ impl<'d> Vm<'d> {
     }
 
     // ----- arrays -----------------------------------------------------------------------------
+
+    /// A `String[]` holding fresh copies of `items` (used by the Resources natives).
+    pub fn new_string_array(&mut self, items: &[String]) -> Result<u32, VmError> {
+        let mut data = Vec::with_capacity(items.len());
+        for s in items {
+            data.push(self.new_string(s)?);
+        }
+        self.heap.alloc(Obj::Array {
+            desc: "[Ljava/lang/String;".to_string(),
+            data,
+        })
+    }
 
     fn new_array(&mut self, desc: &str, len: i32) -> Result<u32, VmError> {
         if len < 0 {

@@ -29,7 +29,9 @@ public class ResourcesActivity extends Activity {
         try {
             r.getString(0x7f010001);
             System.out.println("BUG: getString returned");
-        } catch (UnsupportedOperationException e) {
+        } catch (RuntimeException e) {
+            // No host table is installed in this test, so the lookup fails as Android's would for an
+            // id that is not there: Resources.NotFoundException.
             System.out.println("getString throws = " + (e.getMessage() != null));
         }
     }
