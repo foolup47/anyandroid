@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title">Res Path Fixture</string>
+    <string name="greeting">Hello</string>
+    <string name="localised">مرحبا</string>
+    <string-array name="planets">
+        <item>Mercury</item>
+        <item>@string/greeting</item>
+        <item>مرحبا</item>
+    </string-array>
+    <array name="numbers">
+        <item>1</item>
+        <item>2</item>
+    </array>
+</resources>

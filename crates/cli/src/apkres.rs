@@ -54,3 +54,77 @@ impl ResourcesBridge for ApkResources {
             .unwrap_or(-1)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The fixture is built by scripts/make-res-fixture.sh with aapt2 (the oracle) and checked in as
+    // hex, never as a binary: one string and one string array for the resource path.
+    fn fixture() -> String {
+        let hex: String = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../apk/tests/respath.apk.hex"
+        ))
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+        let bytes: Vec<u8> = (0..hex.len() / 2)
+            .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+            .collect();
+        let path =
+            std::env::temp_dir().join(format!("anyandroid-respath-{}.apk", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    // IDs come from aapt2's own dump, stored next to the fixture.
+    const GREETING: i32 = 0x7f02_0000;
+    const TITLE: i32 = 0x7f02_0002;
+    const PLANETS: i32 = 0x7f01_0001;
+    const NUMBERS: i32 = 0x7f01_0000;
+
+    #[test]
+    fn strings_come_from_the_apk_table() {
+        let res = ApkResources::from_apk(&fixture()).unwrap();
+        assert_eq!(res.string(GREETING).as_deref(), Some("Hello"));
+        assert_eq!(res.string(TITLE).as_deref(), Some("Res Path Fixture"));
+        assert_eq!(res.string(0x7f02_0001).as_deref(), Some("مرحبا"));
+        // A string id is not an array, and an unknown id is None rather than a panic.
+        assert_eq!(res.string(PLANETS), None);
+        assert_eq!(res.string(0x7f7f_7f7f), None);
+    }
+
+    #[test]
+    fn string_arrays_follow_references_and_keep_order() {
+        let res = ApkResources::from_apk(&fixture()).unwrap();
+        // @string/greeting inside the array is followed, exactly as aapt2 dumps it.
+        assert_eq!(
+            res.string_array(PLANETS),
+            Some(vec![
+                "Mercury".to_string(),
+                "Hello".to_string(),
+                "مرحبا".to_string()
+            ])
+        );
+        // A plain <array> of integers is not a string array.
+        assert_eq!(res.string_array(NUMBERS), None);
+        assert_eq!(res.string_array(TITLE), None);
+    }
+
+    #[test]
+    fn identifier_resolves_type_and_name() {
+        let res = ApkResources::from_apk(&fixture()).unwrap();
+        assert_eq!(
+            res.identifier("planets", "array", "anyandroid.respath"),
+            PLANETS
+        );
+        assert_eq!(
+            res.identifier("greeting", "string", "anyandroid.respath"),
+            GREETING
+        );
+        assert_eq!(res.identifier("missing", "string", ""), -1);
+        // A name that exists under another type does not match.
+        assert_eq!(res.identifier("planets", "string", ""), -1);
+    }
+}

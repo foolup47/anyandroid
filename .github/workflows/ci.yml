@@ -87,6 +87,34 @@ jobs:
           cargo run -q -p anyandroid-cli -- api-usage --json target/ci-fixtures/activity.dex > target/api-usage.json
           python3 -c "import json; d=json.load(open('target/api-usage.json')); a=d['android']; assert a['members']==a['methods']+a['fields'] and a['members']>0, a; print('api-usage json ok:', a['members'], 'android members in', a['classes'], 'classes,', d['java']['members'], 'java members')"
 
+      - name: Editor launch progress (M5)
+        # A progress meter today, the M5 acceptance later: it becomes blocking at the first frame.
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          # Never committed: fetch the pinned APK, verify it, run it, discard it.
+          apk=target/editor-198.apk
+          trap 'rm -f "$apk"' EXIT
+          if ! curl -fsSL --retry 3 -o "$apk" https://f-droid.org/repo/org.billthefarmer.editor_198.apk; then
+            echo "::error::editor progress: could not fetch the pinned APK from f-droid"; exit 1
+          fi
+          if ! echo "343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9  $apk" | sha256sum -c -; then
+            echo "::error::editor progress: APK sha256 mismatch, refusing to run it"; exit 1
+          fi
+          mkdir -p target/editor
+          if ! python3 -c "import zipfile; z=zipfile.ZipFile('target/editor-198.apk'); open('target/editor/classes.dex','wb').write(z.read('classes.dex'))"; then
+            echo "::error::editor progress: no classes.dex inside the APK"; exit 1
+          fi
+          status=0
+          ./target/debug/anyandroid run-activity --apk "$apk" target/editor/classes.dex 'Lorg/billthefarmer/editor/Editor;' --package org.billthefarmer.editor > target/editor/out.log 2>&1 || status=$?
+          echo "==================== editor launch progress (M5) ===================="
+          echo "exit status: $status (0 would mean the activity ran to completion)"
+          echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out.log | tail -1 || true)"
+          echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out.log | tail -1 || echo 'none (no --window, nothing drawn)')"
+          echo "output lines before it stopped: $(wc -l < target/editor/out.log)"
+          echo "==================================================================="
+          rm -rf target/editor
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux-ui-sample
@@ -163,6 +191,34 @@ jobs:
           # --json has to parse, and its totals have to agree with each other.
           target/win-plain/anyandroid.exe api-usage --json target/ci-fixtures/activity.dex > target/api-usage.json
           python3 -c "import json; d=json.load(open('target/api-usage.json')); a=d['android']; assert a['members']==a['methods']+a['fields'] and a['members']>0, a; print('api-usage json ok:', a['members'], 'android members in', a['classes'], 'classes,', d['java']['members'], 'java members')"
+
+      - name: Editor launch progress (M5)
+        # A progress meter today, the M5 acceptance later: it becomes blocking at the first frame.
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          # Never committed: fetch the pinned APK, verify it, run it, discard it.
+          apk=target/editor-198.apk
+          trap 'rm -f "$apk"' EXIT
+          if ! curl -fsSL --retry 3 -o "$apk" https://f-droid.org/repo/org.billthefarmer.editor_198.apk; then
+            echo "::error::editor progress: could not fetch the pinned APK from f-droid"; exit 1
+          fi
+          if ! echo "343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9  $apk" | sha256sum -c -; then
+            echo "::error::editor progress: APK sha256 mismatch, refusing to run it"; exit 1
+          fi
+          mkdir -p target/editor
+          if ! python3 -c "import zipfile; z=zipfile.ZipFile('target/editor-198.apk'); open('target/editor/classes.dex','wb').write(z.read('classes.dex'))"; then
+            echo "::error::editor progress: no classes.dex inside the APK"; exit 1
+          fi
+          status=0
+          target/win-plain/anyandroid.exe run-activity --apk "$apk" target/editor/classes.dex 'Lorg/billthefarmer/editor/Editor;' --package org.billthefarmer.editor > target/editor/out.log 2>&1 || status=$?
+          echo "==================== editor launch progress (M5) ===================="
+          echo "exit status: $status (0 would mean the activity ran to completion)"
+          echo "last error: $(grep -E 'vm error|^error:|Exception' target/editor/out.log | tail -1 || true)"
+          echo "frames: $(grep -oE 'frames: [0-9]+' target/editor/out.log | tail -1 || echo 'none (no --window, nothing drawn)')"
+          echo "output lines before it stopped: $(wc -l < target/editor/out.log)"
+          echo "==================================================================="
+          rm -rf target/editor
 
       - name: Window creation and lifecycle (no renderer)
         id: window

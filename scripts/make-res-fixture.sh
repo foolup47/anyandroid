@@ -9,10 +9,19 @@ AV=8.13.2-14304508
 [ -x $T/aapt2 ] || { curl -fsSL -o $T/aapt2.jar https://dl.google.com/android/maven2/com/android/tools/build/aapt2/$AV/aapt2-$AV-linux.jar; unzip -o -q $T/aapt2.jar aapt2 -d $T; chmod +x $T/aapt2; }
 [ -f $T/android-34.jar ] || { curl -fsSL -o $T/plat.zip https://dl.google.com/android/repository/platform-34-ext7_r02.zip; unzip -o -q -j $T/plat.zip 'android-34/android.jar' -d $T; mv $T/android.jar $T/android-34.jar; }
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
-F=crates/apk/tests/resfix
-$T/aapt2 compile --dir $F/res -o $W/res.zip
-$T/aapt2 link -I $T/android-34.jar --manifest $F/AndroidManifest.xml --min-sdk-version 24 --target-sdk-version 34 -o $W/app.apk $W/res.zip
-(xxd -p $W/app.apk | tr -d "\n"; echo) > crates/apk/tests/resfix.apk.hex
-$T/aapt2 dump resources $W/app.apk > crates/apk/tests/resfix.resources.expected
+
+# build <fixture dir under crates/apk/tests> <output stem>: hex is the checked-in artifact, never a binary.
+build() {
+  local F=crates/apk/tests/$1 stem=crates/apk/tests/$2
+  rm -rf "$W/res.zip" "$W/app.apk"
+  $T/aapt2 compile --dir $F/res -o $W/res.zip
+  $T/aapt2 link -I $T/android-34.jar --manifest $F/AndroidManifest.xml --min-sdk-version 24 --target-sdk-version 34 -o $W/app.apk $W/res.zip
+  (xxd -p $W/app.apk | tr -d "\n"; echo) > $stem.apk.hex
+  $T/aapt2 dump resources $W/app.apk > $stem.resources.expected
+  echo "ok: $1 -> $2.apk.hex ($(wc -c < $W/app.apk) bytes)"
+}
+
+build resfix resfix
 $T/aapt2 dump xmltree --file res/layout/main.xml $W/app.apk > crates/apk/tests/resfix.layout.expected
-echo "ok: $(wc -c < $W/app.apk) bytes apk"
+# The resource path (Resources.getString / getStringArray) needs a string and a string array of its own.
+build respath respath
