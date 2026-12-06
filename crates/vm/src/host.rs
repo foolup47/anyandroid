@@ -17,6 +17,8 @@ pub enum Phase {
 pub struct ActivityHost {
     pub activity: u32,
     pub phase: Phase,
+    /// The layout generation this host last reported to Java (see `report_layout`).
+    last_layout: u64,
 }
 
 /// What a pump step found.
@@ -56,6 +58,16 @@ fn host_intent_setup(vm: &mut Vm, intent: u32) -> Result<(), VmError> {
     Ok(())
 }
 
+/// The text of the action bar's custom view, which is where the editor's count lands.
+fn count_view_text(vm: &Vm) -> Option<String> {
+    let ui = vm.ui.as_ref()?;
+    let h = ui.bar_custom_view();
+    if h < 0 {
+        return None;
+    }
+    ui.text(h)
+}
+
 impl ActivityHost {
     /// Instantiate the Activity class, attach it, and run onCreate, onStart, onResume in that order.
     pub fn launch(vm: &mut Vm, class_desc: &str, package: &str) -> Result<ActivityHost, VmError> {
@@ -76,6 +88,7 @@ impl ActivityHost {
         let mut h = ActivityHost {
             activity,
             phase: Phase::Created,
+            last_layout: 0,
         };
         vm.call_virtual(activity, "performCreate", "(Landroid/os/Bundle;)V", &[0])?;
         vm.call_virtual(activity, "performStart", "()V", &[])?;
@@ -85,10 +98,47 @@ impl ActivityHost {
         Ok(h)
     }
 
+    /// Tell Java that the tree finished a layout pass, once for each pass since the last report.
+    ///
+    /// A device fires `ViewTreeObserver.OnGlobalLayoutListener` after every layout pass, so the
+    /// editor's count view gets its text from its own listener rather than from anything the host
+    /// writes. A listener that changes the tree causes another pass, so this is bounded: at most
+    /// [`MAX_LAYOUT_PASSES`] passes are reported per call, and a run that hits the bound says so
+    /// instead of spinning (docs/DECISIONS.md entry 53).
+    fn report_layout(&mut self, vm: &mut Vm) -> Result<(), VmError> {
+        const MAX_LAYOUT_PASSES: u32 = 4;
+        for _ in 0..MAX_LAYOUT_PASSES {
+            let generation = match vm.ui.as_ref() {
+                Some(ui) => ui.layout_generation(),
+                None => return Ok(()),
+            };
+            if generation == self.last_layout {
+                return Ok(());
+            }
+            self.last_layout = generation;
+            let before = count_view_text(vm);
+            let ran = vm
+                .run_static("Landroid/view/ViewTreeObserver;", "dispatchAll", "()I", &[])?
+                .unwrap_or(0);
+            let after = count_view_text(vm);
+            eprintln!(
+                "global layout: pass={generation} listeners={ran} count_text={before:?} -> {after:?} changed={}",
+                if before == after { "no" } else { "yes" }
+            );
+        }
+        eprintln!(
+            "global layout: stopped after {MAX_LAYOUT_PASSES} passes in one pump; a listener keeps \
+             requesting layout"
+        );
+        Ok(())
+    }
+
     /// Deliver every message that is due at `vm.uptime_ms`, then report what is pending. If the
     /// Activity called `finish()`, run onPause, onStop, onDestroy first.
     pub fn pump(&mut self, vm: &mut Vm) -> Result<Pump, VmError> {
+        self.report_layout(vm)?;
         let next = vm.run_static("Landroid/os/Looper;", "dispatchDue", "()J", &[])?;
+        self.report_layout(vm)?;
         if self.phase == Phase::Resumed && self.is_finishing(vm)? {
             self.shut_down(vm)?;
         }

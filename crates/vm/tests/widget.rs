@@ -166,6 +166,9 @@ impl UiBridge for StubUi {
         let mut n = self.0.borrow_mut();
         n.children.retain(|(p, _)| *p != parent);
     }
+    fn layout_generation(&self) -> u64 {
+        0
+    }
 }
 
 #[test]
@@ -266,6 +269,10 @@ scale-touch=UnsupportedOperationException
 span-color=ff112233
 layout=UnsupportedOperationException
 observer-same=true
+observer-called=true
+dispatch-1=2 ran=a
+observer-called=true
+dispatch-2=1 ran=a
 watch-append=B(ab,2,0,1)O(abc,2,0,1)A(abc)
 watch-settext=B(abc,0,3,3)O(xyz,0,3,3)A(xyz)
 watch-clear=B(xyz,0,3,0)O(,0,3,0)A()

@@ -1565,3 +1565,47 @@ y = 0.
   `bottomMargin` are part of the framework's TOP and BOTTOM arms and are not applied here) and
   `FILL_VERTICAL`. A child taller than the bar gets a negative y rather than being clamped, as the
   framework does; nothing in the editor draws one.
+
+
+## 53. The host reports a layout pass to `ViewTreeObserver` (bundle V)
+
+The editor's count never arrived: zero `set_text` calls through create, start and resume, on both the
+headless and the `--realtime` path. This bundle makes the host report a finished layout pass, which is
+the event a device sends, and records what that proved and what it did not.
+
+- **Why `OnGlobalLayoutListener` and not a delayed post.** `crates/cli/src/main.rs`'s `run_activity`
+  already advances the virtual clock: on `Pump::WaitUntil(t)` it sets `vm.uptime_ms = t` and pumps
+  again, and the realtime branch sleeps to `t` and pumps again. A `postDelayed` Runnable is therefore
+  delivered on both paths, and it would have called `set_text`. It never did, so the count is not
+  waiting for a clock. The APK's own references (`anyandroid api-usage --filter`, pinned APK sha256
+  `343d17e1...`) name exactly two registration paths: `EditText.addTextChangedListener(TextWatcher)`
+  and `EditText.postDelayed(Runnable, long)`, plus `EditText.getViewTreeObserver()` and
+  `ViewTreeObserver.addOnGlobalLayoutListener(OnGlobalLayoutListener)`. `TextWatcher` has three
+  methods and `postDelayed` is dead by the paragraph above, which leaves the single-method
+  `OnGlobalLayoutListener` as the only registration a lambda can implement. **What would falsify it:**
+  a listener that runs and a count that does not change.
+- **What was built.** One observer per view tree: `View.getViewTreeObserver()` walks the handle chain
+  to the root and returns that root's observer from a static map, so two views in one tree share a
+  list. `ViewTreeObserver.dispatchOnGlobalLayout()` runs the listeners over a copy (so a listener may
+  remove itself mid-dispatch) and returns how many ran; `dispatchAll()` does that for every tree. The
+  host reports a pass by comparing a new `UiBridge::layout_generation` counter, bumped by
+  `UiState::relayout`, with the value it last saw, before and after each pump, at most four passes per
+  pump; a run that hits the bound says so instead of spinning. Each report prints the pass number, how
+  many listeners ran, the count view's text before and after, and whether it changed.
+- **Tested** by `tests/widget/WidgetTest.java` (expected text in `crates/vm/tests/widget.rs`, written
+  from the documented contract): two listeners in one tree are dispatched, a listener that removes
+  itself during dispatch is tolerated and does not run on the next pass (`dispatch-1=2 ran=a`,
+  `dispatch-2=1 ran=a`), and `getViewTreeObserver()` returns the same observer for the same tree.
+- **What the editor run showed, and it is the falsification.** On the pinned APK, local Linux: the run
+  reaches `global layout: pass=2 listeners=1 count_text=Some("") -> Some("") changed=no`, and the
+  listener's class, printed once by a throwaway line since removed, was
+  `org.billthefarmer.editor.Editor$$ExternalSyntheticLambda13`. So the app does register a global
+  layout listener and the host now runs it, and the count still does not appear: that listener is not
+  the count path, or it returns before setting text. The canary expectation for this bundle (non-white
+  above 20160, the two frame hashes diverging) is therefore NOT met, and the next step is the DEX
+  decoder reading `Editor.onCreate` around the lambda, not another hypothesis.
+- **One member added that the app does not call.** `removeOnGlobalLayoutListener` is part of the
+  dispatch contract this bundle implements (a listener must be able to remove itself, which the
+  framework allows), and it is exercised by the widget test; the app never calls it. It is listed in
+  `compat/tracker.json` like any other implemented member, so the coverage figure moves by one for a
+  reason recorded here rather than quietly.

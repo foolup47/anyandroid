@@ -17,6 +17,8 @@ pub type RendererFactory = Box<dyn Fn(i32, i32) -> Box<dyn Renderer>>;
 pub type Shared = Rc<RefCell<UiState>>;
 
 pub struct UiState {
+    /// Counts finished layout passes; the host reports each new one to Java.
+    pub layout_generation: u64,
     pub root: Option<View>,
     /// Views the app constructed in Java (`new TextView(context)`) that are not inside the inflated
     /// tree: either they were never added to a container, or they were removed from one. Each is a
@@ -69,6 +71,7 @@ impl UiState {
     ) -> UiState {
         let renderer = make_renderer(width, height);
         UiState {
+            layout_generation: 0,
             root: Some(window_root(density)),
             detached: Vec::new(),
             next_handle: CREATED_BASE,
@@ -252,6 +255,7 @@ impl UiState {
 
     pub fn relayout(&mut self) {
         self.dirty = true;
+        self.layout_generation += 1;
         let (w, h) = self.renderer.size();
         if let Some(root) = self.root.as_mut() {
             root.measure_and_layout(self.renderer.as_mut(), w, h);
@@ -623,6 +627,10 @@ impl UiBridge for Bridge {
             | Some(ViewKind::EditText { text, .. }) => Some(text.clone()),
             _ => None,
         }
+    }
+
+    fn layout_generation(&self) -> u64 {
+        self.0.borrow().layout_generation
     }
 
     fn set_text(&mut self, h: i32, new: &str) {

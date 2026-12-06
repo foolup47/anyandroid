@@ -63,7 +63,6 @@ public class View {
         return WidgetKinds.KIND_VIEW;
     }
 
-    private ViewTreeObserver viewTreeObserver;
     private OnFocusChangeListener focusChangeListener;
     private OnLongClickListener longClickListener;
 
@@ -113,12 +112,19 @@ public class View {
         return true;
     }
 
-    /** One observer per view here; the framework shares one per window. Nothing calls its listeners yet. */
+    /**
+     * The observer of the whole tree this view is in: the framework shares one per window, so every
+     * view walks to its root and returns that root's observer. Two views adding a global layout
+     * listener therefore land in the same list (docs/DECISIONS.md entry 53).
+     */
     public ViewTreeObserver getViewTreeObserver() {
-        if (viewTreeObserver == null) {
-            viewTreeObserver = new ViewTreeObserver();
+        int root = handle;
+        int p = ViewHost.parent(root);
+        while (p >= 0) {
+            root = p;
+            p = ViewHost.parent(root);
         }
-        return viewTreeObserver;
+        return ViewTreeObserver.of(root);
     }
 
     /** AnyAndroid internal: the handle in the host's view tree. */

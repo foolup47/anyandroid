@@ -46,6 +46,11 @@ pub trait UiBridge {
     fn enabled(&self, h: i32) -> bool;
     fn text(&self, h: i32) -> Option<String>;
     fn set_text(&mut self, h: i32, text: &str);
+    /// How many layout passes the tree has run. The host reports a finished pass to Java by
+    /// comparing this with the value it saw last: a change means the tree was measured and placed
+    /// again, which is the moment a device fires `ViewTreeObserver.OnGlobalLayoutListener`
+    /// (docs/DECISIONS.md entry 53).
+    fn layout_generation(&self) -> u64;
 }
 
 type Ret = Result<Option<u64>, VmError>;

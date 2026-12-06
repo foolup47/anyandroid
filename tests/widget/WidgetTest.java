@@ -192,6 +192,20 @@ public class WidgetTest {
         });
         System.out.println("observer-same=" + (observer == field.getViewTreeObserver()));
 
+        // Bundle V (docs/DECISIONS.md entry 53): a layout pass is reported by the host, and the
+        // listeners run then and only then. A listener that removes itself from inside its own
+        // callback is tolerated, and it does not run on the next pass.
+        final StringBuilder layoutRan = new StringBuilder();
+        ViewTreeObserver.OnGlobalLayoutListener selfRemoving = new ViewTreeObserver.OnGlobalLayoutListener() {
+            public void onGlobalLayout() {
+                layoutRan.append("a");
+                field.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+            }
+        };
+        observer.addOnGlobalLayoutListener(selfRemoving);
+        System.out.println("dispatch-1=" + ViewTreeObserver.dispatchAll() + " ran=" + layoutRan);
+        System.out.println("dispatch-2=" + ViewTreeObserver.dispatchAll() + " ran=" + layoutRan);
+
         // Bundle D (written from the docs, no device oracle): watchers fire around every change made
         // through the Editable and through setText, and View.post defers to the host's pump.
         final StringBuilder events = new StringBuilder();
