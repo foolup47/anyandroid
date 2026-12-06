@@ -2581,3 +2581,70 @@ assertion, which is the shape entry 74 corrected.
 the two metrics tables and the fix is in the code, and the run is what confirms both platforms now draw
 the same row. `crates/ui/tests/monospace.rs` never ran on Windows either, because the suite stopped at
 the caret binary; the next run is the first that says whether its rows pass there.
+
+## 77. The caret is in the app's own frame; the glyph's coverage is the scaler's (bundle AJ3)
+
+Run #73 (1fe1d40 on 2b32f02) is red on Windows only. Linux is green, the boot DEX check included, so
+finding 1 of run #72 is closed and the stale DEX was the single cause of the rest.
+
+**What the run settles, from the frames.** The keyed frame is 3091 bytes, sha256
+`7c4878c93bfb900faccb53455d96f31bfc1c69a61d1f67c92161224d97d21005`, and its content band is 84
+non-white pixels in box x 0..12, y 58..71: x 0..7 is the glyph, 42 pixels, and x 10..12 is a solid
+three-column bar 14 rows tall, 42 pixels. The control is byte-identical to #70, #71 and #72 (2733
+bytes, sha256 `5689d91c559e7325c097571ba833fca01f9af053fbcf3152c6bf8140e7b37921`) and its content band
+is empty. The bar band census is identical to #72's: (33,33,33) 20110, (188,188,188) 20, (116,116,116)
+18, nine distinct colours, so the count text did not move. The caret is in the app's own frame now,
+which is the part of the milestone sentence that entry 72 set out to earn.
+
+**Entry 76 corrected forward.** 76 predicted that pinning the baseline from the face's own `hhea`
+would make both platforms draw the glyph on the same row. What the run measured: the baseline is
+identical to six decimals (14.437988 on both), the caret's box is identical ((12,2,15) on both), and
+the caret adds exactly 42 pixels on both (94 - 52 on Linux, 84 - 42 on Windows). The glyph's rasterized
+ink is not identical: 52 pixels in box (0,3,7,13) on Linux against 42 in box (0,4,7,13) on Windows.
+76 got the cause of the placement difference right and the prediction about the row wrong.
+
+**Why the layout can agree while the coverage does not.** The layout numbers are ours; the coverage
+belongs to the font scaler. The typeface is made from our own bytes (`FontMgr::new_from_data` on the
+file `scripts/fetch-fonts.sh` pinned), but the scaler is the font manager the Skia build provides:
+FreeType on Linux, the platform's own on Windows. Printed by `crates/ui/tests/caret.rs` on Linux:
+`typeface=Roboto Mono hinting=Slight edging=AntiAlias subpixel=true linear_metrics=false
+freetype_in_build=true`. On Windows `freetype_in_build` is expected to print false, and that is what
+makes identical coverage impossible from this repository's code: the paragraph API exposes no hinting
+or edging setter (skia-safe's `TextStyle` has none, and the `Font` a paragraph built is read-only), and
+skia-safe's own `FontMgr::custom_empty` documents that it answers `None` on platforms where Skia is not
+built with FreeType. Making the rasterizer the same means changing how Skia is built for Windows, and
+that build is a pinned prebuilt binary in CI, not something this tree controls.
+
+**What the test asserts now, and it is stronger than what it replaced.** The line height (18), the
+advance of "A" (8.4), the baseline (14.437988), the glyph's right edge (7) and its bottom (the row
+above the baseline, 13), the caret's box against the pen position and the line box (12,2,15), and the
+caret adding exactly its own rectangle, 3 columns by 14 rows = 42 pixels, which holds on both
+platforms. The glyph's top row and its ink count are printed and named in the test as the scaler's, not
+asserted.
+
+**Not the same defect as entry 71's.** Entry 71 stated a behaviour and printed nothing, so a reader
+could not tell an assertion from a measurement, and the fix was to make the number printed. Here the
+geometry is asserted on both platforms and only the rasterizer's coverage is left to print, and the
+print says which numbers those are.
+
+**The focus line, third time.** Run #73's step 17 printed the key line, the count line, the last count
+text, the last error and the log path, so `focus: handle 4 focused=true` sat in
+`target/editor/key.log` and no reader of the CI log saw it. `scripts/editor-key-delivery.sh` now echoes
+every focus line and fails the key row when there is none; the local gate prints "focus lines: 2" and
+then both lines. Linux step 24 runs the same script, so from this bundle its log carries them too.
+docs/WORKING_RULES.md gains the rule: a line an entry quotes is echoed by the script that writes the
+log.
+
+**`crates/ui/tests/monospace.rs` did not run on Windows in #73.** `cargo test` stops at the first
+failing test binary, which was measured here by making `caret.rs` fail on purpose: the run ended at
+that binary and the next one never started. `caret` sorts before `monospace`, so the monospace rows
+have still never run on Windows.
+
+**The gate gained the editor rows**, and it earned them immediately: a binary rebuilt without the
+render feature makes the keyed row die in `onCreate` at `setContentView` with "no window is attached",
+which reads like a wall in the repository and is a build configuration (docs/WORKING_RULES.md, "A build
+configuration is part of the measurement").
+
+**What is still open.** Whether the Windows print says `freetype_in_build=false` and what hinting and
+edging it reports; that line is in the next run's log. Whether a build of Skia for Windows with
+FreeType is worth having is a decision about the project's CI, not a fix inside this bundle.

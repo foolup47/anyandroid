@@ -63,6 +63,12 @@ run_row() {
     echo "count line: $(grep -E '^count: ' "$log" | tail -1 || true)"
     echo "last count text: $(grep -oE 'count_text=.*' "$log" | tail -1 || true)"
     echo "last error: $(grep -E 'vm error|^error:' "$log" | tail -1 || true)"
+    # Every focus line, not just the count of them: entry 72 claimed a keyed run prints
+    # "focus: handle N focused=true" and run #72's log carried no such line anywhere, because this
+    # block printed the key and count lines only (docs/DECISIONS.md entries 75 and 77). A line an
+    # entry quotes is echoed by the script that writes the log.
+    echo "focus lines: $(grep -cE '^focus: ' "$log" || true)"
+    grep -E '^focus: ' "$log" || true
     echo "log: $log"
   } >&2
   echo "$status"
@@ -80,6 +86,19 @@ if grep -qE "$nonempty" "$WORK/key.log"; then
 else
   echo "key row: the app set no non-empty count text (pass condition NOT met)"
   fail=1
+fi
+# The focus line is part of the pass condition, so it cannot be claimed and be missing again.
+if grep -qE '^focus: handle [0-9]+ focused=true$' "$WORK/key.log"; then
+  echo "key row: the run focused the editor and the line is in this log (pass condition met)"
+else
+  echo "key row: no 'focus: handle N focused=true' line in the key log: the focus path did not run, or it did not print"
+  fail=1
+fi
+if grep -qE '^focus: ' "$WORK/nokey.log"; then
+  echo "control row: a focus line appeared without a key (nothing should have been focused)"
+  fail=1
+else
+  echo "control row: no focus line, which is right: nothing was typed"
 fi
 if grep -qE "$nonempty" "$WORK/nokey.log"; then
   echo "control row: the app set a non-empty count text without a key (the control is broken)"

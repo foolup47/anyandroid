@@ -79,3 +79,16 @@ the call that focused the editor returned an error that was discarded, and nothi
 
 `scripts/gate.sh` is that list, in the order CI runs it. When a check matters, it goes there, and the
 next person does not have to know it exists.
+
+## A line an entry quotes is echoed by the script that writes the log
+
+Three times a claim about a printed line has not been carried by the log. Entry 71 quoted three
+measurements that the tests asserted and never printed. Entry 72 said every keyed run prints
+`focus: handle N focused=true`; the program printed it, the script that writes the log printed only
+the key and count lines, and in that run the call never reached the print either. Run #73 printed it
+again into `target/editor/key.log` while the CI log showed a reader nothing.
+
+A line a reader is meant to check has to travel the whole way: the program writes it, the script
+echoes it, the log carries it. When a script prints a subset of a log, the subset is the record.
+`scripts/editor-key-delivery.sh` echoes every focus line now and fails the row when the key row has
+none, so the claim and the log cannot part company again.

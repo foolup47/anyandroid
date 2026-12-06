@@ -20,4 +20,9 @@ step cargo test -p anyandroid-ui --test font_probe -- --nocapture
 step bash scripts/build-boot-dex.sh --check
 step cargo build -p anyandroid-cli --features render
 step bash scripts/java-lib-test.sh
+# The headless keyed rows, which also carry the focus line into the log. This row needs the binary the
+# step above builds: a binary without the render feature dies in onCreate at setContentView with "no
+# window is attached", which reads like a wall in the repository and is a build configuration
+# (docs/WORKING_RULES.md, "A build configuration is part of the measurement").
+step bash scripts/editor-key-delivery.sh
 echo "gate: all rows passed"

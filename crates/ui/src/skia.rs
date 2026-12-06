@@ -295,6 +295,32 @@ impl SkiaRenderer {
     }
 }
 
+impl SkiaRenderer {
+    /// What the text stack resolved this text to, in one line, for the platform questions only a log
+    /// can settle (docs/DECISIONS.md entry 77): the face that answered, the hinting, edging, subpixel
+    /// and metric flags the paragraph's own font carries, and whether this Skia build has FreeType at
+    /// all.
+    ///
+    /// The last one decides whether two platforms can rasterize a glyph identically. The scaler
+    /// belongs to the font manager the build provides, not to anything this crate sets: the paragraph
+    /// API exposes no hinting or edging control, and on a build without FreeType the typeface made
+    /// from our own bytes is still scaled by the platform's own rasterizer.
+    pub fn text_stack_report(&mut self, text: &str, size_px: f32, face: Face) -> String {
+        let (p, _) = self.paragraph(text, size_px, 0xFF000000, None, families_for(face));
+        let fonts = p.get_fonts();
+        let f = &fonts[0].font;
+        format!(
+            "typeface={} hinting={:?} edging={:?} subpixel={} linear_metrics={} freetype_in_build={}",
+            f.typeface().family_name(),
+            f.hinting(),
+            f.edging(),
+            f.is_subpixel(),
+            f.is_linear_metrics(),
+            FontMgr::custom_empty().is_some(),
+        )
+    }
+}
+
 impl Renderer for SkiaRenderer {
     fn size(&self) -> (i32, i32) {
         self.size
