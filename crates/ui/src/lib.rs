@@ -11,6 +11,7 @@ pub mod inflate;
 pub mod renderer;
 #[cfg(feature = "skia")]
 pub mod skia;
+pub mod theme;
 pub mod view;
 pub mod view_kinds;
 

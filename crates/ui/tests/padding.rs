@@ -37,6 +37,8 @@ fn inflated(density: f32) -> (View, Vec<String>) {
     let lay = layout::parse(&entry("res/layout/pad.xml")).unwrap();
     let device = DeviceConfig::default();
     let ctx = Context {
+        theme_id: 0,
+        notes: std::cell::RefCell::new(Vec::new()),
         report: std::cell::RefCell::new(Vec::new()),
         table: &table,
         device: &device,

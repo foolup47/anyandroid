@@ -54,6 +54,10 @@ pub struct UiState {
     /// Stored on the bar and not drawn. The custom view replaces the title and the subtitle
     /// (documented behaviour of `setDisplayShowCustomEnabled`), so the subtitle is recorded and the
     /// tracker says "stored, not drawn" for it rather than pretending a strip draws it.
+    /// The activity's theme id, from the manifest: the application's `android:theme` or the
+    /// activity's own. 0 when the APK declares none, which leaves the inflater its documented
+    /// defaults instead of a guess.
+    pub theme_id: u32,
     pub bar_subtitle: String,
     pub bar_home_as_up: bool,
     pub bar_show_custom: bool,
@@ -86,6 +90,7 @@ impl UiState {
             dirty: true,
             drawn: false,
             bar_custom: None,
+            theme_id: 0,
             bar_subtitle: String::new(),
             bar_home_as_up: false,
             bar_show_custom: false,
@@ -172,6 +177,8 @@ impl UiState {
             table: &self.table,
             device: &self.device,
             density: self.density,
+            theme_id: self.theme_id,
+            notes: std::cell::RefCell::new(Vec::new()),
             report: std::cell::RefCell::new(Vec::new()),
         };
         // One context, and it is the one whose report is printed below. This used to inflate with a
@@ -184,6 +191,9 @@ impl UiState {
         // no log line. Report what this layout carried and we did not apply.
         for line in ctx.report.borrow().iter() {
             eprintln!("inflater: did not apply {line}");
+        }
+        for line in ctx.notes.borrow().iter() {
+            eprintln!("inflater: {line}");
         }
         Ok(view)
     }

@@ -1,5 +1,6 @@
 //! Build a view tree from a compiled layout and the resource table (what `LayoutInflater` does).
 
+use crate::theme::{Theme, ATTR_TEXT_APPEARANCE, ATTR_TEXT_COLOR};
 use crate::view::{View, ViewKind, MATCH_PARENT, WRAP_CONTENT};
 use anyandroid_apk::arsc::{DeviceConfig, ResTable, Unit, Value};
 use anyandroid_apk::layout::{Layout, Node};
@@ -7,7 +8,6 @@ use anyandroid_apk::layout::{Layout, Node};
 // Framework attribute ids (android.R.attr), from the public API (android/R.java values).
 const ATTR_ENABLED: u32 = 0x0101000e;
 const ATTR_TEXT_SIZE: u32 = 0x01010095;
-const ATTR_TEXT_COLOR: u32 = 0x01010098;
 const ATTR_ORIENTATION: u32 = 0x010100c4;
 const ATTR_ID: u32 = 0x010100d0;
 const ATTR_PADDING: u32 = 0x010100d5;
@@ -37,6 +37,7 @@ fn attr_name(id: u32) -> Option<&'static str> {
         ATTR_ENABLED => "enabled",
         ATTR_TEXT_SIZE => "textSize",
         ATTR_TEXT_COLOR => "textColor",
+        ATTR_TEXT_APPEARANCE => "textAppearance",
         ATTR_ORIENTATION => "orientation",
         ATTR_ID => "id",
         ATTR_PADDING => "padding",
@@ -84,6 +85,14 @@ pub struct Context<'a> {
     pub device: &'a DeviceConfig,
     /// dpi / 160
     pub density: f32,
+    /// The activity's theme id: its `android:theme`, or the application's. 0 means "no theme",
+    /// which sends every `?attr` lookup to the documented table in `crate::theme` rather than
+    /// answering nothing at all.
+    pub theme_id: u32,
+    /// What the inflater resolved rather than dropped, one line per tag: where a colour came from
+    /// when it arrived through the theme. A framework value is documented rather than measured, and
+    /// the line says so, which is the only way a reader of the log can tell the two apart.
+    pub notes: std::cell::RefCell<Vec<String>>,
     /// What the inflater saw and did not apply, one line per tag. A silently dropped attribute makes
     /// a frame look wrong with no log line, which is the failure this exists to prevent; the inflater
     /// reports rather than throws, because Android itself ignores attributes it does not know.
@@ -119,6 +128,12 @@ impl Context<'_> {
                 .unwrap_or(WRAP_CONTENT),
         }
     }
+    /// The activity's theme, for `?attr` values. Built per lookup rather than stored: the chain is
+    /// two or three ids, and a stored one would put a lifetime on `Context` that every caller would
+    /// have to carry for a walk this short.
+    fn theme(&self) -> Theme<'_> {
+        Theme::new(self.table, self.device, self.theme_id)
+    }
     fn color(&self, v: &Value, default: u32) -> u32 {
         match self.table.resolve_value(v, self.device) {
             Some(Value::Color(c)) => c,
@@ -136,10 +151,43 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
         .attr_by_id(ATTR_TEXT_SIZE)
         .and_then(|a| ctx.px(&a.value))
         .unwrap_or(14.0 * ctx.density);
-    let color = n
+    // A text view's colour: its own `android:textColor`, else the colour of the style its
+    // `android:textAppearance` names, else the literal Android starts every TextView with. The
+    // appearance hop is where a device takes the action bar's light small text from, and each hop is
+    // reported, because a colour that comes out of a framework style is documented, not measured
+    // (crate::theme). The appearance is only consulted when the view does not name a colour itself:
+    // on a device the view's own attribute wins over the style, and a note about a colour that was
+    // not used would read as if it had been.
+    let explicit = n
         .attr_by_id(ATTR_TEXT_COLOR)
-        .map(|a| ctx.color(&a.value, 0xFF000000))
-        .unwrap_or(0xFF000000);
+        .map(|a| ctx.color(&a.value, 0xFF000000));
+    let appearance = if explicit.is_some() {
+        None
+    } else {
+        n.attr_by_id(ATTR_TEXT_APPEARANCE).and_then(|a| {
+            match ctx.theme().text_color(&a.value) {
+                Some((color, source)) => {
+                    ctx.notes
+                        .borrow_mut()
+                        .push(format!("{} (line {}): textAppearance {source}", n.tag, n.line));
+                    Some(color)
+                }
+                None => {
+                    let id = match &a.value {
+                        Value::Attribute(id) => *id,
+                        Value::Reference(id) => *id,
+                        _ => 0,
+                    };
+                    ctx.notes.borrow_mut().push(format!(
+                        "{} (line {}): textAppearance 0x{id:08x} resolved to no colour, the literal stays",
+                        n.tag, n.line
+                    ));
+                    None
+                }
+            }
+        })
+    };
+    let color = explicit.or(appearance).unwrap_or(0xFF000000);
     let text = n
         .attr_by_id(ATTR_TEXT)
         .map(|a| ctx.text(&a.value))
@@ -277,6 +325,7 @@ fn node(n: &Node, ctx: &Context) -> Result<View, InflateError> {
                     | ATTR_TEXT
                     | ATTR_TEXT_SIZE
                     | ATTR_TEXT_COLOR
+                    | ATTR_TEXT_APPEARANCE
                     | ATTR_ORIENTATION
                     | ATTR_LAYOUT_MARGIN
                     | ATTR_LAYOUT_MARGIN_LEFT

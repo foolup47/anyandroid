@@ -383,6 +383,25 @@ impl Report {
 
 /// `@0x7f0d0000` is how the binary manifest carries a reference; `@style/Name` and
 /// `@android:style/Name` appear when a manifest was built by something else.
+/// The theme id the app runs with: the activity's own `android:theme` when the manifest declares one
+/// for it, the application's otherwise. `None` when neither declares one, which is not the same as a
+/// theme of 0: one is "nothing to resolve", the other is "no theme at all".
+#[cfg(feature = "render")]
+pub fn app_theme_id(manifest: &[u8], table: &ResTable, activity: Option<&str>) -> Option<u32> {
+    let decls = declared_themes(manifest).ok()?;
+    let want = activity.map(|a| format!("activity {a}"));
+    let mut app: Option<u32> = None;
+    for d in &decls {
+        let id = d.raw.as_deref().and_then(|raw| resolve_decl(raw, table));
+        if d.where_ == "application" {
+            app = id;
+        } else if want.as_deref() == Some(d.where_.as_str()) {
+            return id.or(app);
+        }
+    }
+    app
+}
+
 fn resolve_decl(raw: &str, table: &ResTable) -> Option<u32> {
     let t = raw.trim();
     if let Some(hex) = t.strip_prefix("@0x") {

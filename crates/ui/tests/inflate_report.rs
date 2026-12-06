@@ -97,6 +97,8 @@ fn inflate_with_report(layout: &Layout) -> (anyandroid_ui::View, Vec<String>) {
         table: &t,
         device: &device,
         density: 1.0,
+        theme_id: 0,
+        notes: std::cell::RefCell::new(Vec::new()),
         report: std::cell::RefCell::new(Vec::new()),
     };
     let view = inflate(layout, &ctx).expect("the first screen's tags all have a class");
@@ -154,6 +156,8 @@ fn a_tag_with_no_class_still_throws_the_named_error() {
         table: &t,
         device: &device,
         density: 1.0,
+        theme_id: 0,
+        notes: std::cell::RefCell::new(Vec::new()),
         report: std::cell::RefCell::new(Vec::new()),
     };
     let layout = Layout {

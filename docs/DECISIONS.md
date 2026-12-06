@@ -2021,3 +2021,153 @@ Roboto or a platform face. What would settle each: the second character row for 
 difference and colour census for the bar's text; the font instrument for the face; and a delivered text
 change from something other than a synthesised key for the input path. The milestone sentence does not
 move in this entry.
+
+## 64. The milestone sentence, earned by two characters (bundle AF)
+
+The sentence, approved and recorded verbatim:
+
+> On Windows, the app's own launcher activity draws its own window and its own action bar, the app's own
+> count text is drawn in that bar, and the app's own editor draws the character typed into it, and the
+> activity completes its full lifecycle. What a device shows that we do not yet: the count text in the
+> theme's light colour rather than black; a caret after the character; and the app's own bundled face
+> rather than the platform default.
+
+**The measurement that earned it, from run #67 (`b69684b`).** Three windowed rows of the same binary and
+APK, and the pixel differences between them, split by band:
+
+- keyA (`--key 65`) against the control: bar 50 pixels differ, bounding box x 337..340, y 3..29 (4x27);
+  content 45 differ, box x 0..8, y 59..68 (9x10).
+- keyB (`--key 66`) against the control: bar 50 differ, same box; content 50 differ, box x 1..7, y 59..68
+  (7x10).
+- keyA against keyB: bar 0 pixels differ; content 64 differ, box x 0..8, y 59..68.
+
+**Why that is the character and not a caret or a mark.** Two different characters put different ink in the
+same place - a 9x10 box for A, a 7x10 box for B - and differ from each other by 64 pixels. A caret would be
+a vertical line in the same place for both, and a fixed mark would not change with the key. The bar is
+identical between the two keyed rows (0 pixels differ) because the count text is "1\n1" in both, which is
+what a count of one word on one line would be; it differs from the control by 50 pixels in a 4x27 box at
+the right end, inside the 16dp right padding, which is two lines of one digit.
+
+**What the sentence's three "not yet" items mean, and one caveat recorded here rather than in it.** The
+count text's colour: our inflater hands the paint a literal black and nothing resolves `textAppearance`
+(entry 65). The caret: nothing in our view code draws one - `crates/ui/src/view.rs` says the hint, the input
+type and the caret are fields the shim keeps and nothing draws yet. Whether a device would show a caret
+after the character depends on whether the app's `EditText` has focus, which this run does not establish:
+the host sets focus itself before delivering a key, and that is the host's choice, not the app's. The face:
+the family list selects nothing on either platform, so the glyph is drawn with the platform's default face
+and not the app's bundled Roboto (entry 61's font finding).
+
+**What this entry does not claim.** That a user can type: the input path is one synthesised `KeyEvent`
+through the app's own dispatch, with no IME and no key queue. That the first screen is complete: the editor
+shows the character and nothing else the app would draw around it.
+
+## 65. The count text is black because our inflater says so (bundle AF)
+
+**The numbers, and where they came from.** The keyed frame of run #66, decoded from the base64 block that
+step printed (sha256 `5488e8cda4fb2541e029342b4f2c2e59710f027e4671b44bafefd1032dab97d2`, 3077 bytes,
+matching the hash printed beside the block): the bar band is filled with (33,33,33) on 20110 pixels, and the
+remaining 50 are (0,0,0) x20, (27,27,27) x18 and (30,30,30) x2 - the app's own count text, drawn in black
+with near-black antialiasing, on a dark bar, with no white pixel anywhere in the band. The content band has
+45 pixels in x 0..8, y 59..68: (0,0,0) x10 and grey antialiasing. The control frame (2733 bytes) has the
+same bar fill on all 20160 pixels and an empty content band.
+Those numbers did not come from the step's own census, because the step threw its per-row output away: the
+row function echoed its report to stdout and the caller captured it in `$(...)`, so bands, boxes and census
+were discarded and only the difference section reached the log. The fix is the convention the sibling script
+already used - report to stderr, exit status alone to stdout - and with it each row prints its band counts,
+its bounding box and a colour census for both bands before any difference is computed.
+
+**Why the text is black, established from the source.** `crates/ui/src/inflate.rs` lines 139-142: the
+inflater reads `android:textColor` from the layout and otherwise uses the literal `0xFF000000`. The count
+TextView in the app's layout declares `textAppearance`, `layout_gravity`, `paddingLeft` and `paddingRight`,
+and no `textColor`, so it takes the literal. Nothing in the tree resolves `textAppearance`: a
+case-insensitive search over `crates/` and `tests/java-lib/` finds that word only in this file. So the
+value a device would use never enters our code at all, and this is not a case of resolving it wrongly.
+
+**Why the light value cannot be measured from this APK.** `anyandroid theme` on the pinned APK prints the
+app's chain as `AppDarkTheme -> AppDarkBaseTheme`, and `AppDarkBaseTheme` declares one attribute and has
+parent `0x01030224`, which the tool reports as "not in this APK (a framework style)". The attributes that
+carry the text colour - the framework's `TextAppearance.Small` style and the `textColorPrimary` /
+`textColorSecondary` it points at - therefore live in framework-res, which this repository does not have.
+So the colour a device shows cannot be read out of the app's resources, and it is not asserted here: what is
+established is that a device's action bar supplies its custom view with a light text appearance through the
+bar's own themed context, and that our shim has no such chain.
+
+**What would settle it, and the decision it needs.** Either a pinned framework-res oracle for the same tag
+the signature list comes from, which makes the value a measurement and serves every later framework default,
+or a documented value named in the code and here with its source and labelled documented-not-measured. The
+choice between the dark theme's primary and secondary text colour is visible in the pixels and is not
+settleable from the sources in this repository, so it is not made here. The census above is the instrument
+that proves the change either way: same rows, same bands, colours before and after.
+
+**The rule this entry keeps.** The non-white count could never have answered this question, and two readings
+of it were wrong before the census existed: entry 61's attribution, and the reading that a saturated dark bar
+meant the text was not drawn at all. A glyph that is not white changes no non-white count, in either
+direction. A colour question needs a colour measurement.
+
+**Forward pointer.** The paragraph above, that nothing in the tree resolves `textAppearance`, describes the
+tree as this entry found it. Bundle AF resolves it: entry 66 is the change, and the sentence is left as it
+was written rather than rewritten after the fact.
+
+## 66. The count text's colour, resolved through the theme (bundle AF)
+
+**What changed.** `crates/ui/src/inflate.rs` now resolves `android:textAppearance` on a text view: the
+attribute names a style, the style's `textColor` item is read, and a `?attr` in either place is followed
+through the activity's theme. The order is the device's: the view's own `android:textColor` wins, then the
+style's colour, then the literal `0xFF000000` the inflater already used. Nothing else in the frame moves;
+the resolved colour is the only pixel difference this bundle should make.
+
+**Where the theme comes from.** `app_theme_id` in `crates/cli/src/theme.rs` reads the manifest and
+answers the activity's own `android:theme` when it declares one, the application's otherwise. The
+windowed run passes the launched activity's name, converted from the dex descriptor the command line
+takes (`Lorg/billthefarmer/editor/Editor;` becomes `org.billthefarmer.editor.Editor`, the form the
+manifest uses), so an activity that declares its own theme is drawn with it; `render-layout` passes no
+name, because that path names a layout and not a class, and there the application's theme is the only
+one that applies. This app declares no theme on its launcher activity, so both readings give
+`AppDarkTheme`. The window's state carries that id, and the inflater builds the chain with `ResTable::style_chain`, the walk `anyandroid theme` already
+prints, then reads one item with `ResTable::style_item`. The `?attr` hops follow the rule
+`Resources.Theme.dereference` already follows on the Java side of the bridge: eight hops at most, and a chain
+that loops answers nothing. The chain walk and the item lookup are existing primitives. The hop loop is the
+one thing written twice, in Rust, because the inflater runs on the Rust side of the bridge and the VM's
+`Theme` object is not reachable from there. That duplication is deliberate and is named here rather than
+hidden.
+
+**The chain the source actually gives, and one correction.** `android.R.style.Theme_Material` (0x01030224,
+the parent of `AppDarkBaseTheme`, read from the android-14 signature list) gives `textAppearanceSmall` the
+style `TextAppearance.Material.Small`, and that style's `textColor` item names `textColorTertiary`, not
+`textColorSecondary`:
+
+    <item name="textColor">?attr/textColorTertiary</item>
+
+`TextAppearance.Small` in `values/styles.xml`, the Holo-era style, is the one that names `?textColorSecondary`,
+and `Theme.Material` does not use it: its own `textAppearanceSmall` item points at the Material style. So the
+answer for this app is tertiary, and it comes from the source rather than from either of our guesses.
+`Theme.Material` then gives `textColorTertiary` the colour `@color/secondary_text_material_dark`, whose
+enabled state is `@color/secondary_text_default_material_dark`, defined as `#b3ffffff`: 70% white, with no
+alpha multiplication on the enabled branch.
+
+**Where the value lives.** One place, `crates/ui/src/theme.rs`: the attribute ids, the style id and the
+colour as constants, two functions with one entry per hop, and one source string per entry. The inflater
+prints those strings, so a frame's colour can be traced to the file it was read from, and every line says
+"documented, not measured".
+
+**The oracle, as its own named item.** A pinned framework-res APK for android-14, installed as a second
+resource table beside the app's (the shape entry 13 already names as `--framework-res`), turns every
+documented value into a measured one and settles the whole chain past 0x01030224 at once: this colour, the
+bar's `colorPrimary`, `actionBarSize`, and any other framework default the shim writes down. Until that
+table exists the label stays, and this entry is the reason it is a label rather than a measurement.
+
+**What is not applied, and says so.** Taking the colour out of a style is not applying the style.
+`TextAppearance.Material.Small` also sets `textSize` to 14sp, which is the inflater's own default, so the ink
+box does not move; the report names that item as not applied instead of leaving `textAppearance` looking
+fully honoured. The style sets nothing else.
+
+**What the tests prove.** `crates/ui/tests/text_appearance.rs`, written from the docs: an `?attr` on the
+view, a style the theme names, an `?attr` inside it, and the documented colour at the end; the view's own
+colour winning when it has one; an appearance this repository has not written down reporting that it
+resolved nothing; and the literal surviving when there is no appearance at all. They do not prove a device
+draws that colour. The Windows run's census is the only measurement of that.
+
+**A local reading, not a run.** On Linux, `anyandroid render-layout target/editor-198.apk res/bn.xml` prints
+the whole chain and ends at 0xb3ffffff, and the editor's own layout `res/PG.xml` prints no appearance line at
+all, because its EditText declares no `textAppearance`. So the editor's black-on-white glyph does not change
+in this bundle, and a device would show it black for the same reason.

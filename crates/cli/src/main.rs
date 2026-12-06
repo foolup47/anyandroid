@@ -568,7 +568,10 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     }
     vm.use_big_stack_budget();
     #[cfg(feature = "render")]
-    let ui = match apk_path.as_deref().map(|p| ui_for_apk(p, &fonts)) {
+    let ui = match apk_path
+        .as_deref()
+        .map(|p| ui_for_apk(p, &fonts, Some(&activity_name(class))))
+    {
         Some(Ok(ui)) => {
             vm.ui = Some(Box::new(anyandroid_ui::bridge::Bridge(ui.clone())));
             Some(ui)
@@ -879,7 +882,14 @@ fn render_layout(args: &[String]) -> ExitCode {
         let lay = anyandroid_apk::layout::parse(&read(entry).map_err(|e| format!("{entry}: {e}"))?)
             .map_err(|e| e.to_string())?;
         let device = DeviceConfig::default();
+        // The app's theme, so a `?attr` in this layout answers the way the app's own run answers it.
+        let theme_id = read("AndroidManifest.xml")
+            .ok()
+            .and_then(|m| theme::app_theme_id(&m, &table, None))
+            .unwrap_or(0);
         let ctx = Context {
+            theme_id,
+            notes: std::cell::RefCell::new(Vec::new()),
             report: std::cell::RefCell::new(Vec::new()),
             table: &table,
             device: &device,
@@ -891,6 +901,9 @@ fn render_layout(args: &[String]) -> ExitCode {
         // the gap it was built to show.
         for line in ctx.report.borrow().iter() {
             eprintln!("inflater: did not apply {line}");
+        }
+        for line in ctx.notes.borrow().iter() {
+            eprintln!("inflater: {line}");
         }
         let (pw, ph) = ((w as f32 * density) as i32, (h as f32 * density) as i32);
         let mut r = SkiaRenderer::new(pw, ph, &fonts).map_err(|e| {
@@ -928,7 +941,9 @@ fn render_layout_window(
     verify_paint: bool,
     fonts: &std::path::Path,
 ) -> ExitCode {
-    let ui = match ui_for_apk(apk, fonts) {
+    // No activity: this path names a layout, not a class, so there is no activity-level theme to
+    // read and the application's android:theme is the only one that applies.
+    let ui = match ui_for_apk(apk, fonts, None) {
         Ok(ui) => ui,
         Err(e) => {
             eprintln!("error: {e}");
@@ -1025,9 +1040,23 @@ impl anyandroid_platform::WindowHost for LayoutWindow {
     }
 }
 
+/// The manifest names an activity the way Java does (`org.example.Main`); the command line names it
+/// as a dex descriptor (`Lorg/example/Main;`). `declared_themes` keys activities by the manifest's
+/// form, so the descriptor is converted here, once, rather than at each comparison.
+#[cfg(feature = "render")]
+fn activity_name(descriptor: &str) -> String {
+    let t = descriptor.strip_prefix('L').unwrap_or(descriptor);
+    let t = t.strip_suffix(';').unwrap_or(t);
+    t.replace('/', ".")
+}
+
 /// The view tree for an APK: its resources, its layouts, and a Skia renderer with the bundled fonts.
 #[cfg(feature = "render")]
-fn ui_for_apk(apk: &str, fonts: &std::path::Path) -> Result<anyandroid_ui::bridge::Shared, String> {
+fn ui_for_apk(
+    apk: &str,
+    fonts: &std::path::Path,
+    activity: Option<&str>,
+) -> Result<anyandroid_ui::bridge::Shared, String> {
     use anyandroid_apk::arsc::{DeviceConfig, ResTable};
     let bytes = std::fs::read(apk).map_err(|e| format!("{apk}: {e}"))?;
     let read = {
@@ -1051,7 +1080,13 @@ fn ui_for_apk(apk: &str, fonts: &std::path::Path) -> Result<anyandroid_ui::bridg
             anyandroid_ui::skia::SkiaRenderer::new(w, h, &fonts).expect("fonts checked at start"),
         )
     });
-    let state = anyandroid_ui::bridge::UiState::new(
+    // The theme the activity runs with, so the inflater can answer `?attr` values: an app's own
+    // style answers from its own table, and a framework style answers from the documented table in
+    // anyandroid_ui::theme.
+    let theme_id = read("AndroidManifest.xml")
+        .and_then(|m| theme::app_theme_id(&m, &table, activity))
+        .unwrap_or(0);
+    let mut state = anyandroid_ui::bridge::UiState::new(
         table,
         DeviceConfig::default(),
         1.0,
@@ -1060,6 +1095,7 @@ fn ui_for_apk(apk: &str, fonts: &std::path::Path) -> Result<anyandroid_ui::bridg
         360,
         800,
     );
+    state.theme_id = theme_id;
     Ok(std::rc::Rc::new(std::cell::RefCell::new(state)))
 }
 
@@ -1449,6 +1485,22 @@ mod install_path_tests {
             "the APK's resource table must be installed on the windowed path too"
         );
         assert!(src.contains("apkres::install(&mut vm, p)"));
+    }
+}
+
+#[cfg(all(test, feature = "render"))]
+mod theme_id_tests {
+    use super::*;
+
+    #[test]
+    fn a_dex_descriptor_becomes_the_manifest_activity_name() {
+        assert_eq!(
+            activity_name("Lorg/billthefarmer/editor/Editor;"),
+            "org.billthefarmer.editor.Editor"
+        );
+        // A name already in manifest form is left alone, and so is one with no package.
+        assert_eq!(activity_name("org.example.Main"), "org.example.Main");
+        assert_eq!(activity_name("LMain;"), "Main");
     }
 }
 

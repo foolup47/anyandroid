@@ -28,3 +28,13 @@ onCreate does with each intent action. No app source was copied and no app bytes
 repository: the reading is recorded here and in docs/DECISIONS.md entry 56, and the pinned APK's
 bytecode remains the authority where the two disagree.
 android.app.Activity.invalidateOptionsMenu is written for AnyAndroid from the public API documentation and from reading AOSP core/java/android/app/Activity.java (its body acts only when the window has Window.FEATURE_OPTIONS_PANEL), Copyright The Android Open Source Project, Apache-2.0. No AOSP code was copied: this shim has no window and no options panel, so the method is accepted and does nothing, which is what the framework's own condition gives here.
+
+The dark Material theme's small-text colour (crates/ui/src/theme.rs) was read from AOSP
+frameworks/base core/res/res for android-14.0.0_r1 to learn the values a device resolves there,
+Copyright The Android Open Source Project, Apache-2.0: values/themes_material.xml (the
+Theme.Material items textAppearanceSmall and textColorTertiary), values/styles_material.xml
+(TextAppearance.Material.Small's textColor item), res/color/secondary_text_material_dark.xml (the
+selector that answers textColorTertiary) and values/colors_material.xml (the #b3ffffff it ends at).
+No AOSP file is copied and no framework resource is stored in this repository: those values are
+written down in one table with their sources, labelled documented rather than measured, and
+docs/DECISIONS.md entry 66 records why and what would turn them into measurements.

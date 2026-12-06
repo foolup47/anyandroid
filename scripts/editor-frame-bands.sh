@@ -53,6 +53,10 @@ run_row() {
   [ -n "$key" ] && args+=(--key "$key")
   "$BIN" run-activity "${args[@]}" --apk "$APK" --package org.billthefarmer.editor \
     "$WORK/classes.dex" "$CLASS" >"$WORK/bands-$name.log" 2>&1 || status=$?
+  # The report goes to stderr and only the exit status to stdout, so the caller can capture the status
+  # without swallowing the report: the first version of this script captured the whole row into a
+  # variable, so the real frames printed no bands and no census at all (docs/DECISIONS.md entry 65).
+  {
   echo "---- row: $name${key:+ (--key $key)}"
   echo "exit status: $status"
   echo "count line: $(grep -E '^count: ' "$WORK/bands-$name.log" | tail -1 || true)"
@@ -61,12 +65,17 @@ run_row() {
   if [ -s "$WORK/bands-$name.png" ]; then
     echo "frame: $WORK/bands-$name.png, bytes $(wc -c <"$WORK/bands-$name.png" | tr -d ' '), sha256 $(sha256sum "$WORK/bands-$name.png" | cut -d' ' -f1)"
     python3 scripts/dev/frame-bands.py "$WORK/bands-$name.png" --bar-height "$BAR_HEIGHT" | sed 's/^/  /'
+    # The census for both bands, before any difference is computed: the count of non-white pixels says
+    # where they are, not what colour they are, and a band with no white pixels can never register a
+    # glyph of any colour (docs/DECISIONS.md entry 63).
     python3 scripts/dev/frame-diff.py colors "$WORK/bands-$name.png" --band bar --bar-height "$BAR_HEIGHT" --top 6 | sed 's/^/  /'
+    python3 scripts/dev/frame-diff.py colors "$WORK/bands-$name.png" --band content --bar-height "$BAR_HEIGHT" --top 6 | sed 's/^/  /'
   else
     echo "frame: NO FRAME WAS WRITTEN ($WORK/bands-$name.png is missing or empty)"
     fail=1
   fi
   [ "$status" = 0 ] || { echo "row $name exited $status"; fail=1; }
+  } >&2
   echo "$status"
 }
 status_a=$(run_row keyA 65)
