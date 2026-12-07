@@ -1,0 +1,17 @@
+[package]
+name = "tls-fs-spike"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# Its own workspace, so this spike is not a member of the product workspace and cannot change what
+# `cargo test --all` at the root builds (docs/DECISIONS.md entry 80).
+[workspace]
+
+[[bin]]
+name = "tls-fs-spike"
+path = "src/main.rs"
+
+[profile.release]
+debug = false

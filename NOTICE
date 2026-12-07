@@ -87,3 +87,20 @@ textCursorDrawable to @drawable/text_cursor_material), core/res/res/drawable/tex
 DroidSansMono.ttf at weight 400). No AOSP file is copied: the geometry is re-implemented in Rust, and the
 face drawn for monospace is our bundled Roboto Mono, not the Droid Sans Mono a device resolves that family
 to.
+
+The %fs thread-local storage spike (spike/fsgsbase, docs/DECISIONS.md entry 80) was written from
+documentation read on 7 December 2026. No code was copied and no third-party source was re-implemented.
+Two readings shaped it. The Intel SDM pages for RDFSBASE/RDGSBASE and WRFSBASE/WRGSBASE, as reproduced at
+felixcloutier.com/x86/rdfsbase:rdgsbase, give the opcodes, the FSGSBASE CPUID feature flag, and the #UD
+conditions in 64-bit mode: a LOCK prefix, CR4.FSGSBASE (bit 16 of CR4) clear, or CPUID.07H.0H:EBX.FSGSBASE
+clear. Microsoft's reference for the x64 CONTEXT structure
+(learn.microsoft.com/windows/win32/api/winnt/ns-winnt-context) fixes the field order the probe relies on:
+six DWORD64 P*Home values, ContextFlags, MxCsr, then the six WORD segment registers with SegFs among them,
+which is why the probe writes ContextFlags at offset 48 and SegFs at 62 of a 1232-byte buffer. Microsoft's
+SetThreadContext page
+(learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-setthreadcontext) states that
+a running thread's context must not be set, which is why the probe suspends a second thread before writing
+SegFs. What those readings influenced: reading CPUID leaf 7 EBX bit 0 rather than bit 16 for FSGSBASE (bit
+16 of EBX is AVX512F; bit 16 of CR4 is the FSGSBASE control), running the instructions that can fault in a
+child process because the #UD conditions cannot be observed from user mode, and measuring the documented
+fallback on a suspended thread rather than on the caller.

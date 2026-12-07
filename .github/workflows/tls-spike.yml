@@ -1,0 +1,41 @@
+# The %fs thread-local storage spike (docs/DECISIONS.md entry 80).
+#
+# A separate workflow on purpose: no existing ci row can be affected by it, and deleting this file and
+# spike/fsgsbase removes the spike in one commit. Nothing in the product path reads either.
+#
+# The question it answers: can a guest that addresses its thread-local storage through %fs run inside
+# our Windows x64 process, where the host's own thread-local storage goes through %gs, without either
+# disturbing the other.
+#
+# The job is green whether or not the instructions execute. A CPU or an OS without FSGSBASE is an
+# answer, and the log says so with the CPU model and the CPUID bits beside it. Read the printed block,
+# not the colour.
+name: tls-spike
+
+on:
+  push:
+    paths:
+      - 'spike/fsgsbase/**'
+      - '.github/workflows/tls-spike.yml'
+  pull_request:
+    paths:
+      - 'spike/fsgsbase/**'
+      - '.github/workflows/tls-spike.yml'
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  fsgsbase:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # No Skia, no fonts, no APK: the probe is one file with no dependencies.
+      - name: The probe
+        run: cargo run --release --manifest-path spike/fsgsbase/Cargo.toml

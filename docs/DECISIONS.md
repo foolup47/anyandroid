@@ -2705,3 +2705,60 @@ and edging its stack reports.
 
 **The gate runs the same row**, so the printed numbers are checked before a bundle is cut rather than
 only in CI.
+
+## 80. The %fs spike: a measurement of one instruction set, not the start of 6a (bundle AK)
+
+PLAN-M6.md makes this spike the gate before 6a: can a guest that addresses its thread-local storage
+through %fs run inside our Windows x64 process, where the host's own thread-local storage goes through
+%gs, without either disturbing the other. This entry is the measurement only. No loader, no shim, no
+product path: `spike/fsgsbase` is a standalone crate with its own workspace, nothing under `crates/`
+reads it, and deleting that directory and `.github/workflows/tls-spike.yml` removes the spike in one
+commit.
+
+**Why a child process.** RDFSBASE and WRFSBASE fault with #UD when CR4.FSGSBASE is clear even if the
+CPUID bit is set, and user mode cannot read CR4. So the instructions run in a child process, and a fault
+arrives as that child's exit code instead of as a run with no output.
+
+**What it prints.** The CPU brand string from CPUID leaves 0x80000002 to 0x80000004; CPUID leaf 7
+subleaf 0 EBX with the FSGSBASE bit (bit 0) and the AVX512F bit (bit 16) beside it; then, from the child,
+the host's own thread-local value, the %fs base before, the value stored and read back through %fs:[0]
+and %fs:[8] after one WRFSBASE, the host's thread-local value during that window on Windows, the base
+after the restore, and whether the host's value is unchanged. On Windows it then measures the documented
+fallback on a second thread that is suspended for the write: GetThreadContext with CONTEXT_SEGMENTS,
+SetThreadContext with SegFs set to 0x1234, GetThreadContext again, each with its return value and last
+error.
+
+**A correction to the brief, and it matters.** The instruction said CPUID leaf 7 EBX bit 16 is FSGSBASE.
+Bit 16 of EBX is AVX512F; FSGSBASE is bit 0, and bit 16 is the FSGSBASE bit of CR4. Read from the Intel
+SDM's page for the instructions, which give the #UD conditions as "if CR4.FSGSBASE[bit 16] = 0" and "if
+CPUID.07H.0H:EBX.FSGSBASE[bit 0] = 0" (provenance in NOTICE). The probe prints both bits with their
+names, so the log cannot be misread the way the brief was, and the CPUID line is the one to check
+against the machine that answers.
+
+**Measured here, Linux, this sandbox** (not the runner, and the entry does not borrow it for Windows):
+
+    cpu: Intel(R) Xeon(R) 6975P-C
+    cpuid leaf 7 subleaf 0 ebx=0xf1bf27eb fsgsbase (ebx bit 0)=1 avx512f (ebx bit 16)=1
+    child: fs base before: 0x00007fb5cdf42bc0
+    child: value read back through fs:[0]: 0x1122334455667788
+    child: value read back through fs:[8]: 0x99aabbccddeeff00
+    child: fs base after restore: 0x00007fb5cdf42bc0
+    child: host tls unchanged: true
+    child exit code 0 (0x00000000)
+
+So on this Linux machine the mechanism works end to end, and the host's own storage survives it: on
+Linux that storage is %fs itself, and the base is restored before anything reads it again.
+
+**What the entry does not settle, and it is most of the question for a guest.**
+
+- The Windows numbers are the run's. If the runner's CPU or OS does not offer FSGSBASE, the child stops
+  at its first RDFSBASE and the parent prints the exit code (0xc000001d for #UD) with the CPUID line
+  beside it; that is an answer, not a failure, and this entry is where it gets written down.
+- One thread, one instruction window. Whether Windows keeps a thread's %fs base across a context
+  switch, an APC, a signal or an exception, and whether a guest base survives the kernel touching the
+  thread, is not measured here and is what 6a would have to establish.
+- The host's storage is read during the window only on Windows, where it is %gs. On Linux it cannot be
+  read inside the window at all, because it is %fs, and that asymmetry is the reason the spike exists.
+- Nothing here says how a guest's own threads would each get their own base, or what a syscall that
+  reads the TEB does while a guest base is installed.
+- The runner is one machine. A green answer says what one Windows build on one CPU does.
