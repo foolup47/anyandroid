@@ -1,0 +1,53 @@
+# The ELF loader probe (docs/DECISIONS.md entry 82).
+#
+# A separate workflow on purpose: no existing ci row can be affected by it, and deleting this file and
+# crates/native removes the increment in one commit. Nothing in the product path calls the loader.
+#
+# The object is built on the Linux job and handed to the Windows job as an artifact, never committed:
+# an ELF object needs a compiler that emits ELF, and the Windows runner's toolchain emits PE.
+name: native-loader
+
+on:
+  push:
+    paths:
+      - 'crates/native/**'
+      - 'scripts/native-fixture.sh'
+      - '.github/workflows/native-loader.yml'
+  pull_request:
+    paths:
+      - 'crates/native/**'
+      - 'scripts/native-fixture.sh'
+      - '.github/workflows/native-loader.yml'
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the ELF object
+        run: bash scripts/native-fixture.sh target/native-fixture/libtlsfixture.so
+      - name: The probe, on the platform that built the object
+        run: cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tls-fixture
+          path: target/native-fixture/libtlsfixture.so
+          if-no-files-found: error
+
+  probe:
+    needs: fixture
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: tls-fixture
+          path: target/native-fixture
+      - name: The probe, on Windows
+        run: cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so

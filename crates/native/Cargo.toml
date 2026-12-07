@@ -1,0 +1,13 @@
+[package]
+name = "anyandroid-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# No dependencies on purpose: this crate maps an ELF image with the platform's own calls and calls
+# into it (docs/DECISIONS.md entry 82). No Skia, no VM, no product code.
+[dependencies]
+
+[[example]]
+name = "probe"
+path = "examples/probe.rs"

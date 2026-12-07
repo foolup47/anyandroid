@@ -47,6 +47,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "anyandroid-native"
+version = "0.1.0"
+
+[[package]]
 name = "anyandroid-platform"
 version = "0.1.0"
 dependencies = [

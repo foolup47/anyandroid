@@ -2762,3 +2762,114 @@ Linux that storage is %fs itself, and the base is restored before anything reads
 - Nothing here says how a guest's own threads would each get their own base, or what a syscall that
   reads the TEB does while a guest base is installed.
 - The runner is one machine. A green answer says what one Windows build on one CPU does.
+
+## 81. The %fs gate: the instructions execute on the runner, and the documented fallback changes nothing (bundle AL)
+
+The spike from entry 80 ran on the Windows runner, and tls-spike #1 is green on both platforms. These
+are the values the run printed. I have no direct access to the CI logs; they are the printed block as
+the coordinating agent relayed it, and the entries above say the same about every run's numbers.
+
+- the CPU, from the brand string: AMD EPYC 7763, and `fsgsbase (ebx bit 0)=1`
+- the thread's %fs base before the write: 0
+- after WRFSBASE to the guest buffer, the object read back `0x1122334455667788` through fs:[0] and
+  `0x99aabbccddeeff00` through fs:[8]
+- the host's own thread-local, which on Windows is %gs: `0x5a5a5a5a5a5a5a5a` before, during and after
+  the window, unchanged
+- the %fs base after the restore: 0
+- the child exited 0 (0x00000000)
+
+**What that says.** A Windows thread's %fs base is 0 and has nothing there to preserve, so a guest that
+takes %fs takes nothing from the host. WRFSBASE executed, the loaded object's own code read and wrote
+through %fs, the host's %gs storage was untouched while the guest base was installed, and the base went
+back to 0. The question the gate asked is answered yes on this runner: the guest gets %fs, the host
+keeps %gs, and neither touches the other.
+
+**The documented fallback is a dead end that looks alive.** GetThreadContext with CONTEXT_SEGMENTS
+reports SegFs=0x0053; SetThreadContext with SegFs=0x1234 returns 1, which is success; reading it back
+gives 0x0053 again, unchanged. A call that reports success and changes nothing is exactly the shape that
+costs a week later, and it is the most useful negative in the block.
+
+**What a fault would have meant.** Had the child stopped at its first RDFSBASE with 0xc000001d, the
+answer would have been that 6a cannot give a guest %fs on that Windows build, and 6a's thread-local
+design would have to change: a base installed by a route we do not have, or a guest that never uses
+%fs. It did not happen, and that is what makes the direction PLAN-M6 already describes the one to take.
+
+**What this does not settle**, and it is what entry 80 listed: one machine and one Windows build; the
+runner's CPU is not a user's; CR4.FSGSBASE is the operating system's to set and another Windows version
+may set it differently; and whether a thread's %fs base survives a context switch, an APC, an exception
+or a syscall is not measured here. ci #76 was green with both frames byte-identical to #75's, so nothing
+in the product moved.
+
+## 82. The first increment of 6a: an ELF object loads, runs, and reaches its own thread-local (bundle AL)
+
+`crates/native` is a new workspace member with no dependencies: no Skia, no VM, no product code, and
+nothing in the product path calls it. It does four things to an x86_64 ELF shared object — read the
+header and the program headers, map the `PT_LOAD` segments, find an exported symbol, and call it — plus
+the thread-local block that the call needs. Deleting `crates/native`, `scripts/native-fixture.sh` and
+`.github/workflows/native-loader.yml` removes the increment in one commit.
+
+**The object is built, never committed.** `scripts/native-fixture.sh` compiles
+`crates/native/tests/fixture/tls_fixture.c` with `cc -shared -fPIC -nostdlib -O2
+-ftls-model=initial-exec -Wl,--hash-style=sysv`. The initial-exec model matters: the general-dynamic
+model would call `__tls_get_addr`, which is Bionic's business and not this loader's, and the object must
+need only the relocations the loader handles. `readelf` on the built object: four `PT_LOAD` segments,
+`PT_TLS` at vaddr 0x3f00 with filesz 8 and memsz 8, one relocation, `R_X86_64_TPOFF64` at 0x3ff8
+against `tls_slot`, and no PLT and no undefined symbol. The Windows job does not build it — an ELF
+object needs a compiler that emits ELF — so the Linux job builds it and hands it over as an artifact.
+
+**Printed by the probe, on Linux, from this tree:**
+
+    native loader probe (docs/DECISIONS.md entry 82)
+    host: linux x86_64
+    object: target/native-fixture/libtlsfixture.so, 13936 bytes
+    elf: class 64, machine x86_64, type 3 (read from the header by the loader)
+    load base: 0x7fb58827c000, span 20480 bytes (5 pages)
+    pt_load[0]: vaddr 0x0 offset 0x0 filesz 904 memsz 904 prot r-- mapped at 0x7fb58827c000
+    pt_load[1]: vaddr 0x1000 offset 0x1000 filesz 51 memsz 51 prot r-x mapped at 0x7fb58827d000
+    pt_load[2]: vaddr 0x2000 offset 0x2000 filesz 156 memsz 156 prot r-- mapped at 0x7fb58827e000
+    pt_load[3]: vaddr 0x3f00 offset 0x2f00 filesz 280 memsz 280 prot rw- mapped at 0x7fb58827ff00
+    pt_tls: vaddr 0x3f00 filesz 8 memsz 8 align 8
+    tls block: 0x7fb5882c5008, thread pointer: 0x7fb5882c5010
+    relocations: 1 applied (type 18 x1)
+    symbol answer: 0x7fb58827d000
+    symbol tls_read: 0x7fb58827d010
+    symbol tls_write: 0x7fb58827d020
+    answer() returned 42
+    tls_read() before the write: 0x1111222233334444
+    tls_write() returned 0x2222333344445555
+    tls_read() after the write: 0x2222333344445555
+    host thread-local before: 0x5a5a5a5a5a5a5a5a
+    host thread-local after: 0x5a5a5a5a5a5a5a5a
+    host thread-local unchanged: true
+    fs base restored: 0x7fb588253bc0 -> 0x7fb588253bc0
+
+`0x1111222233334444` is the object's own initial value for `tls_slot`, read by the object's own compiled
+code through %fs, which is the point: the TLS half is a compiled access inside a loaded image and not a
+hand-written store. The Windows numbers are the run's; this entry does not borrow the Linux ones for
+them.
+
+**The defect the increment found, and it is exactly the kind this increment is for.** The first run read
+`0x0` from the slot. The relocation had computed the offset as `st_value - align_up(memsz, p_align)`,
+which is -8, while the loader had aligned the thread pointer to 16 and so placed the block's data 16
+bytes below it: the code read a different slot than the one the loader filled. Fixed by deriving the
+block's start from the thread pointer (`data_start = tp - tls_size`, with `tp` 16-byte aligned and
+`tls_size` the same number the relocation used), and the printed `tls block: ...5008` with `thread
+pointer: ...5010` is that fix.
+
+**The refusals, which are as much of the contract as the successes.** Any relocation other than
+`R_X86_64_RELATIVE` and `R_X86_64_TPOFF64` is an error naming its type and offset — so a `GLOB_DAT`,
+a `JUMP_SLOT` or anything ARM stops the load rather than being skipped. A non-ELF, a 32-bit object, a
+big-endian object, an `ET_REL` file, a machine that is not x86_64, program headers that run past the
+file, and a `DT_RELAENT` smaller than 24 bytes are each refused by name; `crates/native/tests/refusals.rs`
+covers seven of them. An object with no `DT_HASH` is refused as unsupported: there is no GNU-hash reader.
+
+**What it does not do, and none of it is hidden behind a success.** No imported symbols, so no libc, no
+JNI, no Bionic; no PLT, no lazy binding, no `DT_GNU_HASH`; no `init_array` or destructors; one module
+only, with no dependency loading; no unmapping, so the mapping lives until the process exits; no
+per-thread blocks for a second module; and no `AT_PHDR`-style process setup a real guest would expect.
+It maps and calls, which is what this increment was for.
+
+**What the Windows run has to settle.** That the same object maps with `VirtualAlloc`/`VirtualProtect`,
+that its TLS block and `WRFSBASE` behave as the spike measured, and that the host's %gs storage is
+untouched while the guest base is installed. The probe prints the host thread-local inside the window on
+Windows, which is the half Linux cannot print.
