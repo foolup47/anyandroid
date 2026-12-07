@@ -95,7 +95,7 @@ jobs:
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
       - name: The newest entry's quoted blocks, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture
@@ -169,4 +169,4 @@ jobs:
           name: native-loader-probe-log
           path: probe-log
       - name: The newest entry's probe-log blocks, against the probe job's log
-        run: python3 scripts/entry-blocks.py docs/DECISIONS.md probe-log/native-loader-probe.log --kind probe-log
+        run: python3 scripts/entry-blocks.py docs/DECISIONS.md probe-log/native-loader-probe.log --kind probe-log --entry 104 --entry 107

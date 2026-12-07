@@ -4372,8 +4372,7 @@ abort happens in a process whose status and stderr the row can read. From the ga
 load completed: 20480 bytes mapped, 2 symbols resolved
 resolved: eglGetDisplay <- the host table
 resolved: slCreateEngine <- the host table
-child exit status: ExitStatus(unix_wait_status(6))
-child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
+child exit status: ExitStatus(unix_wait_status(6)), child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
 checks: 6 of 6 passed
 ```
 
@@ -5746,3 +5745,143 @@ quotes them is the next one after a run that reaches the probe job.
 
 **The boundary.** The workflow's fixture job, one row and one step of it; the new script; its row in the gate;
 and this entry. Entry 105 and the refusal-status row's code are untouched.
+
+## 107. The audit's findings, the pin, and a guard that reads a named entry (bundle BE6)
+
+**The audit.** Every gate-log block in entries 99 to 106 was checked line by line against a fresh gate run at
+`3ac8f7e`, and again against a run of the same tree with core dumps allowed, which is what the runner does.
+Entry 100's one line, entry 101's eight blocks and forty-five lines, and entry 106's one line are present in
+both. Entry 104 has no gate-log block: its two are `probe-log`. Three entries hold lines that are true quotes of
+an earlier run and no longer match this one, because this chain added a row and a script under them: entry 99's
+`25 shell scripts and 11 python scripts` against `26 shell scripts and 12 python scripts`, and in entries 102 and
+103 the sweep's `12 steps ... 15 objects` and `rows checked: 15, names met: 7, declared: 7` against `13 steps
+... 16 objects` and `rows checked: 16, names met: 8, declared: 8`. Entry 105 is the one that does not reproduce
+in the other environment, and the rest of this entry is about it.
+
+**The reviewer's reading, corrected.** Entry 105's numbers were taken for a block written from the source's
+shape rather than copied from a log, because the same bundle's row is byte-identical and prints something else.
+That is not what happened: six gate logs from BE3 and BE4 on this machine print `unix_wait_status(6)` and
+`raw 0x00000006 = 6`, and the block is those lines. The defect is different and worse for being invisible: a
+measurement of this host was written down as the row's output. The guard could not see it for two reasons that
+compound, which are the two mechanisms this bundle adds. It read only the newest entry, so as soon as entry 106
+existed entry 105's block was read by nothing; and it compared against the log of whichever job it ran in, so a
+number that is right for one host and wrong for another passes on the host that produced it.
+
+**Why the number moves.** On unix `ExitStatusExt::into_raw` returns the raw wait status, which is the signal
+number, plus `0x80` when the kernel also wrote a core. Whether that bit is set depends on the host's `ulimit -c`,
+not on the code. The same binary, the same object, two shells: with `ulimit -c 0` both children end
+`unix_wait_status(6)`, `raw 0x00000006 = 6`; with `ulimit -c unlimited` both end `unix_wait_status(134)`,
+`raw 0x00000086 = 134`. Both children move together in both cases, so the row's conclusion, that the two statuses
+are the same value, holds either way; only the number moves.
+
+**The pin.** `scripts/ci-log.sh` sets `ulimit -c 0` before it runs a row, and `scripts/gate.sh` sets it once at
+the top for the rows it runs itself, both with the reason beside them. Windows has no such limit and the line is
+harmless there. Nothing a row prints changes: the same row now prints `6` on every unix host, which is what
+entry 105 quotes, and a reader who sees `134` in an older log knows what moved.
+
+**`--entry N`.** `scripts/entry-blocks.py` takes `--entry` any number of times and checks each named entry; with
+none it checks the newest, as before. That is the tool this audit needed and did not have: any entry's blocks can
+be checked against a log on demand, which is how the three drifted entries and entry 93's line were found.
+
+**The blocks the guards now read.** The fixture job's guard runs `--kind log --entry 105 --entry 107` and
+`probe-guard` runs `--kind probe-log --entry 104 --entry 107`, both naming their entries in the step rather than
+relying on the default, so the set is visible in the workflow. The block a row produces is checked by the job
+that runs that row, and it stays checked when a newer entry exists. Entry 105's block passes under the pin, and
+under the pin it is checked by the job that prints the lines it quotes. Two different things failed on that block
+and they are worth keeping apart. At #22 the runner's guard did fail on it, on its first line, and for the reason
+entry 106 records: the row was not in that job at all, so every line of the block was missing. The number
+mismatch has never failed anything, in any run: it was found by this audit, by running the same tree in the other
+environment and reading entry 105 against it. So nothing in CI has ever caught a wrong number in a block, and
+that is the gap the pin closes.
+
+The line each guard prints is now one line per entry rather than one for the file, and its shape is otherwise
+unchanged: `entry blocks checked in entry 105: 2 (log), blocks with a line missing from the log: 0, blocks of the
+other kind: 0` and `entry blocks checked in entry 107: 0 (log), blocks with a line missing from the log: 0,
+blocks of the other kind: 1` from the fixture job's guard in the gate's run of this bundle, and for `probe-guard`
+the same two entries with `(probe-log)`: entry 104's two blocks and entry 107's one. Those lines are prose here
+because a guard's own line is printed after the read it reports, so it can never be part of what that read checks
+(entry 98). The probe job's log cannot be produced here, so `probe-guard`'s path was verified on a synthetic log
+instead: one file carrying every line of entry 104's two blocks and entry 107's one, which passes with `entry
+blocks checked in entry 104: 2 (probe-log), blocks with a line missing from the log: 0, blocks of the other kind:
+0` and the same for 107 with 1, and a copy of that file with a single line deleted, which fails and names the
+line. The real run is the confirmation. If a future change to the row's format breaks entry 105, the answer is to correct entry 105 in
+place and record it in the new entry, the same discipline the paragraph below uses.
+
+**Entry 93's line, corrected in place.** Its block at that entry's line 85 held two lines where the log has one:
+`child exit status: ExitStatus(unix_wait_status(6))` and, on the next line, `child stderr, first line: "shim:
+platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is
+bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"`.
+The log prints those as a single line, `child exit status: ExitStatus(unix_wait_status(6)), child stderr, first
+line: "shim: platform call: ... rather than a wall"`, and the block now holds that line, byte for byte. Neither
+of the old two was ever a whole log line, so the block was an abridged quote of the kind entry 97's guard exists
+to catch. It was never caught for a reason with two numbers in it: the guard did not exist when entry 93 was
+written, it arrived with entry 97, which is four entries after 93, and from the moment it existed it read only
+the newest entry, so 93 was already behind it and nothing has read that block since. This entry is the fourteenth
+after 93, and the line above is the first time anything checked it. A drifted count can be read as true at its
+run; a line cut in half cannot be read as anything but the log's line, which it is not.
+
+**Entry 93 is corrected but not guarded, and that is the answer to the test.** `--entry 93 --kind log` against
+the pinned log prints two failures and exits 1, and neither of them is the block this entry corrected: that
+block's five lines are all in the log, the corrected one included. The guard names, first, `entry block line not
+in the log: entry 93 of docs/DECISIONS.md, block at line 23, its line 1: imports the shim provides and
+implements: 209 of 348`, where the log prints `imports the shim provides and implements: 242 of 348 (first ten:
+["__cxa_finalize@LIBC", ...])`; and second, the same message for `block at line 39, its line 1: load refused:
+symbol: ZSTD_trace_compress_begin is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so,
+libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it`, for which the log has no line like it at
+all: the ZSTD tracing hooks became application-dependency stand-ins in entry 94, so that load does not refuse any
+more. The guard reports one missing line per block, so those two are its whole output. Reading the block at line
+23 by hand finds more than its line 1 has drifted: its line 5 is `shim table: 249 names on this host` against the
+log's `shim table: 291 names on this host`. So entry 93 cannot go on the fixture job's guard list without
+correcting those two blocks, which is a different change and not this bundle's. The line this entry fixed is
+verified against the pinned log by hand and is unguarded, and it stays that way until someone takes up entry 93's
+drifted counts.
+
+**The Windows pair, printed for the first time.** Run #23 at BE4 (`3ac8f7e`; ci #99, run 47753287072;
+native-loader #23, run 47753286938, its fixture job 146410820649, its probe job 146411309515, its `probe-guard`
+146411685266) had the refusal-status row as the probe job's step 17, and it printed the pair:
+
+```probe-log
+refusal status probe (docs/DECISIONS.md entry 105)
+host: windows x86_64
+object: target/native-fixture/libplatformcall.so
+(a) the shim's refusal, through the object's eglGetDisplay call, in a child: status ExitStatus(ExitStatus(3221226505)), exit code -1073740791, raw 0xC0000409 = 3221226505, child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
+(b) std::process::abort(), in a child of this same binary: status ExitStatus(ExitStatus(3221226505)), exit code -1073740791, raw 0xC0000409 = 3221226505, child stderr, first line: ""
+the refusal child reached the call (its first stderr line is the stand-in's refusal): true
+the two statuses are the same value: status ExitStatus(ExitStatus(3221226505)), exit code -1073740791, raw 0xC0000409 = 3221226505
+```
+
+**What that answers.** Entry 102 left `0xc0000409` open between two readings, that the status is the abort's or
+that it is a stack overrun's, and said no row in this tree could settle it. This row settles it on that host:
+the shim's refusal in a child and a plain `std::process::abort()` in another child of the same binary end with
+the same status, `0xC0000409` = 3221226505, which is `-1073740791` read as a signed 32-bit integer, and the row's
+own comparison says so from the two numbers rather than from reading. It says nothing about whether the refusal
+is the right behaviour, nothing about the message, nothing about the refusal's path beyond that one call, and
+nothing about overruns elsewhere: a stack overrun somewhere else would report the same status, which is exactly
+why the pair is what makes the reading safe for this call. The doubling in `ExitStatus(ExitStatus(...))` is the
+outer `Debug` wrapping the platform's own, the same wrapper that prints `ExitStatus(unix_wait_status(6))` on
+unix; the exit code is the same number as the raw value read as `i32`, which is why it prints negative.
+
+**Attribution, which is the audit's largest finding.** Entries 99 to 106 hold twenty quoted blocks between them:
+one in 99, one in 100, eight in 101, three in 102, two in 103, two in 104, two in 105 and one in 106. Two of the
+twenty name their run in the prose before them, entry 103's first with a run, a job and a step and entry 104's
+first with a run and a job, so eighteen name no run at all. A
+block that does not name its run cannot be audited once that run's logs are gone, and `--entry` is only as useful
+as the log you can point it at. So, from this entry on, a quoted block names the run, the job and the step in the
+prose immediately before it, and this entry's Windows pair above does that. The historical blocks are covered by
+the on-demand check rather than by a claim they do not support: `scripts/entry-blocks.py --entry N` against any
+log still in hand is how entries 99, 102, 103 and 93's line were found. They are not annotated after the fact,
+because a sentence added now would be a claim about a run nobody can re-read.
+
+**The probe-log half of the audit.** The repo agent's reading of the same entries found one entry with
+`probe-log` blocks: entry 104's two, both from the probe job. The variadic row's seven lines are six of seven
+verbatim at #19, the run that entry cites, where the seventh is the older wording entry 104 says no run had
+printed, and all seven are verbatim at #23 in that job's step 15. The time probe's one line names no run and is
+verbatim at #19 and #23 in step 16. Neither block depends on the runner, which is why neither moved when this
+host's did.
+
+**The boundary.** The pin in two scripts, `--entry` in the guard, the two guard steps, entry 93's line, and this
+entry. Entry 105 is not edited; under the pin its block reproduces on every host. No row's output changes and no
+step count changes: no entry cites a fixture-job step number. The probe job's step numbers that entries do cite
+are untouched, and this is the five citations the two audits found rather than a census: entry 102 cites the
+widened shim row at step 10 and the variadic row at step 11, and entry 103 cites the widened shim row at step 10,
+the variadic row at 15 and the time probe at 16.

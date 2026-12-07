@@ -9,6 +9,10 @@
 # that lives only in CI is a check the person cutting the bundle forgets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# The rows run with core dumps off, for the reason scripts/ci-log.sh gives: the raw wait status a child reports
+# carries 0x80 when the kernel wrote a core, so the same ending reads 134 or 6 depending on the host, and an
+# entry that quotes the number has to quote one that reproduces (docs/DECISIONS.md entry 107).
+ulimit -c 0 2>/dev/null || true
 # The log this run produces, which the last row reads. Every fenced block in the newest entry of
 # docs/DECISIONS.md has to appear in it (docs/DECISIONS.md entry 97): four entries quoted a block that was
 # shorter than the number beside it, and a reading did not catch any of them.
@@ -117,5 +121,5 @@ step cargo run -p anyandroid-native --example objectinit -- target/android-objec
 step python3 scripts/row-parity.py
 # The newest entry's quoted blocks, against the log this run produced. A block that is not in the log fails
 # here with its line number, rather than being read as verbatim and being short.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107
 echo "gate: all rows passed"
