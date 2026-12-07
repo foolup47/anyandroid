@@ -6329,3 +6329,54 @@ the two read accessors in `spike/fsgate/guest/tls_gate_guest.c`, three rows in `
 the gate's own step in `.github/workflows/native-loader.yml`, and this entry. No product code, no push, no 6a
 work, and nothing in entries 105 to 112's prose.
 
+## 114. The first Windows run of the gate: what it measured, what it mislabelled, and where it died (bundle BE11c)
+
+**Run #30 was red, and it was red in the right place.** `native-loader` run #30, on the push of `5a98d4e`,
+died at the gate's step with `0xc0000005` after the `DT_INIT_ARRAY` line, so nothing after that call printed:
+the guest's `JNI_OnLoad`. The fixture job was green and `ci` was green, so the object, the plan and the
+Windows compile check all held; what failed was the first thing that ever entered the guest. Nothing was
+reverted, and entry 113's position stands: the pass condition does not hold.
+
+**The half that landed, and it is a measurement.** The run printed `fs-gate: main thread: fs base 0x0 ->
+0x259facf0008, block 0x259facf0000, thread pointer at the block's end` and then `fs-gate: main thread:
+%fs:0x28 = 0xc0de1ce0ff00`, the canary the loader planted. That is `WRFSBASE` taking effect on Windows,
+`RDFSBASE` reading the block back, and a `%fs`-relative read returning a value this process planted and the
+platform never saw. It is the main thread's own read and not the gate's pass condition, but it is the first
+half of mechanism 1 measured rather than argued. The addresses are that run's and no future run prints them,
+which is why they are prose here and not a fenced block.
+
+**The line was mislabelled, and the mislabel was the interesting part.** The first of those lines called `0x0`
+"the TEB". On x64 Windows the TEB is reached through `%gs`; `%fs` is 0 until something sets it. So the
+platform's own `%fs` base is 0, and entry 110's paragraph about a canary check that stays quiet because it
+compares a foreign value twice describes something that cannot happen at that base: a read of `%fs:0x28` with
+the base at 0 is a read of address `0x28`, which is not mapped, so it faults rather than staying quiet. The
+accidental pass entry 110 describes needs the base pointed deliberately at the TEB. The gate now measures all
+three cases in their own children: the platform's own base, our block, and the TEB read from `%gs:0x30`, with
+`%fs:0x28` printed in each. The first case is expected to die and its death is the reading; the third is the
+case entry 110's paragraph is about, and it prints the TEB's `ArbitraryUserPointer` where the canary would be.
+
+**The fault was the JavaVM's indirection level.** The guest declares `JavaVM` as a pointer to the table and
+calls `(*vm)->GetEnv`, so what it needs is the address of a word holding the table's address, and the loader
+was passing the table's address itself: `(*vm)` then read the table's first word, which is a reserved zero,
+and the call went to `0x30`. `JNIEnv` is the other way round in this guest, indexed directly as
+`env->GetVersion`, and the loader now passes each at its own level and prints both addresses with the level
+named. That is a guess confirmed by the code path rather than by a run, which is why the next run is the one
+that decides.
+
+**Every measurement that enters the guest now runs in a child process.** That is the change the red run
+earned: a fault inside the guest used to take every line after it, so a crash was indistinguishable from a row
+that never got there. The parent prints the platform's own `%fs` base and the TEB's address, then runs six
+children, `platform-base`, `main`, `thread1`, `thread2`, `thread3` and `teb`, printing each child's lines, its
+status and the last line it printed, then the per-model counts and the verdict. A fault is now a status with a
+last line beside it, the three threads no longer share a fate, and the row's failure modes are enumerable
+instead of being one access violation.
+
+**What this bundle does not do, again.** It does not claim the pass condition, and it does not narrow what the
+row measures to make it green: the row still requires the planted value back through the guest's own read on
+three threads, and a harness fault is still a red row. Entry 115 is where the next run's lines go, fenced,
+once there is a run that printed them.
+
+**The boundary.** `spike/fsgate/src/gate.rs` and `spike/fsgate/src/main.rs`, the two rows already in
+`scripts/gate.sh` and the fixture job unchanged, the probe job's gate step unchanged, and this entry. No
+change to the guest, the census, the plan or the rows' positions.
+

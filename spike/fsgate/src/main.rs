@@ -26,7 +26,7 @@ fn main() {
             Some(path) => inspect(path),
             None => refuse("--inspect needs the object to read"),
         },
-        Some(path) => run(path),
+        Some(path) => run(path, &arguments[1..]),
         None => refuse("usage: fs-gate --inspect <guest.so>, or fs-gate <guest.so> on Windows"),
     }
 }
@@ -41,12 +41,12 @@ pub fn read_object(path: &str) -> elf::Object {
     elf::Object::parse(bytes).unwrap_or_else(|error| refuse(&format!("{}: {}", path, error)))
 }
 
-fn run(path: &str) -> ! {
+fn run(path: &str, arguments: &[String]) -> ! {
     #[cfg(windows)]
-    gate::run(path);
+    gate::run(path, arguments);
     #[cfg(not(windows))]
     {
-        let _ = path;
+        let _ = (path, arguments);
         refuse("the gate sets a thread's %fs base, and only the Windows job does that: --inspect prints the plan here")
     }
 }
