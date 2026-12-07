@@ -6413,3 +6413,72 @@ will say. Entry 116 is where its lines go, fenced, with the guard's entry list e
 **The boundary.** `spike/fsgate/src/gate.rs` and this entry. No change to the guest, the census, the rows, the
 steps or the entries before it.
 
+## 116. The gate measured on Windows: three threads, three planted values, three bases (bundle BE11e)
+**`native-loader` #31 is green and the gate step passed with exit status 0.** Run 47763385127, probe job
+146443348072, step 18, on the pushed `d704893`. Six children ran: `main`, `thread1`, `thread2`, `thread3` and
+`teb` exited 0, and `platform-base` died at `0xc0000005`, which is the designed death of that case and not a
+failure. The blocks below are the run's lines, and only the ones a future run prints again: every line
+carrying an address, a block base, the TEB's address or a thread's own value is prose in this entry rather
+than a fence, because those move between runs.
+**What was measured, in the plan's own terms.** The guest was mapped at its own virtual addresses, its
+`JNI_OnLoad` was entered with a JavaVM and a JNIEnv the loader built at the ABI's slots, and it returned
+`0x10006`. On a thread the loader created, with `%fs` set to a block the loader allocated, the guest's own
+`%fs`-relative read returned the value the loader had planted, and so did the read that leaves through
+`__tls_get_addr`, and so did the canary read at `%fs:0x28`. The same three reads came back with their planted
+values on the second thread and on the third. The pass condition is the planted value coming back through the
+guest's own read, and on this object, on this runner, it did.
+**The three bases are now distinguishable by measurement, which is what entry 110's paragraph needed.** With
+`%fs` left where Windows put it, which is 0, the read of `%fs:0x28` is a read of address `0x28` and the child
+dies there: that is the first case, and its death is the reading. With `%fs` at the loader's block, `%fs:0x28`
+is `0xc0de1ce0ff00`, the canary the loader planted. With `%fs` set deliberately to the TEB, `%fs:0x28` is the
+TEB's `ArbitraryUserPointer`, `0x0` in this run, and the guest's initial-exec read returns `0x0` because it
+reads four bytes below the TEB rather than the block. So a canary check that stays quiet because it compares a
+foreign value twice needs the base pointed at the TEB, not merely left alone, and the gate now shows the
+difference three ways instead of arguing it.
+**The JNI step.** `JNI_OnLoad` was entered and returned `JNI_VERSION_1_6`, which is the harness's own
+condition: the guest's negative codes name a failed step, and `-2` and `-3` are the two table slots. The
+JavaVM it received was the address of a word holding the table's address, one indirection above the table
+itself, because the guest dereferences it once before it indexes slot 6; the JNIEnv was the table's address,
+indexed directly at slot 4. Entry 114's diagnosis of run #30's fault was that indirection level, and this run
+is what confirmed it.
+**A correction to entry 114's prose.** Run #30's first line carried the parenthetical that was the mislabel,
+`fs base 0x0 (the TEB) -> 0x259facf0008`, and entry 114's prose dropped the parenthetical while describing it
+as the mislabel, which reads as though the label had not been there. The label was there, it was wrong, and it
+is gone: the line now reads `fs base 0x0 -> ...` because 0 is what the platform leaves, and the TEB's address
+is printed separately from `%gs:0x30`.
+**The blocks.** The guest's `JNI_OnLoad`, and the child that ran it:
+```probe-log
+fs-gate: JNI_OnLoad: entered and returned 0x10006 (JNI_VERSION_1_6)
+fs-gate: result: jni ok
+fs-gate: child main: status exit code: 0, last line: fs-gate: result: jni ok
+```
+The first thread's three reads, and the child that ran them. Threads 2 and 3 print the same shape with their
+own number, and the same three `ok` lines:
+```probe-log
+fs-gate: result: initial-exec thread1 ok
+fs-gate: result: general-dynamic thread1 ok
+fs-gate: result: canary thread1 ok
+fs-gate: child thread1: status exit code: 0, last line: fs-gate: result: canary thread1 ok
+```
+The counts, the DTV line and the verdict:
+```probe-log
+fs-gate: initial-exec: 3 of 3 threads read back the value the loader planted
+fs-gate: general-dynamic: 3 of 3 threads read back the value the loader planted
+fs-gate: canary: 3 of 3 threads read back the value the loader planted at %fs:0x28
+fs-gate: dtv: there is no DTV array here. __tls_get_addr is this loader's own function and it resolves module 1 from the block base the thread keeps, so a general-dynamic read fails here only through the DTPMOD64/DTPOFF64 values or the call, never through a DTV slot shaped differently from a guest's expectation: a bionic guest's DTV is the question entry 112 handed forward, and this harness cannot answer it
+fs-gate: gate: 3 threads, 3 initial-exec reads and 3 general-dynamic reads, each returning the value the loader planted: ok
+```
+**What this does not settle, stated so it cannot be read into the green run.** The guest is an object we
+built, for Linux ELF, whose TLS block layout, thread pointer placement and `__tls_get_addr` are ours end to
+end. A bionic-built object's TLS block layout, its DTV and its own `__tls_get_addr` are bionic's, and this
+harness answers none of that: it has no DTV array at all, which the `dtv` line above says in the run's own
+words. That is 6a's question, and a green row here is not an answer to it. Nor is it an answer about a second
+runner or a second compiler: this is one object on one image, and the object's provenance is entry 113's.
+**The provenance of this bundle.** It was cut on the tree that carries BE11d
+(`0d4df415ae4e6a6a72495aa88e2457fe`) on top of the pushed `d704893`, because BE11d had not landed when it was
+cut; it therefore contains BE11d's assertions as well as this entry. The rows, the steps and the guest are
+unchanged from BE11d.
+**The boundary.** `docs/DECISIONS.md` (this entry), and `probe-guard`'s entry list in
+`.github/workflows/native-loader.yml`, which now checks entry 116's three blocks against the probe job's log.
+No change to the gate, the loader, the guest or the census.
+
