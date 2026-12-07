@@ -5956,3 +5956,56 @@ prints the new format and an entry quotes it.
 green run is the first that checks 104 at all.
 
 **The boundary.** The row, the pin's two comments, entry 105's block, `probe-guard`'s entry list, and this entry.
+
+## 109. The run measured the core policy, and the Windows line 108 predicted is printed (bundle BE8)
+
+**The green run.** native-loader #25, run 47756628674, on `8fee41b`: every job Success, the fixture job
+146421374472, the probe job 146421847153 and `probe-guard` 146422214984. ci #101, run 47756628825, Success.
+The fixture guard passed on entry 105's stable lines and reported 107's one block of the other kind;
+`probe-guard` read entry 104's two blocks and they passed, the first time anything had checked them.
+
+**The runner's two environment lines, from the fixture job's refusal-status step in run #25.** That step
+printed `ulimit -c (the soft core limit this process runs under, from /proc/self/limits): 0` and
+`/proc/sys/kernel/core_pattern: |/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h %d %F`.
+
+**So the mechanism is measured rather than assumed.** Entry 108 left it as a hypothesis: a host whose core
+pattern is a pipe asks the kernel for the dump whatever the limit says, and the core bit follows the dump.
+Those two lines are that host. The soft limit was 0 and the pattern is a pipe, so the kernel took the dump,
+the wait status carried `0x80`, and that is why the pin did not hold at #24 while it holds on this machine,
+whose pattern is `core`. This supersedes entry 108's sentence that nothing here can see the runner's core
+pattern. Both lines are quoted in this prose and not in a fence, because a guarded block has to be a line that
+reproduces, and this one changes when the runner image does.
+
+**The Windows line, printed.** Entry 108 said the Windows line was what the code produces and that no run had
+printed it yet. Run #25's probe job, step 17, printed it, and it reads `exit code -1073740791, no signal`: the
+value entry 108 took from run #23's own line, now measured. The block below is that step, and only the lines
+that do not move with a host's core policy: the two endings, the reach line, the comparison of the endings,
+and the two raw lines with their comparison. The raw lines belong here because on Windows the raw value is the
+exit code itself, which the row says in the line.
+
+```probe-log
+(a) the shim's refusal, through the object's eglGetDisplay call, in a child: exit code -1073740791, no signal, child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
+(b) std::process::abort(), in a child of this same binary: exit code -1073740791, no signal, child stderr, first line: ""
+the refusal child reached the call (its first stderr line is the stand-in's refusal): true
+the two endings are the same: exit code -1073740791, no signal
+(a) the platform's raw value for that child: 0xC0000409 = 3221226505
+(b) the platform's raw value for that child: 0xC0000409 = 3221226505
+the two raw values are equal on this host as well: 0xC0000409 = 3221226505; on this host the raw value is the exit code itself, and no core policy enters it
+```
+
+That block is 7 lines: two endings, the reach line, the comparison, two raw values and the raw comparison.
+Where its bytes come from: the format strings are the row's at `8fee41b`, and the ending and the raw values
+are run #25's. The log itself could not be read from the build machine, so the block was assembled rather than
+copied; it was then checked against a verbatim transcription of that step's log page and matches it line for
+line, including the long (a) line and the sentence after the raw comparison. The next probe run is what checks
+the seven lines as whole lines against the log file itself.
+
+**What each guard reads now.** The fixture job's guard reads entries 105 and 107, and this entry has no
+`log`-kind block for it to read, so that guard says nothing about entry 109. `probe-guard` reads entries 104
+and 109, so a Windows block in the current format is read by a run again. Entry 107's block stays what it is:
+a quote of run #23 in the format the row no longer prints, named in its prose, verified by hand, read by
+neither guard. Entry 108 has no fenced block, so neither guard reads it.
+
+**The boundary.** Two lines of `.github/workflows/native-loader.yml`, the `probe-guard` step's name and its
+`run:` command, add `--entry 109` and rename that step to the entries it reads; `docs/DECISIONS.md` gains this
+entry. No code, no row output, and nothing in entry 105, 107 or 108 is edited.
