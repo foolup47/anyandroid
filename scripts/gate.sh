@@ -9,9 +9,9 @@
 # that lives only in CI is a check the person cutting the bundle forgets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# The rows run with core dumps off, for the reason scripts/ci-log.sh gives: the raw wait status a child reports
-# carries 0x80 when the kernel wrote a core, so the same ending reads 134 or 6 depending on the host, and an
-# entry that quotes the number has to quote one that reproduces (docs/DECISIONS.md entry 107).
+# The rows run with core dumps off, for the reason scripts/ci-log.sh gives: it keeps a row that ends a process
+# from leaving a core file here, and it does not decide whether the kernel sets the core-dumped bit in a wait
+# status, because a host whose core_pattern is a pipe dumps regardless (docs/DECISIONS.md entries 107 and 108).
 ulimit -c 0 2>/dev/null || true
 # The log this run produces, which the last row reads. Every fenced block in the newest entry of
 # docs/DECISIONS.md has to appear in it (docs/DECISIONS.md entry 97): four entries quoted a block that was

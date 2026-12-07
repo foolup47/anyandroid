@@ -5651,10 +5651,10 @@ check: every name whose call can end the process is declared by the row that loa
 refusal status probe (docs/DECISIONS.md entry 105)
 host: linux x86_64
 object: target/native-fixture/libplatformcall.so
-(a) the shim's refusal, through the object's eglGetDisplay call, in a child: status ExitStatus(unix_wait_status(6)), exit code none, signal 6, raw 0x00000006 = 6, child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
-(b) std::process::abort(), in a child of this same binary: status ExitStatus(unix_wait_status(6)), exit code none, signal 6, raw 0x00000006 = 6, child stderr, first line: ""
+(a) the shim's refusal, through the object's eglGetDisplay call, in a child: signal 6, no exit code, child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
+(b) std::process::abort(), in a child of this same binary: signal 6, no exit code, child stderr, first line: ""
 the refusal child reached the call (its first stderr line is the stand-in's refusal): true
-the two statuses are the same value: status ExitStatus(unix_wait_status(6)), exit code none, signal 6, raw 0x00000006 = 6
+the two endings are the same: signal 6, no exit code
 ```
 
 Both children ended with signal 6 and no exit code, and the row's last line is its own comparison of the two
@@ -5885,3 +5885,74 @@ step count changes: no entry cites a fixture-job step number. The probe job's st
 are untouched, and this is the five citations the two audits found rather than a census: entry 102 cites the
 widened shim row at step 10 and the variadic row at step 11, and entry 103 cites the widened shim row at step 10,
 the variadic row at 15 and the time probe at 16.
+
+## 108. The pin did not hold, and the row stops quoting a number the host decides (bundle BE7)
+
+**The red at `6b69bec`.** native-loader #24 went red at the fixture job's guard, on entry 105's block. The
+refusal-status step printed, on the runner, `(a) ... in a child: status ExitStatus(unix_wait_status(134)), exit
+code none, signal 6, raw 0x00000086 = 134, child stderr, first line: "shim: platform call: ..."`, `(b)
+std::process::abort(), in a child of this same binary: status ExitStatus(unix_wait_status(134)), exit code none,
+signal 6, raw 0x00000086 = 134, child stderr, first line: ""` and `the two statuses are the same value: status
+ExitStatus(unix_wait_status(134)), exit code none, signal 6, raw 0x00000086 = 134`, and the guard named entry
+105's block at that entry's line 57, its line 4, the (a) line: the entry has 6, the log has 134. That is the
+same failure this machine prints for the same mismatch, which was reproduced here by running the gate after the
+row changed and before entry 105's block did: `entry block line not in the log: entry 105 of docs/DECISIONS.md,
+block at line 57, its line 4: (a) the shim's refusal, ... status ExitStatus(unix_wait_status(6)), exi...`.
+
+**What that run measured.** With the pin in place, this process's core limit at 0 in the row's own shell, the
+refusal child's raw wait status still carried `0x80`: 134, not 6. So the limit does not decide that bit on that
+host. The pin held here and did not hold there, and entry 107's claim, that `ulimit -c 0` makes the number 6 on
+every host, was wrong; it is corrected here, and the comments beside the pin in `scripts/ci-log.sh` and
+`scripts/gate.sh` now say what the pin does and does not do. Why it did not hold is a hypothesis and is left as
+one: a host whose core pattern is a pipe asks the kernel for the dump regardless of the limit, and the bit
+follows the dump. Nothing here can see the runner's core pattern, which is why the row now prints it.
+
+**The row stops quoting the number.** The lines an entry quotes now carry the signal and the exit code, which
+do not move between hosts: `signal 6, no exit code` on unix, and on Windows the exit code `status.code()`
+returns there, which run #23's own line recorded as `-1073740791`, so `exit code -1073740791, no signal`. The
+unix line is measured; the Windows line is what the code produces, and no run has printed it yet, which is the
+next probe job's business. The comparison is made on those and not on the raw value, and its line says the two
+endings are the same. The platform's raw value gets lines of its own, one per child, labelled as the
+platform's raw value, with a sentence that on unix it carries `0x80` when the kernel also wrote a core and
+therefore depends on this host's core policy and not on the code, and that the two raw values are equal here
+as well. No entry quotes those lines. The claim entry 102 left open is untouched: the two children end the
+same way, and the line that says so is now true on every host instead of on this one.
+
+**The environment, printed rather than assumed.** The row prints its own soft core limit, read from
+`/proc/self/limits`, and the kernel's core pattern from `/proc/sys/kernel/core_pattern`, so the next run states
+the cause of the 134 instead of leaving it to a hypothesis. On a host with neither file it says so in words
+rather than printing an empty value. On this machine they print `ulimit -c (the soft core limit this process runs
+under, from /proc/self/limits): 0` and `/proc/sys/kernel/core_pattern: core`.
+
+**Entry 105's block, corrected in place.** Its block at that entry's line 57 held three lines that moved; they
+are now the stable ones, byte for byte from the pinned gate log. The four other lines of the block, the title,
+the host, the object and the reach line, are unchanged. Old: `(a) the shim's refusal, through the object's
+eglGetDisplay call, in a child: status ExitStatus(unix_wait_status(6)), exit code none, signal 6, raw 0x00000006
+= 6, child stderr, first line: "shim: platform call: ..."`; `(b) std::process::abort(), in a child of this same
+binary: status ExitStatus(unix_wait_status(6)), exit code none, signal 6, raw 0x00000006 = 6, child stderr, first
+line: ""`; `the two statuses are the same value: status ExitStatus(unix_wait_status(6)), exit code none, signal
+6, raw 0x00000006 = 6`. New: `(a) the shim's refusal, through the object's eglGetDisplay call, in a child:
+signal 6, no exit code, child stderr, first line: "shim: platform call: ..."`; `(b) std::process::abort(), in a
+child of this same binary: signal 6, no exit code, child stderr, first line: ""`; `the two endings are the same:
+signal 6, no exit code`. Entry 105 stays on the fixture job's guard list, and under these lines it is stable on
+every host.
+
+**A sentence of entry 105's prose, superseded.** Entry 105 says of the row, in its own text: "Both statuses are
+printed in the forms a reader can check against each other: what `Debug` prints, the exit code, the signal where
+the host has one, and the raw value in hex and decimal." That was true of the row 105 quoted and it is not true of
+the row now: the (a) and (b) lines carry the signal and the exit code, and neither `Debug` nor the raw value, and
+the raw value has lines of its own that no entry quotes. Entry 105 is not edited, for the reason it gave when it
+corrected entry 104's sentence; this paragraph is what supersedes that one.
+
+**One block comes off a guard list, and why.** Entry 107's `probe-log` block quotes run #23's Windows pair in the
+format the row no longer prints, so no future probe log can match it, and inventing the new-format lines before a
+run prints them is the thing this chain keeps refusing to do. `probe-guard` therefore checks entry 104 only, whose
+two blocks quote rows this bundle does not touch. 107's block stands as a historical quote of run #23, named with
+its run, job and step as 107 requires, verified against that run's log by hand and guarded by nothing until a run
+prints the new format and an entry quotes it.
+
+**What is still unchecked.** The probe job and `probe-guard` were skipped behind the red fixture job, so entry
+104's two `probe-log` blocks have still never been checked by anything in CI, and 107's block never was. The next
+green run is the first that checks 104 at all.
+
+**The boundary.** The row, the pin's two comments, entry 105's block, `probe-guard`'s entry list, and this entry.
