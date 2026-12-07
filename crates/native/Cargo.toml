@@ -55,3 +55,7 @@ path = "examples/atexit.rs"
 [[example]]
 name = "pthread"
 path = "examples/pthread.rs"
+
+[[example]]
+name = "variadic"
+path = "examples/variadic.rs"

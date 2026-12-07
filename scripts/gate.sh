@@ -9,7 +9,15 @@
 # that lives only in CI is a check the person cutting the bundle forgets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-step() { echo "==== $*"; "$@"; }
+# The log this run produces, which the last row reads. Every fenced block in the newest entry of
+# docs/DECISIONS.md has to appear in it (docs/DECISIONS.md entry 97): four entries quoted a block that was
+# shorter than the number beside it, and a reading did not catch any of them.
+GATE_LOG=${GATE_LOG:-$(mktemp -t anyandroid-gate.XXXXXX)}
+export GATE_LOG
+step() {
+  echo "==== $*" | tee -a "$GATE_LOG"
+  "$@" 2>&1 | tee -a "$GATE_LOG"
+}
 step cargo fmt --all -- --check
 step cargo clippy --all-targets -- -D warnings
 step cargo clippy -p anyandroid-cli --features render --all-targets -- -D warnings
@@ -67,6 +75,9 @@ step cargo run -p anyandroid-native --example atexit -- target/native-fixture/li
 # The pthread subset (docs/DECISIONS.md entry 96): Bionic's layouts printed, a mutex with a canary after it,
 # a thread whose return value comes back through join, the once flag and a key's destructor at thread exit.
 step cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
+# The variadic entries (docs/DECISIONS.md entry 97): the save area the stubs build, and four calls whose
+# produced bytes are compared with literals the fixture wrote out.
+step cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
 # The honest measurement (docs/DECISIONS.md entry 89): one real x86_64 Android object, fetched at run
 # time from a pinned URL, never committed, counted rather than loaded: its soname, what it needs, the
 # symbol table it carries, its imports, how many the shim satisfies, the refusal, and the gap grouped by
@@ -78,4 +89,7 @@ step cargo run -p anyandroid-native --example android -- target/android-object/l
 # DT_INIT_ARRAY, so this is the first time a real third-party object's code runs under the loader. The row
 # runs it in a child with a hard timeout and reports what happened, including a hang.
 step cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
+# The newest entry's quoted blocks, against the log this run produced. A block that is not in the log fails
+# here with its line number, rather than being read as verbatim and being short.
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG"
 echo "gate: all rows passed"

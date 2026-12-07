@@ -53,6 +53,8 @@ jobs:
         run: cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
       - name: The pthread probe, on the platform that built the objects
         run: cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
+      - name: The variadic probe, on the platform that built the objects
+        run: cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
       - name: The real-object measurement, on the platform that built the objects
         run: |
           bash scripts/android-object.sh
@@ -97,3 +99,5 @@ jobs:
         run: cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
       - name: The pthread probe, on Windows
         run: cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
+      - name: The variadic probe, on Windows
+        run: cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so

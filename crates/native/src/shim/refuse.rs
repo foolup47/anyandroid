@@ -25,11 +25,11 @@ pub fn groups() -> Vec<Group> {
     let mut out = vec![
         Group {
             what: "a variable argument list",
-            why: "the host's function is variadic, and a fixed-signature trampoline cannot forward an argument list it cannot see: the two conventions disagree about where those arguments are, and open, openat, fcntl and ioctl are variadic in the host's headers because their last argument is optional. openlog and closelog are not variadic, and they are here because the one call that makes them useful, syslog, is",
+            why: "a variadic call this shim does not forward: the ones that format are answered through the register save area (entry 97), and what is left is left for its own reason. fprintf would have to reach the host's stream through this shim's Bionic FILE registry, which the formatting path cannot do without a second stage. sscanf reads arguments rather than writing them, which is a different contract from formatting. open, openat, fcntl, ioctl and syscall are variadic in the host's headers because their last argument is optional, and openlog, closelog and syslog are here because the one call that makes them useful, syslog, is variadic",
             measure: "",
             names: &[
-            "printf", "fprintf", "snprintf", "sscanf", "syslog", "openlog", "closelog",
-            "__android_log_print", "fcntl", "ioctl", "open", "openat", "syscall",
+            "fprintf", "sscanf", "syslog", "openlog", "closelog",
+            "fcntl", "ioctl", "open", "openat", "syscall",
             ],
         },
         Group {
@@ -37,7 +37,7 @@ pub fn groups() -> Vec<Group> {
             why: "the call takes a va_list, which is an array of register-save state on this host and a pointer on the other, and there is no way to build one from a trampoline",
             measure: "",
             names: &[
-            "vsnprintf", "vsprintf", "vfprintf", "vasprintf", "vsscanf", "__vsnprintf_chk",
+            "vfprintf", "vasprintf", "vsscanf", "__vsnprintf_chk",
             "__vsprintf_chk", "swprintf",
             ],
         },

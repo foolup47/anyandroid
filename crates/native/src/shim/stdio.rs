@@ -184,6 +184,32 @@ fn lock() -> MutexGuard<'static, Registry> {
     REGISTRY.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Write bytes to one of the shim's own streams, for an entry that formats into a buffer first. `index` is
+/// Bionic's: 0 is stdin, 1 stdout, 2 stderr.
+pub fn write_stream(index: usize, bytes: &[u8]) {
+    let mut reg = lock();
+    reg.ensure();
+    // SAFETY: `index` is one of the three streams the array holds.
+    let fp = unsafe { bionic::stream(index) };
+    if let Some(hf) = reg.find(fp as usize) {
+        push_bytes(hf, fp, bytes);
+    }
+}
+
+/// Write out whatever one of the shim's own streams still holds, and answer whether it all reached the host.
+/// `printf` calls this after it writes, because nothing here implements `exit`, and a stream still holding
+/// bytes when the process ends would lose them.
+pub fn flush_stream(index: usize) -> bool {
+    let mut reg = lock();
+    reg.ensure();
+    // SAFETY: `index` is one of the three streams the array holds.
+    let fp = unsafe { bionic::stream(index) };
+    match reg.find(fp as usize) {
+        Some(hf) => flush(hf, fp) == 0,
+        None => true,
+    }
+}
+
 /// Fill in `__sF` before anything can read it.
 ///
 /// The table is built before the object is loaded, and the object may read `__sF`'s fields in its own

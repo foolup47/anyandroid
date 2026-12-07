@@ -21,11 +21,11 @@ use anyandroid_native::{inspect, loaded_modules, register_host_module, shim, Hos
 const HEADERS: &str = "crates/native/tests/fixture/bionic-headers.txt";
 
 /// `name` without its `@VERSION`: the version belongs to the library, the name to the header.
-/// The name the real object's load stops at as of entry 96. The wall has moved four times: a platform name
+/// The name the real object's load stops at as of entry 97. The wall has moved five times: a platform name
 /// (entry 92), the application's own dependency (entry 93), the C++ ABI's thread atexit registration
-/// (entry 94), a pthread call (entry 95), and now this one, the log call, which is variadic and therefore
-/// refused rather than forwarded. The row pins it, so a move cannot pass unnoticed.
-const WALL: &str = "__android_log_print";
+/// (entry 94), a pthread call (entry 95), the log call (entry 96), and now this one, a time call whose struct
+/// is the host's and not Bionic's. The row pins it, so a move cannot pass unnoticed.
+const WALL: &str = "gmtime_r";
 
 fn bare(name: &str) -> &str {
     match name.find('@') {
@@ -348,7 +348,7 @@ fn main() {
             undecided.is_empty(),
         ),
         (
-            "the load stops at the log call, the wall after the pthread calls",
+            "the load stops at a time call, the wall after the log call",
             bare(wall) == WALL,
         ),
     ];

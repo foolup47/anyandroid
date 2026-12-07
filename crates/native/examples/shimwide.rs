@@ -11,7 +11,7 @@
 //! the number its floor check compares against: CI builds this source to 15600 bytes and the local gate to
 //! 15640, from two compilers, and a size alone cannot tell those apart (docs/DECISIONS.md entry 91).
 
-use anyandroid_native::{shim, Image};
+use anyandroid_native::{shim, Host, Image};
 
 /// The compiler that built the object, read from `compiler.txt` beside it: `scripts/native-fixture.sh`
 /// writes that file from the same string it prints, so the row and the build step cannot disagree. On
@@ -147,7 +147,16 @@ fn main() {
     );
 
     let mut refused = String::new();
-    match Image::load_with(&path, data.clone(), &shim::table()) {
+    // The table without its variadic entries, which is what this row is about: a name the shim refuses is
+    // refused by name, and the same object loads once a formatter is supplied (entry 97 made snprintf one of
+    // the names the shim answers, so the "without" table is built here rather than assumed).
+    let mut without_variadic = Host::new();
+    for e in shim::entries() {
+        if e.shape.class != shim::VARIADIC.class {
+            without_variadic.add(e.name, e.addr);
+        }
+    }
+    match Image::load_with(&path, data.clone(), &without_variadic) {
         Ok(_) => println!(
             "load accepted an object importing a name outside the table: that is the defect"
         ),

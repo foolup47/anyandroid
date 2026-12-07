@@ -22,6 +22,7 @@ pub mod platform;
 pub mod pthread;
 pub mod refuse;
 pub mod stdio;
+pub mod variadic;
 
 #[cfg(unix)]
 pub mod posix;
@@ -93,6 +94,10 @@ pub const PTHREAD: Shape = Shape {
     class: "a pthread the shim owns",
     why: "the object's own pthread call, answered here in Bionic's layout rather than forwarded: the mutex and key state is this shim's, the thread handle is one it made, and the start routine runs with the object's convention, because the host's pthread types are its own and the host's thread exit is not ours to observe",
 };
+pub const VARIADIC: Shape = Shape {
+    class: "variadic, forwarded",
+    why: "an entry whose arguments the object passes under its own convention: the stub saves the six general and eight vector registers, builds the va_list the object's convention describes, and hands it to the host's own formatted function, so the object's argument list is read once and formatted by the host rather than by a formatter of this shim's own",
+};
 pub const DATA: Shape = Shape {
     class: "data symbol",
     why: "not a function: Bionic's `__sF` array of three FILE objects, which the object takes the address of and indexes, so what this name answers with is the bytes of the layout in `shim::bionic`",
@@ -134,6 +139,7 @@ pub fn entries() -> Vec<Entry> {
     out.extend(appdep::entries());
     out.extend(atexit::entries());
     out.extend(pthread::entries());
+    out.extend(variadic::entries());
     #[cfg(unix)]
     out.extend(posix::entries());
     out
