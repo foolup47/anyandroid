@@ -97,14 +97,6 @@ pub fn groups() -> Vec<Group> {
             ],
         },
         Group {
-            what: "Bionic's own data symbol",
-            why: "__sF is not a function: it is Bionic's array of FILE objects, and its layout is Bionic's",
-            measure: "",
-            names: &[
-            "__sF",
-            ],
-        },
-        Group {
             what: "the application's own dependency",
             why: "the ZSTD tracing hooks are the application's statically linked zstd, not the C runtime; they belong to the app, not to this shim",
             measure: "",

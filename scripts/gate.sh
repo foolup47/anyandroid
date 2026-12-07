@@ -53,6 +53,10 @@ step cargo run -p anyandroid-native --example shim -- target/native-fixture/libs
 # variadic, and once with a formatter the probe supplies for that one call site, after which every value the
 # object computes is checked.
 step cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so
+# Bionic's FILE and the stdio family on top of it (docs/DECISIONS.md entry 92): the layout printed field by
+# field from offset_of! against the size the header declares, then an object that imports __sF and indexes
+# it with its own copy of that layout, with every call it makes checked against a number the row prints.
+step cargo run -p anyandroid-native --example stdio -- target/native-fixture/libstdiofixture.so
 # The honest measurement (docs/DECISIONS.md entry 89): one real x86_64 Android object, fetched at run
 # time from a pinned URL, never committed, counted rather than loaded: its soname, what it needs, the
 # symbol table it carries, its imports, how many the shim satisfies, the refusal, and the gap grouped by

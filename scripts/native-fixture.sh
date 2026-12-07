@@ -2,13 +2,14 @@
 # Build the ELF shared objects the loader tests load. Not committed: this script and CI build them.
 #   scripts/native-fixture.sh [DIR]     builds the objects into DIR (default target/native-fixture)
 #
-# Nine objects, in five groups, because the loader is asked five different things: one object that
+# Ten objects, in six groups, because the loader is asked six different things: one object that
 # defines everything it calls and reaches its thread-local through %fs, one that calls the host and
 # reaches its thread-local through __tls_get_addr (docs/DECISIONS.md entry 85), one that names a
 # dependency in DT_NEEDED, imports versioned symbols and carries only the GNU hash table (entry 87), and
 # one that runs code of its own before anything calls into it and asks for a read-only GOT (entry 88),
 # with a second copy of it that sets a flag the loader refuses, and one that imports its memory and
-# string routines from outside, which is the shim's first slice (entry 89).
+# string routines from outside, which is the shim's first slice (entry 89), and one that imports `__sF`
+# and indexes it, which is the shim's own Bionic FILE (entry 92).
 #
 # The compiler and each object's size and sha256 are printed, so an object quoted in a report can be
 # attributed to the compiler that produced it (docs/DECISIONS.md entry 84): the local gate and the CI
@@ -82,3 +83,10 @@ build crates/native/tests/fixture/shim_fixture.c "$DIR/libshimfixture.so" gnu \
 # byte. Same two flags for the same reasons as the object above.
 build crates/native/tests/fixture/shim_wide_fixture.c "$DIR/libshimwide.so" gnu \
   -Wl,-soname,libshimwide.so -fno-builtin -fno-stack-protector
+
+# The stdio fixture (docs/DECISIONS.md entry 92): the object imports `__sF`, which is Bionic's array of
+# three FILE objects, and indexes it with its own copy of the header's layout. Same two flags for the same
+# reasons as the objects above, and one more thing they buy: -fno-builtin is what keeps `fwrite` and
+# `fread` from being folded into inline code, so the calls really are imports from the shim.
+build crates/native/tests/fixture/stdio_fixture.c "$DIR/libstdiofixture.so" gnu \
+  -Wl,-soname,libstdiofixture.so -fno-builtin -fno-stack-protector

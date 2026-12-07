@@ -4638,3 +4638,119 @@ this stage predicts they are unchanged, because nothing in this bundle is on tha
 140 in 12 groups, untouched; no Bionic-shaped object was invented to make a name bind; no third-party code
 is committed and the measured APK is still fetched at run time only; and there is no position anywhere in
 this entry on adopting anything, which stays Ayman's to decide.
+
+## 92. Bionic's FILE, owned by the loader: `__sF` and the stdio family on top of it (bundle AT)
+
+The measurement's first blocker was `__sF@LIBC`: the object takes the address of Bionic's array of three
+FILE objects and indexes it, so no pointer to the host's `FILE` can be at that address, and the host's
+stdio cannot answer the calls that follow. This bundle owns the layout: the shim exports `__sF`, keeps the
+host side of each stream in a registry keyed by the FILE's address, and answers the family itself.
+
+**The source, and the tag.** Bionic at `android-14.0.0_r1`, read, not remembered:
+
+- `libc/include/bits/struct_file.h` lines 36-42: the struct a program built for an API below 24 sees, as
+  `char __private[152]` on LP64, aligned to a pointer. That is the size the object's compiler computes.
+- `libc/stdio/local.h` lines 52-59 for `struct __sbuf` (`size_t _size` on LP64, line 55) and lines 61-109
+  for `struct __sFILE`, with `int _flags` and `int _file` on LP64 (lines 65-71), `_ext` (86), `_up` and
+  `_ur` (88-89), `_ubuf[3]` and `_nbuf[1]` (92-93), `_lb` (96), `_blksize` (99) and the field at 101 that
+  was `_offset` and is now `_unused_0`.
+- `libc/include/stdio.h` lines 72-76: `extern FILE __sF[] __REMOVED_IN(23)` and `#define stdout
+  (&__sF[1])`, which is why an object built against an old API imports the array rather than a symbol per
+  stream.
+- `libc/stdio/stdio.cpp` lines 72-101: the three streams' initial flags and `_file`, through
+  `MAKE_STD_STREAM`, with `_cookie` set to `__sF + fd`.
+
+None of that is vendored: `crates/native/src/shim/bionic.rs` is our own Rust type with the line that
+justifies each field in a comment. Copying Bionic's headers or source into the tree is a licence decision,
+and it is Ayman's, not this stage's.
+
+**The layout, printed by the row** (`offset_of!`, not a number written down beside the type):
+
+    _p               0     8      _cookie         48     8      _ubuf          116     3
+    _r               8     4      _close          56     8      _nbuf          119     1
+    _w              12     4      _read           64     8      _lb            120    16
+    _flags          16     4      _seek           72     8      _blksize       136     4
+    _file           20     4      _write          80     8      _unused_0      144     8
+    _bf             24    16      _ext            88    16      total          152   152
+    _lbfsize        40     4      _up            104     8
+                                   _ur            112     4
+
+152 bytes is also what `char __private[152]` declares, and the row prints both and fails if the printed
+total is not the constant the code uses: `bionic FILE size the header declares: 152 bytes`, `total 152`.
+The array is `3 objects of 152 bytes, 456 bytes in all, stride 152`.
+
+**The layout proven from the object's side.** The fixture carries its own copy of the struct, with a
+`_Static_assert(sizeof(struct __sFILE) == 152)` of its own, and reads `__sF`'s fields at the offsets it
+would read them on Android. Those numbers are checks in the row: `struct_size 152`, `stride 152`,
+`__sF[0]._file 0`, `__sF[1]._file 1`, `__sF[2]._file 2`, `__sF[0]._flags 4`, `__sF[1]._flags 9`,
+`__sF[2]._flags 10`. If the shim's struct and the object's disagreed by one byte anywhere, those are the
+fields that would read garbage.
+
+**`__sF` is a data symbol, not a function.** It is one entry in the table with a shape of its own, `data
+symbol`, and it answers with the address of the shim's static array; the loader's `R_X86_64_64` and
+`R_X86_64_GLOB_DAT` handling writes that address, so `&__sF[1]` inside the object is the shim's second
+element. Pointer identity is the contract: `__sF[1]` is the FILE the object writes to, and what it writes
+there is written.
+
+**What the host can honour, and where it lives.** Nothing about the host is stored in the Bionic struct
+except where Bionic itself stores it:
+
+- A registry keyed by the FILE's address holds the descriptor, the logical position, the buffer, the
+  buffering mode and the EOF and error flags.
+- `_file` carries the descriptor, which is what the field means in Bionic, and `fileno` answers from the
+  registry. The row checks the two agree: `fileno_file 4` and `file_field 4`.
+- `_unused_0`, which was `_offset`, mirrors the logical position, which is the meaning the field had.
+- `_cookie` is the FILE's own address, as Bionic sets it to `__sF + fd`; `_flags` mirrors the mode, the
+  buffering and the two flags.
+- The fields that describe Bionic's own buffer (`_p`, `_r`, `_w`, `_bf`, `_lbfsize`, `_lb`, `_blksize`,
+  `_ext`, `_up`, `_ur`, `_ubuf`, `_nbuf`) stay zero, because the buffer is not there: it is in the
+  registry. Nothing the object does reads them, and if a real object ever turned out to, that is a finding
+  to write down and not to patch quietly.
+
+**Buffering.** stdin is buffered, stdout is line-buffered and stderr is unbuffered, and `_flags` says so.
+Bionic would make stdout line-buffered only when its descriptor is a terminal, which is why its initial
+`_flags` for stdout is `__SWR` alone; ours is fixed, so the row's numbers are the same in a pipe as at a
+terminal, and this is a deliberate difference rather than an accident.
+
+**`setvbuf` and `setbuf` are honoured, not accepted and ignored.** A caller's buffer becomes the stream's
+buffer: the bytes go into the caller's memory, and the row checks that before the flush the caller's own
+memory holds them (`setvbuf_in_caller 1`) and that after it the file holds them (`setvbuf_visible 10`). A
+`null` buffer asks for the shim's own memory of that size, which is what Bionic allocates, and `_IONBF`
+drops the buffer entirely.
+
+**What the table says now.** 219 names on this host, in these classes: strings 50, scalars 36, wide
+characters 32, Bionic FILE 20, double 19, buffers 13, opaque handle 13, float 11, checked buffers 9,
+opaque locale_t 7, caller's struct 6, adapter 2, data symbol 1. `__sF` moved out of the refusal table and
+into the provided one because the loader now owns the layout the object reads; nothing else left the
+refusal table, and `remove` and `rename` moved from the FILE class to `strings` because they take paths,
+which is what they always took. The variadic printf and scanf families are still refused by name, and the
+refusals are 139 names in 11 groups.
+
+**The fixture.** A new object, not an extension of the widened one, so the 25 checks entry 91 covers stay
+attributable to the stage that added them: `crates/native/tests/fixture/stdio_fixture.c`, built by
+`scripts/native-fixture.sh` as `libstdiofixture.so`, 16560 bytes, sha256
+`908d3d390f431bf4ee69edae9af5a7f423896df3d2a22cbbedb29bcf87c68d81`, cc 11.4.0 locally. It imports
+`__sF` and 16 calls, and the row prints 47 checks, each one printing the number it compared: the layout
+above, `fread` returning 5 items of 5 and 0 at the end with EOF set, `fseek` returning 0 and clearing EOF,
+`ftell` reporting 10 with the bytes still buffered and 10 after the flush while the file on disk holds 0
+and then 10, `fflush` writing, `fileno` reporting the descriptor `_file` carries, `fclose` returning 0 and
+a second `fclose` on the same FILE returning -1 without closing twice, `ferror` set after a read on a
+write-only handle, `fgetc` at the end returning -1 and setting the flag, `puts` moving stdout's position
+by its 20 bytes and the newline, a write through `__sF[1]` and `__sF[2]` reaching the host's stdout and
+stderr, and `setvbuf` as above.
+
+**The measurement, re-run by the same step.** The object is the same one, at the same pins: 348 imports,
+311 carrying a version, `imports the shim satisfies: 209 of 348`, `imports the shim does not satisfy: 139`,
+`the gap, by Bionic header (30 groups, 139 imports, 0 unmapped)`, `imports the loader neither provides nor
+refuses: []`, `the gap adds up: 139 grouped + 0 unmapped = 139 missing; 209 satisfied + 139 missing = 348
+imports`. The stdio.h group is 11 imports where entry 90 measured 12, because `__sF` is provided now. The
+first blocker is no longer a C runtime name at all: `load refused: symbol: SL_IID_ENGINE is undefined in
+the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor
+the host's table provides it`, which is the platform's audio stack, refused with the graphics and audio
+group.
+
+**What this bundle does not change.** The pthread, struct and graphics refusals are untouched, the
+variadic families are still refused, no Bionic header or source is vendored, no Bionic-shaped object was
+invented to make a name bind, no third-party code is committed and the measured APK is still fetched at run
+time only. The editor rows are byte-identical to the AR run, since nothing here is on a rendering path.
+There is no position anywhere in this entry on adopting anything: that stays Ayman's to decide.

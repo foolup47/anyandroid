@@ -1,5 +1,6 @@
 //! The names the shim forwards to the host's C runtime, and the shape that makes each one safe
-//! (docs/DECISIONS.md entry 90).
+//! (docs/DECISIONS.md entry 90). The stdio family left this module in entry 92: the loader owns Bionic's
+//! FILE now, so those calls are the shim's own rather than the host's.
 //!
 //! A name belongs here when both sides agree on everything the call touches: scalars of the same width,
 //! pointers to buffers the caller owns, and nothing else. Each wrapper is `sysv64` because that is the
@@ -10,7 +11,7 @@
 
 use core::ffi::{c_int, c_void};
 
-use super::{Entry, BUFFERS, FILE, SCALARS, STRINGS};
+use super::{Entry, BUFFERS, SCALARS, STRINGS};
 
 mod host {
     use core::ffi::{c_int, c_void};
@@ -152,21 +153,5 @@ pub fn entries() -> Vec<Entry> {
         ("rand", rand, SCALARS),
         ("srand", srand, SCALARS),
         ("setlocale", setlocale, STRINGS),
-        ("fopen", crate::shim::stdio::fopen, FILE),
-        ("fclose", crate::shim::stdio::fclose, FILE),
-        ("fread", crate::shim::stdio::fread, FILE),
-        ("fwrite", crate::shim::stdio::fwrite, FILE),
-        ("fflush", crate::shim::stdio::fflush, FILE),
-        ("feof", crate::shim::stdio::feof, FILE),
-        ("ferror", crate::shim::stdio::ferror, FILE),
-        ("clearerr", crate::shim::stdio::clearerr, FILE),
-        ("fputc", crate::shim::stdio::fputc, FILE),
-        ("fputs", crate::shim::stdio::fputs, FILE),
-        ("fgets", crate::shim::stdio::fgets, FILE),
-        ("puts", crate::shim::stdio::puts, FILE),
-        ("remove", crate::shim::stdio::remove, FILE),
-        ("rename", crate::shim::stdio::rename, FILE),
-        ("setvbuf", crate::shim::stdio::setvbuf, FILE),
-        ("setbuf", crate::shim::stdio::setbuf, FILE),
     ]
 }

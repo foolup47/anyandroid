@@ -1,5 +1,5 @@
 //! The shim: the names an Android object cannot live without, answered from the host's own C runtime
-//! (docs/DECISIONS.md entries 89 and 90).
+//! (docs/DECISIONS.md entries 89, 90 and 92).
 //!
 //! Nothing here is reimplemented. A forwarded name is a `sysv64` trampoline, the convention the object
 //! calls with, that calls the host's own function through the host's own convention. That split is not
@@ -12,6 +12,7 @@
 //! it unsafe. `entries()` is what the loader offers, `refusals()` is what it does not, and the probe
 //! prints both, so a reader can audit a name instead of trusting a total.
 
+pub mod bionic;
 pub mod crt;
 pub mod math;
 pub mod own;
@@ -69,8 +70,12 @@ pub const FLOAT: Shape = Shape {
     why: "float in, float out: the same width and the same IEEE format on both sides",
 };
 pub const FILE: Shape = Shape {
-    class: "opaque FILE *",
-    why: "an opaque FILE the caller gets from this family and hands back to it, and never looks inside",
+    class: "Bionic FILE *",
+    why: "a FILE this shim allocates in Bionic's layout, hands to the object and never lets the host see: the object indexes `__sF` itself, so the bytes at that address have to be the header's struct, and the host's stdio never touches them",
+};
+pub const DATA: Shape = Shape {
+    class: "data symbol",
+    why: "not a function: Bionic's `__sF` array of three FILE objects, which the object takes the address of and indexes, so what this name answers with is the bytes of the layout in `shim::bionic`",
 };
 pub const LOCALE: Shape = Shape {
     class: "opaque locale_t",
@@ -104,6 +109,7 @@ pub fn entries() -> Vec<Entry> {
     out.extend(crt::entries());
     out.extend(math::entries());
     out.extend(own::entries());
+    out.extend(stdio::entries());
     #[cfg(unix)]
     out.extend(posix::entries());
     out
@@ -140,6 +146,7 @@ pub fn names() -> Vec<String> {
 
 /// The table as a host table: every name unversioned and at `LIBC`.
 pub fn table() -> Host {
+    stdio::init();
     let mut host = Host::new();
     for e in entries() {
         host.add(e.name, e.addr)
