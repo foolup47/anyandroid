@@ -5676,3 +5676,73 @@ that quotes them is the one that answers entry 102. Until then entry 102's sente
 
 **The boundary.** One row, its declaration, its step in the probe job, its row in the gate, and this entry. No
 existing row's output changed: the bundle adds those and touches nothing else.
+
+## 106. The gate's rows and the fixture job's rows were two lists nobody compared (bundle BE4)
+
+**The red at `c890ef1`.** The fixture job failed at its guard. The guard printed `entry block line not in the
+log: entry 105 of docs/DECISIONS.md, block at line 57, its line 1: refusal status probe (docs/DECISIONS.md
+entry 105)` and `entry blocks checked in entry 105: 2 (log), blocks with a line missing from the log: 1`, and
+exited 1. Both lines are prose here because they are that job's own output and the guard's line cannot appear
+in the log it reads (entry 98). The block it names is entry 105's second fence, which opens at that entry's
+line 57: the refusal-status row's unix lines.
+
+**The cause.** Entry 105 fenced those lines bare, so the guard checks them against the log of the job the guard
+runs in, which is the fixture job. The row runs in the probe job, on Windows, and in `scripts/gate.sh`, on this
+machine. The fixture job runs neither: it never calls the gate, and it had no such row. So the block could not
+be found there whatever host printed it, and the guard was right to say so.
+
+**The mistake worth writing down.** The gate was green, and the guard's line from that gate was reported as
+evidence that the block was checkable. It was evidence about this machine and nothing else. The gate's log and
+the fixture job's log are two different files, each guard reads only its own, and a row that exists in one list
+and not the other is invisible from the side that has it. A reviewer reading a green gate has seen the rows the
+gate runs and no more.
+
+**The invariant nobody checked.** `scripts/gate.sh`'s `step` lines and the fixture job's steps were meant to be
+the same rows in the same order, because those rows are where the lines entries quote come from. Nothing
+compared them, so the divergence could only ever appear as a red guard in CI, on the one block whose row was
+missing, where it reads like a quoting error rather than a missing row.
+
+**What was missing, and what was not.** The refusal-status row was missing from the fixture job and is now
+there, in the position the gate gives it: between the platform stand-in row and the atexit row. The brief for
+this bundle also had the `android` row down as one that had never run in CI, and that is not the case: it sits
+inside the multi-line `run: |` block that also runs `scripts/android-object.sh`, wrapped in `ci-log.sh` like
+every other row, and at `c890ef1` the job reached its guard, which is after that step, so that row ran and
+passed there. Nothing was added for it. That is also why the new check reads block bodies: a check that looked
+only at single-line `run:` commands would have reported the android row missing as well, which is the same
+mistake in the other direction. Inserting these steps moves no step number an entry names: no entry in this
+file cites a step number in the fixture job, and the ones it does cite are the probe job's (entry 102's step 10,
+entry 103's 15 and 16) and `ci.yml`'s.
+
+**The check.** `scripts/row-parity.py` reads the gate's `step` lines and the fixture job's `run:` commands out
+of the workflow, keeps the commands that begin `cargo run -p anyandroid-native --example `, strips the
+`bash scripts/ci-log.sh ` prefix the job wraps its commands in, and takes ci-log'd example commands out of
+multi-line blocks as well, because those reach the same log and are quoted the same way; any other line of a
+body is shell, not a row, and is not compared. It requires the same commands in the same order, names the first
+difference and says which side has the row, and prints the count on both sides when it passes. Text parsing
+only, no YAML library, so it runs anywhere the rest of the scripts do. It is a row in the gate and a step in the
+fixture job, both of them before that job's guard, so a divergence is named before the guard reports it as a
+quoting failure.
+
+**The three runs.** As it stands, the row passes:
+
+```
+row parity: 15 example rows in scripts/gate.sh, 15 in the fixture job of .github/workflows/native-loader.yml, the same commands in the same order
+```
+
+A copy of the workflow with the pthread row deleted from the fixture job fails with `row parity: the gate runs a
+row the fixture job does not, at gate position 11: cargo run -p anyandroid-native --example pthread --
+target/native-fixture/libpthreadfixture.so`, and a copy with the atexit and pthread rows swapped fails with
+`row parity: the same rows in a different order, first at position 10: the gate has cargo run -p
+anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so, the fixture job has cargo run
+-p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so`. Before the row was added
+to the job, the same script on the files as they were printed `row parity: the gate runs a row the fixture job
+does not, at gate position 9: cargo run -p anyandroid-native --example refusal_status --
+target/native-fixture/libplatformcall.so`, which is this entry's subject named by the check that now exists for
+it.
+
+**What is still unmeasured.** The probe job was skipped behind the failed fixture job, so the two Windows
+statuses have still never been printed, and entry 105's "what closes it" stands unchanged: the entry that
+quotes them is the next one after a run that reaches the probe job.
+
+**The boundary.** The workflow's fixture job, one row and one step of it; the new script; its row in the gate;
+and this entry. Entry 105 and the refusal-status row's code are untouched.

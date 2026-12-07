@@ -111,6 +111,10 @@ step cargo run -p anyandroid-native --example android -- target/android-object/l
 # DT_INIT_ARRAY, so this is the first time a real third-party object's code runs under the loader. The row
 # runs it in a child with a hard timeout and reports what happened, including a hang.
 step cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
+# The rows this script runs and the rows the fixture job runs have to be the same rows in the same order: a row
+# that runs only here prints its lines into a log the guard never reads, so a block quoted from it fails in CI
+# while this gate is green, which is what happened at c890ef1 (docs/DECISIONS.md entry 106).
+step python3 scripts/row-parity.py
 # The newest entry's quoted blocks, against the log this run produced. A block that is not in the log fails
 # here with its line number, rather than being read as verbatim and being short.
 step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log

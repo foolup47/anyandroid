@@ -64,6 +64,10 @@ jobs:
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example stdio -- target/native-fixture/libstdiofixture.so
       - name: The platform stand-in probe, on the platform that built the objects
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
+      # The refusal-status row, in the position scripts/gate.sh gives it: its unix lines are what entry 105 quotes,
+      # and a block quoted from a row this job does not run is a block this job's guard cannot find (entry 106).
+      - name: The refusal-status probe, on the platform that built the objects
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example refusal_status -- target/native-fixture/libplatformcall.so
       - name: The atexit list probe, on the platform that built the objects
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
       - name: The pthread probe, on the platform that built the objects
@@ -82,6 +86,11 @@ jobs:
       # APK and runs no measurement. The row gives the child a hard timeout, so a hang fails it.
       - name: The measured object's own start-up code, on the platform that built the objects
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
+      # The rows this job runs and the rows scripts/gate.sh runs have to be the same rows in the same order. A row
+      # that runs in one place and not the other prints its lines into a log the guard does not read, which is
+      # what made this job red at c890ef1 (docs/DECISIONS.md entry 106).
+      - name: The gate's rows and this job's rows are the same rows
+        run: bash scripts/ci-log.sh python3 scripts/row-parity.py
       # Every fenced block in the newest entry of docs/DECISIONS.md has to appear in this job's own log. Four
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
