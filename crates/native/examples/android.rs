@@ -21,6 +21,12 @@ use anyandroid_native::{inspect, loaded_modules, register_host_module, shim, Hos
 const HEADERS: &str = "crates/native/tests/fixture/bionic-headers.txt";
 
 /// `name` without its `@VERSION`: the version belongs to the library, the name to the header.
+/// The name the real object's load stops at as of entry 93. The platform names bind now, so the wall moved
+/// from a platform name to this one: the application's own statically linked zstd tracing hook, which no
+/// libc answers. The row pins it, so a change in the wall cannot pass unnoticed the way a change in a count
+/// could not either.
+const WALL: &str = "ZSTD_trace_compress_begin";
+
 fn bare(name: &str) -> &str {
     match name.find('@') {
         Some(at) => &name[..at],
@@ -92,11 +98,16 @@ fn main() {
         facts.imports.len()
     );
 
+    // Three counts, not two (docs/DECISIONS.md entry 93): a name the shim implements, a name the shim
+    // binds as a platform stand-in and fails at the call, and a name the shim refuses at load. A stand-in
+    // counted as implemented would be a lie about what the loader can do.
     let offered = shim::names();
+    let stood = shim::platform_names();
+    let standins: Vec<&String> = facts.imports.iter().filter(|i| stood.contains(i)).collect();
     let satisfied: Vec<&String> = facts
         .imports
         .iter()
-        .filter(|i| offered.contains(i))
+        .filter(|i| offered.contains(i) && !stood.contains(i))
         .collect();
     let missing: Vec<&String> = facts
         .imports
@@ -104,13 +115,18 @@ fn main() {
         .filter(|i| !offered.contains(i))
         .collect();
     println!(
-        "imports the shim satisfies: {} of {} (first ten: {:?})",
+        "imports the shim provides and implements: {} of {} (first ten: {:?})",
         satisfied.len(),
         facts.imports.len(),
         &satisfied[..satisfied.len().min(10)]
     );
     println!(
-        "imports the shim does not satisfy: {} (first eight: {:?})",
+        "imports the shim binds as a platform stand-in: {} (first eight: {:?})",
+        standins.len(),
+        &standins[..standins.len().min(8)]
+    );
+    println!(
+        "imports the shim refuses: {} (first eight: {:?})",
         missing.len(),
         &missing[..missing.len().min(8)]
     );
@@ -179,11 +195,12 @@ fn main() {
     }
     let grouped: usize = ordered.iter().map(|(_, n)| n.len()).sum();
     println!(
-        "the gap adds up: {} grouped + {} unmapped = {} missing; {} satisfied + {} missing = {} imports",
+        "the gap adds up: {} grouped + {} unmapped = {} refused; {} implemented + {} stand-ins + {} refused = {} imports",
         grouped,
         unmapped.len(),
         missing.len(),
         satisfied.len(),
+        standins.len(),
         missing.len(),
         facts.imports.len()
     );
@@ -215,13 +232,56 @@ fn main() {
     );
     let undecided: Vec<&&String> = missing
         .iter()
-        .filter(|m| !refused_names.contains(&bare(m)))
+        .filter(|m| !refused_names.contains(&bare(m)) && !stood.contains(*m))
         .collect();
-    println!("imports the loader neither provides nor refuses: {undecided:?}");
+    println!("imports the loader neither provides, stands in for, nor refuses: {undecided:?}");
+
+    // Where the wall sits (docs/DECISIONS.md entry 93). The load stops at the first refused name in the
+    // object's own import order, and the next stage needs that name, its position against the platform
+    // names and the group that refuses it, so all three are printed rather than described.
+    let wall = refusal
+        .strip_prefix("symbol: ")
+        .and_then(|rest| rest.split(' ').next())
+        .unwrap_or("");
+    let position = |name: &str| {
+        facts
+            .imports
+            .iter()
+            .position(|i| bare(i) == name)
+            .map(|p| p + 1)
+    };
+    println!(
+        "the load stops at {wall}: import {} of {} in the object's order",
+        position(bare(wall))
+            .map(|p| p.to_string())
+            .unwrap_or_else(|| "not in the list".to_string()),
+        facts.imports.len()
+    );
+    match facts.imports.iter().position(|i| stood.contains(i)) {
+        Some(p) => println!(
+            "the first platform stand-in in the object's order: {}: import {} of {}",
+            bare(&facts.imports[p]),
+            p + 1,
+            facts.imports.len()
+        ),
+        None => println!("the object imports no platform stand-in"),
+    }
+    match groups
+        .iter()
+        .find(|g| g.names.iter().any(|n| *n == bare(wall)))
+    {
+        Some(g) => println!(
+            "the wall's group: {}: {} names: {}",
+            g.what,
+            g.names.len(),
+            g.why
+        ),
+        None => println!("the wall's group: not in the refusal table"),
+    }
 
     let named_import = facts.imports.iter().any(|i| refusal.contains(i.as_str()));
     let named_missing = missing.iter().any(|i| refusal.contains(i.as_str()));
-    let checks: [(&str, bool); 12] = [
+    let checks: [(&str, bool); 14] = [
         (
             "the file names itself and at least one module it needs",
             !facts.soname.is_empty() && !facts.needed.is_empty(),
@@ -231,8 +291,12 @@ fn main() {
             facts.imports.len() > 100,
         ),
         (
-            "the counts add up: satisfied plus missing is the total",
-            satisfied.len() + missing.len() == facts.imports.len(),
+            "the counts add up: implemented plus stand-ins plus refused is the total",
+            satisfied.len() + standins.len() + missing.len() == facts.imports.len(),
+        ),
+        (
+            "no name is counted both as implemented and as a stand-in",
+            !satisfied.iter().any(|i| stood.contains(i)),
         ),
         (
             "the file carries relocations, and the mix adds up to the total",
@@ -261,8 +325,12 @@ fn main() {
             unmapped.is_empty() && grouped == missing.len(),
         ),
         (
-            "every import the shim does not satisfy is a name the loader refuses, with a reason",
+            "every import the shim does not implement is a stand-in or a name the loader refuses, with a reason",
             undecided.is_empty(),
+        ),
+        (
+            "the load stops at the application's own ZSTD tracing hook, the wall after the platform names",
+            bare(wall) == WALL,
         ),
     ];
     let failed = checks.iter().filter(|(_, ok)| !*ok).count();

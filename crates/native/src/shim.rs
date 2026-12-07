@@ -16,6 +16,7 @@ pub mod bionic;
 pub mod crt;
 pub mod math;
 pub mod own;
+pub mod platform;
 pub mod refuse;
 pub mod stdio;
 
@@ -73,6 +74,10 @@ pub const FILE: Shape = Shape {
     class: "Bionic FILE *",
     why: "a FILE this shim allocates in Bionic's layout, hands to the object and never lets the host see: the object indexes `__sF` itself, so the bytes at that address have to be the header's struct, and the host's stdio never touches them",
 };
+pub const PLATFORM: Shape = Shape {
+    class: "platform stand-in",
+    why: "a name from the platform's own window, graphics or audio stack, bound so the load can complete: the call records the name and the stack it belongs to and fails through the shim's own abort path, which is tolerance at load and refusal at call, not support",
+};
 pub const DATA: Shape = Shape {
     class: "data symbol",
     why: "not a function: Bionic's `__sF` array of three FILE objects, which the object takes the address of and indexes, so what this name answers with is the bytes of the layout in `shim::bionic`",
@@ -110,6 +115,7 @@ pub fn entries() -> Vec<Entry> {
     out.extend(math::entries());
     out.extend(own::entries());
     out.extend(stdio::entries());
+    out.extend(platform::entries());
     #[cfg(unix)]
     out.extend(posix::entries());
     out
@@ -140,6 +146,19 @@ pub fn names() -> Vec<String> {
     for e in entries() {
         out.push(e.name.to_string());
         out.push(format!("{}@{BIONIC_VERSION}", e.name));
+    }
+    out
+}
+
+/// The names that bind but do not work: the platform stand-ins, unversioned and at `LIBC`, so a caller
+/// can count what the table offers against what it implements (entry 93).
+pub fn platform_names() -> Vec<String> {
+    let mut out = Vec::new();
+    for e in entries() {
+        if e.shape.class == PLATFORM.class {
+            out.push(e.name.to_string());
+            out.push(format!("{}@{BIONIC_VERSION}", e.name));
+        }
     }
     out
 }

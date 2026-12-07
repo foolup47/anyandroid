@@ -4754,3 +4754,132 @@ variadic families are still refused, no Bionic header or source is vendored, no 
 invented to make a name bind, no third-party code is committed and the measured APK is still fetched at run
 time only. The editor rows are byte-identical to the AR run, since nothing here is on a rendering path.
 There is no position anywhere in this entry on adopting anything: that stays Ayman's to decide.
+
+## 93. The platform stacks bound at load and refused at call: tolerance and a measurement, not support (bundle AU)
+
+The load's first blocker after entry 92 was a platform name: the object imports EGL, ANativeWindow and
+OpenSLES symbols, and while they were refusals the load stopped before the object ran at all, which says
+nothing about what the object would do first. This bundle separates two things that were one wall: a load
+that cannot proceed, and a call that is not implemented. A load now completes past the platform names, the
+first platform call becomes a measurement, and the real object's load stops later, at a name quoted below
+that is not a platform name at all.
+
+**A new shape.** `platform stand-in` is a fourth class beside provided names, refusals and data symbols
+(`crates/native/src/shim/platform.rs`). Its `why`, in the table itself: a name from the platform's own
+window, graphics or audio stack, bound so the load can complete: the call records the name and the stack it
+belongs to and fails through the shim's own abort path, which is tolerance at load and refusal at call, not
+support. A stand-in binds at load like a provided name. When the object calls it, it prints one line naming
+the call and the stack, then takes the shim's own abort path, so the failure is the shim's and not the
+object's own undefined behaviour.
+
+**Three counts, not two.** The measurement row in `crates/native/examples/android.rs` prints them separately
+because they mean different things, and the row's own checks now include "the counts add up: implemented plus
+stand-ins plus refused is the total" and "no name is counted both as implemented and as a stand-in". From the
+local gate (`cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0`, Linux x86_64):
+
+```
+imports the shim provides and implements: 209 of 348
+imports the shim binds as a platform stand-in: 30
+imports the shim refuses: 109
+the gap adds up: 109 grouped + 0 unmapped = 109 refused; 209 implemented + 30 stand-ins + 109 refused = 348 imports
+shim table: 249 names on this host
+```
+
+The three mean what they say. 209 names are answered by the host and implemented here. 30 bind and fail at
+the call: that is not support, it is a load that finishes and a call that reports itself. 109 are still
+refused at load, unchanged in reason, and the real object's load does stop at one of them, quoted below. The
+table carries 249 names: 219 implemented plus 30 stand-ins.
+
+**Where the wall is now.** The counts are not this stage's only product. With the platform names bound, the
+real object's load still stops, and it stops at a different name. From the same row, verbatim:
+
+```
+load refused: symbol: ZSTD_trace_compress_begin is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it
+the load stops at ZSTD_trace_compress_begin: import 262 of 348 in the object's order
+the first platform stand-in in the object's order: eglBindAPI: import 17 of 348
+the wall's group: the application's own dependency: 4 names: the ZSTD tracing hooks are the application's statically linked zstd, not the C runtime; they belong to the app, not to this shim
+```
+
+What that means: the wall moved off the platform stack. No platform name stops the load any more, and the name
+it does stop at is not a C runtime name either: it is the application's own statically linked zstd, the group
+entry 90 already refuses as the app's dependency rather than the C runtime's. So the next wall after this stage
+is that dependency, not graphics, and the stage after this one is a choice made knowing that.
+
+The two positions are positions in the object's import list, and the load does not walk that list: it resolves
+one relocation at a time, in relocation order (`Image::load_with` calls `resolve` per relocation), so the name
+a load stops at is the first refused name in relocation order. That is why refused names sit earlier in the
+import list than the wall does and the load still reaches the wall. The row pins the wall by name, `the load
+stops at the application's own ZSTD tracing hook, the wall after the platform names`, so a later stage that
+moves the wall fails the row instead of passing quietly, the same way the child's stderr line is pinned. The
+measurement row is 14 checks and passes 14 of 14.
+
+**The stand-ins, by stack.** The probe prints these, so the numbers come from the run:
+
+```
+stand-ins in the table: 30
+stand-ins in the platform's window stack (android/native_window.h): 5: ["ANativeWindow_fromSurface", "ANativeWindow_release", "ANativeWindow_getWidth", "ANativeWindow_getHeight", "ANativeWindow_setBuffersGeometry"]
+stand-ins in the platform's graphics stack (EGL): 20: ["eglBindAPI", "eglGetCurrentSurface", "eglMakeCurrent", "eglDestroySurface", "eglGetCurrentContext", "eglDestroyContext", "eglTerminate", "eglSwapBuffers", "eglSwapInterval", "eglGetProcAddress", "eglChooseConfig", "eglGetConfigAttrib", "eglGetDisplay", "eglInitialize", "eglQueryString", "eglCreateContext", "eglGetError", "eglCreateWindowSurface", "eglQuerySurface", "eglCreatePbufferSurface"]
+stand-ins in the platform's audio stack (OpenSLES): 1: ["slCreateEngine"]
+stand-ins that are data rather than a call: 4: ["SL_IID_ENGINE", "SL_IID_VOLUME", "SL_IID_PLAY", "SL_IID_BUFFERQUEUE"]
+```
+
+Each of the 26 function stand-ins is a stand-in rather than a refusal for the same stated reason: the name is
+in the platform's own library, not the C runtime, and there is no host function to trampoline to. None of
+them can be honoured exactly, because honouring one would mean implementing the stack, which is its own
+stage. The four interface ids are data: a data name cannot fail at a call, so they hold the one value that
+claims nothing, a null pointer. That is the one place this shape is weaker than a call, and it is written in
+the module: an object that reads one gets a null pointer rather than the shim's line, and what happens next
+is the object's own null dereference. No name in this bundle is both a stand-in and a refusal, and the row
+checks it.
+
+**Both halves, in a subprocess.** `crates/native/tests/fixture/platform_fixture.c` is two objects. The first
+imports `eglGetDisplay` and `slCreateEngine`, takes both addresses and never calls them. The second is the
+same source built with `-DPLATFORM_CALL`, whose `call_egl()` calls `eglGetDisplay(0)`. `scripts/gate.sh` runs
+`cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so
+target/native-fixture/libplatformcall.so`, and the probe re-executes itself as the child that calls, so the
+abort happens in a process whose status and stderr the row can read. From the gate:
+
+```
+load completed: 20480 bytes mapped, 2 symbols resolved
+resolved: eglGetDisplay <- the host table
+resolved: slCreateEngine <- the host table
+child exit status: ExitStatus(unix_wait_status(6))
+child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
+checks: 6 of 6 passed
+```
+
+The child was killed by signal 6, SIGABRT, which is the shim's own abort path and not a segfault, and its
+first stderr line is the one above, compared word for word against a copy of the text written into the probe
+rather than read from the shim, so a change to the shim's wording fails the row instead of agreeing with
+itself. The fixture objects, with the compiler that built them:
+
+```
+native-fixture: compiler /usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+native-fixture: target/native-fixture/libplatform.so 13856 bytes sha256 f4891880ffc8b06bce6845bb9207740a6e7b804f3e3c292443c4bbcb84f8e323
+native-fixture: target/native-fixture/libplatformcall.so 13896 bytes sha256 57a7ac03251911916848e9af40a8be3ab153a6cfddc7a91f19120b5e9c026b42
+```
+
+Those are this compiler's bytes. CI's cc 15.2.0 builds the same sources to different sizes, as entry 92
+already records for the stdio fixture (16528 bytes there against 16560 here), so any size quoted from this
+entry carries the compiler beside it.
+
+**What stayed refused.** The group that used to hold these names, "the platform's graphics and audio stacks"
+(30 names), is gone from `crates/native/src/shim/refuse.rs`, because its names are now stand-ins. Everything
+else is unchanged: 109 names in 10 groups, the same groups and the same reasons as entry 92's 139 in 11, with
+only that one group removed. The variadic families, the `va_list` calls, the caller-allocated structs, the
+socket layer, the pthread types, the C++ atexit list, `exit`, the ZSTD hooks, Bionic's abort-message API and
+`long double` are all still refused at load, and the measurement's `imports the loader neither provides,
+stands in for, nor refuses: []` says no name falls between the shapes.
+
+**The boundary, stated plainly.** This is tolerance at load and refusal at call. It is not support. A real
+app's graphics path will not work: no EGL call returns a display, a context or a surface, no ANativeWindow
+call touches a window, and no OpenSLES call creates an engine. The first such call aborts the process with
+the line above. What this stage buys is that the loader can now reach that call and name it instead of
+stopping at the load, and that the next stage knows exactly which name comes first. Implementing any of the
+three stacks is its own stage, and nothing here pre-empts how it should be done.
+
+**What this bundle does not change.** No third-party code, no vendored headers, no Bionic-shaped object
+invented to make a name bind, no adoption position: licence and adoption questions stay Ayman's. The editor
+rows are byte-identical to the AR run, since nothing here is on a rendering path, and the older fixture rows
+are unchanged once addresses are masked. Entries 89 through 92 are untouched; the AT bundle's stdio numbers
+stand as written.

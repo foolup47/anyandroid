@@ -57,6 +57,10 @@ step cargo run -p anyandroid-native --example shimwide -- target/native-fixture/
 # field from offset_of! against the size the header declares, then an object that imports __sF and indexes
 # it with its own copy of that layout, with every call it makes checked against a number the row prints.
 step cargo run -p anyandroid-native --example stdio -- target/native-fixture/libstdiofixture.so
+# The platform stand-ins (docs/DECISIONS.md entry 93): the object that imports a platform name and never
+# calls it loads, the object that calls one runs as a child process, and the row reads the child's exit
+# status and the exact line the stand-in printed. Tolerance at load, refusal at call.
+step cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
 # The honest measurement (docs/DECISIONS.md entry 89): one real x86_64 Android object, fetched at run
 # time from a pinned URL, never committed, counted rather than loaded: its soname, what it needs, the
 # symbol table it carries, its imports, how many the shim satisfies, the refusal, and the gap grouped by

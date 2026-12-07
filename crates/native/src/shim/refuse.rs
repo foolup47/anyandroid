@@ -106,22 +106,6 @@ pub fn groups() -> Vec<Group> {
             ],
         },
         Group {
-            what: "the platform's graphics and audio stacks",
-            why: "ANativeWindow, EGL and OpenSLES are the platform's window, graphics and audio stacks, not the C runtime: they need the platform's own libraries and they are their own stage",
-            measure: "",
-            names: &[
-            "ANativeWindow_fromSurface", "ANativeWindow_getHeight", "ANativeWindow_getWidth",
-            "ANativeWindow_release", "ANativeWindow_setBuffersGeometry", "SL_IID_BUFFERQUEUE",
-            "SL_IID_ENGINE", "SL_IID_PLAY", "SL_IID_VOLUME", "eglBindAPI", "eglChooseConfig",
-            "eglCreateContext", "eglCreatePbufferSurface", "eglCreateWindowSurface",
-            "eglDestroyContext", "eglDestroySurface", "eglGetConfigAttrib",
-            "eglGetCurrentContext", "eglGetCurrentSurface", "eglGetDisplay", "eglGetError",
-            "eglGetProcAddress", "eglInitialize", "eglMakeCurrent", "eglQueryString",
-            "eglQuerySurface", "eglSwapBuffers", "eglSwapInterval", "eglTerminate",
-            "slCreateEngine",
-            ],
-        },
-        Group {
             what: "Bionic's abort-message API",
             why: "android_set_abort_message sets the message a crash report shows; there is no such report on this host, and a call that stored the message nowhere would be a lie about what happened",
             measure: "",

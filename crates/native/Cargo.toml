@@ -39,3 +39,7 @@ path = "examples/shimwide.rs"
 [[example]]
 name = "stdio"
 path = "examples/stdio.rs"
+
+[[example]]
+name = "platform"
+path = "examples/platform.rs"

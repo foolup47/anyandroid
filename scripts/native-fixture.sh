@@ -2,7 +2,7 @@
 # Build the ELF shared objects the loader tests load. Not committed: this script and CI build them.
 #   scripts/native-fixture.sh [DIR]     builds the objects into DIR (default target/native-fixture)
 #
-# Ten objects, in six groups, because the loader is asked six different things: one object that
+# Twelve objects, in seven groups, because the loader is asked seven different things: one object that
 # defines everything it calls and reaches its thread-local through %fs, one that calls the host and
 # reaches its thread-local through __tls_get_addr (docs/DECISIONS.md entry 85), one that names a
 # dependency in DT_NEEDED, imports versioned symbols and carries only the GNU hash table (entry 87), and
@@ -90,3 +90,11 @@ build crates/native/tests/fixture/shim_wide_fixture.c "$DIR/libshimwide.so" gnu 
 # `fread` from being folded into inline code, so the calls really are imports from the shim.
 build crates/native/tests/fixture/stdio_fixture.c "$DIR/libstdiofixture.so" gnu \
   -Wl,-soname,libstdiofixture.so -fno-builtin -fno-stack-protector
+
+# The platform stand-in fixture (docs/DECISIONS.md entry 93): two objects from one source. The first imports
+# one EGL name and one OpenSLES name and never calls them, which is the load-tolerance half; the second
+# calls eglGetDisplay, which is a stand-in, and is run as a child process because it aborts.
+build crates/native/tests/fixture/platform_fixture.c "$DIR/libplatform.so" gnu \
+  -Wl,-soname,libplatform.so -fno-builtin -fno-stack-protector
+build crates/native/tests/fixture/platform_fixture.c "$DIR/libplatformcall.so" gnu \
+  -Wl,-soname,libplatformcall.so -fno-builtin -fno-stack-protector -DPLATFORM_CALL
