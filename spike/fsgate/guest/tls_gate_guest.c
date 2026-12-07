@@ -68,6 +68,18 @@ int gate_global_dynamic_roundtrip(int value) {
     return gate_global_dynamic;
 }
 
+/* Reads, with no write in front of them. The loader plants a value in its own copy of the TLS image before
+ * the call, so what comes back is the value the loader planted and not one this code put there: a round-trip
+ * cannot tell a correct offset from a consistently wrong one, and a read can. These two are what the gate's
+ * pass condition is measured through (docs/DECISIONS.md entry 113). */
+int gate_read_initial_exec(void) {
+    return gate_initial_exec;
+}
+
+int gate_read_global_dynamic(void) {
+    return gate_global_dynamic;
+}
+
 /* A function with a local array, which is what -fstack-protector-strong instruments: the prologue reads
  * the canary from `%fs:0x28` and the epilogue compares it. Reaching the return means the check passed,
  * and a mismatch would have called `__stack_chk_fail` instead of returning. */

@@ -6245,3 +6245,87 @@ population question forward.
 `scripts/tls-census.py`, one row in `scripts/gate.sh`, one step in the fixture job of
 `.github/workflows/native-loader.yml`, and this entry. No loader, no product code, no 6a work, and nothing in
 entries 105 to 111.
+## 113. The TLS gate's loader, and the plan it prints before it runs (bundle BE11b)
+
+**What the loader is, in four files.** `spike/fsgate/src/elf.rs` parses the guest's ELF64 file, the program
+headers, the dynamic section, the symbol table through the System V hash, and the relocations, and it refuses
+by name any relocation kind or any import it does not implement, before a byte is mapped.
+`spike/fsgate/src/tls.rs` is the block arithmetic (TLS variant II: the thread pointer at the block's end, so a
+variable at `st_value` is reached at `st_value - block_size`), which needs no platform and is tested on any
+host. `spike/fsgate/src/gate.rs` is the half that needs Windows: map the image, apply the relocations, a block
+per thread, `WRFSBASE`, the guest's own reads, and the control run. `spike/fsgate/src/main.rs` is the entry
+point, and `--inspect` prints the plan the loader will follow from the object it will load.
+
+**What it measures.** All four of M6_NOTES section 3's steps and the two things A0 adds, on the Windows
+runner: the guest mapped and its `JNI_OnLoad` entered with a JavaVM and a JNIEnv the loader builds at the
+ABI's slots; the guest's own `%fs`-relative read returning the value the loader planted, on a thread the
+loader created; the same on the second and the third thread; and the same for the general-dynamic read and for
+the canary. The pass condition is the planted value coming back through the guest's own read, not a process
+that did not crash and not a canary check that stayed quiet.
+
+**What fails the row and what only reports.** The row fails when the harness is broken: the image did not map,
+`JNI_OnLoad` did not return `JNI_VERSION_1_6`, `WRFSBASE` is not available on the runner, or a thread's
+readings disagree with each other; whether the base survives and whether the guest's read comes back is a
+measurement, printed, quoted here, and left for this entry to say what it means.
+
+**The guest gained two reads, because a round trip cannot measure a planted value.**
+`gate_initial_exec_roundtrip` writes the variable and reads it back, and a write followed by a read of the
+same wrong address still agrees with itself, so it cannot tell a correct offset from a consistently wrong one.
+The loader therefore plants its own value in its copy of the TLS image and calls `gate_read_initial_exec` or
+`gate_read_global_dynamic`, which only read. With the accessors the object is 14496 bytes, sha256
+`80a23470bdeb17379bdb6107045e1f3deae6744b7f0f94cb1e6c71d351ed7858`, built by `/usr/bin/cc cc (Ubuntu
+11.4.0-1ubuntu1-22.04.3) 11.4.0`; the census's counts are unchanged, `relocations 8`, `TLS relocations 3`,
+`TLS symbols 4` and `%fs: accesses 4`, because a read of a variable the object already reaches adds no
+relocation and no new form of `%fs` access. Entry 112's counts still describe this object; its size and hash
+do not, and this entry is where the object's numbers live from now on.
+
+**The canary slot is past the thread pointer, and that is a finding, not a detail.** `%fs:0x28` is 0x28 bytes
+beyond the thread pointer, and the block ends at the thread pointer, so a loader that allocates the block and
+nothing else leaves the slot every stack-protected function reads twice unmapped, and the guest faults in its
+own prologue. The loader allocates 64 bytes of tail with the block and plants the canary there, and the
+control run prints the TEB's own word at the same offset beside it, so the two runs are separated by a printed
+value rather than by an absence of a crash.
+
+**The loader speaks the guest's ABI, and that is a correctness fact rather than a style one.** Every function
+the loader hands the guest (`__tls_get_addr`, `__stack_chk_fail`, the two JNI callbacks, the guest's own
+`JNI_OnLoad`) is `sysv64`, because the guest is a Linux object and calls with the Linux ABI; every function
+the platform hands the loader is `system`. Getting that backwards is not a compile error: the guest would read
+a value that never came from the loader, which is exactly the shape of failure the planted value exists to
+catch.
+
+**There is no DTV in this harness, and the row says so on its own line.** `__tls_get_addr` is the loader's own
+function and resolves module 1 from the block base the thread keeps, so a general-dynamic read here can fail
+only through the DTPMOD64 and DTPOFF64 values or through the call, never through a DTV slot shaped differently
+from a guest's expectation. That is what makes a pass a statement about the mechanism and not about bionic: a
+guest whose DTV, TLS block layout and `__tls_get_addr` are bionic's is 6a's question, and entry 112 handed it
+forward for this reason.
+
+**A partial pass is printed as a partial pass.** Each model has its own line per thread and its own count at
+the end, `initial-exec: N of 3` and `general-dynamic: N of 3`, so a pass on the initial-exec read with a
+failure on the general-dynamic one cannot be read as the read working.
+
+**What this bundle does not do.** Nothing here has set a `%fs` base: the Windows run is a step in the probe
+job of `.github/workflows/native-loader.yml`, and until it has run the pass condition is not claimed. The three
+rows that do run here are the arithmetic, the plan and the Windows compile check. The third is `cargo check
+--manifest-path spike/fsgate/Cargo.toml --target x86_64-pc-windows-msvc`, and it passes on this box: `check`
+does not link, so no MSVC linker is needed, and the fixture job already installs the target. It is there so
+that a type error in the Windows half is found where the bundle is cut rather than by the first Windows run,
+which is a red row for a reason that is not the gate. The first two are what the blocks below are:
+
+```
+fs-gate: plan: every relocation is one this loader applies and every import is one it answers: ok
+```
+
+That block is 1 line, printed by `cargo run --manifest-path spike/fsgate/Cargo.toml -- --inspect
+target/native-fixture/libtlsgate.so`. The arithmetic's own evidence is the three tests, of which the block
+below is one line:
+
+```
+test tls::tests::an_empty_image_still_gets_a_block ... ok
+```
+
+**The boundary.** `spike/fsgate/src/{elf,tls,gate,main}.rs`, `spike/fsgate/Cargo.toml`, `spike/fsgate/NOTICE`,
+the two read accessors in `spike/fsgate/guest/tls_gate_guest.c`, three rows in `scripts/gate.sh`, three steps and
+the gate's own step in `.github/workflows/native-loader.yml`, and this entry. No product code, no push, no 6a
+work, and nothing in entries 105 to 112's prose.
+

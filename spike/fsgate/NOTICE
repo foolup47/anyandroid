@@ -1,0 +1,17 @@
+Readings that shaped this gate, and where each came from:
+
+- ELF64 structure and the dynamic table's tags: the System V gABI, "Dynamic Linking" and "Program
+  Loading and Dynamic Linking", plus the x86-64 psABI for the relocation type numbers.
+- TLS variant II, the thread pointer at the end of the block and negative offsets from it: the x86-64
+  psABI, "Thread-Local Storage".
+- RDFSBASE / WRFSBASE and their #UD conditions: the Intel SDM, via felixcloutier.com/x86/rdfsbase:rdgsbase,
+  which is the reading spike/fsgsbase already recorded (docs/DECISIONS.md entry 80).
+- IsProcessorFeaturePresent with PF_RDWRFSGSBASE_AVAILABLE (22): Microsoft's documentation for
+  IsProcessorFeaturePresent.
+- The JavaVM and JNIEnv function tables and their slot order: the JNI specification, "Interface Function
+  Table" (JNIInvokeInterface) and "Interface Function Table" (JNINativeInterface).
+- NT_TIB and the field at offset 0x28: docs/DECISIONS.md entry 110 names the two references.
+
+No code from FEX-Emu, Box64 or QEMU was read or used: this loader maps one object's segments at its own
+addresses and applies the seven relocation kinds the gate's guest carries, and nothing here is a design
+taken from a translator.

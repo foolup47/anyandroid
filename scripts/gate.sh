@@ -58,6 +58,16 @@ step bash scripts/native-fixture.sh
 # job. The census over it is the coverage claim: an initial-exec access, the general-dynamic pair, the
 # canary and the __tls_get_addr import, each named so a partial pass cannot read as a whole one.
 step bash scripts/tls-gate-guest.sh
+# The TLS gate's own crate (docs/DECISIONS.md entry 113): the block arithmetic as tests, and the plan the
+# loader will follow, printed from the object the row above just built. Both run on any host, which is the
+# point: the arithmetic and the parse are checked where the bundle is cut, and only the %fs base needs Windows.
+step cargo test --manifest-path spike/fsgate/Cargo.toml -- --nocapture
+step cargo run --manifest-path spike/fsgate/Cargo.toml -- --inspect target/native-fixture/libtlsgate.so
+# The Windows half, compiled where the bundle is cut: `check` does not link, so no MSVC linker is needed, and
+# the fixture job already installs the target. Without this row the first Windows run is where a type error
+# in the loader would be found, and a red row for a reason that is not the gate is the thing this row set
+# exists to prevent (docs/DECISIONS.md entry 113).
+step cargo check --manifest-path spike/fsgate/Cargo.toml --target x86_64-pc-windows-msvc
 step cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
 step cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
 # The object with the shape a real one has: a DT_NEEDED dependency, the GNU hash table as its only
@@ -129,8 +139,8 @@ step bash scripts/tls-census.sh
 # that runs only here prints its lines into a log the guard never reads, so a block quoted from it fails in CI
 # while this gate is green, which is what happened at c890ef1 (docs/DECISIONS.md entry 106).
 step python3 scripts/row-parity.py
-# The quoted blocks of entries 105, 107, 110, 111 and 112, against the log this run produced. A block that is not in
+# The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
 # carries the same list so the two cannot drift apart in silence.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113
 echo "gate: all rows passed"

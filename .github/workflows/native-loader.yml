@@ -53,6 +53,12 @@ jobs:
       # fixtures, and measured by the census before it is loaded.
       - name: The TLS gate's guest object, and the census that proves what it carries
         run: bash scripts/ci-log.sh bash scripts/tls-gate-guest.sh
+      - name: The TLS gate's block arithmetic, as tests
+        run: bash scripts/ci-log.sh cargo test --manifest-path spike/fsgate/Cargo.toml -- --nocapture
+      - name: The TLS gate's loader plan, printed from the object it will load
+        run: bash scripts/ci-log.sh cargo run --manifest-path spike/fsgate/Cargo.toml -- --inspect target/native-fixture/libtlsgate.so
+      - name: The TLS gate's Windows half, compiled on the platform that builds the objects
+        run: bash scripts/ci-log.sh cargo check --manifest-path spike/fsgate/Cargo.toml --target x86_64-pc-windows-msvc
       - name: The probe, on the platform that built the objects
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
       - name: The undefined-symbol probe, on the platform that built the objects
@@ -104,8 +110,8 @@ jobs:
       # Every fenced block in the newest entry of docs/DECISIONS.md has to appear in this job's own log. Four
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
-      - name: The quoted blocks of entries 105, 107, 110, 111 and 112, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112
+      - name: The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against this job's log
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture
@@ -156,6 +162,11 @@ jobs:
       # at 16 (docs/DECISIONS.md entry 105).
       - name: The refusal-status probe, on Windows
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example refusal_status -- target/native-fixture/libplatformcall.so
+      # The TLS gate itself (docs/DECISIONS.md entry 113): the guest mapped, a thread pointer set with
+      # WRFSBASE, the guest's own reads back per access model, and the control run with the %fs base left at
+      # the TEB. Last, so that no step number an entry already names changes.
+      - name: The TLS gate, on the platform whose %fs base it sets
+        run: bash scripts/ci-log.sh cargo run --manifest-path spike/fsgate/Cargo.toml --release -- target/native-fixture/libtlsgate.so
       # The log is uploaded whether or not every step passed: a run whose later step failed is exactly when the
       # earlier rows' lines are worth having, and the guard job needs a file to read either way.
       - uses: actions/upload-artifact@v4

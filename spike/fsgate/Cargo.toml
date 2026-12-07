@@ -1,0 +1,18 @@
+[package]
+name = "fs-gate"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# Its own workspace, so the gate is not a member of the product workspace and cannot change what
+# `cargo test --all` at the root builds (the same reason spike/fsgsbase has one, docs/DECISIONS.md
+# entry 80).
+[workspace]
+
+[[bin]]
+name = "fs-gate"
+path = "src/main.rs"
+
+[profile.release]
+debug = false
