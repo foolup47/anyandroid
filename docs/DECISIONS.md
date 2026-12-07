@@ -6105,3 +6105,61 @@ three controls and runs it), `crates/native/tests/fixture/tls_census_control.c` 
 row in `scripts/gate.sh`, one step and the guard step's entry list and name in
 `.github/workflows/native-loader.yml`, and this entry. No M6 code, no loader change, no spike, and
 `docs/PLAN-M6.md` is untouched.
+
+## 111. Row parity compared only the example rows, and the census row is what walked through the gap (bundle
+BE10)
+
+**The hole.** `scripts/row-parity.py` kept the gate's `step` lines and the fixture job's `run:` commands that
+begin `cargo run -p anyandroid-native --example `, and compared those. Every other row was invisible to it:
+not compared, not counted, its position in the two orders never read. The TLS census row, `bash
+scripts/tls-census.sh`, is one of them. It happens to sit in the right place in both lists, which is the kind
+of right that teaches nothing; a row in the wrong place, or in one list and not the other, prints its lines
+into a log the guard reads and then fails there as a quoting error, which is entry 106's failure wearing a
+different row.
+
+**What it covers now.** Every `step` line in `scripts/gate.sh`, 33 of them, and every `run:` command in the
+fixture job, 24, single-line or a line of a multi-line block, normalised on both sides: the `bash
+scripts/ci-log.sh ` prefix the job wraps its commands in, and the ` 2>&1 | tee -a "$GATE_LOG"` suffix the
+syntax-check step still carries. Three requirements, each printed with its count so a row that is invisible
+cannot hide behind a match. First, every job row appears in the gate, in the job's order. Second, a job step
+that is setup rather than a row is declared in the script with its reason and printed: today one, `rustup
+target add x86_64-pc-windows-msvc`. Third, every gate row the job does not run appears in one of the other
+workflows, so a gate row that no job runs fails here rather than as a guard in CI; the job's own workflow file
+is not searched, so a row that lives only in another job of it is not counted as mirrored.
+
+**The runs.** The row passes, and the one line of its output that does not move when rows are added is the
+block below. The counts that go with it are prose, with the run named, for a reason this chain has now needed
+three times: a guarded block holds only lines that reproduce, and a number that moves when the repository
+changes is prose, not a quote. Entry 109's two environment lines were kept out of a fence for the same reason.
+
+```
+row parity: the same rows in the same order
+```
+
+That block is 1 line. In the run this bundle was cut from, the row also printed `row parity: rows in
+scripts/gate.sh 33, in the fixture job of .github/workflows/native-loader.yml 24, compared one for one 23,
+declared job-only 1: rustup target add x86_64-pc-windows-msvc` and `row parity: the gate's other 10 rows are
+each found in another workflow, so no row runs only in the gate`, and both of those move the first time a row
+is added, which is why neither is in the fence. Four mutations were run against copies of the files, and each
+was caught: a gate copy with the census row deleted prints `row parity: the fixture job runs a row the gate
+does not: bash scripts/tls-census.sh`; a workflow copy with the census step deleted from the fixture job
+prints `row parity: the gate runs a row no other workflow runs: bash scripts/tls-census.sh`; a gate copy
+carrying an extra `step bash scripts/not-a-row.sh` prints `row parity: the gate runs a row no other workflow
+runs: bash scripts/not-a-row.sh`; and a workflow copy with the atexit and pthread steps swapped prints `row
+parity: the same rows in a different order: cargo run -p anyandroid-native --example atexit --
+target/native-fixture/libatexitfixture.so comes after gate row 25, which the job runs before it`.
+
+**The old check, on the same file, passed.** Run on the gate copy with the census row deleted, the previous
+version of the script printed `row parity: 15 example rows in /tmp/rp/gate-no-census.sh, 15 in the fixture job
+of .github/workflows/native-loader.yml, the same commands in the same order` and exited 0. That is the hole in
+the old check's own words, on the one file that has it: the census row is not an example row, so it was not in
+either list, and its absence from the gate was not a difference the check could see.
+
+**A line in the record that is now old.** Entry 106's block quotes the line the row printed when it compared
+only example rows. That line no longer exists; the block above is what the row prints now. Entry 106 is not
+edited, for the reason it gives about its own predecessor.
+
+**The boundary.** `scripts/row-parity.py`, one line of the guard step and that step's name in
+`.github/workflows/native-loader.yml` plus the same list in `scripts/gate.sh` so this entry's block is read
+like the others, and this entry. No row added or removed, no counter change, and nothing in entries 105 to
+110.

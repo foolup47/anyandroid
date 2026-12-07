@@ -1,36 +1,64 @@
 #!/usr/bin/env python3
-"""The gate's example rows and the fixture job's have to be the same rows in the same order.
+"""Every row the gate runs has to be a row a CI job runs, in the same order.
 
     scripts/row-parity.py [scripts/gate.sh] [.github/workflows/native-loader.yml]
 
-Why: an entry quotes the lines a row printed, and the guard (scripts/entry-blocks.py) checks the newest entry
-against the log of the job it runs in. A row the local gate runs and the fixture job does not prints its lines
-into a log the guard never reads, so a bare block quoted from it fails in CI while the gate is green. That is
-what happened at c890ef1: the refusal-status row was added to the gate and to the probe job, the entry quoted
-its unix lines, the gate passed, and the fixture job's guard could not find the block because that job runs
-neither the gate nor the row (docs/DECISIONS.md entry 106). The two lists were meant to hold the same rows and
-nothing compared them, so this compares them.
+Why: an entry quotes the lines a row printed, and the guard (scripts/entry-blocks.py) checks an entry against
+the log of the job it runs in. A row the local gate runs and no job runs prints its lines into a log the guard
+never reads, so a bare block quoted from it fails in CI while the gate is green. That is what happened at
+c890ef1: the refusal-status row was added to the gate and to the probe job, the entry quoted its unix lines,
+the gate passed, and the fixture job's guard could not find the block because that job runs neither the gate
+nor the row (docs/DECISIONS.md entry 106).
 
-What counts as a row: a command that begins `cargo run -p anyandroid-native --example `. On the gate's side that
-is the rest of a `step` line. On the workflow's side it is a `run:` command after the `bash scripts/ci-log.sh `
-prefix is stripped, and also a `bash scripts/ci-log.sh cargo run ... --example ...` line inside a multi-line
-`run: |` block, because those lines reach the same log and are quoted the same way: the android row has lived
-inside such a block since entry 94, and a check that read only single-line `run:` commands would report it
-missing when it is there. Any other line of a block body is shell, not a row, and is not compared.
+That check had a hole of its own, and the TLS census row is what walked into it: it compared only commands
+that begin `cargo run -p anyandroid-native --example `, so every other row was invisible to it, including
+`bash scripts/tls-census.sh`. A row that is invisible to the check is worse than a row that is checked and
+wrong, because its position in the two orders is never read at all (docs/DECISIONS.md entry 111).
 
-Text parsing only: no YAML library, so this runs anywhere the rest of the scripts do.
+What counts as a row now: every `step` line in the gate, and every `run:` command in the job, single-line or
+a line of a multi-line `run: |` block, because those reach the same log and are quoted the same way. The
+`bash scripts/ci-log.sh ` prefix the job wraps its commands in is stripped, and so is the ` 2>&1 | tee -a
+"$GATE_LOG"` the one older step still carries, so the two sides compare as the same command. Text parsing
+only: no YAML library, so this runs anywhere the rest of the scripts do.
+
+Three things are required, and each is printed with its count so a row that is invisible cannot hide behind a
+match:
+
+1. every row of the fixture job appears in the gate, in the job's order;
+2. a step of the job that is a setup step rather than a row is declared below, with its reason, and printed;
+3. every gate row the job does not run appears in one of the other workflows under .github/workflows/, so a gate
+   row that no job runs fails here instead of failing as a guard in CI. The job's own workflow file is not
+   searched, because a row that lives only in another job of it (the probe job, say) is not a row the gate
+   mirrors.
 """
 
+import os
 import re
 import sys
 
-EXAMPLE = "cargo run -p anyandroid-native --example "
 CI_LOG = "bash scripts/ci-log.sh "
 JOB = "fixture"
+WORKFLOWS = ".github/workflows"
+
+# A job step that is not a row: it prepares the runner and prints no line an entry quotes. Declared here
+# rather than skipped silently, so the count on each side adds up and a reader can see what is not compared.
+JOB_ONLY = {
+    "rustup target add x86_64-pc-windows-msvc": "a setup step: it installs a target and prints no line an entry quotes",
+}
+
+TEE = re.compile(r'\s*2>&1\s*\|\s*tee -a "\$GATE_LOG"$')
 
 
 def squeeze(command: str) -> str:
     return " ".join(command.split())
+
+
+def normalise(command: str) -> str:
+    """The same command as the gate writes it, whichever way the job wraps it."""
+    command = squeeze(command)
+    if command.startswith(CI_LOG):
+        command = squeeze(command[len(CI_LOG) :])
+    return squeeze(TEE.sub("", command))
 
 
 def gate_rows(path: str) -> list:
@@ -39,9 +67,7 @@ def gate_rows(path: str) -> list:
         command = line.strip()
         if not command.startswith("step "):
             continue
-        command = squeeze(command[len("step ") :])
-        if command.startswith(EXAMPLE):
-            rows.append(command)
+        rows.append(normalise(command[len("step ") :]))
     return rows
 
 
@@ -71,81 +97,82 @@ def job_rows(path: str, job: str = JOB) -> list:
             value = match.group(1).strip()
             if value in ("|", "|-", "|+", ">", ">-", ">+"):
                 index += 1
-                body = []
                 while index < len(block):
                     body_line = block[index]
                     if body_line.strip() and len(body_line) - len(body_line.lstrip()) <= indent:
                         break
-                    body.append(body_line.strip())
+                    rows.append(normalise(body_line))
                     index += 1
-                for body_line in body:
-                    command = body_line
-                    if command.startswith(CI_LOG):
-                        command = squeeze(command[len(CI_LOG) :])
-                    if command.startswith(EXAMPLE):
-                        rows.append(command)
                 continue
-            command = value
-            if command.startswith(CI_LOG):
-                command = squeeze(command[len(CI_LOG) :])
-            if command.startswith(EXAMPLE):
-                rows.append(command)
+            rows.append(normalise(value))
         index += 1
     return rows
 
 
+def other_workflows(job_path: str) -> dict:
+    """Every workflow file except the one holding the job, by path, so a gate row can be looked for."""
+    found = {}
+    for name in sorted(os.listdir(WORKFLOWS)):
+        path = os.path.join(WORKFLOWS, name)
+        if path == job_path or not os.path.isfile(path):
+            continue
+        found[path] = open(path, encoding="utf-8").read()
+    return found
+
+
 def main() -> int:
     gate_path = sys.argv[1] if len(sys.argv) > 1 else "scripts/gate.sh"
-    workflow_path = sys.argv[2] if len(sys.argv) > 2 else ".github/workflows/native-loader.yml"
+    workflow_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(WORKFLOWS, "native-loader.yml")
     gate = gate_rows(gate_path)
     job = job_rows(workflow_path)
     if not gate or not job:
         print(
-            "row parity: {} example rows in {}, {} in the {} job of {}: one side is empty, so nothing is compared"
-            .format(len(gate), gate_path, len(job), JOB, workflow_path)
+            "row parity: {} rows in {}, {} in the {} job of {}: one side is empty, so nothing is compared".format(
+                len(gate), gate_path, len(job), JOB, workflow_path
+            )
         )
         return 2
-    for position in range(max(len(gate), len(job))):
-        if position >= len(gate):
-            print(
-                "row parity: the {} job runs a row the gate does not, at job position {}: {}".format(
-                    JOB, position + 1, job[position]
+
+    compared = [row for row in job if row not in JOB_ONLY]
+    declared = [row for row in job if row in JOB_ONLY]
+
+    position = 0
+    matched = set()
+    for row in compared:
+        try:
+            at = gate.index(row, position)
+        except ValueError:
+            if row not in gate:
+                print(
+                    "row parity: the {} job runs a row the gate does not: {}".format(JOB, row)
                 )
-            )
-            return 1
-        if position >= len(job):
-            print(
-                "row parity: the gate runs a row the {} job does not, at gate position {}: {}".format(
-                    JOB, position + 1, gate[position]
+            else:
+                print(
+                    "row parity: the same rows in a different order: {} comes after gate row {}, which the job "
+                    "runs before it".format(row, position + 1)
                 )
-            )
             return 1
-        if gate[position] == job[position]:
-            continue
-        if gate[position] not in job:
-            print(
-                "row parity: the gate runs a row the {} job does not, at gate position {}: {}".format(
-                    JOB, position + 1, gate[position]
-                )
-            )
+        matched.add(at)
+        position = at + 1
+
+    elsewhere = other_workflows(workflow_path)
+    gate_only = [row for index, row in enumerate(gate) if index not in matched]
+    for row in gate_only:
+        if not any(row in text for text in elsewhere.values()):
+            print("row parity: the gate runs a row no other workflow runs: {}".format(row))
             return 1
-        if job[position] not in gate:
-            print(
-                "row parity: the {} job runs a row the gate does not, at job position {}: {}".format(
-                    JOB, position + 1, job[position]
-                )
-            )
-            return 1
-        print(
-            "row parity: the same rows in a different order, first at position {}: the gate has {}, the {} job has {}"
-            .format(position + 1, gate[position], JOB, job[position])
-        )
-        return 1
+
     print(
-        "row parity: {} example rows in {}, {} in the {} job of {}, the same commands in the same order".format(
-            len(gate), gate_path, len(job), JOB, workflow_path
+        "row parity: rows in {} {}, in the {} job of {} {}, compared one for one {}, declared job-only {}".format(
+            gate_path, len(gate), JOB, workflow_path, len(job), len(compared), len(declared)
         )
+        + "".join(": {}".format(row) for row in declared)
     )
+    print(
+        "row parity: the gate's other {} rows are each found in another workflow, so no row runs only in the "
+        "gate".format(len(gate_only))
+    )
+    print("row parity: the same rows in the same order")
     return 0
 
 

@@ -124,8 +124,8 @@ step bash scripts/tls-census.sh
 # that runs only here prints its lines into a log the guard never reads, so a block quoted from it fails in CI
 # while this gate is green, which is what happened at c890ef1 (docs/DECISIONS.md entry 106).
 step python3 scripts/row-parity.py
-# The quoted blocks of entries 105, 107 and 110, against the log this run produced. A block that is not in the
-# log fails here with its line number, rather than being read as verbatim and being short, and the step's name
+# The quoted blocks of entries 105, 107, 110 and 111, against the log this run produced. A block that is not in
+# the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
 # carries the same list so the two cannot drift apart in silence.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111
 echo "gate: all rows passed"
