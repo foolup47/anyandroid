@@ -11,17 +11,14 @@ on:
   push:
     paths:
       - 'crates/native/**'
-      - 'scripts/native-fixture.sh'
-      - 'scripts/entry-blocks.py'
-      - 'scripts/ci-log.sh'
+      - 'scripts/**'
       - 'docs/DECISIONS.md'
-      - 'scripts/android-object.sh'
       - '.github/workflows/native-loader.yml'
   pull_request:
     paths:
       - 'crates/native/**'
-      - 'scripts/native-fixture.sh'
-      - 'scripts/android-object.sh'
+      - 'scripts/**'
+      - 'docs/DECISIONS.md'
       - '.github/workflows/native-loader.yml'
   workflow_dispatch:
 
@@ -40,6 +37,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       # The crate is compiled for Windows here as well, so a Windows-only build error fails this job rather
       # than waiting for the Windows job (docs/DECISIONS.md entry 98: entry 97 shipped exactly that error).
+      # Not through ci-log.sh, so a ci-log.sh that does not parse cannot kill this row, but tee'd into the same
+      # log the guard reads, so the entry can quote the row (docs/DECISIONS.md entry 99). GitHub runs bash with
+      # -eo pipefail, so a row that fails still fails the step through the pipe.
+      - name: Every script under scripts/ parses
+        run: bash scripts/syntax-check.sh 2>&1 | tee -a "$GATE_LOG"
       - name: The Windows target
         run: rustup target add x86_64-pc-windows-msvc
       - name: The crate builds for Windows, checked here

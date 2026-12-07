@@ -18,6 +18,10 @@ step() {
   echo "==== $*" | tee -a "$GATE_LOG"
   "$@" 2>&1 | tee -a "$GATE_LOG"
 }
+# Every row script parses, first, because a script that does not parse kills the row it is in and every row
+# after it (docs/DECISIONS.md entry 99: an apostrophe in ci-log.sh's message stopped the CI job before a single
+# row ran).
+step bash scripts/syntax-check.sh
 step cargo fmt --all -- --check
 step cargo clippy --all-targets -- -D warnings
 step cargo clippy -p anyandroid-cli --features render --all-targets -- -D warnings

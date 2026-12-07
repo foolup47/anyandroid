@@ -5053,3 +5053,66 @@ on that host, it does not forward `fprintf` or the scanning family anywhere, and
 at `gmtime_r`, the object's own initializers are still never reached. Nothing here was adopted from anyone:
 the patch the repo agent offered was a suggestion about the shape, and the shape taken is the one written
 above. Entries 1 through 97 are untouched.
+
+## 99. The row script did not parse, and nothing asked whether it did (bundle BA)
+
+**What happened.** AZ is pushed as `233f812`, and native-loader #15 (run 47745921512) is red. The `fixture` job
+died in 8 seconds at step 6, "The crate builds for Windows, checked here", before a single row ran. Bash
+reported that the script's line 5 had reached the end of the file while still looking for a matching quote,
+naming the file and the line, and the step exited 2. The message is described rather than quoted because it
+contains a backtick, which makes a fenced block impossible and an inline code span read as if it were the
+whole message when it is not. The `probe` job was skipped because the fixture job failed, so entry 98's Windows
+row still has no evidence and entry 98 still says so.
+
+**The cause.** `scripts/ci-log.sh` line 5 was `: "${GATE_LOG:?GATE_LOG must be set to the file this job's rows
+are logged to}"`. Inside double quotes, bash parses the parameter expansion `${...}` and the apostrophe in
+"job's" ends that parse, so the script is a syntax error before it runs a line, whether `GATE_LOG` is set or
+not. It is a parse error, not a runtime one: `bash -n scripts/ci-log.sh` prints the same message, and running
+the script prints it and exits 2 with nothing executed.
+
+**The fix.** The message no longer has an apostrophe in it: "GATE_LOG must be set to the file this job logs its
+rows to". Verified here: `bash -n scripts/ci-log.sh` passes; a row run through it has its output logged and
+still exits with the row's own status; with `GATE_LOG` unset it prints that message and exits 1.
+
+**The row that would have caught it.** `scripts/syntax-check.sh` runs `bash -n` over every shell script under
+`scripts/` and parses every python script there without importing it and without writing a `__pycache__` into
+the tree, because the tree is compared by tracked-file count and a stray cache directory would read as a dirty
+tree. It walks the tree recursively, so a helper in `scripts/dev/` is covered as well as a top-level row:
+`scripts/dev/dex-calls.py`, `frame-bands.py` and `frame-diff.py` are parsed by this row and by nothing else.
+It prints one line per file, a failure prints the file and the parser's own message, and it prints the count it
+walked. In this tree it printed 37 lines, exit 0, ending with the count, and its line for the script that broke
+reads:
+
+```
+syntax: scripts/ci-log.sh: parses
+syntax: 25 shell scripts and 11 python scripts under scripts/, all parse
+```
+
+That is 25 shell scripts and 11 python scripts as the row counted them, not as I counted them: the row counts
+itself, and the python count includes the three under `scripts/dev/`. It is the first row of the local gate,
+before the expensive ones, and in the `fixture` job it runs as a step that is not routed through `ci-log.sh`,
+so a `ci-log.sh` that does not parse cannot kill it, but whose output is still tee'd into the same log the
+guard reads. GitHub runs bash with `-eo pipefail`, so a row that fails still fails the step through that pipe.
+
+**The third silence, and the workflow's trigger.** The workflow's `paths:` listed four scripts by name and
+missed `scripts/windows-check.sh`, the row that exists for the Windows-only class entry 98 is about, so a
+change to that row would not have run the job that runs it. Both triggers now use `scripts/**` and include
+`docs/DECISIONS.md`: the rows are scripts, and a new row script that does not trigger the workflow is the same
+silence a third time.
+
+**About the block above.** It comes from the syntax row's own output, tee'd into the log of the `fixture` job
+rather than routed through `ci-log.sh`: the row still runs as its own step, so a `ci-log.sh` that does not
+parse cannot kill the check on the scripts, but its lines land in the same file the guard reads. The guard
+found both lines in that log, in the order they are written above. A block quoting a local-gate row (fmt,
+clippy, the tests, the java rows) would still fail the guard, because the guard reads only the log of the job
+it runs in, so an entry that wants to quote one of those rows has to describe it instead or put it in a job
+that logs it.
+
+**What is still unproven.** Entry 98's Windows row has still not printed anything: it runs in the `probe` job,
+which was skipped, and there is no Windows host here. The next green run of that job is its evidence, and until
+then entry 98's description of what it prints is a description and not a measurement.
+
+**The boundary.** This bundle fixes a quoting error, adds one row that checks every script under `scripts/` parses, recursively, widens
+the workflow's triggers, and records the red. It does not touch the loader, the shim, the fixtures or the
+entries before it, and it starts no new work: the `struct tm` wall that entry 97 named is stage BB and comes
+after this goes green. Entries 1 through 98 are untouched.
