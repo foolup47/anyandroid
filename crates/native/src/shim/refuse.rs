@@ -96,16 +96,7 @@ pub fn groups() -> Vec<Group> {
                 "exit",
             ],
         },
-        Group {
-            what: "the application's own dependency",
-            why: "the ZSTD tracing hooks are the application's statically linked zstd, not the C runtime; they belong to the app, not to this shim",
-            measure: "",
-            names: &[
-            "ZSTD_trace_compress_begin", "ZSTD_trace_compress_end",
-            "ZSTD_trace_decompress_begin", "ZSTD_trace_decompress_end",
-            ],
-        },
-        Group {
+                Group {
             what: "Bionic's abort-message API",
             why: "android_set_abort_message sets the message a crash report shows; there is no such report on this host, and a call that stored the message nowhere would be a lie about what happened",
             measure: "",

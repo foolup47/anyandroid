@@ -68,4 +68,8 @@ step cargo run -p anyandroid-native --example platform -- target/native-fixture/
 # than a red row.
 step bash scripts/android-object.sh
 step cargo run -p anyandroid-native --example android -- target/android-object/libmain.so crates/native/tests/fixture/bionic-headers.txt
+# The measured object's own start-up code (docs/DECISIONS.md entry 94): the load runs DT_INIT and
+# DT_INIT_ARRAY, so this is the first time a real third-party object's code runs under the loader. The row
+# runs it in a child with a hard timeout and reports what happened, including a hang.
+step cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
 echo "gate: all rows passed"

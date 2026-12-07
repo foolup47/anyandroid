@@ -38,7 +38,10 @@ fn main() {
     let table = shim::table();
     let stood = shim::platform_names();
     let stand_in_entries = stood.len() / 2;
-    let implemented = shim::count() - stand_in_entries;
+    // The application-dependency stand-ins are the other kind (entry 94): counted here so "implemented"
+    // means implemented and not "everything that is not a platform stand-in".
+    let app_stand_ins = shim::appdep_names().len() / 2;
+    let implemented = shim::count() - stand_in_entries - app_stand_ins;
     println!("stand-ins in the table: {stand_in_entries}");
     for (stack, names) in shim::platform::by_stack() {
         println!("stand-ins in the {stack}: {}: {names:?}", names.len());
@@ -48,6 +51,7 @@ fn main() {
         shim::platform::DATA.len(),
         shim::platform::DATA
     );
+    println!("stand-ins of the other kind, the application's own dependency: {app_stand_ins}");
     println!("implemented names in the table: {implemented}");
     println!(
         "refused names in the table: {}",

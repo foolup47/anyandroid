@@ -43,3 +43,7 @@ path = "examples/stdio.rs"
 [[example]]
 name = "platform"
 path = "examples/platform.rs"
+
+[[example]]
+name = "objectinit"
+path = "examples/objectinit.rs"

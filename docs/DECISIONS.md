@@ -4883,3 +4883,114 @@ invented to make a name bind, no adoption position: licence and adoption questio
 rows are byte-identical to the AR run, since nothing here is on a rendering path, and the older fixture rows
 are unchanged once addresses are masked. Entries 89 through 92 are untouched; the AT bundle's stdio numbers
 stand as written.
+
+## 94. The application's own dependency bound as its own kind of stand-in, and the object's start-up code still cannot run (bundle AV)
+
+**A correction to entry 93 first.** Entry 93's "Three counts, not two" block ends with the line `shim table:
+249 names on this host` and presents it as part of the measurement row's output. The measurement row does not
+print that line: `crates/native/examples/android.rs` prints no table-count line at all, and the line comes
+from the stdio probe (`crates/native/examples/stdio.rs`, and the shim and shimwide probes print it too), which
+runs in a different step of the same gate. The number was right and the attribution was wrong, which is the
+defect: a quoted block that the row it is attributed to does not print. The rule this entry keeps visibly:
+every quoted block comes from one row, and when a block needs a line from another row, the block says which
+row printed it. Everything else in entry 93 stands, including the counts, the stand-in list and the wall as it
+stood then.
+
+**The application's own dependency, a stand-in kind of its own.** The four ZSTD tracing hooks are not the C
+runtime's and not the platform's: the application links its own zstd statically, and that library defines
+them. Entry 90 refused them as "the application's own dependency", and refusing them stopped the load, which
+was the wall entry 93 pinned. This bundle gives them the stand-in treatment with their own class,
+`application dependency stand-in`, and their own reason in the table
+(`crates/native/src/shim/appdep.rs`): a name the application's own statically linked library defines, not the
+C runtime and not the platform, bound so the load can complete: the call records the name and fails through
+the shim's own abort path, and in a real run the application's own library is what provides it. So the
+loader does not invent them as its own: the load completes, and a call reports that the name belongs to the
+application's library. Nothing here compresses or decompresses anything, and the refusal group is gone from
+`refuse.rs` because its four names now bind.
+
+**The counts, each from the row that prints it.** From `cargo run -p anyandroid-native --example android` in
+the local gate (`cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0`, Linux x86_64):
+
+```
+imports the shim provides and implements: 209 of 348
+imports the shim binds as a platform stand-in: 30
+imports the shim binds as an application-dependency stand-in: 4: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
+imports the shim refuses: 105
+the gap adds up: 105 grouped + 0 unmapped = 105 refused; 209 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 105 refused = 348 imports
+refused names: 105 in 9 groups
+imports the loader neither provides, stands in for, nor refuses: []
+```
+
+The four numbers now mean four things and the row's checks hold them apart: 209 implemented, 30 platform
+stand-ins, 4 application-dependency stand-ins, 105 refused, and no name counted in two places at once. The
+table is 253 names. That number is printed by the shim, stdio and shimwide probes, not by the measurement row:
+`shim table: 253 names on this host` (`crates/native/examples/stdio.rs` in this run), and the platform probe
+prints the split that makes it add up, `stand-ins in the table: 30`, `stand-ins of the other kind, the
+application's own dependency: 4`, `implemented names in the table: 219`, so 219 + 30 + 4 = 253. Refusals went
+from 109 in 10 groups to 105 in 9: the group removed is the application's own dependency, four names, and
+every other group and reason is unchanged.
+
+**The wall moved again.** Binding the four hooks did not let the load finish; it moved the name it stops at.
+From the same row:
+
+```
+load refused: symbol: __cxa_thread_atexit_impl is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it
+the load stops at __cxa_thread_atexit_impl: import 342 of 348 in the object's order
+the first platform stand-in in the object's order: eglBindAPI: import 17 of 348
+the wall's group: the C++ ABI's atexit list: 3 names: the registration list belongs to whoever owns the object's shutdown: glibc exports __cxa_atexit and __cxa_finalize, the MSVC CRT exports neither, and the ordering, the dso handle and the thread safety of that list are the loader's to own before a name can be answered from the host
+```
+
+The wall is now the C++ ABI's thread atexit registration, refused for the reason entry 90 already gave: that
+list has to be the loader's own before a name can be answered from the host. The row pins this name now
+(`the load stops at the C++ ABI's thread atexit registration, the wall after the application's own
+dependency`), so the next move is a failing check rather than a quiet change.
+
+**The object's start-up code, run for the first time: it did not run.** `crates/native/examples/objectinit.rs`
+is the new row. A load runs `DT_INIT` and then `DT_INIT_ARRAY`, so the load is the first time the object's own
+code runs; the row runs that load in a child of itself with a hard 60 second timeout, kills the child if it is
+still running, and prints the child's status, its stdout, its stderr and the last line it printed. It runs two
+children, because one outcome is not a report: the measured object, and the start-up fixture whose
+initializers entry 88 measured. From the gate, verbatim:
+
+```
+---- child: object: target/android-object/libmain.so
+child finished in 0.05 seconds
+child exit status: ExitStatus(unix_wait_status(0))
+child exit code: Some(0), signal: None
+child stdout, 1 lines:
+  | load refused: symbol: __cxa_thread_atexit_impl is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it
+child stderr, 0 lines:
+the last line the child printed: "load refused: symbol: __cxa_thread_atexit_impl is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it"
+---- child: fixture: target/native-fixture/libinit.so
+child finished in 0.05 seconds
+child exit status: ExitStatus(unix_wait_status(0))
+child exit code: Some(0), signal: None
+child stdout, 5 lines:
+  | DT_INIT: 0x10e0, DT_INIT_ARRAY: 2 entries
+  |   DT_INIT_ARRAY[0] at 0x7f0a37895070
+  |   DT_INIT_ARRAY[1] at 0x7f0a378950b0
+  | load accepted: 20480 bytes mapped, 4 symbols resolved
+  | started: true: DT_INIT and every DT_INIT_ARRAY entry returned
+```
+
+The row then prints its four check lines and `checks: 4 of 4 passed`; they are left out of the block above so
+that every line in it is a line a child wrote. That is the honest result of this stage: the object's own code still does not run. Its load refuses at
+`__cxa_thread_atexit_impl` before a single initializer is reached, the child exits 0 because the refusal is
+reported and not a crash, and the second child is what makes that readable as the object's outcome rather
+than the row's: under the same table the fixture's `DT_INIT` and both `DT_INIT_ARRAY` entries ran and
+returned, `started: true`, so the machinery runs start-up code and the measured object does not get that far.
+The row's checks are the timeout on both children, the fixture's `started: true`, and an outcome from the
+object's child; none of them asserts that the object starts, because it does not.
+
+**The boundary.** The loader now binds the application's own dependency at load and refuses it at call, and
+the object's own code still cannot run, because the load stops earlier, at the C++ ABI's thread atexit
+registration. The next stage is that registration list: the loader has to own it before this object's
+initializers can be reached at all. Nothing in this bundle implements zstd, and nothing here is a position on
+whether the loader should ever carry it: in a real run the application's library provides those four names.
+
+**What this bundle does not change.** No third-party code, no vendored headers, no Bionic-shaped object
+invented to make a name bind, no adoption position: licence and adoption questions stay Ayman's. The measured
+APK is fetched at run time only, with its pinned sha256 printed by `scripts/android-object.sh`. The editor
+rows are byte-identical to the AR run, since nothing here is on a rendering path, and the older fixture rows
+are unchanged once addresses are masked. Entries 89 through 93 are untouched apart from the correction
+paragraph at the head of this entry.

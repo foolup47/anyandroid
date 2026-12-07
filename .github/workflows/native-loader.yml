@@ -53,6 +53,10 @@ jobs:
         run: |
           bash scripts/android-object.sh
           cargo run -p anyandroid-native --example android -- target/android-object/libmain.so crates/native/tests/fixture/bionic-headers.txt
+      # The measured object's own code runs where the object is, which is this job: the Windows job has no
+      # APK and runs no measurement. The row gives the child a hard timeout, so a hang fails it.
+      - name: The measured object's own start-up code, on the platform that built the objects
+        run: cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture

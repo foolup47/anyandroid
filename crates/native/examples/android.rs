@@ -21,11 +21,11 @@ use anyandroid_native::{inspect, loaded_modules, register_host_module, shim, Hos
 const HEADERS: &str = "crates/native/tests/fixture/bionic-headers.txt";
 
 /// `name` without its `@VERSION`: the version belongs to the library, the name to the header.
-/// The name the real object's load stops at as of entry 93. The platform names bind now, so the wall moved
-/// from a platform name to this one: the application's own statically linked zstd tracing hook, which no
-/// libc answers. The row pins it, so a change in the wall cannot pass unnoticed the way a change in a count
-/// could not either.
-const WALL: &str = "ZSTD_trace_compress_begin";
+/// The name the real object's load stops at as of entry 94. The platform names bind, and so do the four
+/// ZSTD tracing hooks the application brings with it, so the wall moved twice: from a platform name to the
+/// application's own dependency (entry 93) and from there to this one, the C++ ABI's thread atexit
+/// registration, which the loader does not own yet. The row pins it, so a move cannot pass unnoticed.
+const WALL: &str = "__cxa_thread_atexit_impl";
 
 fn bare(name: &str) -> &str {
     match name.find('@') {
@@ -103,11 +103,17 @@ fn main() {
     // counted as implemented would be a lie about what the loader can do.
     let offered = shim::names();
     let stood = shim::platform_names();
+    let appstood = shim::appdep_names();
     let standins: Vec<&String> = facts.imports.iter().filter(|i| stood.contains(i)).collect();
+    let appstandins: Vec<&String> = facts
+        .imports
+        .iter()
+        .filter(|i| appstood.contains(i))
+        .collect();
     let satisfied: Vec<&String> = facts
         .imports
         .iter()
-        .filter(|i| offered.contains(i) && !stood.contains(i))
+        .filter(|i| offered.contains(i) && !stood.contains(i) && !appstood.contains(i))
         .collect();
     let missing: Vec<&String> = facts
         .imports
@@ -124,6 +130,11 @@ fn main() {
         "imports the shim binds as a platform stand-in: {} (first eight: {:?})",
         standins.len(),
         &standins[..standins.len().min(8)]
+    );
+    println!(
+        "imports the shim binds as an application-dependency stand-in: {}: {:?}",
+        appstandins.len(),
+        appstandins
     );
     println!(
         "imports the shim refuses: {} (first eight: {:?})",
@@ -195,12 +206,13 @@ fn main() {
     }
     let grouped: usize = ordered.iter().map(|(_, n)| n.len()).sum();
     println!(
-        "the gap adds up: {} grouped + {} unmapped = {} refused; {} implemented + {} stand-ins + {} refused = {} imports",
+        "the gap adds up: {} grouped + {} unmapped = {} refused; {} implemented + {} platform stand-ins + {} app-dependency stand-ins + {} refused = {} imports",
         grouped,
         unmapped.len(),
         missing.len(),
         satisfied.len(),
         standins.len(),
+        appstandins.len(),
         missing.len(),
         facts.imports.len()
     );
@@ -232,7 +244,9 @@ fn main() {
     );
     let undecided: Vec<&&String> = missing
         .iter()
-        .filter(|m| !refused_names.contains(&bare(m)) && !stood.contains(*m))
+        .filter(|m| {
+            !refused_names.contains(&bare(m)) && !stood.contains(*m) && !appstood.contains(*m)
+        })
         .collect();
     println!("imports the loader neither provides, stands in for, nor refuses: {undecided:?}");
 
@@ -281,7 +295,7 @@ fn main() {
 
     let named_import = facts.imports.iter().any(|i| refusal.contains(i.as_str()));
     let named_missing = missing.iter().any(|i| refusal.contains(i.as_str()));
-    let checks: [(&str, bool); 14] = [
+    let checks: [(&str, bool); 15] = [
         (
             "the file names itself and at least one module it needs",
             !facts.soname.is_empty() && !facts.needed.is_empty(),
@@ -291,12 +305,17 @@ fn main() {
             facts.imports.len() > 100,
         ),
         (
-            "the counts add up: implemented plus stand-ins plus refused is the total",
-            satisfied.len() + standins.len() + missing.len() == facts.imports.len(),
+            "the counts add up: implemented plus both kinds of stand-in plus refused is the total",
+            satisfied.len() + standins.len() + appstandins.len() + missing.len()
+                == facts.imports.len(),
         ),
         (
             "no name is counted both as implemented and as a stand-in",
-            !satisfied.iter().any(|i| stood.contains(i)),
+            !satisfied.iter().any(|i| stood.contains(i) || appstood.contains(i)),
+        ),
+        (
+            "no name is counted as both kinds of stand-in at once",
+            !standins.iter().any(|i| appstood.contains(i)),
         ),
         (
             "the file carries relocations, and the mix adds up to the total",
@@ -329,7 +348,7 @@ fn main() {
             undecided.is_empty(),
         ),
         (
-            "the load stops at the application's own ZSTD tracing hook, the wall after the platform names",
+            "the load stops at the C++ ABI's thread atexit registration, the wall after the application's own dependency",
             bare(wall) == WALL,
         ),
     ];

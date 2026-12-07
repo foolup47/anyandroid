@@ -12,6 +12,7 @@
 //! it unsafe. `entries()` is what the loader offers, `refusals()` is what it does not, and the probe
 //! prints both, so a reader can audit a name instead of trusting a total.
 
+pub mod appdep;
 pub mod bionic;
 pub mod crt;
 pub mod math;
@@ -78,6 +79,10 @@ pub const PLATFORM: Shape = Shape {
     class: "platform stand-in",
     why: "a name from the platform's own window, graphics or audio stack, bound so the load can complete: the call records the name and the stack it belongs to and fails through the shim's own abort path, which is tolerance at load and refusal at call, not support",
 };
+pub const APPDEP: Shape = Shape {
+    class: "application dependency stand-in",
+    why: "a name the application's own statically linked library defines, not the C runtime and not the platform, bound so the load can complete: the call records the name and fails through the shim's own abort path, and in a real run the application's own library is what provides it",
+};
 pub const DATA: Shape = Shape {
     class: "data symbol",
     why: "not a function: Bionic's `__sF` array of three FILE objects, which the object takes the address of and indexes, so what this name answers with is the bytes of the layout in `shim::bionic`",
@@ -116,6 +121,7 @@ pub fn entries() -> Vec<Entry> {
     out.extend(own::entries());
     out.extend(stdio::entries());
     out.extend(platform::entries());
+    out.extend(appdep::entries());
     #[cfg(unix)]
     out.extend(posix::entries());
     out
@@ -146,6 +152,19 @@ pub fn names() -> Vec<String> {
     for e in entries() {
         out.push(e.name.to_string());
         out.push(format!("{}@{BIONIC_VERSION}", e.name));
+    }
+    out
+}
+
+/// The names that bind but do not work: the application-dependency stand-ins, unversioned and at `LIBC`,
+/// kept apart from the platform ones because the reason they are stand-ins is a different reason (entry 94).
+pub fn appdep_names() -> Vec<String> {
+    let mut out = Vec::new();
+    for e in entries() {
+        if e.shape.class == APPDEP.class {
+            out.push(e.name.to_string());
+            out.push(format!("{}@{BIONIC_VERSION}", e.name));
+        }
     }
     out
 }
