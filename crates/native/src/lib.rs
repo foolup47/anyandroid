@@ -13,6 +13,7 @@
 //! for a second module. It is the first increments of 6a and it is additive: nothing in the product
 //! path calls it.
 
+pub mod shim;
 pub mod syms;
 pub mod sys;
 
@@ -50,6 +51,7 @@ const DT_FLAGS_1: i64 = 0x6fff_fffb;
 const PT_GNU_RELRO: u32 = 0x6474_e552;
 
 const R_X86_64_NONE: u32 = 0;
+const R_X86_64_64: u32 = 1;
 const R_X86_64_GLOB_DAT: u32 = 6;
 const R_X86_64_JUMP_SLOT: u32 = 7;
 const R_X86_64_RELATIVE: u32 = 8;
@@ -226,6 +228,30 @@ pub fn loaded_modules() -> Vec<String> {
         .lock()
         .map(|m| m.iter().map(|x| x.name.clone()).collect())
         .unwrap_or_default()
+}
+
+/// Register a module the process itself stands in for: a name an object may put in `DT_NEEDED` that the
+/// process provides from its own code rather than from another mapped object (entry 89).
+///
+/// The entry carries no symbols. Every reference that matches it falls through to the host's table, and a
+/// reference the host's table does not answer is still a refusal: standing in for a module is not a
+/// promise about its contents, only that the name resolves to something in this process.
+pub fn register_host_module(name: &str) {
+    let id = next_module_id();
+    register_module(Module {
+        id,
+        name: name.to_string(),
+        path: name.to_string(),
+        base: 0,
+        tls_block: 0,
+        symtab: 0,
+        strtab: 0,
+        syment: 24,
+        hash: Hash::Sysv { nchain: 0 },
+        versym: None,
+        verdef: None,
+        verneed: None,
+    });
 }
 
 /// The modules registered so far, as (id, name), oldest first.
@@ -693,6 +719,19 @@ impl Image {
                         std::ptr::write_unaligned(where_, (tpoff.wrapping_add(r_addend)) as u64)
                     };
                 }
+                R_X86_64_64 => {
+                    // S + A: an absolute address of a symbol plus the addend, which is what a real
+                    // object's data segment is full of (entry 89 counts 3728 of them in one library).
+                    let s = self.info.sym(sym);
+                    let version = self.info.needed_version(sym);
+                    let addr = self.resolve(host, &s.name, version.as_deref(), r_offset)?;
+                    unsafe {
+                        std::ptr::write_unaligned(
+                            where_,
+                            (addr as u64).wrapping_add(r_addend as u64),
+                        )
+                    };
+                }
                 R_X86_64_GLOB_DAT | R_X86_64_JUMP_SLOT => {
                     let s = self.info.sym(sym);
                     let version = self.info.needed_version(sym);
@@ -1089,6 +1128,230 @@ const DT_FLAGS_1_BITS: &[(u64, &str, Option<&str>)] = &[
     (0x4000000, "DF_1_STUB", None),
     (0x8000000, "DF_1_PIE", None),
 ];
+
+/// What an object says about itself, read out of the file's own bytes (docs/DECISIONS.md entry 89).
+pub struct Facts {
+    /// `DT_SONAME`, or the empty string when the file has none.
+    pub soname: String,
+    /// `DT_NEEDED`, in the order the file lists them.
+    pub needed: Vec<String>,
+    /// Which symbol table the file carries, in the loader's own words.
+    pub hash: String,
+    /// Every name the file imports, in `dynsym` order, as `name` or `name@VERSION`.
+    pub imports: Vec<String>,
+    /// How many relocations the file carries of each type, as (type, count), lowest type first. The mix
+    /// is a fact about the file, and it is what says whether the loader's handled set is the one this
+    /// object needs — a reader can compare it with the types the loader handles instead of taking a
+    /// sentence's word for it.
+    pub relocations: Vec<(u32, usize)>,
+}
+
+/// Read the dynamic section and the symbol table out of the file, without mapping it.
+///
+/// This is the reading a load is built on, done over file offsets rather than addresses, so that it is
+/// available when the load itself is refused — which is what happens to every object whose imports this
+/// loader cannot yet satisfy. An object that will not load is still an object that can be counted.
+pub fn inspect(data: &[u8]) -> Result<Facts, LoadError> {
+    let (phoff, phnum) = check_header(data)?;
+    let mut loads: Vec<(u64, u64, u64)> = Vec::new();
+    let mut dynamic: Option<(u64, u64)> = None;
+    for i in 0..phnum {
+        let at = phoff + i * 56;
+        let p_type = u32_at(data, at)?;
+        let p_offset = u64_at(data, at + 8)?;
+        let p_vaddr = u64_at(data, at + 16)?;
+        let p_filesz = u64_at(data, at + 32)?;
+        let p_memsz = u64_at(data, at + 40)?;
+        if p_type == PT_LOAD {
+            loads.push((p_vaddr, p_offset, p_filesz));
+        }
+        if p_type == PT_DYNAMIC {
+            dynamic = Some((p_vaddr, p_memsz));
+        }
+    }
+    let to_offset = |vaddr: u64| -> Option<usize> {
+        loads
+            .iter()
+            .find(|(v, _, sz)| vaddr >= *v && vaddr < v + sz)
+            .map(|(v, o, _)| (*o + (vaddr - v)) as usize)
+    };
+    let (dvaddr, dsize) = dynamic.ok_or_else(|| LoadError::NotElf("no PT_DYNAMIC".into()))?;
+    let doff = to_offset(dvaddr)
+        .ok_or_else(|| LoadError::NotElf("the dynamic section is not inside a PT_LOAD".into()))?;
+    let mut entries: Vec<(i64, u64)> = Vec::new();
+    for i in 0..(dsize as usize) / 16 {
+        let tag = i64_at(data, doff + i * 16)?;
+        let val = u64_at(data, doff + i * 16 + 8)?;
+        if tag == DT_NULL {
+            break;
+        }
+        entries.push((tag, val));
+    }
+    let get = |tag: i64| entries.iter().find(|(t, _)| *t == tag).map(|(_, v)| *v);
+    let strtab = to_offset(get(DT_STRTAB).ok_or_else(|| LoadError::NotElf("no DT_STRTAB".into()))?)
+        .ok_or_else(|| LoadError::NotElf("DT_STRTAB is not in a PT_LOAD".into()))?;
+    let symtab = to_offset(get(DT_SYMTAB).ok_or_else(|| LoadError::NotElf("no DT_SYMTAB".into()))?)
+        .ok_or_else(|| LoadError::NotElf("DT_SYMTAB is not in a PT_LOAD".into()))?;
+    let syment = get(DT_SYMENT).unwrap_or(24) as usize;
+
+    // How many symbols the table holds: the SysV table says so outright, and a file that carries only the
+    // GNU table has to be walked to the end of the last chain.
+    let count = if let Some(at) = get(DT_HASH) {
+        let off =
+            to_offset(at).ok_or_else(|| LoadError::NotElf("DT_HASH is not in a PT_LOAD".into()))?;
+        u32_at(data, off + 4)? as usize
+    } else if let Some(at) = get(syms::DT_GNU_HASH) {
+        let off = to_offset(at)
+            .ok_or_else(|| LoadError::NotElf("DT_GNU_HASH is not in a PT_LOAD".into()))?;
+        let nbuckets = u32_at(data, off)? as usize;
+        let symoffset = u32_at(data, off + 4)? as usize;
+        let bloom = u32_at(data, off + 8)? as usize;
+        let buckets = off + 16 + bloom * 8;
+        let chains = buckets + nbuckets * 4;
+        let mut end = symoffset;
+        for b in 0..nbuckets {
+            let mut index = u32_at(data, buckets + b * 4)? as usize;
+            if index < symoffset {
+                continue;
+            }
+            while u32_at(data, chains + (index - symoffset) * 4)? & 1 == 0 {
+                index += 1;
+            }
+            end = end.max(index + 1);
+        }
+        end
+    } else {
+        return Err(LoadError::Unsupported(
+            "neither DT_HASH nor DT_GNU_HASH: there is no symbol table to read".into(),
+        ));
+    };
+
+    let hash = {
+        let mut text = String::new();
+        if let Some(at) = get(syms::DT_GNU_HASH) {
+            let off = to_offset(at)
+                .ok_or_else(|| LoadError::NotElf("DT_GNU_HASH is not in a PT_LOAD".into()))?;
+            let gnu = Hash::Gnu {
+                at,
+                nbuckets: u32_at(data, off)? as usize,
+                symoffset: u32_at(data, off + 4)? as usize,
+                bloom: u32_at(data, off + 8)? as usize,
+                shift: u32_at(data, off + 12)?,
+            };
+            text.push_str(&gnu.to_string());
+            if get(DT_HASH).is_some() {
+                text.push_str(&format!(
+                    "; the file also carries DT_HASH (sysv), {count} symbols"
+                ));
+            }
+        } else if let Some(at) = get(DT_HASH) {
+            let _ = at;
+            text.push_str(&Hash::Sysv { nchain: count }.to_string());
+        }
+        text
+    };
+
+    // The relocation mix, over file offsets: DT_RELA and DT_JMPREL, the two tables a shared object of
+    // this shape carries. A REL (no addend) table is counted too, since the reading does not depend on
+    // the loader being able to apply it.
+    let mut relocation_counts: std::collections::BTreeMap<u32, usize> = Default::default();
+    let rela_tables = [
+        (get(DT_RELA), get(DT_RELASZ).unwrap_or(0)),
+        (get(DT_JMPREL), get(DT_PLTRELSZ).unwrap_or(0)),
+    ];
+    for (at, size) in rela_tables {
+        let Some(at) = at else { continue };
+        let Some(off) = to_offset(at) else {
+            return Err(LoadError::NotElf(
+                "a relocation table is not in a PT_LOAD".into(),
+            ));
+        };
+        for i in 0..(size as usize) / 24 {
+            let r_info = u64_at(data, off + i * 24 + 8)?;
+            *relocation_counts
+                .entry((r_info & 0xffff_ffff) as u32)
+                .or_insert(0) += 1;
+        }
+    }
+    let mut relocations: Vec<(u32, usize)> = relocation_counts.into_iter().collect();
+    relocations.sort_by_key(|(kind, _)| *kind);
+
+    let versym = get(syms::DT_VERSYM).and_then(to_offset);
+    let verneed = get(syms::DT_VERNEED).and_then(to_offset);
+    let version_of = |index: usize| -> Option<String> {
+        let raw = u16_at(data, versym? + index * 2).ok()?;
+        let want = raw & 0x7fff;
+        if want < 2 {
+            return None;
+        }
+        let mut entry = verneed?;
+        loop {
+            let vn_cnt = u16_at(data, entry + 2).ok()?;
+            let vn_aux = u32_at(data, entry + 8).ok()? as usize;
+            let vn_next = u32_at(data, entry + 12).ok()? as usize;
+            let mut aux = entry + vn_aux;
+            for _ in 0..vn_cnt {
+                let vna_other = u16_at(data, aux + 6).ok()? & 0x7fff;
+                let vna_name = u32_at(data, aux + 8).ok()? as usize;
+                let vna_next = u32_at(data, aux + 12).ok()? as usize;
+                if vna_other == want {
+                    return Some(cstring(data, strtab + vna_name));
+                }
+                if vna_next == 0 {
+                    break;
+                }
+                aux += vna_next;
+            }
+            if vn_next == 0 {
+                return None;
+            }
+            entry += vn_next;
+        }
+    };
+
+    let mut imports = Vec::new();
+    for i in 0..count {
+        let at = symtab + i * syment;
+        let st_name = u32_at(data, at)? as usize;
+        let shndx = u16_at(data, at + 6)?;
+        if shndx != 0 || st_name == 0 {
+            continue;
+        }
+        let name = cstring(data, strtab + st_name);
+        imports.push(match version_of(i) {
+            Some(v) => format!("{name}@{v}"),
+            None => name,
+        });
+    }
+
+    Ok(Facts {
+        soname: get(DT_SONAME)
+            .map(|off| cstring(data, strtab + off as usize))
+            .unwrap_or_default(),
+        needed: entries
+            .iter()
+            .filter(|(t, _)| *t == DT_NEEDED)
+            .map(|(_, off)| cstring(data, strtab + *off as usize))
+            .collect(),
+        hash,
+        imports,
+        relocations,
+    })
+}
+
+fn cstring(data: &[u8], at: usize) -> String {
+    let mut end = at;
+    while end < data.len() && data[end] != 0 {
+        end += 1;
+    }
+    String::from_utf8_lossy(&data[at..end]).into_owned()
+}
+
+fn i64_at(d: &[u8], at: usize) -> Result<i64, LoadError> {
+    d.get(at..at + 8)
+        .map(|b| i64::from_le_bytes(b.try_into().unwrap()))
+        .ok_or_else(|| LoadError::NotElf(format!("read past the end at {at}")))
+}
 
 fn check_header(d: &[u8]) -> Result<(usize, usize), LoadError> {
     if d.len() < 64 || &d[0..4] != b"\x7fELF" {

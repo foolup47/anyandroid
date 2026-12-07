@@ -1,0 +1,245 @@
+//! The honest measurement: one real x86_64 Android object, counted (docs/DECISIONS.md entry 89).
+//!
+//! The object is fetched at run time from a pinned URL by `scripts/android-object.sh`, checked against a
+//! pinned sha256 and never committed. This probe does not try to make it load: it measures what would have
+//! to be true for it to load, and then measures the gap.
+//!
+//! It prints what the file says about itself — its soname, the modules it needs, the symbol table it
+//! carries, and every name it imports with the version the reference carries — then how many of those
+//! imports the shim satisfies, then the refusal the loader gives once the process stands in for the
+//! modules the file names, and finally the imports the shim does not satisfy grouped by the Bionic header
+//! each one comes from. The checks are that the counts add up, that the name in the refusal is a name the
+//! object itself imports, and that every import outside the shim has a header: a row that could pass on an
+//! empty object, or on a gap list with a name silently dropped, is not a measurement.
+
+use std::collections::BTreeMap;
+
+use anyandroid_native::{inspect, loaded_modules, register_host_module, shim, Host, Image};
+
+/// The header table, when no second argument names one. Both the gate and the workflow run from the
+/// repository root.
+const HEADERS: &str = "crates/native/tests/fixture/bionic-headers.txt";
+
+/// `name` without its `@VERSION`: the version belongs to the library, the name to the header.
+fn bare(name: &str) -> &str {
+    match name.find('@') {
+        Some(at) => &name[..at],
+        None => name,
+    }
+}
+
+/// The header table: one line per header, `<header> :: <name> <name> ...`.
+fn read_headers(path: &str) -> Result<BTreeMap<String, String>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let mut out = BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((header, names)) = line.split_once(" :: ") else {
+            return Err(format!("{path}: a line with no ' :: ' in it: {line}"));
+        };
+        for name in names.split_whitespace() {
+            if let Some(previous) = out.insert(name.to_string(), header.to_string()) {
+                return Err(format!(
+                    "{path}: {name} is listed under both {previous} and {header}"
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let path = match args.next() {
+        Some(p) => p,
+        None => {
+            eprintln!("usage: android <object.so> [bionic-headers.txt]");
+            std::process::exit(2);
+        }
+    };
+    let headers_path = args.next().unwrap_or_else(|| HEADERS.to_string());
+    println!("real-object probe (docs/DECISIONS.md entry 89)");
+    println!("host: {} {}", std::env::consts::OS, std::env::consts::ARCH);
+    let data = std::fs::read(&path).expect("read the object");
+    println!("object: {path}, {} bytes", data.len());
+
+    let facts = match inspect(&data) {
+        Ok(f) => f,
+        Err(e) => {
+            println!("could not read the file: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("soname: {}", facts.soname);
+    println!("needed: {:?}", facts.needed);
+    println!("hash table: {}", facts.hash);
+    println!("imports: {}", facts.imports.len());
+    println!(
+        "first imports: {:?}",
+        &facts.imports[..facts.imports.len().min(8)]
+    );
+    let total_relocations: usize = facts.relocations.iter().map(|(_, n)| n).sum();
+    println!(
+        "relocations: {total_relocations}, by type: {:?}",
+        facts.relocations
+    );
+    let versioned = facts.imports.iter().filter(|i| i.contains('@')).count();
+    println!(
+        "imports carrying a version: {versioned} of {}",
+        facts.imports.len()
+    );
+
+    let offered = shim::names();
+    let satisfied: Vec<&String> = facts
+        .imports
+        .iter()
+        .filter(|i| offered.contains(i))
+        .collect();
+    let missing: Vec<&String> = facts
+        .imports
+        .iter()
+        .filter(|i| !offered.contains(i))
+        .collect();
+    println!(
+        "imports the shim satisfies: {} of {}: {:?}",
+        satisfied.len(),
+        facts.imports.len(),
+        satisfied
+    );
+    println!(
+        "imports the shim does not satisfy: {} (first eight: {:?})",
+        missing.len(),
+        &missing[..missing.len().min(8)]
+    );
+
+    // The process stands in for the modules the file names: the shim is the C runtime this process
+    // already runs on, so the names in DT_NEEDED are names this process answers to. Without this the
+    // load would stop at libc.so and say nothing at all about the imports.
+    for name in &facts.needed {
+        register_host_module(name);
+    }
+    println!("modules the process stands in for: {:?}", loaded_modules());
+
+    let host: Host = shim::table();
+    let mut refusal = String::new();
+    match Image::load_with(&path, data, &host) {
+        Ok(_) => println!("the object loaded: that would be a shim, not a measurement"),
+        Err(e) => {
+            refusal = e.to_string();
+            println!("load refused: {refusal}");
+        }
+    }
+
+    // The measured gap list: the imports this object needs that the shim does not provide, grouped by
+    // the Bionic header each name comes from, counted here and not guessed.
+    let headers = match read_headers(&headers_path) {
+        Ok(h) => h,
+        Err(e) => {
+            println!("could not read the header table: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!(
+        "header table: {headers_path}, {} names in {} groups",
+        headers.len(),
+        {
+            let mut groups: Vec<&String> = headers.values().collect();
+            groups.sort();
+            groups.dedup();
+            groups.len()
+        }
+    );
+    let mut by_header: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let mut unmapped: Vec<&str> = Vec::new();
+    for name in &missing {
+        match headers.get(bare(name)) {
+            Some(header) => by_header
+                .entry(header.as_str())
+                .or_default()
+                .push(name.as_str()),
+            None => unmapped.push(name.as_str()),
+        }
+    }
+    println!(
+        "the gap, by Bionic header ({} groups, {} imports, {} unmapped):",
+        by_header.len(),
+        missing.len() - unmapped.len(),
+        unmapped.len()
+    );
+    let mut ordered: Vec<(&str, Vec<&str>)> = by_header.into_iter().collect();
+    ordered.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(b.0)));
+    for (header, names) in &ordered {
+        println!("gap: {header}: {} imports: {names:?}", names.len());
+    }
+    if !unmapped.is_empty() {
+        println!("gap: unmapped, no header in the table: {unmapped:?}");
+    }
+    let grouped: usize = ordered.iter().map(|(_, n)| n.len()).sum();
+    println!(
+        "the gap adds up: {} grouped + {} unmapped = {} missing; {} satisfied + {} missing = {} imports",
+        grouped,
+        unmapped.len(),
+        missing.len(),
+        satisfied.len(),
+        missing.len(),
+        facts.imports.len()
+    );
+
+    let named_import = facts.imports.iter().any(|i| refusal.contains(i.as_str()));
+    let named_missing = missing.iter().any(|i| refusal.contains(i.as_str()));
+    let checks: [(&str, bool); 11] = [
+        (
+            "the file names itself and at least one module it needs",
+            !facts.soname.is_empty() && !facts.needed.is_empty(),
+        ),
+        (
+            "the object imports more than a hundred names, so this is a real object and not an empty one",
+            facts.imports.len() > 100,
+        ),
+        (
+            "the counts add up: satisfied plus missing is the total",
+            satisfied.len() + missing.len() == facts.imports.len(),
+        ),
+        (
+            "the file carries relocations, and the mix adds up to the total",
+            total_relocations > 0 && facts.relocations.iter().all(|(_, n)| *n > 0),
+        ),
+        ("the shim satisfies at least one of its imports", !satisfied.is_empty()),
+        (
+            "some imports carry a version, which is what an Android object does",
+            versioned > 0,
+        ),
+        (
+            "the file carries both hash tables, and the loader reads the GNU one",
+            facts.hash.contains("DT_GNU_HASH") && facts.hash.contains("DT_HASH"),
+        ),
+        (
+            "the process stands in for exactly the modules the file names",
+            loaded_modules() == facts.needed,
+        ),
+        ("the load is refused", !refusal.is_empty()),
+        (
+            "the refusal names a name the object imports and the shim does not satisfy",
+            named_import && named_missing,
+        ),
+        (
+            "every import the shim does not satisfy has a Bionic header, and the group counts are the gap",
+            unmapped.is_empty() && grouped == missing.len(),
+        ),
+    ];
+    let failed = checks.iter().filter(|(_, ok)| !*ok).count();
+    for (what, ok) in &checks {
+        println!("check: {what}: {}", if *ok { "ok" } else { "FAILED" });
+    }
+    println!(
+        "checks: {} of {} passed",
+        checks.len() - failed,
+        checks.len()
+    );
+    if failed > 0 {
+        std::process::exit(1);
+    }
+}

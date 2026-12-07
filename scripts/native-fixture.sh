@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Build the ELF shared objects the loader tests load. Not committed: this script and CI build them.
-#   scripts/native-fixture.sh [DIR]     builds both objects into DIR (default target/native-fixture)
+#   scripts/native-fixture.sh [DIR]     builds the objects into DIR (default target/native-fixture)
 #
-# Seven objects, in four groups, because the loader is asked four different things: one object that
+# Eight objects, in five groups, because the loader is asked five different things: one object that
 # defines everything it calls and reaches its thread-local through %fs, one that calls the host and
 # reaches its thread-local through __tls_get_addr (docs/DECISIONS.md entry 85), one that names a
 # dependency in DT_NEEDED, imports versioned symbols and carries only the GNU hash table (entry 87), and
 # one that runs code of its own before anything calls into it and asks for a read-only GOT (entry 88),
-# with a second copy of it that sets a flag the loader refuses.
+# with a second copy of it that sets a flag the loader refuses, and one that imports its memory and
+# string routines from outside, which is the shim's first slice (entry 89).
 #
 # The compiler and each object's size and sha256 are printed, so an object quoted in a report can be
 # attributed to the compiler that produced it (docs/DECISIONS.md entry 84): the local gate and the CI
@@ -59,3 +60,12 @@ build crates/native/tests/fixture/init_fixture.c "$DIR/libinit.so" gnu \
 build crates/native/tests/fixture/init_fixture.c "$DIR/libinitnodelete.so" gnu \
   -Wl,-soname,libinitnodelete.so -Wl,-z,relro -Wl,-z,now -Wl,-z,nodelete \
   -Wl,-init,init_call -Wl,-fini,fini_call
+
+# The shim fixture (docs/DECISIONS.md entry 89): an object that imports its memory and string routines
+# the way an Android object imports them from Bionic. -fno-builtin is what keeps the calls: at -O2 the
+# compiler folds a constant memcpy or a constant strlen into inline code and the import disappears, and
+# a fixture whose imports vanished measures nothing. -fno-stack-protector is what keeps the object from
+# importing __stack_chk_fail, which is not in the slice and would be the name in every refusal. strcpy
+# is imported on purpose and is not in the slice: it is the name that has to be refused by name.
+build crates/native/tests/fixture/shim_fixture.c "$DIR/libshimfixture.so" gnu \
+  -Wl,-soname,libshimfixture.so -fno-builtin -fno-stack-protector

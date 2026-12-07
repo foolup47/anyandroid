@@ -23,3 +23,11 @@ path = "examples/real.rs"
 [[example]]
 name = "init"
 path = "examples/init.rs"
+
+[[example]]
+name = "shim"
+path = "examples/shim.rs"
+
+[[example]]
+name = "android"
+path = "examples/android.rs"

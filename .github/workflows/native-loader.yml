@@ -12,11 +12,13 @@ on:
     paths:
       - 'crates/native/**'
       - 'scripts/native-fixture.sh'
+      - 'scripts/android-object.sh'
       - '.github/workflows/native-loader.yml'
   pull_request:
     paths:
       - 'crates/native/**'
       - 'scripts/native-fixture.sh'
+      - 'scripts/android-object.sh'
       - '.github/workflows/native-loader.yml'
   workflow_dispatch:
 
@@ -39,6 +41,12 @@ jobs:
         run: cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so
       - name: The start-up probe, on the platform that built the objects
         run: cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
+      - name: The shim probe, on the platform that built the objects
+        run: cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
+      - name: The real-object measurement, on the platform that built the objects
+        run: |
+          bash scripts/android-object.sh
+          cargo run -p anyandroid-native --example android -- target/android-object/libmain.so crates/native/tests/fixture/bionic-headers.txt
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture
@@ -63,3 +71,5 @@ jobs:
         run: cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so
       - name: The start-up probe, on Windows
         run: cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
+      - name: The shim probe, on Windows
+        run: cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so

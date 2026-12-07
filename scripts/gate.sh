@@ -43,4 +43,16 @@ step cargo run -p anyandroid-native --example real -- target/native-fixture/libr
 # platform rather than asserted, and the flags the file sets, with one object built to set a flag the
 # loader refuses. Two paths: the second object exists only to be refused.
 step cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
+# The shim's first slice (docs/DECISIONS.md entry 89): the table, with its count; the object that imports
+# a name outside the table refused by name; the same object loaded once that name is added; and every
+# routine it imported checked from its own code. The calls are real calls because the fixture is built
+# -fno-builtin, so this row fails if the shim forwards to anything that is not the host's own runtime.
+step cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
+# The honest measurement (docs/DECISIONS.md entry 89): one real x86_64 Android object, fetched at run
+# time from a pinned URL, never committed, counted rather than loaded: its soname, what it needs, the
+# symbol table it carries, its imports, how many the shim satisfies, the refusal, and the gap grouped by
+# Bionic header. The row fails if the fetch fails: a measurement that quietly measured nothing is worse
+# than a red row.
+step bash scripts/android-object.sh
+step cargo run -p anyandroid-native --example android -- target/android-object/libmain.so crates/native/tests/fixture/bionic-headers.txt
 echo "gate: all rows passed"
