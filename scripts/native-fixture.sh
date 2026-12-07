@@ -22,7 +22,12 @@ command -v "$CC" >/dev/null || {
   exit 1
 }
 mkdir -p "$DIR"
-echo "native-fixture: compiler $(command -v "$CC") $("$CC" --version | head -1)"
+# One string, printed here and written beside the objects, so a probe row that quotes an object can name the
+# compiler that built it from the same directory the object arrived in - on Windows the artifact carries the
+# file, and the object there was built by the Linux job's compiler (docs/DECISIONS.md entry 91).
+COMPILER="$(command -v "$CC") $("$CC" --version | head -1)"
+echo "native-fixture: compiler $COMPILER"
+printf '%s\n' "$COMPILER" > "$DIR/compiler.txt"
 
 build() {
   local src=$1 out=$2 hash=$3

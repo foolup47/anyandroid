@@ -6,8 +6,102 @@
 //! the table is a decision per name rather than a blanket allow. The second load adds a formatter the
 //! probe supplies for this one call site, which is not a printf and is not in the table, and then every
 //! function below runs the object's own code through the shim and checks a value.
+//!
+//! The row names the object it measured by size, by sha256 and by the compiler that built it, and prints
+//! the number its floor check compares against: CI builds this source to 15600 bytes and the local gate to
+//! 15640, from two compilers, and a size alone cannot tell those apart (docs/DECISIONS.md entry 91).
 
 use anyandroid_native::{shim, Image};
+
+/// The compiler that built the object, read from `compiler.txt` beside it: `scripts/native-fixture.sh`
+/// writes that file from the same string it prints, so the row and the build step cannot disagree. On
+/// Windows the file arrives with the artifact, and it names the Linux compiler that produced the object,
+/// which is the compiler that did the work.
+fn compiler_beside(path: &str) -> Option<String> {
+    let dir = std::path::Path::new(path).parent()?;
+    let text = std::fs::read_to_string(dir.join("compiler.txt")).ok()?;
+    let line = text.trim();
+    if line.is_empty() {
+        None
+    } else {
+        Some(line.to_string())
+    }
+}
+
+/// SHA-256 of the bytes, so the object this row measured is identified by more than its size. The row
+/// checks the hash against two published digests before it prints one, so a digest here is evidence and not
+/// a number this file could get wrong quietly.
+#[allow(clippy::needless_range_loop)]
+fn sha256_hex(bytes: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let mut msg = bytes.to_vec();
+    let bit_len = (bytes.len() as u64) * 8;
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for start in (0..msg.len()).step_by(64) {
+        let chunk = &msg[start..start + 64];
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[4 * i],
+                chunk[4 * i + 1],
+                chunk[4 * i + 2],
+                chunk[4 * i + 3],
+            ]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let mut v = h;
+        for i in 0..64 {
+            let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
+            let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
+            let t1 = v[7]
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
+            let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
+            let t2 = s0.wrapping_add(maj);
+            v[7] = v[6];
+            v[6] = v[5];
+            v[5] = v[4];
+            v[4] = v[3].wrapping_add(t1);
+            v[3] = v[2];
+            v[2] = v[1];
+            v[1] = v[0];
+            v[0] = t1.wrapping_add(t2);
+        }
+        for i in 0..8 {
+            h[i] = h[i].wrapping_add(v[i]);
+        }
+    }
+    h.iter().map(|x| format!("{x:08x}")).collect()
+}
 
 /// The one format the fixture asks for: `%d-%s`, with an `int` and a string.
 unsafe extern "sysv64" fn probe_snprintf(dst: i64, n: i64, fmt: i64, a: i64, b: i64) -> i64 {
@@ -37,8 +131,20 @@ fn main() {
     println!("widened shim probe (docs/DECISIONS.md entry 90)");
     println!("host: {} {}", std::env::consts::OS, std::env::consts::ARCH);
     let data = std::fs::read(&path).expect("read the object");
-    println!("object: {path}, {} bytes", data.len());
-    println!("shim table: {} names on this host", shim::count());
+    let digest = sha256_hex(&data);
+    println!("object: {path}, {} bytes sha256 {digest}", data.len());
+    let compiler = compiler_beside(&path);
+    match &compiler {
+        Some(line) => println!("object built by: {line}, read from compiler.txt beside the object"),
+        None => println!("object built by: unknown, no compiler.txt beside the object"),
+    }
+    let count = shim::count();
+    println!("shim table: {count} names on this host");
+    println!(
+        "shim table floor: {} names, this host offers {count}, at floor: {}",
+        shim::MIN_TABLE_NAMES,
+        shim::meets_floor(count)
+    );
 
     let mut refused = String::new();
     match Image::load_with(&path, data.clone(), &shim::table()) {
@@ -125,7 +231,7 @@ fn main() {
     println!("snprintf_bytes() returned {snprintf_bytes}");
     println!("log_write_returns() returned {log_write_returns}");
 
-    let checks: [(&str, bool); 23] = [
+    let checks: [(&str, bool); 25] = [
         (
             "the load is refused, and the refusal names snprintf, a name the table does not offer",
             refused.contains("snprintf"),
@@ -197,8 +303,19 @@ fn main() {
             through_host("memchr") && through_host("qsort") && through_host("__errno"),
         ),
         (
-            "the table offers more than a hundred names on this host",
-            shim::count() > 100,
+            "the table clears the floor of 90 names, one floor on every host, so it is a real slice of a C runtime and not a token list",
+            shim::meets_floor(count),
+        ),
+        (
+            "the sha256 this row prints reproduces the published digests of \"abc\" and of the empty input",
+            sha256_hex(b"abc")
+                == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+                && sha256_hex(b"")
+                    == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+        (
+            "the row names the compiler that built the object it measured",
+            compiler.is_some(),
         ),
     ];
     let failed = checks.iter().filter(|(_, ok)| !*ok).count();

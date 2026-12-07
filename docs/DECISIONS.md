@@ -4550,3 +4550,91 @@ covers; the run prints the names under each, and the measurement row fails if an
     refuses: Bionic's abort-message API: 1 names: android_set_abort_message sets the message a crash report shows; there is no such report on this host, and a call that stored the message nowhere would be a lie about what happened
     refuses: long double: 3 names: the object's long double is the x87 80-bit format in 16 bytes and this host's is 8 bytes in the MSVC C runtime, so a value parsed here would come back in a format the object would read as garbage
     refused names: 140 in 12 groups
+
+## 91. One floor for the table, and an object row that names its own object (bundle AS)
+
+Bundle AR passed on Linux and failed on Windows, on one check, and the check was wrong rather than the
+table. This bundle makes the floor a property of the design with one number, covers the predicate with a
+test that runs on either host, and makes the widened probe name the object it measured by sha256 and by the
+compiler that built it, so the number entry 90 quotes can be reproduced by the row that prints it.
+
+**The red run.** `native-loader` run #7 (run 47735932635), probe job 146356135809, step "The widened shim
+probe, on Windows", the line:
+
+    check: the table offers more than a hundred names on this host: FAILED
+
+22 of 23 checks passed there, and the row printed `shim table: 98 names on this host`. That 98 is the
+number entry 90 predicted from the source, so the table's host logic was right on the host it had never
+run on: the check compared the count against 100, which is a Linux count wearing a property's name, and a
+Windows host that offers 98 names is a table that works and a check that cannot pass.
+
+**What the check asserts now.** The property is that the table is a real slice of a C runtime and not a
+token list, and a property of the design has to hold on every host the loader runs on, so the floor is one
+number: `shim::MIN_TABLE_NAMES`, 90. This host offers 212 names and Windows offers 98, and both clear it.
+The row prints the number it compares against instead of keeping it in the check's text:
+
+    shim table: 212 names on this host
+    shim table floor: 90 names, this host offers 212, at floor: true
+
+and the check itself:
+
+    check: the table clears the floor of 90 names, one floor on every host, so it is a real slice of a C runtime and not a token list: ok
+
+**The predicate, and the test that covers both hosts.** The comparison is `shim::meets_floor(count)`, not
+`count > 100` written into the probe, and `crates/native/src/shim.rs` tests it against both hosts' counts
+as numbers, so the 98 path is checked by a suite that runs on Linux and a future edit cannot reintroduce a
+host-specific constant:
+
+    test shim::tests::the_floor_admits_both_hosts_counts_and_rejects_a_token_list ... ok
+
+The test asserts that 212, 98 and the floor itself pass, that one below the floor fails, that a token list
+of 10 fails, that an empty table fails, and that this host's own count clears the floor. That row runs in
+`cargo test --all`, which is a row the gate and the Linux CI job already carry, so the coverage costs no new
+step.
+
+**Why the object's row had to change.** Entry 90 quotes the widened fixture as 15640 bytes, and that is the
+local gate's build; CI's cc 15.2.0 builds the same source to 15600 bytes, sha256
+`ab27c4cda51ba245012dafa024a3551f5a3e1676fa0a60e8272c07725fee391c`, with
+`native-fixture: compiler /usr/bin/cc cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0` printed one line above it. The
+build step was attributable and the probe row was not: it printed a size and nothing else, so the number in
+the entry could not be reproduced from the row that produced it. Same source, two compilers, two byte
+counts:
+
+    local gate, cc 11.4.0: 15640 bytes sha256 a3c950506f12c871b7b34b037eb58e0f95cb16bbf30f68e8cf9d5ba37d1e5b0d
+    CI,        cc 15.2.0: 15600 bytes sha256 ab27c4cda51ba245012dafa024a3551f5a3e1676fa0a60e8272c07725fee391c
+
+Entry 90's quoted 15640 is therefore the local build, stated as such here rather than corrected there: an
+entry is appended, not edited. Nothing about the table, the refusals or the checks differs between the two
+builds; only the object's bytes do.
+
+**What the widened probe prints now**, from this bundle's gate run:
+
+    object: target/native-fixture/libshimwide.so, 15640 bytes sha256 a3c950506f12c871b7b34b037eb58e0f95cb16bbf30f68e8cf9d5ba37d1e5b0d
+    object built by: /usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0, read from compiler.txt beside the object
+
+The compiler line is read from `compiler.txt` beside the object, which `scripts/native-fixture.sh` writes
+from the same string it prints, so the build step and the probe row cannot drift apart. On Windows the file
+arrives with the artifact and names the Linux compiler, which is the compiler that produced the object.
+The sha256 is computed by the row itself, and the row checks its own hash against two published digests
+before printing one, so the digest is evidence rather than a number this file could get wrong quietly:
+
+    check: the sha256 this row prints reproduces the published digests of "abc" and of the empty input: ok
+    check: the row names the compiler that built the object it measured: ok
+    checks: 25 of 25 passed
+
+The probe now carries 25 checks rather than 23: the floor check replaces the Linux-only one, and two rows
+are new, the hash's own correctness and the compiler line's presence.
+
+**What the local gate prints, on Linux.** 1153 lines, `gate: all rows passed`. The measurement row is
+unchanged in what it counts and unchanged in its numbers: `imports the shim satisfies: 208 of 348`,
+`imports the shim does not satisfy: 140`, `the gap, by Bionic header (30 groups, 140 imports, 0 unmapped)`,
+`refused names: 140 in 12 groups`, `the gap adds up: 140 grouped + 0 unmapped = 140 missing; 208 satisfied
++ 140 missing = 348 imports`, `checks: 12 of 12 passed`, and the load still stops at `__sF@LIBC`. The
+editor rows are byte-identical to the AR run (the whole section diffs empty), which is what a bundle that
+touches no rendering path should show; the two frame hashes the Windows job prints are a CI reading and
+this stage predicts they are unchanged, because nothing in this bundle is on that path.
+
+**What this bundle does not change.** The table is still 212 names on this host and the refusals are still
+140 in 12 groups, untouched; no Bionic-shaped object was invented to make a name bind; no third-party code
+is committed and the measured APK is still fetched at run time only; and there is no position anywhere in
+this entry on adopting anything, which stays Ayman's to decide.

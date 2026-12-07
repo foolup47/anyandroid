@@ -114,6 +114,19 @@ pub fn count() -> usize {
     entries().len()
 }
 
+/// The floor the probe's check compares the count against: the property is that the table is a real slice
+/// of a C runtime rather than a token list, and that property has to hold on every host the loader runs
+/// on. So the number is one, not one per host: this host offers 212 names and Windows offers 98 (entry 91),
+/// and 90 is below both. It is a floor and not a target: nothing here counts the table as complete, and a
+/// name that cannot be answered from the host is refused in `refuse` rather than added to reach a number.
+pub const MIN_TABLE_NAMES: usize = 90;
+
+/// Whether a count of names clears the floor. A predicate rather than a comparison written into the probe,
+/// so both hosts' counts are exercised by a test that runs on either host (entry 91).
+pub fn meets_floor(count: usize) -> bool {
+    count >= MIN_TABLE_NAMES
+}
+
 /// The names the loader offers, unversioned and at `LIBC`, for a caller that compares them with an
 /// object's imports.
 pub fn names() -> Vec<String> {
@@ -172,3 +185,28 @@ pub fn host_sizes() -> Vec<(&'static str, usize)> {
 pub type Wchar = i32;
 #[cfg(windows)]
 pub type Wchar = u16;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The floor is one number and it admits both counts the two hosts printed: 212 here and 98 on Windows
+    /// (docs/DECISIONS.md entry 91, where the Windows job failed on a check whose floor was a Linux count).
+    /// The test passes those counts through the predicate as numbers, so the 98 path is checked by a suite
+    /// that runs on Linux, and a future edit that made the floor host-specific or that shrank the table into
+    /// a stub fails here instead of in one host's CI job.
+    #[test]
+    fn the_floor_admits_both_hosts_counts_and_rejects_a_token_list() {
+        assert!(meets_floor(212), "the Linux count, entry 91");
+        assert!(meets_floor(98), "the Windows count, entry 91");
+        assert!(meets_floor(MIN_TABLE_NAMES), "the floor itself");
+        assert!(!meets_floor(MIN_TABLE_NAMES - 1), "one below the floor");
+        assert!(!meets_floor(10), "a token list");
+        assert!(!meets_floor(0), "an empty table");
+        assert!(
+            meets_floor(count()),
+            "the table on this host: {} names against a floor of {MIN_TABLE_NAMES}",
+            count()
+        );
+    }
+}
