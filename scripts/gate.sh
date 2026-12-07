@@ -26,8 +26,11 @@ step bash scripts/java-lib-test.sh
 # window is attached", which reads like a wall in the repository and is a build configuration
 # (docs/WORKING_RULES.md, "A build configuration is part of the measurement").
 step bash scripts/editor-key-delivery.sh
-# The ELF loader probe: build the test object and load it. It needs a C compiler for the object, and it
-# exercises crates/native end to end (docs/DECISIONS.md entry 82).
+# The ELF loader objects: build them and load them. They need a C compiler, and they exercise
+# crates/native end to end (docs/DECISIONS.md entry 82, and entry 85 for the object that calls out of
+# itself). The fixture row prints the compiler and each object's size and sha256, so the object a block
+# quotes is attributable to the compiler that built it (entry 84).
 step bash scripts/native-fixture.sh
 step cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
+step cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
 echo "gate: all rows passed"

@@ -11,3 +11,7 @@ license.workspace = true
 [[example]]
 name = "probe"
 path = "examples/probe.rs"
+
+[[example]]
+name = "undefined"
+path = "examples/undefined.rs"

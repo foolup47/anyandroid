@@ -3016,3 +3016,156 @@ reasoning, and the crate has none of them because the object has none. `entry0` 
 a symbol whose `st_info` type is not `STT_FUNC`. None of this is a claim about calling a real Android
 object: no JNI, no `__tls_get_addr`, no Bionic, no `init_array`, and the call still happens on the
 caller's stack with the object mapped where the loader put it.
+
+## 84. Which compiler built the object a block quotes (bundle AN)
+
+Entries 82 and 83 quote a probe block whose object is 13936 bytes, whose span is 20480 bytes over 5
+pages, and whose `PT_TLS` sits at vaddr 0x3f00. Both CI runs print an object of 13904 bytes, a span of
+16384 bytes over 4 pages, and `PT_TLS` at 0x3ee8. Neither number appears in the other's log, and neither
+entry said why: the block is what the local gate printed, the other is what the CI job printed, and they
+are the same source with the same flags compiled by different compilers.
+
+- The local gate's compiler, from the fixture row of the run this bundle's block comes from:
+  `/usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0`, and its object is
+  `target/native-fixture/libtlsfixture.so 13936 bytes sha256
+  0a39fe0f65b205d460cb64a645d34c805facde389aad0f8d0617088b98ad456c`.
+- CI's compiler is `ubuntu-latest`'s default `cc`. Its version is in no log this repository has kept, so
+  this entry does not name it; the fixture row prints it from this bundle onward.
+
+The two objects differ where a compiler chooses: section layout and the padding it emits, which moves
+`PT_TLS` and changes the span. They do not differ in what the probe measures: the symbol offsets are
++0x1000, +0x1010 and +0x1020 in both blocks, the relocation is one of type 18 in both, the object's
+initial thread-local value is the same, and the answer is 42 in both.
+
+**Fixed in the tool, not in the wording.** `scripts/native-fixture.sh` prints the compiler's path and
+version line, then each object's path, byte size and sha256, and the gate echoes all of it:
+
+    native-fixture: compiler /usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+    native-fixture: target/native-fixture/libtlsfixture.so 13936 bytes sha256 0a39fe0f65b205d460cb64a645d34c805facde389aad0f8d0617088b98ad456c
+    native-fixture: target/native-fixture/libundef.so 14408 bytes sha256 397dd4ac0a3bcc46aa6dc53a5409be3cae509b84733a1709899177f311dd1816
+
+The objects carry no build id and no timestamp, so those lines are the same on every run of the same
+compiler: this bundle's gate built them twice and printed the same sha256 both times. A block from now
+on is attributable to the compiler named above it, and a reader comparing an entry to a CI log sees the
+compiler difference instead of a different object with no explanation.
+
+## 85. Undefined symbols: the object calls the host, and a missing name fails the load (bundle AN)
+
+The loader so far loaded an object that defined everything it called. A real Android object does not: it
+calls into Bionic and reaches its thread-locals through `__tls_get_addr`. This bundle is the resolution
+path, and a second object that needs it.
+
+**What the object asks for, from `readelf -rW` on `target/native-fixture/libundef.so`:**
+
+    Relocation section '.rela.dyn' at offset 0x468 contains 2 entries:
+        Offset             Info             Type               Symbol's Value  Symbol's Name + Addend
+    0000000000003ff0  0000000200000010 R_X86_64_DTPMOD64      0000000000000000 gd_slot + 0
+    0000000000003ff8  0000000200000011 R_X86_64_DTPOFF64      0000000000000000 gd_slot + 0
+
+    Relocation section '.rela.plt' at offset 0x498 contains 4 entries:
+        Offset             Info             Type               Symbol's Value  Symbol's Name + Addend
+    0000000000004018  0000000100000007 R_X86_64_JUMP_SLOT     0000000000000000 __tls_get_addr + 0
+    0000000000004020  0000000400000007 R_X86_64_JUMP_SLOT     0000000000000000 host_sum + 0
+    0000000000004028  0000000800000007 R_X86_64_JUMP_SLOT     0000000000000000 host_buffer + 0
+    0000000000004030  0000000a00000007 R_X86_64_JUMP_SLOT     0000000000000000 missing_on_purpose + 0
+
+Four relocation types the loader did not handle, in two tables: `DT_RELA` for the object's own slots and
+`DT_JMPREL` for the slots behind its PLT.
+
+**What the loader does with them.** `R_X86_64_JUMP_SLOT` and `R_X86_64_GLOB_DAT` both mean "the address
+of this symbol goes here", so both take one path: the symbol's name out of `DT_STRTAB`, a lookup in the
+host's table, the address written into the slot. `R_X86_64_DTPMOD64` gets the module id this load
+registered and `R_X86_64_DTPOFF64` gets the symbol's offset inside the block, which is what the
+general-dynamic model's `tls_index` is made of. All three thread-local types refuse a symbol that is not
+`STT_TLS`, and refuse an object with no `PT_TLS`.
+
+**The host's table is the whole resolution policy.** `Host::add(name, address)` and nothing else: no
+search order, no default, no lazy binding. `Image::load` is now `load_with` and an empty table, so an
+object that calls anything outside itself fails. The one name the loader answers itself is
+`__tls_get_addr`, because the thread-local block is the loader's to know about: it is
+`unsafe extern "sysv64"` (the object calls it with the System V ABI) and it answers from a registry of
+the modules that have loaded, one entry per successful load, keyed by the id written into `DTPMOD64`. An
+id nobody registered aborts with a line naming it: returning a null or a guess would be the defect this
+function exists to avoid.
+
+**The object.** `crates/native/tests/fixture/undef_fixture.c`, built by the same script with the same
+flags as the first, except `-ftls-model=global-dynamic` instead of `initial-exec`: initial-exec bakes the
+offset in at link time and leaves nothing to resolve. It calls `host_sum(a, b)` and checks the sum
+itself, calls `host_buffer()` and reads three bytes through the pointer it gets back, reads and writes
+its thread-local through `__tls_get_addr`, and calls `missing_on_purpose(v)`.
+
+**Printed by the probe, from this bundle's gate run:**
+
+    undefined-symbol probe (docs/DECISIONS.md entry 85)
+    host: linux x86_64
+    object: target/native-fixture/libundef.so, 14408 bytes
+    host table, first attempt: ["host_sum", "host_buffer"] plus __tls_get_addr from the loader
+    load refused: symbol: missing_on_purpose is undefined in the object and the host does not provide it
+    host table, second attempt: ["host_sum", "host_buffer", "missing_on_purpose"] plus __tls_get_addr from the loader
+    load base: 0x7fb28161a000, span 20480 bytes (5 pages)
+    pt_load[0]: vaddr 0x0 offset 0x0 filesz 1272 memsz 1272 prot r-- mapped at 0x7fb28161a000
+    pt_load[1]: vaddr 0x1000 offset 0x1000 filesz 329 memsz 329 prot r-x mapped at 0x7fb28161b000
+    pt_load[2]: vaddr 0x2000 offset 0x2000 filesz 324 memsz 324 prot r-- mapped at 0x7fb28161c000
+    pt_load[3]: vaddr 0x3ec8 offset 0x2ec8 filesz 368 memsz 368 prot rw- mapped at 0x7fb28161dec8
+    pt_tls: vaddr 0x3ec8 filesz 8 memsz 8 align 8
+    tls block: 0x7fb281619008, thread pointer: 0x7fb281619010, module id: 1
+    relocations: 6 applied (type 16 x1, type 17 x1, type 7 x4)
+    symbol check_sum: 0x7fb28161b090 (st_info type 2)
+    symbol check_buffer: 0x7fb28161b0c0 (st_info type 2)
+    symbol gd_read: 0x7fb28161b0f0 (st_info type 2)
+    symbol gd_write: 0x7fb28161b110 (st_info type 2)
+    symbol call_missing: 0x7fb28161b140 (st_info type 2)
+    symbol gd_slot: 0x7fb281619008
+    the object's own check of host_sum(20, 22): 1
+    the object's own check of host_sum(20, 21), with the host answering one too many: 0
+    the host's first three bytes, read through the pointer the object was given: 0x332211
+    gd_read() through __tls_get_addr, before the write: 0xb0dc0de12345678
+    gd_write() returned 0xbadf00ddeadbeef
+    gd_read() through __tls_get_addr, after the write: 0xbadf00ddeadbeef
+    the loader's own read of the same slot: 0xbadf00ddeadbeef
+    missing_on_purpose(7) through the object: 22
+    check: the first load attempt was refused: ok
+    check: the refusal names the missing symbol: ok
+    check: the object's own check of the sum is 1 when the sum is right: ok
+    check: the object's own check of the sum is 0 when the host answers wrongly: ok
+    check: the bytes the object read through the host's pointer are the host's buffer: ok
+    check: gd_read() before the write is the object's initial value: ok
+    check: gd_write() returned the value it was given: ok
+    check: gd_read() after the write is that value: ok
+    check: the loader's own read of the slot agrees with the object's: ok
+    check: the host function behind the missing symbol was called: ok
+    checks: 10 of 10 passed
+
+The line after the first host table is the refusal: the probe loads the object once with a table that has
+`host_sum` and `host_buffer` and not `missing_on_purpose`, and the load fails naming the symbol. The
+second attempt provides it and everything else. `module id: 1` is the id written into `DTPMOD64` and the
+id `__tls_get_addr` answered for. The object's read of its thread-local before the write is its own
+initial value `0xb0dc0de12345678`; after the write the object and the loader's own read of the block both
+say `0xbadf00ddeadbeef`, so the two paths reach one slot and not two.
+
+**The negative control that makes the sum check mean something.** `host_sum` adds its arguments unless
+`HOST_LIE` is set, and the probe sets it for one call: the object's own comparison then says 0. Without
+that row the check would be a constant and would pass against a host function that ignored its
+arguments.
+
+**Widened call types, and the ABI note still holds.** `SysV2` (two integer arguments), `SysVPtr0` (no
+argument, a pointer back) and `SysVTlsGetAddr` join `SysV0` and `SysV1`, and `Image::entry2` is the
+caller's side of `SysV2`. The host functions the probe provides are `extern "sysv64"` for the reason
+entry 83 gives: the object calls them with the System V ABI, and a Windows host's own convention would
+put the arguments in registers the object never reads.
+
+**What a real Android .so would still hit, and none of it is in this stage.**
+
+- Bionic itself: `malloc`, `pthread_*`, `__errno`, `dlopen`/`dlsym` and the rest of libc, none of which
+  this host table has; and the real `__tls_get_addr`, which has a dynamic thread vector, allocates a
+  block per thread, handles a module id for modules loaded in any order, and runs TLS destructors. Ours
+  is one block allocated once, one module, no per-thread copies and no destructors.
+- JNI: `JavaVM`/`JNIEnv`, `JNI_OnLoad`, `RegisterNatives`, and `dlsym` against a real libart.
+- The ARM path, which is 6b and a separate decision.
+- Smaller things a real object carries: `DT_GNU_HASH`, versioned symbols, symbol scope and interposition
+  order, lazy binding through `PLT0` and a resolver, `RELRO`, `init_array`/`fini_array`, `IFUNC`, `COPY`
+  relocations, and a process with `AT_PHDR` and `/proc/self/maps`.
+
+**What this bundle does not change.** The first fixture's rows and the editor frames are what they were:
+the gate ran every row, and the two probes printed 8 of 8 and 10 of 10. Nothing in the product path
+calls the loader.

@@ -29,14 +29,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build the ELF object
-        run: bash scripts/native-fixture.sh target/native-fixture/libtlsfixture.so
-      - name: The probe, on the platform that built the object
+      - name: Build the ELF objects
+        run: bash scripts/native-fixture.sh
+      - name: The probe, on the platform that built the objects
         run: cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
+      - name: The undefined-symbol probe, on the platform that built the objects
+        run: cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture
-          path: target/native-fixture/libtlsfixture.so
+          path: target/native-fixture/
           if-no-files-found: error
 
   probe:
@@ -51,3 +53,5 @@ jobs:
           path: target/native-fixture
       - name: The probe, on Windows
         run: cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
+      - name: The undefined-symbol probe, on Windows
+        run: cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
