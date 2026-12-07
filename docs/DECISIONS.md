@@ -3414,3 +3414,187 @@ gate ran every row, the first probe printed 8 of 8 and the second 10 of 10, and 
 byte-identical to the previous bundle's gate run (a diff of the two gate logs shows the new probe row and
 build timings, and not one line of the editor block). The gate gained one row, the real-object probe, in
 the order CI will run it. Nothing in the product path calls the loader.
+
+## 88. The object's own code, and the page the GOT lives in (bundle AP)
+
+A real object runs code of its own before anything calls into it, and the page its GOT lives in is
+read-only by the time that code runs. Neither was true here: the loader mapped, relocated and handed the
+caller an entry point, and the data segment stayed writable for the life of the process. This bundle adds
+the start-up and shutdown entries, the `PT_GNU_RELRO` protection, and the two flag words that say what an
+object needs — with a refusal for every flag this loader does not honour.
+
+**The fixture.** `crates/native/tests/fixture/init_fixture.c`, built `-z relro -z now -init,init_call
+-fini,fini_call`, and a second copy of it built with `-z nodelete` as well. Three things are arranged so a
+value proves what ran: `init_order` is a sequence every start-up function appends its own number to, so
+the order is visible and not just the fact; `ctor_slot` is written by one constructor and by nothing else,
+so a call that returns it proves the constructor ran before the first call; `dtor_slot` is written by one
+destructor, so it stays 0 until the object is unloaded.
+
+**What the file says about itself.** These blocks describe `target/native-fixture/libinit.so`, 14344 bytes,
+sha256 `ac97fe1d80dae8e0b2f3707d0d7fe79472d154ba7c67a3d2cf93ed4a3bb02358`, compiled by
+`/usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0` — the object and compiler the fixture row in this
+bundle's gate run prints:
+
+    $ readelf -dW target/native-fixture/libinit.so
+     0x000000000000000e (SONAME)             Library soname: [libinit.so]
+     0x000000000000000c (INIT)               0x10e0
+     0x000000000000000d (FINI)               0x1110
+     0x0000000000000019 (INIT_ARRAY)         0x3e38
+     0x000000000000001b (INIT_ARRAYSZ)       16 (bytes)
+     0x000000000000001a (FINI_ARRAY)         0x3e48
+     0x000000000000001c (FINI_ARRAYSZ)       16 (bytes)
+     0x000000006ffffef5 (GNU_HASH)           0x270
+     0x000000000000001e (FLAGS)              BIND_NOW
+     0x000000006ffffffb (FLAGS_1)            Flags: NOW
+
+    $ readelf -lW target/native-fixture/libinit.so
+      LOAD           0x002e38 0x0000000000003e38 0x0000000000003e38 0x0001c8 0x000228 RW  0x1000
+      GNU_RELRO      0x002e38 0x0000000000003e38 0x0000000000003e38 0x0001c8 0x0001c8 R   0x1
+
+    $ readelf -x .init_array target/native-fixture/libinit.so
+      0x00003e38 70100000 00000000 b0100000 00000000
+
+    $ readelf -x .fini_array target/native-fixture/libinit.so
+      0x00003e48 00100000 00000000 40100000 00000000
+
+    $ readelf -sW target/native-fixture/libinit.so | grep -E 'ctor_a|ctor_b|dtor_a|dtor_b'
+         2: 0000000000001070    58 FUNC    LOCAL  DEFAULT    5 ctor_a
+         3: 00000000000010b0    43 FUNC    LOCAL  DEFAULT    5 ctor_b
+         4: 0000000000001000    58 FUNC    LOCAL  DEFAULT    5 dtor_a
+         5: 0000000000001040    43 FUNC    LOCAL  DEFAULT    5 dtor_b
+
+Read off those: `DT_INIT` is `init_call` and `DT_FINI` is `fini_call`, which only the linker's `-init` and
+`-fini` produce; `.init_array` holds `ctor_a` then `ctor_b` in ascending order, and `.fini_array` holds
+`dtor_a` then `dtor_b`, so a loader that runs the second array backwards runs `dtor_b` before `dtor_a`.
+`PT_GNU_RELRO` starts where the data segment starts and is 0x1c8 bytes long, which ends exactly on the next
+page: the writable data the constructors use (`init_order`, `ctor_slot`, `dtor_slot`, at 0x4000 and up)
+begins on the page after it, so the page-aligned range can be protected without touching them.
+
+**What the loader does, in the order a dynamic linker does it.** Relocations, then the segment protection
+the program headers ask for, then `PT_GNU_RELRO` made read-only, then `DT_INIT`, then `DT_INIT_ARRAY` in
+ascending order. The range is page-aligned inward, which is what glibc does and why the linker keeps
+writable data off the protected page; a segment with no whole page in it is left alone and the note says
+so instead of claiming a protection that was never applied. `Image::unload` runs `DT_FINI_ARRAY` in
+descending order and then `DT_FINI`, keeps the mapping, and is idempotent.
+
+**The flags.** `DT_FLAGS` and `DT_FLAGS_1` are read before anything is mapped or protected, and every bit
+the object sets gets a verdict. `DF_TEXTREL`, `DF_BIND_NOW`, `DF_STATIC_TLS` and `DF_1_NOW` are honoured,
+each with the reason printed (`DF_TEXTREL`: the segments are committed writable before the relocations are
+written; `DF_BIND_NOW` and `DF_1_NOW`: every slot is bound before the object is callable, so there is no
+lazy binding to turn off; `DF_STATIC_TLS`: the thread-local block is allocated at load). Every other bit
+in either word is a refusal that names the flag, and so is a bit neither table knows:
+`LoadError::Unsupported` rather than a silent pass, because a flag is a statement about what the object
+needs and a loader that ignores one is answering a different question than the one it was asked.
+`DT_PREINIT_ARRAY` in a shared object is refused for the same reason: it is an executable's array.
+
+**Two defects this increment found, both caught by rows that already existed.**
+
+The first: adding a global variable to a fixture exposed that the resolver had no path for a symbol the
+object defines itself. `libinit.so` reads its own `init_order` through the GOT, which is a relocation
+against a symbol that is defined in the object and in nothing else, and the load failed with
+
+    load failed: symbol: init_order is undefined in the object and the host does not provide it
+
+A shared object that is not preempted resolves its own references to its own symbols, so the resolver now
+looks in the object's own table first, before the modules it names and before the host.
+
+The second is the same fix's other half, and it is the one worth recording. Looking a symbol up in the
+object's own table means a definition lookup has to skip the entries that are only references: a symbol
+whose `st_shndx` is 0 is undefined in this object, and answering it from here resolves it to the object's
+own base. With the `st_shndx` check missing from the SysV hash path — the check was written into the GNU
+path and the SysV one silently kept its old form — the loader resolved `missing_on_purpose` to the load
+base, and the undefined-symbol row printed the line it exists to print:
+
+    load accepted an object with a symbol nobody provides: that is the defect
+
+and then died with a segmentation fault on the first call, because the address it had bound was the
+object's own load base. Both hash paths now skip undefined entries, and the row passes again. The gate
+found this, which is what the row is for: the defect line is in the probe because a resolver that
+accepts a name nobody provides is the failure this whole increment is built to refuse.
+
+**Printed by the probe, from this bundle's gate run** (`cargo run -p anyandroid-native --example init --
+target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so`):
+
+    start-up probe (docs/DECISIONS.md entry 88)
+    host: linux x86_64
+    object with a refused flag: target/native-fixture/libinitnodelete.so, 14344 bytes
+    load refused: unsupported: the object's DT_FLAGS_1 sets DF_1_NODELETE (0x8), which this loader does not honour
+    object: target/native-fixture/libinit.so, 14344 bytes
+    load base: 0x7f547719d000, span 20480 bytes (5 pages)
+    flag: DF_BIND_NOW (0x8): honoured, every slot is bound before the object is callable, so there is no lazy binding to turn off
+    flag: DF_1_NOW (0x1): honoured, every slot is bound before the object is callable, which is what this asks for
+    dynamic: DT_INIT 0x10e0, DT_INIT_ARRAY 2 entries, DT_FINI_ARRAY 2 entries, DT_FINI 0x1110
+    pt_gnu_relro: vaddr 0x3e38 size 456
+    relro: [0x7f54771a0000..0x7f54771a1000) made read-only
+    protection at 0x7f54771a0000 (relro 0x7f54771a0000..0x7f54771a1000): r-- (/proc/self/maps: 7f547719f000-7f54771a1000 r--p 00000000 00:00 0 )
+    protection at 0x7f54771a1020 (the object's data): rw- (/proc/self/maps: 7f54771a1000-7f54771a2000 rw-p 00000000 00:00 0 )
+    start-up order after the load, before any call: [1, 2, 3]
+    ctor_slot before any call: 0xc0de1234
+    dtor_slot before unload: 0x0
+    ctor_value() returned 0xc0de1234
+    order_len_value() returned 3
+    order_at() read back through the object: [1, 2, 3]
+    unload: ran 2 .fini_array entries in reverse, then DT_FINI
+    start-up and shutdown order after unload: [1, 2, 3, 4, 5, 6]
+    dtor_slot after unload: 0xf1f1f1f1
+    dtor_value() returned 0xf1f1f1f1
+    check: an object that sets DF_1_NODELETE is refused, and the refusal names it: ok
+    check: the object sets DF_BIND_NOW and the loader honours it: ok
+    check: the object sets DF_1_NOW and the loader honours it: ok
+    check: the PT_GNU_RELRO range was made read-only, a whole number of pages of it: ok
+    check: the platform reports the relro page as readable, not writable, not executable: ok
+    check: the platform reports the object's data page outside the relro range as writable: ok
+    check: DT_INIT ran before DT_INIT_ARRAY, and the array in ascending order: ok
+    check: the constructor's value is there before the first call into the object: ok
+    check: the destructor's value is not there before the unload: ok
+    check: the array ran in reverse and DT_FINI last, after the unload: ok
+    checks: 10 of 10 passed
+
+**The protection is the platform's answer, not the loader's claim.** The two `protection` lines are
+`/proc/self/maps` read back after the load: the page the relro range covers reports `r--p`, the page the
+object's own data is on reports `rw-p`, and the mapping the kernel lists for the first one starts a page
+earlier because the read-only segment next to it has the same permissions and the kernel merges them. A
+line saying "the loader made the GOT read-only" would prove nothing; this is the memory manager's record
+of what the loader asked for. On Windows the same function asks `VirtualQuery` and prints its answer
+(`base`, `size`, `state`, `protect`); when a platform will not answer, the line says that instead of a
+value. The Windows path is written and has never been run: the row in the Windows job is what will say
+whether it works, and this entry does not claim it does.
+
+**What the older rows say.** The first two probes print the same blocks as before, line for line once the
+addresses are masked, and both editor frames are byte-identical to the previous bundle's run. All seven
+objects carry `PT_GNU_RELRO`, so all seven now get the read-only page, and the rows are what say the
+protection did not break them. The runner's objects read as two compilers again: run #4 built
+`libreal.so` at 14400 and `libdep.so` at 13600 where this gate builds 14432 and 13488, and the four older
+objects are unmoved under the masked comparison. The two objects new in this bundle have only been built
+here; the runner will print its own sizes and sha256s for them, and they will not be these.
+
+**What a real NDK object's constructor would do that ours cannot yet.** This is the gap list, and the first
+entry is the next thing:
+
+- **It calls into Bionic before any of its exports are reachable.** A real constructor calls
+  `__cxa_atexit` to register its destructors with the C library, takes mutexes, allocates, and on Android
+  logs. None of that exists here: the host's table is what the probe hands it, there is no `libc.so` to
+  resolve against, no `__cxa_atexit` list, no `__cxa_finalize` ordering, no `__cxa_guard_acquire` for a
+  function-local static, no `__stack_chk_fail` for a stack protector, no `__errno`, no `malloc`, no
+  `pthread_*` and no `__android_log_print`. A C++ object's destructors would never run, because they are
+  registered with the C runtime at construction and this loader has no such list: `unload` runs
+  `.fini_array` and `DT_FINI` only.
+- **It is initialised after its dependencies, not before.** A real loader initialises a module's
+  `DT_NEEDED` tree first, then the module. This loader has one level and no tree, so a constructor in an
+  object with a dependency would run before the dependency's, and a `DT_FINI` would run in the wrong order
+  relative to it.
+- **It runs on the thread that loads it, with its thread-local block already installed.** The block is one
+  allocation per process and the probe installs the thread pointer itself; a constructor that touches a
+  `__thread` variable in another thread would read whatever that thread's `%fs` pointed at.
+- **It may rely on `DF_1_INITFIRST`, `DF_1_GLOBAL`, `DF_1_GROUP`, `DF_1_NODELETE` and the rest.** Those
+  are refused by name, which is honest but is not support.
+- **The rest of the dynamic linker is still missing**: no `RELRO` split between the GOT a loader protects
+  and the `.got.plt` it leaves writable under lazy binding (page granularity, and every slot is bound
+  eagerly anyway), no `IFUNC`, no `COPY` relocations, no `R_X86_64_64`, `PC32`, `PLT32` or `TLS_DESC`, no
+  symbol interposition or global scope order, no `RTLD_*` flags, no `dlclose` (the mapping is kept and the
+  registry entry stays), no second load returning the same handle, no `DT_NEEDED` search path, and no
+  Bionic, JNI or ARM anything.
+
+**What this bundle does not change.** The three older fixtures and every row they print are what they
+were, and the gate gained one row, the start-up probe, in the order CI will run it. Nothing in the product
+path calls the loader.

@@ -75,6 +75,9 @@ pub struct Sym {
     pub name: String,
     pub ty: u8,
     pub value: u64,
+    /// `st_shndx`: 0 means the symbol is undefined in this object and only names something it imports,
+    /// which is the difference between a definition and a reference.
+    pub shndx: u16,
 }
 
 /// A symbol the module defines, with the version it is defined at.
@@ -138,6 +141,7 @@ impl Module {
         let at = self.base + self.symtab as usize + index * self.syment;
         let st_name = unsafe { std::ptr::read_unaligned(at as *const u32) } as u64;
         let st_info = unsafe { std::ptr::read_unaligned((at as *const u8).add(4)) };
+        let st_shndx = unsafe { std::ptr::read_unaligned((at as *const u16).add(3)) };
         let st_value = unsafe { std::ptr::read_unaligned((at as *const u64).add(1)) };
         Sym {
             name: if st_name == 0 {
@@ -147,6 +151,7 @@ impl Module {
             },
             ty: st_info & 0xf,
             value: st_value,
+            shndx: st_shndx,
         }
     }
 
@@ -218,7 +223,12 @@ impl Module {
     /// The symbols whose name matches, as dynsym indexes.
     fn candidates(&self, name: &str) -> Vec<usize> {
         match self.hash {
-            Hash::Sysv { nchain } => (0..nchain).filter(|i| self.sym(*i).name == name).collect(),
+            Hash::Sysv { nchain } => (0..nchain)
+                .filter(|i| {
+                    let s = self.sym(*i);
+                    s.shndx != 0 && s.name == name
+                })
+                .collect(),
             Hash::Gnu {
                 at,
                 nbuckets,
@@ -243,7 +253,7 @@ impl Module {
                 }
                 loop {
                     let chain = self.u32_at(chain_at + (index - symoffset) as u64 * 4);
-                    if chain | 1 == h | 1 {
+                    if chain | 1 == h | 1 && self.sym(index).shndx != 0 {
                         out.push(index);
                     }
                     if chain & 1 != 0 {

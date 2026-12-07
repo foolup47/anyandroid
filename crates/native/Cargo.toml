@@ -19,3 +19,7 @@ path = "examples/undefined.rs"
 [[example]]
 name = "real"
 path = "examples/real.rs"
+
+[[example]]
+name = "init"
+path = "examples/init.rs"

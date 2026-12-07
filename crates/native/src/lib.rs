@@ -36,6 +36,18 @@ const DT_RELAENT: i64 = 9;
 const DT_SYMENT: i64 = 11;
 const DT_SONAME: i64 = 14;
 const DT_JMPREL: i64 = 23;
+const DT_INIT: i64 = 12;
+const DT_FINI: i64 = 13;
+const DT_INIT_ARRAY: i64 = 25;
+const DT_FINI_ARRAY: i64 = 26;
+const DT_INIT_ARRAYSZ: i64 = 27;
+const DT_FINI_ARRAYSZ: i64 = 28;
+const DT_FLAGS: i64 = 30;
+const DT_PREINIT_ARRAY: i64 = 32;
+const DT_PREINIT_ARRAYSZ: i64 = 33;
+const DT_FLAGS_1: i64 = 0x6fff_fffb;
+
+const PT_GNU_RELRO: u32 = 0x6474_e552;
 
 const R_X86_64_NONE: u32 = 0;
 const R_X86_64_GLOB_DAT: u32 = 6;
@@ -60,6 +72,9 @@ const R_X86_64_TPOFF64: u32 = 18;
 pub type SysV0 = unsafe extern "sysv64" fn() -> i64;
 pub type SysV1 = unsafe extern "sysv64" fn(i64) -> i64;
 pub type SysV2 = unsafe extern "sysv64" fn(i64, i64) -> i64;
+/// A start-up or shutdown function: `void f(void)` in the fixture, and called with the three
+/// arguments a dynamic linker passes to a `dlopen`ed object's initialisers, which are zero.
+pub type SysV3 = unsafe extern "sysv64" fn(i64, i64, i64) -> i64;
 /// A host function the object calls to get a pointer, and then reads through.
 pub type SysVPtr0 = unsafe extern "sysv64" fn() -> *const u8;
 /// `__tls_get_addr`: the object asks the loader where a thread-local lives (entry 85).
@@ -298,6 +313,26 @@ pub struct Image {
     pub needed: Vec<String>,
     /// One line per symbol that was resolved, saying where it came from.
     pub resolutions: Vec<String>,
+    /// `PT_GNU_RELRO`, as the file declares it: the part of the data segment that has to be read-only
+    /// once the relocations are written (entry 88).
+    pub relro: Option<(u64, u64)>,
+    /// The page range made read-only, in absolute addresses, and how it went. `None` with a note is a
+    /// real outcome: a segment with no whole page in it has nothing to protect.
+    pub relro_applied: Option<(usize, usize)>,
+    pub relro_note: String,
+    /// `DT_FLAGS` and `DT_FLAGS_1`, and one line per flag saying whether this loader honours it.
+    pub flags: u64,
+    pub flags_1: u64,
+    pub flag_lines: Vec<String>,
+    /// `DT_INIT` and `DT_FINI`, as the virtual addresses the file gives.
+    pub init: Option<u64>,
+    pub fini: Option<u64>,
+    /// `DT_INIT_ARRAY` and `DT_FINI_ARRAY`, as absolute addresses, in the order the file lists them.
+    pub init_array: Vec<usize>,
+    pub fini_array: Vec<usize>,
+    /// Whether the start-up functions have run, and whether the shutdown ones have.
+    pub started: bool,
+    pub unloaded: bool,
 }
 
 impl Image {
@@ -316,6 +351,7 @@ impl Image {
         let mut loads: Vec<(u32, u64, u64, u64, u64, u64)> = Vec::new(); // flags, off, vaddr, filesz, memsz, align
         let mut dynamic: Option<(u64, u64)> = None;
         let mut tls: Option<Tls> = None;
+        let mut relro: Option<(u64, u64)> = None;
         for i in 0..phnum {
             let at = phoff + i * 56;
             let p_type = u32_at(&data, at)?;
@@ -336,6 +372,7 @@ impl Image {
                         align: p_align,
                     })
                 }
+                PT_GNU_RELRO => relro = Some((p_vaddr, p_memsz)),
                 _ => {}
             }
         }
@@ -417,6 +454,18 @@ impl Image {
             relocations: Vec::new(),
             needed: Vec::new(),
             resolutions: Vec::new(),
+            relro: None,
+            relro_applied: None,
+            relro_note: String::new(),
+            flags: 0,
+            flags_1: 0,
+            flag_lines: Vec::new(),
+            init: None,
+            fini: None,
+            init_array: Vec::new(),
+            fini_array: Vec::new(),
+            started: false,
+            unloaded: false,
         };
 
         // The dynamic section: what the file says about itself, before anything is resolved.
@@ -437,6 +486,8 @@ impl Image {
             image.dynamic = entries;
         }
         image.describe()?;
+        image.relro = relro;
+        image.read_startup()?;
 
         // The thread-local block first: the relocations below write the offset a `__tls_get_addr` call
         // will be answered from, and registering the module needs the block's address.
@@ -476,6 +527,12 @@ impl Image {
             let end = sys::align_up((s.vaddr + s.memsz) as usize, page);
             sys::protect(image.base + start, end - start, s.prot).map_err(LoadError::System)?;
         }
+
+        // The read-only part of the data segment, and then the object's own start-up code. A real
+        // loader does these in this order: every slot is written, the page the GOT lives in is made
+        // read-only, and only then does anything of the object's run (entry 88).
+        image.apply_relro()?;
+        image.run_init();
 
         // Registered last, so a load that fails leaves nothing behind to resolve against.
         register_module(image.info.clone());
@@ -709,6 +766,19 @@ impl Image {
                 .push(format!("{asked} <- the loader's own __tls_get_addr"));
             return Ok(tls_get_addr_address());
         }
+        // The object's own definition comes first. A shared object that is not preempted resolves its
+        // own references to its own symbols, and every fixture that has a global variable and reads it
+        // through the GOT has a relocation that lands here.
+        if let Some(found) = self.info.find_for(name, version) {
+            let addr = if found.ty == STT_TLS {
+                self.tls_block + found.value as usize
+            } else {
+                self.base + found.value as usize
+            };
+            self.resolutions
+                .push(format!("{asked} <- the object's own definition"));
+            return Ok(addr);
+        }
         for needed in self.needed.clone() {
             let Some(module) = module_named(&needed) else {
                 continue;
@@ -802,7 +872,223 @@ impl Image {
     pub fn read_u64(&self, addr: usize) -> u64 {
         unsafe { std::ptr::read_unaligned(addr as *const u64) }
     }
+
+    /// The object's own start-up and shutdown entries, and the flags it sets (docs/DECISIONS.md entry
+    /// 88). Nothing here is applied: this is the reading, and the refusals happen here too, before a
+    /// single page is protected or a single constructor runs.
+    fn read_startup(&mut self) -> Result<(), LoadError> {
+        self.flags = self.dynamic_value(DT_FLAGS).unwrap_or(0);
+        self.flags_1 = self.dynamic_value(DT_FLAGS_1).unwrap_or(0);
+        self.init = self.dynamic_value(DT_INIT);
+        self.fini = self.dynamic_value(DT_FINI);
+        self.init_array = self.function_array(DT_INIT_ARRAY, DT_INIT_ARRAYSZ);
+        self.fini_array = self.function_array(DT_FINI_ARRAY, DT_FINI_ARRAYSZ);
+        if self.dynamic_value(DT_PREINIT_ARRAY).is_some()
+            || self.dynamic_value(DT_PREINIT_ARRAYSZ).is_some()
+        {
+            return Err(LoadError::Unsupported(
+                "DT_PREINIT_ARRAY is an executable's array: a shared object has no pre-initialiser"
+                    .into(),
+            ));
+        }
+        self.check_flags(DT_FLAGS, self.flags, DT_FLAGS_BITS)?;
+        self.check_flags(DT_FLAGS_1, self.flags_1, DT_FLAGS_1_BITS)?;
+        Ok(())
+    }
+
+    /// Every flag the object sets, and this loader's verdict on it. A flag it does not honour is a
+    /// refusal that names it, never a silent pass: a flag is a statement about what the object needs,
+    /// and a loader that ignores one is answering a different question than the one it was asked.
+    fn check_flags(
+        &mut self,
+        tag: i64,
+        value: u64,
+        table: &[(u64, &'static str, Option<&'static str>)],
+    ) -> Result<(), LoadError> {
+        let known = table.iter().fold(0u64, |acc, (bit, _, _)| acc | bit);
+        let unknown = value & !known;
+        if unknown != 0 {
+            return Err(LoadError::Unsupported(format!(
+                "the object's {} has {unknown:#x} set, which is not a flag this loader knows",
+                if tag == DT_FLAGS {
+                    "DT_FLAGS"
+                } else {
+                    "DT_FLAGS_1"
+                }
+            )));
+        }
+        for (bit, name, verdict) in table {
+            if value & bit == 0 {
+                continue;
+            }
+            match verdict {
+                Some(why) => self
+                    .flag_lines
+                    .push(format!("{name} ({bit:#x}): honoured, {why}")),
+                None => {
+                    return Err(LoadError::Unsupported(format!(
+                        "the object's {} sets {name} ({bit:#x}), which this loader does not honour",
+                        if tag == DT_FLAGS {
+                            "DT_FLAGS"
+                        } else {
+                            "DT_FLAGS_1"
+                        }
+                    )))
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// One of the two function arrays, as absolute addresses. A null entry is skipped, which is what a
+    /// loader does with one: it is how an array's size is padded, not a function to call.
+    fn function_array(&self, tag: i64, size_tag: i64) -> Vec<usize> {
+        let (Some(at), Some(size)) = (self.dynamic_value(tag), self.dynamic_value(size_tag)) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for i in 0..(size as usize) / 8 {
+            let v = unsafe {
+                std::ptr::read_unaligned((self.base + at as usize + i * 8) as *const u64)
+            };
+            if v != 0 {
+                out.push(self.base + v as usize);
+            }
+        }
+        out
+    }
+
+    /// Make the `PT_GNU_RELRO` part of the data segment read-only, the way a dynamic linker does once
+    /// every relocation is written (docs/DECISIONS.md entry 88).
+    ///
+    /// The range is page-aligned inward, which is what glibc does: a segment whose last page is shared
+    /// with writable data cannot be protected without protecting that data too. When the aligned range
+    /// is empty there is nothing to protect, and the note says so instead of claiming a protection that
+    /// was never applied.
+    fn apply_relro(&mut self) -> Result<(), LoadError> {
+        let Some((vaddr, memsz)) = self.relro else {
+            self.relro_note = "no PT_GNU_RELRO".to_string();
+            return Ok(());
+        };
+        let page = 4096usize;
+        let start = (self.base + vaddr as usize) & !(page - 1);
+        let end = (self.base + vaddr as usize + memsz as usize) & !(page - 1);
+        if end <= start {
+            self.relro_note = format!(
+                "PT_GNU_RELRO [{}..{}] holds no whole page, so there is nothing to protect",
+                start, end
+            );
+            return Ok(());
+        }
+        sys::protect(start, end - start, sys::PROT_READ).map_err(LoadError::System)?;
+        self.relro_applied = Some((start, end));
+        self.relro_note = format!("[{start:#x}..{end:#x}) made read-only");
+        Ok(())
+    }
+
+    /// Run the object's own start-up code: `DT_INIT` first, then `DT_INIT_ARRAY` in ascending order,
+    /// which is the order a dynamic linker uses (docs/DECISIONS.md entry 88).
+    fn run_init(&mut self) {
+        if let Some(v) = self.init {
+            unsafe { call_startup(self.base + v as usize) };
+        }
+        for at in self.init_array.clone() {
+            unsafe { call_startup(at) };
+        }
+        self.started = true;
+    }
+
+    /// Run the object's shutdown code: `DT_FINI_ARRAY` in descending order, then `DT_FINI`, which is the
+    /// order a dynamic linker uses (docs/DECISIONS.md entry 88).
+    ///
+    /// The mapping is kept, so a caller can still read what the destructors wrote, and the module stays
+    /// in the registry. A real `dlclose` unmaps and unregisters; this is not that, and entry 88 says so.
+    pub fn unload(&mut self) -> Result<(), LoadError> {
+        if self.unloaded {
+            return Ok(());
+        }
+        let mut fini_array = self.fini_array.clone();
+        fini_array.reverse();
+        for at in fini_array {
+            unsafe { call_startup(at) };
+        }
+        if let Some(v) = self.fini {
+            unsafe { call_startup(self.base + v as usize) };
+        }
+        self.unloaded = true;
+        Ok(())
+    }
 }
+
+/// Call one start-up or shutdown function.
+///
+/// A dynamic linker passes an initialiser three arguments: for a `dlopen`ed object glibc passes
+/// `(0, NULL, NULL)`. The fixture's functions take none, and a function that takes none ignores the
+/// registers, but the call is typed with three so the object gets zeros rather than whatever the caller
+/// happened to leave in `%rdi`, `%rsi` and `%rdx`.
+unsafe fn call_startup(at: usize) {
+    let f: SysV3 = unsafe { std::mem::transmute::<usize, SysV3>(at) };
+    unsafe { f(0, 0, 0) };
+}
+
+/// `DT_FLAGS`, with this loader's verdict on each bit: `Some(reason)` when it is honoured, `None` when
+/// the load is refused.
+const DT_FLAGS_BITS: &[(u64, &str, Option<&str>)] = &[
+    (0x1, "DF_ORIGIN", None),
+    (0x2, "DF_SYMBOLIC", None),
+    (
+        0x4,
+        "DF_TEXTREL",
+        Some("the segments are committed writable before the relocations are written, so a relocation into text is applied"),
+    ),
+    (
+        0x8,
+        "DF_BIND_NOW",
+        Some("every slot is bound before the object is callable, so there is no lazy binding to turn off"),
+    ),
+    (
+        0x10,
+        "DF_STATIC_TLS",
+        Some("the thread-local block is allocated at load and reached through the thread pointer"),
+    ),
+];
+
+/// `DT_FLAGS_1`, the same way. `DF_1_NOW` is the one bit that changes nothing here: the loader has no
+/// lazy binding, so it binds eagerly whether the object asks or not.
+const DT_FLAGS_1_BITS: &[(u64, &str, Option<&str>)] = &[
+    (
+        0x1,
+        "DF_1_NOW",
+        Some("every slot is bound before the object is callable, which is what this asks for"),
+    ),
+    (0x2, "DF_1_GLOBAL", None),
+    (0x4, "DF_1_GROUP", None),
+    (0x8, "DF_1_NODELETE", None),
+    (0x10, "DF_1_LOADFLTR", None),
+    (0x20, "DF_1_INITFIRST", None),
+    (0x40, "DF_1_NOOPEN", None),
+    (0x80, "DF_1_ORIGIN", None),
+    (0x100, "DF_1_DIRECT", None),
+    (0x200, "DF_1_TRANS", None),
+    (0x400, "DF_1_INTERPOSE", None),
+    (0x800, "DF_1_NODEFLIB", None),
+    (0x1000, "DF_1_NODUMP", None),
+    (0x2000, "DF_1_CONFALT", None),
+    (0x4000, "DF_1_ENDFILTEE", None),
+    (0x8000, "DF_1_DISPRELDNE", None),
+    (0x10000, "DF_1_DISPRELPND", None),
+    (0x20000, "DF_1_NODIRECT", None),
+    (0x40000, "DF_1_IGNMULDEF", None),
+    (0x80000, "DF_1_NOKSYMS", None),
+    (0x100000, "DF_1_NOHDR", None),
+    (0x200000, "DF_1_EDITED", None),
+    (0x400000, "DF_1_NORELOC", None),
+    (0x800000, "DF_1_SYMINTPOSE", None),
+    (0x1000000, "DF_1_GLOBAUDIT", None),
+    (0x2000000, "DF_1_SINGLETON", None),
+    (0x4000000, "DF_1_STUB", None),
+    (0x8000000, "DF_1_PIE", None),
+];
 
 fn check_header(d: &[u8]) -> Result<(usize, usize), LoadError> {
     if d.len() < 64 || &d[0..4] != b"\x7fELF" {

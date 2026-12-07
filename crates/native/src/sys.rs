@@ -86,6 +86,21 @@ unsafe fn syscall6(
     ret
 }
 
+/// What `VirtualQuery` fills in, for the platform's own answer about a region's protection.
+#[cfg(target_os = "windows")]
+#[repr(C)]
+pub struct MemoryBasicInformation {
+    pub base: usize,
+    pub allocation_base: usize,
+    pub allocation_protect: u32,
+    pub partition_id: u16,
+    pub pad: u16,
+    pub region_size: usize,
+    pub state: u32,
+    pub protect: u32,
+    pub kind: u32,
+}
+
 #[cfg(target_os = "windows")]
 mod win {
     pub const MEM_COMMIT: u32 = 0x1000;
@@ -100,6 +115,11 @@ mod win {
         pub fn VirtualAlloc(addr: usize, size: usize, ty: u32, protect: u32) -> usize;
         pub fn VirtualProtect(addr: usize, size: usize, new: u32, old: *mut u32) -> i32;
         pub fn GetLastError() -> u32;
+        pub fn VirtualQuery(
+            addr: usize,
+            buf: *mut super::MemoryBasicInformation,
+            len: usize,
+        ) -> usize;
     }
 }
 
@@ -191,6 +211,79 @@ pub fn write_fs_base(base: u64) {
     unsafe {
         core::arch::asm!("wrfsbase {}", in(reg) base, options(nostack, nomem));
     }
+}
+
+/// The protection the platform reports for the page containing `addr`, as `PROT_*` bits, with the
+/// platform's own description of the region (docs/DECISIONS.md entry 88).
+///
+/// This is a read of the platform's record, not the loader's intention: the point of asking is that a
+/// line saying "the loader made the GOT read-only" proves nothing, and the mapping's own permissions do.
+/// `None` means the platform would not answer, and the caller prints that instead of a value.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn protection_of(addr: usize) -> Option<(u32, String)> {
+    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
+    for line in maps.lines() {
+        let mut fields = line.split_whitespace();
+        let range = fields.next()?;
+        let perms = fields.next()?;
+        let (lo, hi) = range.split_once('-')?;
+        let lo = usize::from_str_radix(lo, 16).ok()?;
+        let hi = usize::from_str_radix(hi, 16).ok()?;
+        if addr < lo || addr >= hi {
+            continue;
+        }
+        let b = perms.as_bytes();
+        let mut bits = 0;
+        if b.first() == Some(&b'r') {
+            bits |= PROT_READ;
+        }
+        if b.get(1) == Some(&b'w') {
+            bits |= PROT_WRITE;
+        }
+        if b.get(2) == Some(&b'x') {
+            bits |= PROT_EXEC;
+        }
+        return Some((bits, format!("/proc/self/maps: {line}")));
+    }
+    None
+}
+
+/// The same question on Windows, through `VirtualQuery`: the protection the memory manager holds for the
+/// region containing `addr`, which is what `VirtualProtect` last set.
+#[cfg(target_os = "windows")]
+pub fn protection_of(addr: usize) -> Option<(u32, String)> {
+    let mut info = MemoryBasicInformation {
+        base: 0,
+        allocation_base: 0,
+        allocation_protect: 0,
+        partition_id: 0,
+        pad: 0,
+        region_size: 0,
+        state: 0,
+        protect: 0,
+        kind: 0,
+    };
+    let asked = core::mem::size_of::<MemoryBasicInformation>();
+    let got = unsafe { win::VirtualQuery(addr, &mut info, asked) };
+    if got == 0 {
+        return None;
+    }
+    let bits = match info.protect & 0xff {
+        win::PAGE_NOACCESS => 0,
+        win::PAGE_READONLY => PROT_READ,
+        win::PAGE_READWRITE | 0x08 => PROT_READ | PROT_WRITE,
+        0x10 => PROT_EXEC,
+        win::PAGE_EXECUTE_READ => PROT_READ | PROT_EXEC,
+        win::PAGE_EXECUTE_READWRITE | 0x80 => PROT_READ | PROT_WRITE | PROT_EXEC,
+        _ => return None,
+    };
+    Some((
+        bits,
+        format!(
+            "VirtualQuery: base {:#x}, size {}, state {:#x}, protect {:#x}",
+            info.base, info.region_size, info.state, info.protect
+        ),
+    ))
 }
 
 /// Round `v` up to a multiple of `a`, which must not be zero.
