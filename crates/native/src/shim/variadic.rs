@@ -53,6 +53,53 @@ pub const FORMAT_BUFFER_START: usize = 512;
 /// (`liblog/logger_write.cpp`, android-14.0.0_r1), and a device cuts a longer line there.
 pub const LOG_BUF_SIZE: usize = 1024;
 
+/// The stub's instruction sequence: the object's convention, and the same instructions on either object
+/// format.
+macro_rules! stub_body {
+    ($sym:literal, $gp:literal, $forward:literal) => {
+        concat!(
+            $sym,
+            ":\n",
+            "  push %rbp\n",
+            "  mov %rsp, %rbp\n",
+            "  sub $224, %rsp\n",
+            "  mov %rdi, -224(%rbp)\n",
+            "  mov %rsi, -216(%rbp)\n",
+            "  mov %rdx, -208(%rbp)\n",
+            "  mov %rcx, -200(%rbp)\n",
+            "  mov %r8,  -192(%rbp)\n",
+            "  mov %r9,  -184(%rbp)\n",
+            "  movaps %xmm0, -176(%rbp)\n",
+            "  movaps %xmm1, -160(%rbp)\n",
+            "  movaps %xmm2, -144(%rbp)\n",
+            "  movaps %xmm3, -128(%rbp)\n",
+            "  movaps %xmm4, -112(%rbp)\n",
+            "  movaps %xmm5,  -96(%rbp)\n",
+            "  movaps %xmm6,  -80(%rbp)\n",
+            "  movaps %xmm7,  -64(%rbp)\n",
+            "  movl $",
+            $gp,
+            ", -48(%rbp)\n",
+            "  movl $48, -44(%rbp)\n",
+            "  lea 16(%rbp), %rax\n",
+            "  mov %rax, -40(%rbp)\n",
+            "  lea -224(%rbp), %rax\n",
+            "  mov %rax, -32(%rbp)\n",
+            "  lea -48(%rbp), %rcx\n",
+            "  call ",
+            $forward,
+            "\n",
+            "  leave\n",
+            "  ret\n",
+        )
+    };
+}
+
+/// `.type` and `.size` are ELF assembler directives. The msvc target assembles into COFF, whose assembler
+/// rejects both ("expected absolute expression" for `.type`, "unknown directive" for `.size`), so they are
+/// emitted only where the object format is ELF; the instructions between them are the same on either format
+/// (docs/DECISIONS.md entry 100).
+#[cfg(not(target_os = "windows"))]
 macro_rules! stub {
     ($sym:literal, $gp:literal, $forward:literal) => {
         core::arch::global_asm!(
@@ -63,45 +110,25 @@ macro_rules! stub {
                 ".type ",
                 $sym,
                 ", @function\n",
-                $sym,
-                ":\n",
-                "  push %rbp\n",
-                "  mov %rsp, %rbp\n",
-                "  sub $224, %rsp\n",
-                "  mov %rdi, -224(%rbp)\n",
-                "  mov %rsi, -216(%rbp)\n",
-                "  mov %rdx, -208(%rbp)\n",
-                "  mov %rcx, -200(%rbp)\n",
-                "  mov %r8,  -192(%rbp)\n",
-                "  mov %r9,  -184(%rbp)\n",
-                "  movaps %xmm0, -176(%rbp)\n",
-                "  movaps %xmm1, -160(%rbp)\n",
-                "  movaps %xmm2, -144(%rbp)\n",
-                "  movaps %xmm3, -128(%rbp)\n",
-                "  movaps %xmm4, -112(%rbp)\n",
-                "  movaps %xmm5,  -96(%rbp)\n",
-                "  movaps %xmm6,  -80(%rbp)\n",
-                "  movaps %xmm7,  -64(%rbp)\n",
-                "  movl $",
-                $gp,
-                ", -48(%rbp)\n",
-                "  movl $48, -44(%rbp)\n",
-                "  lea 16(%rbp), %rax\n",
-                "  mov %rax, -40(%rbp)\n",
-                "  lea -224(%rbp), %rax\n",
-                "  mov %rax, -32(%rbp)\n",
-                "  lea -48(%rbp), %rcx\n",
-                "  call ",
-                $forward,
-                "\n",
-                "  leave\n",
-                "  ret\n",
+                stub_body!($sym, $gp, $forward),
                 ".size ",
                 $sym,
                 ", .-",
                 $sym,
                 "\n",
             ),
+            options(att_syntax)
+        );
+    };
+}
+
+/// The same stub on an object format that has no `.type` or `.size`: the symbol is still global, so the
+/// object's call reaches it.
+#[cfg(target_os = "windows")]
+macro_rules! stub {
+    ($sym:literal, $gp:literal, $forward:literal) => {
+        core::arch::global_asm!(
+            concat!(".globl ", $sym, "\n", stub_body!($sym, $gp, $forward),),
             options(att_syntax)
         );
     };

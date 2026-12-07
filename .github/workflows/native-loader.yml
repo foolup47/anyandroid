@@ -44,8 +44,8 @@ jobs:
         run: bash scripts/syntax-check.sh 2>&1 | tee -a "$GATE_LOG"
       - name: The Windows target
         run: rustup target add x86_64-pc-windows-msvc
-      - name: The crate builds for Windows, checked here
-        run: bash scripts/ci-log.sh bash scripts/windows-check.sh
+      - name: The crate is built for Windows, which assembles the stubs
+        run: bash scripts/ci-log.sh bash scripts/windows-build.sh
       - name: Build the ELF objects
         run: bash scripts/ci-log.sh bash scripts/native-fixture.sh
       - name: The probe, on the platform that built the objects

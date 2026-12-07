@@ -25,10 +25,11 @@ step bash scripts/syntax-check.sh
 step cargo fmt --all -- --check
 step cargo clippy --all-targets -- -D warnings
 step cargo clippy -p anyandroid-cli --features render --all-targets -- -D warnings
-# The crate has to build for Windows here, not in CI first (docs/DECISIONS.md entry 98): entry 97 shipped a
-# crate that did not compile for x86_64-pc-windows-msvc and main went red. The row refuses to skip itself when
-# the target is missing, because that silence is what let it through.
-step bash scripts/windows-check.sh
+# The crate has to build for Windows here, not in CI first (docs/DECISIONS.md entry 100): entry 97 shipped a
+# crate that did not compile for x86_64-pc-windows-msvc, and entry 98's row then called it green while only
+# type-checking, so an ELF-only assembler directive got through. This row builds, which assembles. It refuses
+# to skip itself when the target is missing, because that silence is what let the first one through.
+step bash scripts/windows-build.sh
 step cargo test --all
 step cargo test -p anyandroid-ui --test font_probe -- --nocapture
 step cargo test -p anyandroid-ui --test caret --test monospace -- --nocapture

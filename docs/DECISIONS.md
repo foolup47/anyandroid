@@ -5116,3 +5116,68 @@ then entry 98's description of what it prints is a description and not a measure
 the workflow's triggers, and records the red. It does not touch the loader, the shim, the fixtures or the
 entries before it, and it starts no new work: the `struct tm` wall that entry 97 named is stage BB and comes
 after this goes green. Entries 1 through 98 are untouched.
+
+## 100. The stub macro emitted ELF-only directives, and the row that was meant to catch it never assembled (bundle BB)
+
+**The label moved.** Entry 99 ended by calling the `struct tm` work stage BB. The second red arrived before that
+stage started and took the label: this entry is BB, and the `struct tm` wall that entry 97 named is BC.
+
+**What happened.** ci #91 (run 47745921398) finished red. The Linux job was green in 2m58s; the Windows job
+failed in 4m32s at step 11, "Tests (whole workspace, includes Skia rendering tests)", which runs `cargo test
+--all --target x86_64-pc-windows-msvc`. Six errors, all from the inline assembly in
+`crates/native/src/shim/variadic.rs`: `.type ... @function` gave "expected absolute expression" and `.size
+... .-sym` gave "unknown directive", for each of the three stubs.
+
+**The cause.** `.type` and `.size` are ELF assembler directives. The msvc target assembles into COFF, and its
+assembler rejects both. The code is not wrong: the stubs are SysV entry points entered by the object, and the
+instruction sequence between those two directives is host-agnostic. What was wrong is that the stub macro
+emitted two ELF-only directives unconditionally. The rest of the crate was swept: `variadic.rs` holds the only
+`global_asm!` in it, and the three `asm!` sites in `sys.rs` (syscall, rdfsbase, wrfsbase) assembled for that
+target without complaint, because inline assembly inside a function goes through a different path than a
+module-level `global_asm!` block.
+
+**Why the row could not see it.** `scripts/windows-check.sh` ran `cargo check`, and a check never assembles. It
+passed on a crate that a real build of that target cannot compile, which is the same shape as the two stages
+before this one: a mechanism that could not see the failure it was built for.
+
+**The fix.** The instruction sequence is now one macro, `stub_body!`, and there are two `stub!` definitions
+chosen by target: the ELF one emits `.globl`, `.type` and `.size` around it, the Windows one emits `.globl` and
+the body and nothing else. Not one instruction changed; only the two directives are conditional.
+
+**The evidence, and which command produced it.** Target `x86_64-pc-windows-msvc`, on this host:
+`cargo build -p anyandroid-native --lib --target x86_64-pc-windows-msvc`, which compiles and assembles the
+`global_asm!` block into a COFF object. That build is what the red could not get past before the fix, and what
+it gets past now. The resulting `libanyandroid_native.rlib` was then read with `llvm-nm --defined-only
+--extern-only`, which printed `00000000 T __shim_variadic_snprintf`, `00000114 T __shim_variadic_printf` and
+`0000008a T __shim_variadic_android_log_print`: the three stubs are defined external symbols in the COFF
+object, not text that happened to assemble.
+
+**The row, renamed because it now does something else.** `scripts/windows-check.sh` is now
+`scripts/windows-build.sh`. It checks that the target is installed and fails with the one line that installs it
+rather than skipping; it runs `cargo check --workspace --all-targets` for that target, which catches type
+errors on every target and does not assemble; it runs `cargo build -p anyandroid-native --lib` for that target,
+which does assemble; and it reads the three symbols out of the resulting library with `llvm-nm` where that
+exists, or looks for the names in the object's bytes where it does not, saying which of the two it did. Its
+line for the build reads:
+
+```
+windows-build: cargo build -p anyandroid-native --lib --target x86_64-pc-windows-msvc: this assembles the stub macro, and it cannot link on this host
+```
+
+What the row proves: the workspace type-checks for that target and the stubs assemble into a COFF object that
+carries them. What it does not prove: that the workspace links for Windows, which needs a Windows linker and
+cannot happen on this host; that the tests pass there, which is the Windows job's business; and that a
+`global_asm!` in an example, a test or a binary assembles, because the only command in the row that reaches
+codegen builds the library, and everything else is type-checked by the `cargo check --workspace --all-targets`
+above it and never assembled. A stub macro in an example would still reach CI first. That cannot be fixed on
+this host, because assembling those needs a link and there is no Windows linker here, which is why it is
+written down here and in the row's own header rather than left to be assumed. Saying which of
+the two it is doing is the point: entry 98's row said "builds" and only checked.
+
+**The correction to entry 98.** Entry 98 says the crate builds for Windows. It does not: what was measured
+there was a check, and a check does not assemble, so that sentence was not a measurement of what it claimed.
+This entry is the correction, and entry 98 is left as it was written.
+
+**The boundary.** The stubs assemble on both object formats with the same instructions, the row builds rather
+than checks and says what it cannot prove, and nothing else changed. The `struct tm` wall is BC and is not
+started here. Entries 1 through 99 are untouched.
