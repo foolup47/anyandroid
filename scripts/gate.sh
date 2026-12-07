@@ -61,6 +61,9 @@ step cargo run -p anyandroid-native --example stdio -- target/native-fixture/lib
 # calls it loads, the object that calls one runs as a child process, and the row reads the child's exit
 # status and the exact line the stand-in printed. Tolerance at load, refusal at call.
 step cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
+# The C++ ABI's atexit list (docs/DECISIONS.md entry 95): the order the handlers run in, the dso scoping,
+# the thread-local variant, and the loader's unload path. The expected orders come from the fixture's source.
+step cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
 # The honest measurement (docs/DECISIONS.md entry 89): one real x86_64 Android object, fetched at run
 # time from a pinned URL, never committed, counted rather than loaded: its soname, what it needs, the
 # symbol table it carries, its imports, how many the shim satisfies, the refusal, and the gap grouped by

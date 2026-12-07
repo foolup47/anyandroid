@@ -13,6 +13,7 @@
 //! prints both, so a reader can audit a name instead of trusting a total.
 
 pub mod appdep;
+pub mod atexit;
 pub mod bionic;
 pub mod crt;
 pub mod math;
@@ -83,6 +84,10 @@ pub const APPDEP: Shape = Shape {
     class: "application dependency stand-in",
     why: "a name the application's own statically linked library defines, not the C runtime and not the platform, bound so the load can complete: the call records the name and fails through the shim's own abort path, and in a real run the application's own library is what provides it",
 };
+pub const ATEXIT: Shape = Shape {
+    class: "the C++ ABI's atexit list",
+    why: "the loader's own registration list: a handler, its argument and the dso it belongs to, run in the reverse of the order they were registered when that dso is finalized, and every handler when finalize is called with a null dso, because the host's list would run at the host's exit with the host's dso handle and the MSVC CRT exports neither name",
+};
 pub const DATA: Shape = Shape {
     class: "data symbol",
     why: "not a function: Bionic's `__sF` array of three FILE objects, which the object takes the address of and indexes, so what this name answers with is the bytes of the layout in `shim::bionic`",
@@ -122,6 +127,7 @@ pub fn entries() -> Vec<Entry> {
     out.extend(stdio::entries());
     out.extend(platform::entries());
     out.extend(appdep::entries());
+    out.extend(atexit::entries());
     #[cfg(unix)]
     out.extend(posix::entries());
     out

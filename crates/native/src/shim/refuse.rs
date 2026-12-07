@@ -80,15 +80,7 @@ pub fn groups() -> Vec<Group> {
             "pthread_self", "pthread_setname_np", "pthread_setspecific",
             ],
         },
-        Group {
-            what: "the C++ ABI's atexit list",
-            why: "the registration list belongs to whoever owns the object's shutdown: glibc exports __cxa_atexit and __cxa_finalize, the MSVC CRT exports neither, and the ordering, the dso handle and the thread safety of that list are the loader's to own before a name can be answered from the host",
-            measure: "",
-            names: &[
-            "__cxa_atexit", "__cxa_finalize", "__cxa_thread_atexit_impl",
-            ],
-        },
-        Group {
+                Group {
             what: "the process's own exit",
             why: "exit ends the process and runs the C library's atexit handlers, and the loader has no such list yet: a call to it from inside a loaded object would end the probe rather than the object, so it is refused until the shutdown list is the loader's",
             measure: "",

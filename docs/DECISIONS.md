@@ -4994,3 +4994,136 @@ APK is fetched at run time only, with its pinned sha256 printed by `scripts/andr
 rows are byte-identical to the AR run, since nothing here is on a rendering path, and the older fixture rows
 are unchanged once addresses are masked. Entries 89 through 93 are untouched apart from the correction
 paragraph at the head of this entry.
+
+## 95. The C++ ABI's atexit list owned by the loader: order, dso scoping, and the object's start-up code still blocked (bundle AW)
+
+**What the specification says, and where.** The Itanium C++ ABI, section 3.3.6.3 ("Runtime API"), read
+directly rather than from memory. Of the registration: `extern "C" int __cxa_atexit(void (*f)(void *),
+void *p, void *d);` and "This registration ... is intended to cause the call f(p) when DSO d is unloaded,
+before all such termination calls registered before this one. It returns zero if registration is
+successful, nonzero on failure." Of the finalize: "When __cxa_finalize(d) is called, it should walk the
+termination function list, calling each in turn if d matches __dso_handle for the termination function
+entry. If d == NULL, it should call all of them." Of order and repetition: "the destructors must be called
+by __cxa_finalize() in the opposite of the order in which they were enqueued by __cxa_atexit", and
+"Multiple calls to __cxa_finalize shall not result in calling termination function entries multiple times;
+the implementation may either remove entries or mark them finished." The same section has the linker define
+a hidden `__dso_handle` and put `__cxa_finalize(&__dso_handle)` first in the FINI list, and requires that
+"__cxa_atexit and __cxa_finalize must both manipulate the same termination function list, they must be
+defined in the implementation's runtime library, rather than in the individual linked objects".
+
+One correction to the brief: the third name is not in the ABI text at all. `__cxa_thread_atexit_impl` is
+glibc's own entry point for the thread-local variant, and "the handler runs when the calling thread exits"
+is glibc's semantics rather than the specification's. It is implemented here on glibc's semantics, and the
+entry says where the specification stops.
+
+**What the loader owns, and what it cannot do yet.** The registration list is this shim's own, in
+`crates/native/src/shim/atexit.rs`, not the host's: forwarding would put the object's handlers on the host's
+list, which runs at the host's exit with the host's dso handle, and the MSVC CRT exports neither name.
+Owned here and measured: registration with a return of zero, the reverse order, the dso scoping, "not twice"
+(entries are removed when they run), a null finalize running every remaining handler, and the loader's own
+unload path. That last one is real rather than nominal: `Image::unload` reads the object's own `__dso_handle`
+symbol, and runs that dso's handlers before `fini_array`, which is the order the specification's FINI-list
+requirement implies. Not done: nothing runs a thread's thread-local handlers when that thread exits, because
+a thread's exit is not something this loader is told about. The per-thread list exists and
+`shim::atexit::run_thread_locals` is the entry point that runs it; the probe calls that entry point so the
+order can be measured, and this paragraph is the limit rather than a handler that runs at the wrong time.
+
+**The order and the scoping, proven.** The fixture (`crates/native/tests/fixture/atexit_fixture.c`) registers
+three handlers on its own dso handle in the order one, two, three (tags 1, 2, 3), one handler on a second
+handle (tag 4), and one for the calling thread (tag 5), and appends each tag to a log the probe reads out of
+the object's own memory. From `cargo run -p anyandroid-native --example atexit` in the local gate, with the
+object built by `cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0` (`libatexitfixture.so` 14848 bytes sha256
+d541ed31c04696d8d8772677ee57dc0ce8c68a061e0c61439e29f2312809a550):
+
+```
+register_own returned 0 (0 means all three registered)
+register_other returned 0 (0 means registered)
+registrations waiting: 4
+atexit: handler three
+atexit: handler two
+atexit: handler one
+after finalize_own, registrations waiting: 1
+the order the handlers ran in: [3, 2, 1]
+atexit: handler of the other dso
+after finalize_null, registrations waiting: 0
+the order the handlers ran in: [3, 2, 1, 4]
+register_thread_local returned 0 (0 means registered)
+registrations waiting: 1
+atexit: thread-local handler
+after this thread's handlers ran, registrations waiting: 0
+the order the handlers ran in: [3, 2, 1, 4, 5]
+second image: register_own returned 0
+second image: registrations waiting: 3
+second image: the log before unload: []
+atexit: handler three
+atexit: handler two
+atexit: handler one
+second image: the log after unload: [3, 2, 1]
+second image: registrations waiting: 0
+```
+
+The row's four checks pass, and each expected order is written into the probe from the fixture's source
+rather than taken from a previous run: finalizing one dso runs its own handlers in reverse and only those
+(`[3, 2, 1]`); a null finalize runs what was left and nothing twice (`[3, 2, 1, 4]`); the thread-local
+handler runs only when that thread's list is run, and last (`[3, 2, 1, 4, 5]`); and unloading an image runs
+that dso's handlers with no explicit finalize (`[3, 2, 1]`). On Windows the row runs too, and the thread-local
+part is the same code path: it is glibc's name for the function, but the list is the shim's, so the host's
+runtime has nothing to do with it. What Windows cannot do is the same thing Linux cannot: run the list at a
+thread's exit.
+
+**The counts, each from the row that prints it.** From the measurement row:
+
+```
+imports the shim provides and implements: 212 of 348
+imports the shim binds as a platform stand-in: 30
+imports the shim binds as an application-dependency stand-in: 4
+imports the shim refuses: 102
+the gap adds up: 102 grouped + 0 unmapped = 102 refused; 212 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 102 refused = 348 imports
+refused names: 102 in 8 groups
+```
+
+Three names moved from refused to implemented: `__cxa_atexit`, `__cxa_finalize` and
+`__cxa_thread_atexit_impl`. The table is 256 names, printed by the stdio probe as `shim table: 256 names on
+this host` (not by the measurement row, which prints no table count), and the platform probe prints the split
+that makes it add up: `implemented names in the table: 222`, 30 platform stand-ins, 4 application-dependency
+stand-ins, so 222 + 30 + 4 = 256. Refusals went from 105 in 9 groups to 102 in 8; the group removed is the
+C++ ABI's atexit list, and every other group and reason is unchanged.
+
+**The wall moved again, and the object's start-up code still does not run.** From the start-up row:
+
+```
+---- child: object: target/android-object/libmain.so
+child finished in 0.05 seconds
+child exit status: ExitStatus(unix_wait_status(0))
+child exit code: Some(0), signal: None
+child stdout, 1 lines:
+  | load refused: symbol: pthread_create@LIBC is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it
+child stderr, 0 lines:
+the last line the child printed: "load refused: symbol: pthread_create@LIBC is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it"
+```
+
+And the wall's identity and group from the measurement row:
+
+```
+the load stops at pthread_create@LIBC: import 16 of 348 in the object's order
+the first platform stand-in in the object's order: eglBindAPI: import 17 of 348
+the wall's group: a pthread type the object allocates: 29 names: pthread_mutex_t, pthread_cond_t, pthread_rwlock_t and their attributes are structs the object allocates and the C library owns; the size is the same and the internals are not, and the MSVC runtime has no pthreads at all. A mutex the loader owns is its own stage, not a name in this table
+```
+
+So the third wall: the load now stops at `pthread_create@LIBC`, import 16, in the pthread group the refusal
+table already describes, and the object's initializers are still never reached. This is a negative result and
+it is recorded as one. The next stage is a mutex and thread the loader owns, not graphics, and the row pins
+this name (`the load stops at a pthread call, the wall after the C++ ABI's atexit list`) so the next move is a
+failing check rather than a quiet change.
+
+**The boundary.** The loader now owns the C++ ABI's atexit list: registration, reverse order, dso scoping,
+one-run-only, a null finalize, and the unload path that reads the object's own `__dso_handle`. It does not run
+a thread's list at thread exit, and it does not answer a single pthread name, so the object's own code still
+does not start. Nothing here implements threads, mutexes or zstd, and nothing here is a position on adopting
+anything.
+
+**What this bundle does not change.** No third-party code, no vendored headers, no Bionic-shaped object
+invented to make a name bind, no adoption position: licence and adoption questions stay Ayman's. The measured
+APK is fetched at run time only, with its pinned sha256 printed by `scripts/android-object.sh`. The editor
+rows are byte-identical to the AR run, and the older fixture rows are unchanged once addresses are masked.
+Entries 89 through 94 are untouched.

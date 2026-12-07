@@ -356,6 +356,9 @@ pub struct Image {
     /// `DT_INIT_ARRAY` and `DT_FINI_ARRAY`, as absolute addresses, in the order the file lists them.
     pub init_array: Vec<usize>,
     pub fini_array: Vec<usize>,
+    /// How many atexit registrations were waiting when this image was unloaded, if it defined a
+    /// `__dso_handle` and the loader ran its handlers (docs/DECISIONS.md entry 95).
+    pub atexit_ran: Option<usize>,
     /// Whether the start-up functions have run, and whether the shutdown ones have.
     pub started: bool,
     pub unloaded: bool,
@@ -490,6 +493,7 @@ impl Image {
             fini: None,
             init_array: Vec::new(),
             fini_array: Vec::new(),
+            atexit_ran: None,
             started: false,
             unloaded: false,
         };
@@ -1045,6 +1049,19 @@ impl Image {
     pub fn unload(&mut self) -> Result<(), LoadError> {
         if self.unloaded {
             return Ok(());
+        }
+        // The C++ ABI's atexit handlers for this dso run first, then the file's own shutdown code, which is
+        // the order a dynamic linker uses (docs/DECISIONS.md entry 95). The handle is the object's own
+        // `__dso_handle`, read out of the object rather than assumed: an object that does not define one has
+        // no registrations this loader can attribute to it.
+        if let Ok((at, _)) = self.symbol("__dso_handle") {
+            let handle = self.read_u64(at) as *mut std::ffi::c_void;
+            if !handle.is_null() {
+                self.atexit_ran = Some(crate::shim::atexit::pending());
+                // The handlers are the object's own code, and the handle came out of the object's own
+                // `__dso_handle`, which is why this is sound at the call site and not inside the shim.
+                unsafe { crate::shim::atexit::finalize(handle) };
+            }
         }
         let mut fini_array = self.fini_array.clone();
         fini_array.reverse();

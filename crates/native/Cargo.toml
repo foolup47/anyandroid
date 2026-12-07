@@ -47,3 +47,7 @@ path = "examples/platform.rs"
 [[example]]
 name = "objectinit"
 path = "examples/objectinit.rs"
+
+[[example]]
+name = "atexit"
+path = "examples/atexit.rs"
