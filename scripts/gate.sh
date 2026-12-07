@@ -78,6 +78,10 @@ step cargo run -p anyandroid-native --example stdio -- target/native-fixture/lib
 # calls it loads, the object that calls one runs as a child process, and the row reads the child's exit
 # status and the exact line the stand-in printed. Tolerance at load, refusal at call.
 step cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
+# What a refused call does to the process (docs/DECISIONS.md entry 105): the refusal in a child and a plain
+# std::process::abort() in another child of the same binary, both statuses printed side by side. On this host the
+# children die on a signal, so this row's lines here are what the unix side of that question looks like.
+step cargo run -p anyandroid-native --example refusal_status -- target/native-fixture/libplatformcall.so
 # The C++ ABI's atexit list (docs/DECISIONS.md entry 95): the order the handlers run in, the dso scoping,
 # the thread-local variant, and the loader's unload path. The expected orders come from the fixture's source.
 step cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so

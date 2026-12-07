@@ -5591,3 +5591,88 @@ changes that.
 
 **The boundary.** The guard's two kinds, the probe job's log and its artifact, the job that checks it, and this
 entry. Entries 1 through 103 are untouched.
+
+## 105. What a refused call does to the process: the refusal and a plain abort, side by side (bundle BE3)
+
+**Entry 102's open question.** Entry 102 recorded the probe job dying at step 10 with `0xc0000409` and wrote
+down why it could not answer it: the shim's refusal ends with `std::process::abort()`, the Rust standard
+library implements that on this target with a fast-fail that reports exactly that status, and a genuine stack
+overrun would report the same status, so the line printed before the exit fitted both readings and neither was
+a measurement. The row that fixed the widened-shim defect then took the refusal off the path the probe job
+reached, so the status could no longer be observed the way it was at BB. It can be observed on purpose, and
+that is what this entry's row does.
+
+**Runs #20 and #21, and the correction to entry 104.** Run #20 at BE (commit `deb1c3a`; ci #96, run
+47750349873; native-loader #20, run 47750349832) printed BE's `gp_offset per entry` line in the probe job's
+output, word for word. Entry 104 said of that line that no run had printed it yet and that it stood here from
+this tree's source; that is no longer true, and entry 104 is not edited. This is the correction, in the same
+shape as entry 103's. Entry 104's seven-line block is now entirely observed, and run #21 makes that mechanical
+rather than a reading: native-loader #21 (run 47751053563, on `10df8d0`; ci #97, run 47751053592) had its
+three jobs green, and `probe-guard` printed `entry blocks checked in entry 104: 2 (probe-log), blocks with a
+line missing from the log: 0, blocks of the other kind: 0`. That is prose here because the guard's own line is
+printed after the check and can never appear in the log the guard reads (entry 98). The fixture job's row is
+the same check with `--kind log`, and for this file it prints what the local gate prints for it: `entry blocks
+checked in entry 104: 0 (log), blocks with a line missing from the log: 0, blocks of the other kind: 2`, which
+is the shape entry 104 described, the job that reads one kind naming the blocks it did not check.
+
+**The row.** `crates/native/examples/refusal_status.rs` runs two children of itself through the helper entry
+102 added. Child (a) loads the object and calls `call_egl`, which is `eglGetDisplay`, a platform stand-in.
+Neither reason for choosing that call is that BB went through it, because BB did not: the stand-in's refusal
+happens on every host, which is what lets the pair be measured on this one and quoted from the gate, and the
+shim has a single way of refusing a call, `own::fail` at `crates/native/src/shim/own.rs:38`, which prints one
+line and calls `std::process::abort()` on the next, and every refusal path in the shim reaches it: six call
+sites, in `platform.rs`, `appdep.rs`, `posix.rs`, `variadic.rs` twice and `pthread.rs`. So a status read
+through this refusal is the status the variadic forward's refusal ends with as well, and that is the refusal
+BB recorded. The crate has one other `std::process::abort()`, at `crates/native/src/lib.rs:289`, which is the
+loader's `tls_get_addr` aborting on a module id it never registered: not a refusal, and not a path this pair
+touches. Child (b) calls `std::process::abort()` and nothing else, in the same binary, on the same host. Both
+statuses are printed in the forms a reader can check against each other: what `Debug` prints, the exit code,
+the signal where the host has one, and the raw value in hex and decimal. The row prints a comparison only if
+child (a)'s first stderr line is the stand-in's refusal, and that line is written out in the row rather than
+taken from the shim, so a change to the wording fails this row instead of agreeing with itself; a child that
+died on its way to the call gets a line saying the two are not compared here and no number interpreted past
+what it is. The row is a step in the probe job, last in that job so that no step number an entry already names
+moves, and a row in the gate, which is where the unix half is measured.
+
+**The sweep's declaration.** The row loads an object and calls a name whose call can end the process, so
+`scripts/probe-refusals.sh` demands a declaration for it and gets `refusal_status:eglGetDisplay=child` with its
+reason: the same shape as the platform row's, a call made in a child and read as a status. The sweep reads the
+probe job's steps out of the workflow, so a step added there is covered without anyone adding it here, and with
+the new step it reads:
+
+```
+probe-refusals: 13 steps read from .github/workflows/native-loader.yml, 16 objects
+rows checked: 16, names met: 8, declared: 8, undeclared: 0, declarations never met: 0
+check: every name whose call can end the process is declared by the row that loads its object: ok
+```
+
+**The pair on this host, quoted.** From the gate's own run of the row:
+
+```
+refusal status probe (docs/DECISIONS.md entry 105)
+host: linux x86_64
+object: target/native-fixture/libplatformcall.so
+(a) the shim's refusal, through the object's eglGetDisplay call, in a child: status ExitStatus(unix_wait_status(6)), exit code none, signal 6, raw 0x00000006 = 6, child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
+(b) std::process::abort(), in a child of this same binary: status ExitStatus(unix_wait_status(6)), exit code none, signal 6, raw 0x00000006 = 6, child stderr, first line: ""
+the refusal child reached the call (its first stderr line is the stand-in's refusal): true
+the two statuses are the same value: status ExitStatus(unix_wait_status(6)), exit code none, signal 6, raw 0x00000006 = 6
+```
+
+Both children ended with signal 6 and no exit code, and the row's last line is its own comparison of the two
+raw values. On this host a refusal is not distinguishable, as an ending, from a plain abort: that is what the
+pair measures, and it is what a refusal that ends in `std::process::abort()` has to look like.
+
+**What the pair does not establish.** It says which ending the refusal produces on this host, and nothing
+else. It says nothing about whether the shim's refusal is the right behaviour, nothing about the message it
+prints, and nothing about the refusal's path beyond the one call child (a) makes. It does not settle the
+overrun question in general: a stack overrun somewhere else would report its own ending, and the pair is what
+makes the reading safe for this one call. And it says nothing yet about Windows, where one of the two numbers
+entry 102 left open is already recorded, `0xc0000409` at BB, and the other has never been printed: no run of
+this row has happened on that host, so this entry does not claim that status is the abort's, and there is no
+`probe-log` block here that would say it.
+
+**What closes it.** The next native-loader run's probe job prints both statuses into one log, and the entry
+that quotes them is the one that answers entry 102. Until then entry 102's sentence stands as written.
+
+**The boundary.** One row, its declaration, its step in the probe job, its row in the gate, and this entry. No
+existing row's output changed: the bundle adds those and touches nothing else.

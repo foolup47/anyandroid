@@ -52,6 +52,9 @@ declared=(
   "platform-imports:eglGetDisplay=not-called"
   "platform-call:eglGetDisplay=child"
   "platform-imports:slCreateEngine=not-called"
+  # The refusal-status row calls the same name in a child as well, for a different purpose: it compares that
+  # child's status with a plain std::process::abort() in another child of the same binary (entry 105).
+  "refusal_status:eglGetDisplay=child"
   # The widened shim row supplies its own formatter for the object's snprintf call, in a table built without
   # the variadic entries, so the shim's refusing entry is not in the table the object is loaded against.
   "shimwide:snprintf=replaced"
