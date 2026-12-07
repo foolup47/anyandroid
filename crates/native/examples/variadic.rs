@@ -34,7 +34,13 @@ fn main() {
         24,
         shim::variadic::FP_START
     );
-    println!("gp_offset per entry: snprintf 24 (three named), printf 8 (one), __android_log_print 24 (three)");
+    // The shapes the fixture's three call sites declare, transcribed from its source: three named arguments
+    // before the list for snprintf and __android_log_print, one for printf. Nothing in this row reads those
+    // call sites, and on a host whose va_list differs the row returns before it reads the object at all, so
+    // this line is a statement about the fixture and not an observation of anything (entry 103).
+    println!(
+        "gp_offset per entry, as the fixture's call sites declare it and not as any row here measures it: snprintf 24 (three named), printf 8 (one), __android_log_print 24 (three)"
+    );
 
     // The stubs are the object's convention and they exist on every target; the forward behind them needs a
     // host whose va_list is the same structure, which this host's is not, so the row says that and stops

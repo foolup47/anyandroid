@@ -5448,3 +5448,75 @@ on Windows.
 **The boundary.** One entry, one bundle, one change: the widened shim row's table and its count, the shared
 child helper, the variadic row's check moved above its load, and the row that keeps the sweep. Entries 1
 through 101 are untouched.
+
+## 103. The first run with both jobs green, and two lines that said more than they measured (bundle BE)
+
+**The remote, and the runs.** BC and BD are on the remote as one commit each, each carrying the tree its
+bundle carried. ci #94, on BC's commit, and ci #95 (run 47749233820, on `ddfcccb`, BD's commit) are green on
+both jobs: #95's linux job 146397994842 took 3m12s and its windows job 146397995125 took 4m13s. native-loader
+#18 ran on BC's commit: its fixture job was green with the guard passing on entry 101, and its probe job was
+red at step 10 in exactly the shape entry 102 describes. native-loader #19 (run 47749233882, on `ddfcccb`) is
+the first run of that workflow with both jobs green: fixture job 146397994728 in 1m7s, probe job 146398417055
+in 57s. Those numbers are the repo agent's report of those runs; nothing in this tree can query them.
+
+**What the probe job did, for the first time.** The widened shim row, step 10, is the row that died at BB. It
+ended `checks: 26 of 26 passed`, and among those checks it printed
+
+```
+check: the object's snprintf resolved to the probe's formatter, which was reached once: ok
+checks: 26 of 26 passed
+```
+
+which is the check BD added, passing on the host where the row used to end the process. The variadic row ran
+as step 15 and printed seven lines: the host line, the object line, the three save-area lines, the sentence
+that the forward is not implemented on that host with its reason, and no cases. That is the shape entry 98
+described and could not produce. Entry 98 said that if the row printed anything else, entry 98 was wrong about
+it; it printed nothing else, so entry 98's description is now backed by output rather than by a code path. The
+time probe ran as step 16 and printed its one line, which is entry 101's Windows behaviour observed instead of
+predicted.
+
+**The guard, and what it cannot see.** The guard runs in the fixture job, against the fixture job's own log,
+and the Windows lines exist only in the probe job's log. So no block here quotes the variadic payload or the
+time line: they are prose for that reason. The guard's own line for this entry cannot be quoted either, and for
+a second reason worth stating: the line is written after the check runs, so a block that contained it could
+never be found by the check that prints it. What this entry can quote from the fixture job is the row that
+keeps the refusal sweep, which is the other half of what BD added:
+
+```
+probe-refusals: 12 steps read from .github/workflows/native-loader.yml, 15 objects
+check: every name whose call can end the process is declared by the row that loads its object: ok
+```
+
+In #19 the guard's line for entry 102 was `entry blocks checked in entry 102: 3, blocks with a line missing
+from the log: 0`. Making the guard able to read the probe job's log is the next bundle, and it is written down
+here because it is the reason this entry cannot quote the output it is about.
+
+**The first line that said more than it measured.** The variadic row printed
+
+`gp_offset per entry: snprintf 24 (three named), printf 8 (one), __android_log_print 24 (three)`
+
+under a heading that reads like an observation, and nothing in that row computes it: the row never reads the
+object's call sites, and on a host whose `va_list` differs it returns before it reads the object at all. It is
+a transcription of the shapes the fixture's three call sites declare, wearing a reading's clothes, which is the
+defect BC was re-cut for. It now reads `gp_offset per entry, as the fixture's call sites declare it and not as
+any row here measures it: snprintf 24 (three named), printf 8 (one), __android_log_print 24 (three)`, with the
+reason in a comment above it. The numbers did not change. Entry 97's block quotes the older wording and is
+superseded by this one.
+
+**The second line, which was a warning rather than a claim.** The Windows build of the crate emitted
+`warning: anyandroid-native (example "time") generated 1 warning`: an unused import, because
+`use anyandroid_native::{shim, Image};` sat at file scope in `examples/time.rs` while everything that uses it
+is inside the `#[cfg(unix)]` arm. The import now lives in that arm, and
+`cargo check -p anyandroid-native --example time --target x86_64-pc-windows-msvc` prints no warning. The row's
+output is unchanged: every line of the unix run is byte-identical to the previous cut's except the two `tm_zone`
+addresses, which are that run's addresses and move with the address-space layout.
+
+**A process fact worth writing down, because it hides defects.** The repo agent made BD's commit twice locally
+and pushed only the second: its first attempt silently missed `crates/native/examples/common/child.rs`, because
+the clone had no such directory, the copy failed, and the file list was not checked before committing. Nothing
+was pushed on that attempt and the remote tree matches the bundle file for file. The check that would have
+caught it before the commit is the one the bundles already carry: extract the bundle, and compare its file
+count and its file list with the tree being committed.
+
+**The boundary.** Two example files and this entry: the variadic row's line says what it is, and the time
+example's import is where it is used. Entries 1 through 102 are untouched.

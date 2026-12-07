@@ -6,8 +6,6 @@
 //! bytes point at, the fields `localtime_r` filled for the same instant, and a date that goes out through
 //! `timegm` and comes back through `gmtime_r`.
 
-use anyandroid_native::{shim, Image};
-
 fn main() {
     std::process::exit(run());
 }
@@ -20,6 +18,10 @@ fn run() -> i32 {
 
 #[cfg(unix)]
 fn run() -> i32 {
+    // The import lives here, not at file scope: everything that uses it is in this arm, and a file-scope
+    // import is an unused-import warning in the Windows build of this example (entry 103).
+    use anyandroid_native::{shim, Image};
+
     let args: Vec<String> = std::env::args().collect();
     let path = match args.get(1) {
         Some(p) => p.clone(),
