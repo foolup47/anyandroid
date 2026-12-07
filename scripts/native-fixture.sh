@@ -2,7 +2,7 @@
 # Build the ELF shared objects the loader tests load. Not committed: this script and CI build them.
 #   scripts/native-fixture.sh [DIR]     builds the objects into DIR (default target/native-fixture)
 #
-# Eight objects, in five groups, because the loader is asked five different things: one object that
+# Nine objects, in five groups, because the loader is asked five different things: one object that
 # defines everything it calls and reaches its thread-local through %fs, one that calls the host and
 # reaches its thread-local through __tls_get_addr (docs/DECISIONS.md entry 85), one that names a
 # dependency in DT_NEEDED, imports versioned symbols and carries only the GNU hash table (entry 87), and
@@ -69,3 +69,11 @@ build crates/native/tests/fixture/init_fixture.c "$DIR/libinitnodelete.so" gnu \
 # is imported on purpose and is not in the slice: it is the name that has to be refused by name.
 build crates/native/tests/fixture/shim_fixture.c "$DIR/libshimfixture.so" gnu \
   -Wl,-soname,libshimfixture.so -fno-builtin -fno-stack-protector
+
+# The widened fixture (docs/DECISIONS.md entry 90): one call into each family the table gained - memory and
+# string, the strtol and strtod family, qsort and bsearch through the object's own comparator, getenv,
+# __errno, a fortify check, both clocks, two math names - plus snprintf, which the shim refuses because it
+# is variadic and the probe supplies for one call site so the object's formatting can be compared byte for
+# byte. Same two flags for the same reasons as the object above.
+build crates/native/tests/fixture/shim_wide_fixture.c "$DIR/libshimwide.so" gnu \
+  -Wl,-soname,libshimwide.so -fno-builtin -fno-stack-protector

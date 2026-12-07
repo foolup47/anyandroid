@@ -1,0 +1,312 @@
+//! The names the shim forwards on a host whose C library has them and whose types the object and the host
+//! lay out the same way (docs/DECISIONS.md entry 90).
+//!
+//! This module is the Linux side of the table. Every name here is a POSIX or GNU name that the MSVC C
+//! runtime does not have, or a name whose width depends on the host's `long`, or a name that takes a
+//! `wchar_t` or a `locale_t` the two hosts spell differently. On Windows those names are in
+//! `super::refuse` with the measurement that makes them unsafe, and the probe prints that list there.
+//!
+//! Each wrapper declares the host's function in its own body, so the name in the table is the name the
+//! object asks for and the call underneath is the host's own, through the host's convention.
+
+use core::ffi::{c_int, c_void};
+
+use super::{Entry, BUFFERS, HANDLE, LOCALE, SCALARS, STAMP, STRINGS, WIDE};
+
+macro_rules! bind {
+    ($name:ident ( $($a:ident : $t:ty),* $(,)? ) -> $r:ty) => {
+        #[allow(clippy::missing_safety_doc)]
+        pub unsafe extern "sysv64" fn $name($($a: $t),*) -> $r {
+            extern "C" {
+                fn $name($($a: $t),*) -> $r;
+            }
+            unsafe { $name($($a),*) }
+        }
+    };
+    ($name:ident ( $($a:ident : $t:ty),* $(,)? )) => {
+        #[allow(clippy::missing_safety_doc)]
+        pub unsafe extern "sysv64" fn $name($($a: $t),*) {
+            extern "C" {
+                fn $name($($a: $t),*);
+            }
+            unsafe { $name($($a),*) }
+        }
+    };
+}
+
+// The string and stdlib names the C standard does not require and every Linux C library has.
+bind!(memrchr(s: *const c_void, c: c_int, n: usize) -> *mut c_void);
+bind!(strnlen(s: *const i8, n: usize) -> usize);
+bind!(strdup(s: *const i8) -> *mut i8);
+bind!(strcasecmp(a: *const i8, b: *const i8) -> c_int);
+bind!(strncasecmp(a: *const i8, b: *const i8, n: usize) -> c_int);
+bind!(strerror_r(e: c_int, buf: *mut i8, n: usize) -> *mut i8);
+bind!(__ctype_get_mb_cur_max() -> usize);
+bind!(posix_memalign(out: *mut *mut c_void, align: usize, n: usize) -> c_int);
+bind!(realpath(path: *const i8, out: *mut i8) -> *mut i8);
+bind!(basename(path: *mut i8) -> *mut i8);
+bind!(dirname(path: *mut i8) -> *mut i8);
+
+// The `long` family: safe here because this host's `long` is 8 bytes, which is what Bionic's is.
+bind!(strtol(s: *const i8, end: *mut *mut i8, base: c_int) -> i64);
+bind!(strtoul(s: *const i8, end: *mut *mut i8, base: c_int) -> u64);
+bind!(labs(x: i64) -> i64);
+bind!(lround(x: f64) -> i64);
+bind!(lroundf(x: f32) -> i64);
+
+// The unistd basics.
+bind!(close(fd: c_int) -> c_int);
+bind!(read(fd: c_int, buf: *mut c_void, n: usize) -> isize);
+bind!(write(fd: c_int, buf: *const c_void, n: usize) -> isize);
+bind!(pread(fd: c_int, buf: *mut c_void, n: usize, off: i64) -> isize);
+bind!(pwrite(fd: c_int, buf: *const c_void, n: usize, off: i64) -> isize);
+bind!(ftruncate(fd: c_int, len: i64) -> c_int);
+bind!(fsync(fd: c_int) -> c_int);
+bind!(dup(fd: c_int) -> c_int);
+bind!(chdir(path: *const i8) -> c_int);
+bind!(getcwd(buf: *mut i8, n: usize) -> *mut i8);
+bind!(geteuid() -> u32);
+bind!(getpid() -> c_int);
+bind!(unlink(path: *const i8) -> c_int);
+bind!(unlinkat(dir: c_int, path: *const i8, flags: c_int) -> c_int);
+bind!(truncate(path: *const i8, len: i64) -> c_int);
+bind!(symlink(target: *const i8, link: *const i8) -> c_int);
+bind!(link(from: *const i8, to: *const i8) -> c_int);
+bind!(readlink(path: *const i8, buf: *mut i8, n: usize) -> isize);
+bind!(pathconf(path: *const i8, name: c_int) -> i64);
+bind!(sysconf(name: c_int) -> i64);
+bind!(sched_yield() -> c_int);
+bind!(usleep(usec: u32) -> c_int);
+bind!(raise(sig: c_int) -> c_int);
+bind!(waitpid(pid: c_int, status: *mut c_int, options: c_int) -> c_int);
+bind!(fork() -> c_int);
+bind!(execvp(file: *const i8, argv: *const *const i8) -> c_int);
+
+// The clocks and the memory calls: scalars in, caller-owned buffers out.
+bind!(clock_gettime(clock: c_int, out: *mut c_void) -> c_int);
+bind!(gettimeofday(tv: *mut c_void, tz: *mut c_void) -> c_int);
+bind!(nanosleep(req: *const c_void, rem: *mut c_void) -> c_int);
+bind!(mmap(addr: usize, len: usize, prot: c_int, flags: c_int, fd: c_int, off: i64) -> *mut c_void);
+bind!(munmap(addr: usize, len: usize) -> c_int);
+bind!(mprotect(addr: usize, len: usize, prot: c_int) -> c_int);
+
+// Files, directories by name, and the scalar half of sys/stat.h.
+bind!(mkdir(path: *const i8, mode: u32) -> c_int);
+bind!(fchmod(fd: c_int, mode: u32) -> c_int);
+bind!(fchmodat(dir: c_int, path: *const i8, mode: u32, flags: c_int) -> c_int);
+bind!(utimensat(dir: c_int, path: *const i8, times: *const c_void, flags: c_int) -> c_int);
+
+// The handles the caller only passes back.
+bind!(dlopen(path: *const i8, mode: c_int) -> *mut c_void);
+bind!(dlsym(handle: *mut c_void, name: *const i8) -> *mut c_void);
+bind!(dlclose(handle: *mut c_void) -> c_int);
+bind!(dlerror() -> *mut i8);
+bind!(fdopen(fd: c_int, mode: *const i8) -> *mut c_void);
+bind!(fseeko(f: *mut c_void, off: i64, whence: c_int) -> c_int);
+bind!(ftello(f: *mut c_void) -> i64);
+bind!(fileno(f: *mut c_void) -> c_int);
+bind!(fseek(f: *mut c_void, off: i64, whence: c_int) -> c_int);
+bind!(ftell(f: *mut c_void) -> i64);
+bind!(__open_2(path: *const i8, flags: c_int) -> c_int);
+
+/// `ssize_t __read_chk(int fd, void *buf, size_t n, size_t buflen)`: the check is the point of the call,
+/// and it is a comparison followed by the read the object would have made anyway.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe extern "sysv64" fn __read_chk(fd: c_int, buf: i64, n: i64, buflen: i64) -> isize {
+    if n as usize > buflen as usize {
+        super::own::fail(
+            "__read_chk",
+            &format!("{n} bytes into a buffer of {buflen}"),
+        );
+    }
+    unsafe { read(fd, buf as *mut c_void, n as usize) }
+}
+
+// The locale objects, as the opaque handles they are.
+bind!(newlocale(mask: c_int, name: *const i8, base: *mut c_void) -> *mut c_void);
+bind!(uselocale(loc: *mut c_void) -> *mut c_void);
+bind!(freelocale(loc: *mut c_void));
+bind!(strcoll_l(a: *const i8, b: *const i8, loc: *mut c_void) -> c_int);
+bind!(strxfrm_l(dst: *mut i8, src: *const i8, n: usize, loc: *mut c_void) -> usize);
+bind!(strtoll_l(s: *const i8, end: *mut *mut i8, base: c_int, loc: *mut c_void) -> i64);
+bind!(strtoull_l(s: *const i8, end: *mut *mut i8, base: c_int, loc: *mut c_void) -> u64);
+
+// The wide-character basics: safe here because this host's wchar_t is 4 bytes, which is what Bionic's is.
+bind!(wcslen(s: *const i32) -> usize);
+bind!(wmemchr(s: *const i32, c: i32, n: usize) -> *mut i32);
+bind!(wmemcmp(a: *const i32, b: *const i32, n: usize) -> c_int);
+bind!(mbrtowc(pwc: *mut i32, s: *const i8, n: usize, ps: *mut c_void) -> usize);
+bind!(wcrtomb(s: *mut i8, wc: i32, ps: *mut c_void) -> usize);
+bind!(mbsrtowcs(dst: *mut i32, src: *mut *const i8, n: usize, ps: *mut c_void) -> usize);
+bind!(
+    wcsnrtombs(dst: *mut i8, src: *mut *const i32, nwc: usize, n: usize, ps: *mut c_void) -> usize
+);
+bind!(
+    mbsnrtowcs(dst: *mut i32, src: *mut *const i8, n: usize, len: usize, ps: *mut c_void) -> usize
+);
+bind!(mbtowc(pwc: *mut i32, s: *const i8, n: usize) -> c_int);
+bind!(mbrlen(s: *const i8, n: usize, ps: *mut c_void) -> usize);
+bind!(btowc(c: c_int) -> c_int);
+bind!(wctob(wc: i32) -> c_int);
+bind!(wcstol(s: *const i32, end: *mut *mut i32, base: c_int) -> i64);
+bind!(wcstoul(s: *const i32, end: *mut *mut i32, base: c_int) -> u64);
+bind!(wcstoll(s: *const i32, end: *mut *mut i32, base: c_int) -> i64);
+bind!(wcstoull(s: *const i32, end: *mut *mut i32, base: c_int) -> u64);
+bind!(wcstof(s: *const i32, end: *mut *mut i32) -> f32);
+bind!(wcstod(s: *const i32, end: *mut *mut i32) -> f64);
+bind!(wcscoll_l(a: *const i32, b: *const i32, loc: *mut c_void) -> c_int);
+bind!(wcsxfrm_l(dst: *mut i32, src: *const i32, n: usize, loc: *mut c_void) -> usize);
+bind!(iswalpha_l(wc: u32, loc: *mut c_void) -> c_int);
+bind!(iswblank_l(wc: u32, loc: *mut c_void) -> c_int);
+bind!(iswcntrl_l(wc: u32, loc: *mut c_void) -> c_int);
+bind!(iswdigit_l(wc: u32, loc: *mut c_void) -> c_int);
+bind!(iswlower_l(wc: u32, loc: *mut c_void) -> c_int);
+bind!(iswprint_l(wc: u32, loc: *mut c_void) -> c_int);
+bind!(iswpunct_l(wc: u32, loc: *mut c_void) -> c_int);
+bind!(iswspace_l(wc: u32, loc: *mut c_void) -> c_int);
+bind!(iswupper_l(wc: u32, loc: *mut c_void) -> c_int);
+bind!(iswxdigit_l(wc: u32, loc: *mut c_void) -> c_int);
+bind!(towlower_l(wc: u32, loc: *mut c_void) -> u32);
+bind!(towupper_l(wc: u32, loc: *mut c_void) -> u32);
+
+// The last few, which are in no family above.
+bind!(sincos(x: f64, s: *mut f64, c: *mut f64));
+bind!(sincosf(x: f32, s: *mut f32, c: *mut f32));
+bind!(eventfd(init: u32, flags: c_int) -> c_int);
+bind!(eventfd_read(fd: c_int, out: *mut u64) -> c_int);
+bind!(eventfd_write(fd: c_int, value: u64) -> c_int);
+bind!(inotify_init1(flags: c_int) -> c_int);
+bind!(inotify_add_watch(fd: c_int, path: *const i8, mask: u32) -> c_int);
+bind!(sendfile(out: c_int, inp: c_int, off: *mut i64, n: usize) -> isize);
+bind!(if_nametoindex(name: *const i8) -> u32);
+bind!(inet_addr(s: *const i8) -> u32);
+bind!(inet_ntoa(addr: u32) -> *mut i8);
+bind!(inet_pton(family: c_int, src: *const i8, dst: *mut c_void) -> c_int);
+bind!(inet_ntop(family: c_int, src: *const c_void, dst: *mut i8, n: usize) -> *const i8);
+
+macro_rules! table {
+    ($( ($name:literal, $f:path, $shape:expr) ),* $(,)?) => {
+        vec![ $( Entry { name: $name, addr: $f as *const () as usize, shape: $shape } ),* ]
+    };
+}
+
+pub fn entries() -> Vec<Entry> {
+    table![
+        ("memrchr", memrchr, BUFFERS),
+        ("strnlen", strnlen, STRINGS),
+        ("strdup", strdup, STRINGS),
+        ("strcasecmp", strcasecmp, STRINGS),
+        ("strncasecmp", strncasecmp, STRINGS),
+        ("strerror_r", strerror_r, STRINGS),
+        ("__ctype_get_mb_cur_max", __ctype_get_mb_cur_max, SCALARS),
+        ("posix_memalign", posix_memalign, SCALARS),
+        ("realpath", realpath, STRINGS),
+        ("basename", basename, STRINGS),
+        ("dirname", dirname, STRINGS),
+        ("strtol", strtol, STRINGS),
+        ("strtoul", strtoul, STRINGS),
+        ("labs", labs, SCALARS),
+        ("lround", lround, SCALARS),
+        ("lroundf", lroundf, SCALARS),
+        ("close", close, SCALARS),
+        ("read", read, BUFFERS),
+        ("write", write, BUFFERS),
+        ("pread", pread, BUFFERS),
+        ("pwrite", pwrite, BUFFERS),
+        ("ftruncate", ftruncate, SCALARS),
+        ("fsync", fsync, SCALARS),
+        ("dup", dup, SCALARS),
+        ("chdir", chdir, STRINGS),
+        ("getcwd", getcwd, BUFFERS),
+        ("geteuid", geteuid, SCALARS),
+        ("getpid", getpid, SCALARS),
+        ("unlink", unlink, STRINGS),
+        ("unlinkat", unlinkat, STRINGS),
+        ("truncate", truncate, STRINGS),
+        ("symlink", symlink, STRINGS),
+        ("link", link, STRINGS),
+        ("readlink", readlink, BUFFERS),
+        ("pathconf", pathconf, STRINGS),
+        ("sysconf", sysconf, SCALARS),
+        ("sched_yield", sched_yield, SCALARS),
+        ("usleep", usleep, SCALARS),
+        ("raise", raise, SCALARS),
+        ("waitpid", waitpid, SCALARS),
+        ("fork", fork, SCALARS),
+        ("execvp", execvp, STRINGS),
+        ("clock_gettime", clock_gettime, STAMP),
+        ("gettimeofday", gettimeofday, STAMP),
+        ("nanosleep", nanosleep, STAMP),
+        ("mmap", mmap, HANDLE),
+        ("munmap", munmap, HANDLE),
+        ("mprotect", mprotect, HANDLE),
+        ("mkdir", mkdir, STRINGS),
+        ("fchmod", fchmod, SCALARS),
+        ("fchmodat", fchmodat, STRINGS),
+        ("utimensat", utimensat, STRINGS),
+        ("dlopen", dlopen, HANDLE),
+        ("dlsym", dlsym, HANDLE),
+        ("dlclose", dlclose, HANDLE),
+        ("dlerror", dlerror, HANDLE),
+        ("fdopen", fdopen, HANDLE),
+        ("fseeko", fseeko, HANDLE),
+        ("ftello", ftello, HANDLE),
+        ("fileno", fileno, HANDLE),
+        ("fseek", fseek, HANDLE),
+        ("ftell", ftell, HANDLE),
+        ("__open_2", __open_2, STRINGS),
+        ("__read_chk", __read_chk, BUFFERS),
+        ("newlocale", newlocale, LOCALE),
+        ("uselocale", uselocale, LOCALE),
+        ("freelocale", freelocale, LOCALE),
+        ("strcoll_l", strcoll_l, LOCALE),
+        ("strxfrm_l", strxfrm_l, LOCALE),
+        ("strtoll_l", strtoll_l, LOCALE),
+        ("strtoull_l", strtoull_l, LOCALE),
+        ("wcslen", wcslen, WIDE),
+        ("wmemchr", wmemchr, WIDE),
+        ("wmemcmp", wmemcmp, WIDE),
+        ("mbrtowc", mbrtowc, WIDE),
+        ("wcrtomb", wcrtomb, WIDE),
+        ("mbsrtowcs", mbsrtowcs, WIDE),
+        ("wcsnrtombs", wcsnrtombs, WIDE),
+        ("mbsnrtowcs", mbsnrtowcs, WIDE),
+        ("mbtowc", mbtowc, WIDE),
+        ("mbrlen", mbrlen, WIDE),
+        ("btowc", btowc, WIDE),
+        ("wctob", wctob, WIDE),
+        ("wcstol", wcstol, WIDE),
+        ("wcstoul", wcstoul, WIDE),
+        ("wcstoll", wcstoll, WIDE),
+        ("wcstoull", wcstoull, WIDE),
+        ("wcstof", wcstof, WIDE),
+        ("wcstod", wcstod, WIDE),
+        ("wcscoll_l", wcscoll_l, WIDE),
+        ("wcsxfrm_l", wcsxfrm_l, WIDE),
+        ("iswalpha_l", iswalpha_l, WIDE),
+        ("iswblank_l", iswblank_l, WIDE),
+        ("iswcntrl_l", iswcntrl_l, WIDE),
+        ("iswdigit_l", iswdigit_l, WIDE),
+        ("iswlower_l", iswlower_l, WIDE),
+        ("iswprint_l", iswprint_l, WIDE),
+        ("iswpunct_l", iswpunct_l, WIDE),
+        ("iswspace_l", iswspace_l, WIDE),
+        ("iswupper_l", iswupper_l, WIDE),
+        ("iswxdigit_l", iswxdigit_l, WIDE),
+        ("towlower_l", towlower_l, WIDE),
+        ("towupper_l", towupper_l, WIDE),
+        ("sincos", sincos, STAMP),
+        ("sincosf", sincosf, STAMP),
+        ("eventfd", eventfd, SCALARS),
+        ("eventfd_read", eventfd_read, SCALARS),
+        ("eventfd_write", eventfd_write, SCALARS),
+        ("inotify_init1", inotify_init1, SCALARS),
+        ("inotify_add_watch", inotify_add_watch, STRINGS),
+        ("sendfile", sendfile, SCALARS),
+        ("if_nametoindex", if_nametoindex, STRINGS),
+        ("inet_addr", inet_addr, STRINGS),
+        ("inet_ntoa", inet_ntoa, STRINGS),
+        ("inet_pton", inet_pton, STRINGS),
+        ("inet_ntop", inet_ntop, STRINGS),
+    ]
+}

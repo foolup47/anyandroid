@@ -104,10 +104,10 @@ fn main() {
         .filter(|i| !offered.contains(i))
         .collect();
     println!(
-        "imports the shim satisfies: {} of {}: {:?}",
+        "imports the shim satisfies: {} of {} (first ten: {:?})",
         satisfied.len(),
         facts.imports.len(),
-        satisfied
+        &satisfied[..satisfied.len().min(10)]
     );
     println!(
         "imports the shim does not satisfy: {} (first eight: {:?})",
@@ -188,9 +188,40 @@ fn main() {
         facts.imports.len()
     );
 
+    // The other half of the table: every name the shim does not satisfy has to be a name the loader
+    // refuses with a reason, or the table has a hole in it.
+    let groups = shim::refusals();
+    let refused_names: Vec<&str> = groups
+        .iter()
+        .flat_map(|g| g.names.iter().copied())
+        .collect();
+    let sizes = shim::host_sizes();
+    for g in &groups {
+        let width = match sizes.iter().find(|(n, _)| *n == g.measure) {
+            Some((_, w)) => format!(" ({} is {w} bytes)", g.measure),
+            None => String::new(),
+        };
+        println!(
+            "refuses: {}: {} names{width}: {}",
+            g.what,
+            g.names.len(),
+            g.why
+        );
+    }
+    println!(
+        "refused names: {} in {} groups",
+        refused_names.len(),
+        groups.len()
+    );
+    let undecided: Vec<&&String> = missing
+        .iter()
+        .filter(|m| !refused_names.contains(&bare(m)))
+        .collect();
+    println!("imports the loader neither provides nor refuses: {undecided:?}");
+
     let named_import = facts.imports.iter().any(|i| refusal.contains(i.as_str()));
     let named_missing = missing.iter().any(|i| refusal.contains(i.as_str()));
-    let checks: [(&str, bool); 11] = [
+    let checks: [(&str, bool); 12] = [
         (
             "the file names itself and at least one module it needs",
             !facts.soname.is_empty() && !facts.needed.is_empty(),
@@ -228,6 +259,10 @@ fn main() {
         (
             "every import the shim does not satisfy has a Bionic header, and the group counts are the gap",
             unmapped.is_empty() && grouped == missing.len(),
+        ),
+        (
+            "every import the shim does not satisfy is a name the loader refuses, with a reason",
+            undecided.is_empty(),
         ),
     ];
     let failed = checks.iter().filter(|(_, ok)| !*ok).count();

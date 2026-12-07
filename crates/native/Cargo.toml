@@ -31,3 +31,7 @@ path = "examples/shim.rs"
 [[example]]
 name = "android"
 path = "examples/android.rs"
+
+[[example]]
+name = "shimwide"
+path = "examples/shimwide.rs"

@@ -43,6 +43,8 @@ jobs:
         run: cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
       - name: The shim probe, on the platform that built the objects
         run: cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
+      - name: The widened shim probe, on the platform that built the objects
+        run: cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so
       - name: The real-object measurement, on the platform that built the objects
         run: |
           bash scripts/android-object.sh
@@ -73,3 +75,5 @@ jobs:
         run: cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
       - name: The shim probe, on Windows
         run: cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
+      - name: The widened shim probe, on Windows
+        run: cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so

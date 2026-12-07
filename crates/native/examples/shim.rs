@@ -35,21 +35,58 @@ fn main() {
     println!("host: {} {}", std::env::consts::OS, std::env::consts::ARCH);
     let data = std::fs::read(&path).expect("read the object");
     println!("object: {path}, {} bytes", data.len());
-    let names: Vec<&str> = shim::entries().iter().map(|(n, _)| *n).collect();
-    println!("shim table: {} names: {names:?}", shim::count());
-    for (name, why) in shim::DEFERRED {
-        println!("not in this slice: {name}: {why}");
+    println!("shim table: {} names on this host", shim::count());
+    for e in shim::entries() {
+        println!("provides: {} [{}]: {}", e.name, e.shape.class, e.shape.why);
     }
+    let mut classes: std::collections::BTreeMap<&str, usize> = Default::default();
+    for e in shim::entries() {
+        *classes.entry(e.shape.class).or_insert(0) += 1;
+    }
+    println!("table by class: {classes:?}");
+    let sizes = shim::host_sizes();
+    println!(
+        "host widths: {}",
+        sizes
+            .iter()
+            .map(|(n, w)| format!("{n} {w}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let mut refused_names = 0usize;
+    for g in shim::refusals() {
+        let width = match sizes.iter().find(|(n, _)| *n == g.measure) {
+            Some((_, w)) => format!(" ({} is {w} bytes)", g.measure),
+            None => String::new(),
+        };
+        refused_names += g.names.len();
+        println!(
+            "refuses: {}: {} names{width}: {}",
+            g.what,
+            g.names.len(),
+            g.why
+        );
+        println!("  names: {:?}", g.names);
+    }
+    println!(
+        "refused names: {refused_names} in {} groups",
+        shim::refusals().len()
+    );
 
-    // The first load: the table as it is, so the name outside it has to be refused.
-    let mut refused = String::new();
+    // The first load: the table as it is. Every name this fixture imports is in the widened table now, so
+    // this load has to succeed; the name outside the table is in the widened probe's row instead.
+    let first_load;
     match Image::load_with(&path, data.clone(), &shim::table()) {
-        Ok(_) => println!(
-            "load accepted an object that imports a name outside the table: that is the defect"
-        ),
+        Ok(i) => {
+            first_load = format!("accepted, {} bytes mapped", i.size);
+            println!(
+                "load accepted with the table as it is: {} bytes mapped",
+                i.size
+            );
+        }
         Err(e) => {
-            refused = e.to_string();
-            println!("load refused: {refused}");
+            first_load = format!("refused: {e}");
+            println!("load refused: {e}");
         }
     }
 
@@ -111,10 +148,18 @@ fn main() {
             .any(|r| r.starts_with(&format!("{name} ")) && r.contains("the host table"))
     };
     let checks: [(&str, bool); 12] = [
-        ("the table offers ten names", shim::count() == 10),
         (
-            "the load is refused, and the refusal names the import outside the slice",
-            refused.contains("strcpy"),
+            "the table holds the ten names of the first slice",
+            [
+                "memcpy", "memmove", "memset", "memcmp", "strlen", "strcmp", "malloc", "free",
+                "realloc", "abort",
+            ]
+            .iter()
+            .all(|n| shim::entries().iter().any(|e| e.name == *n)),
+        ),
+        (
+            "the object loads with the table as it is, every name it imports now provided",
+            first_load.starts_with("accepted"),
         ),
         (
             "memcpy copied the bytes and returned the destination",

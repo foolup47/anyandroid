@@ -1,134 +1,142 @@
-//! The shim's first slice (docs/DECISIONS.md entry 89): the names an Android object cannot live without,
-//! answered from the C runtime this process already runs on.
+//! The shim: the names an Android object cannot live without, answered from the host's own C runtime
+//! (docs/DECISIONS.md entries 89 and 90).
 //!
-//! Nothing here is reimplemented. Each name is a `sysv64` trampoline — the convention the object calls
-//! with — that forwards to the host's own C runtime through the host's own convention. That split is not
+//! Nothing here is reimplemented. A forwarded name is a `sysv64` trampoline, the convention the object
+//! calls with, that calls the host's own function through the host's own convention. That split is not
 //! decoration: on a Linux host the two conventions are the same one, and on a Windows host they are not,
 //! so a pointer straight at the CRT's `memcpy` would hand it the first argument in a register it never
 //! reads (entry 83, in the other direction).
 //!
-//! Two things this slice does not do, and says so instead of pretending: it does not provide
-//! `__cxa_atexit` or `__cxa_finalize` (see `DEFERRED`), and it does not provide anything the table below
-//! does not name — an object that imports a name outside it is refused by name, which is the point of a
-//! table rather than a blanket allow.
+//! The table is one place, and it is a decision per name rather than a policy: every name carries the
+//! shape that makes it safe to bind, and every name the loader refuses carries the measurement that makes
+//! it unsafe. `entries()` is what the loader offers, `refusals()` is what it does not, and the probe
+//! prints both, so a reader can audit a name instead of trusting a total.
+
+pub mod crt;
+pub mod math;
+pub mod own;
+pub mod refuse;
+pub mod stdio;
+
+#[cfg(unix)]
+pub mod posix;
+
+#[cfg(windows)]
+pub mod winclock;
 
 use crate::Host;
 
-mod crt {
-    use core::ffi::c_void;
-    extern "C" {
-        pub fn memcpy(dst: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
-        pub fn memmove(dst: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
-        pub fn memset(dst: *mut c_void, c: i32, n: usize) -> *mut c_void;
-        pub fn memcmp(a: *const c_void, b: *const c_void, n: usize) -> i32;
-        pub fn strlen(s: *const i8) -> usize;
-        pub fn strcmp(a: *const u8, b: *const u8) -> i32;
-        pub fn malloc(n: usize) -> *mut c_void;
-        pub fn free(p: *mut c_void);
-        pub fn realloc(p: *mut c_void, n: usize) -> *mut c_void;
-        pub fn abort() -> !;
-    }
-}
-
-/// `void *memcpy(void *dst, const void *src, size_t n)`
-///
-/// # Safety
-/// `dst` must be writable for `n` bytes and `src` readable for `n` bytes, and the two must not
-/// overlap: this is the C library's contract, and it is checked nowhere.
-pub unsafe extern "sysv64" fn memcpy(dst: i64, src: i64, n: i64) -> i64 {
-    unsafe { crt::memcpy(dst as *mut _, src as *const _, n as usize) as i64 }
-}
-
-/// `void *memmove(void *dst, const void *src, size_t n)`
-///
-/// # Safety
-/// `dst` must be writable for `n` bytes and `src` readable for `n` bytes; the ranges may overlap.
-pub unsafe extern "sysv64" fn memmove(dst: i64, src: i64, n: i64) -> i64 {
-    unsafe { crt::memmove(dst as *mut _, src as *const _, n as usize) as i64 }
-}
-
-/// `void *memset(void *dst, int c, size_t n)`
-///
-/// # Safety
-/// `dst` must be writable for `n` bytes.
-pub unsafe extern "sysv64" fn memset(dst: i64, c: i64, n: i64) -> i64 {
-    unsafe { crt::memset(dst as *mut _, c as i32, n as usize) as i64 }
-}
-
-/// `int memcmp(const void *a, const void *b, size_t n)`
-///
-/// # Safety
-/// `a` and `b` must each be readable for `n` bytes.
-pub unsafe extern "sysv64" fn memcmp(a: i64, b: i64, n: i64) -> i64 {
-    unsafe { crt::memcmp(a as *const _, b as *const _, n as usize) as i64 }
-}
-
-/// `size_t strlen(const char *s)`
-///
-/// # Safety
-/// `s` must point at a NUL-terminated string.
-pub unsafe extern "sysv64" fn strlen(s: i64) -> i64 {
-    unsafe { crt::strlen(s as *const i8) as i64 }
-}
-
-/// `int strcmp(const char *a, const char *b)`
-///
-/// # Safety
-/// `a` and `b` must each point at a NUL-terminated string.
-pub unsafe extern "sysv64" fn strcmp(a: i64, b: i64) -> i64 {
-    unsafe { crt::strcmp(a as *const u8, b as *const u8) as i64 }
-}
-
-/// `void *malloc(size_t n)`
-///
-/// # Safety
-/// The returned block is the host's; it must be freed with this shim's `free`, never with a
-/// different allocator.
-pub unsafe extern "sysv64" fn malloc(n: i64) -> i64 {
-    unsafe { crt::malloc(n as usize) as i64 }
-}
-
-/// `void free(void *p)`
-///
-/// # Safety
-/// `p` must be a pointer this shim's `malloc` or `realloc` returned, or null, and must not be used
-/// afterwards.
-pub unsafe extern "sysv64" fn free(p: i64) -> i64 {
-    unsafe { crt::free(p as *mut _) };
-    0
-}
-
-/// `void *realloc(void *p, size_t n)`
-///
-/// # Safety
-/// `p` must be a pointer this shim's `malloc` or `realloc` returned, or null; the old block must not
-/// be used afterwards.
-pub unsafe extern "sysv64" fn realloc(p: i64, n: i64) -> i64 {
-    unsafe { crt::realloc(p as *mut _, n as usize) as i64 }
-}
-
-/// `void abort(void)`. Registered so an object that imports it loads; a fixture that called it would end
-/// the probe, so the one that imports it calls it only on a branch it never takes.
-///
-/// # Safety
-/// It does not return: it ends this process.
-pub unsafe extern "sysv64" fn abort() -> i64 {
-    unsafe { crt::abort() }
-}
-
-/// The names this slice offers, in the order the table holds them.
-pub const NAMES: &[&str] = &[
-    "memcpy", "memmove", "memset", "memcmp", "strlen", "strcmp", "malloc", "free", "realloc",
-    "abort",
-];
-
 /// The version every Bionic import carries. A reference like `memcpy@LIBC` matches only an entry at that
-/// version, and a real Android object carries the version on every libc import (the measurement in entry
-/// 89 counts 341 of 348), so the shim answers both forms: unversioned for an object built without
-/// versions, and `@LIBC` for the objects Android actually produces.
+/// version, and a real Android object carries the version on its libc imports (311 of one object's 348,
+/// entry 89), so the shim answers both forms: unversioned for an object built without versions, and
+/// `@LIBC` for the objects Android actually produces.
 pub const BIONIC_VERSION: &str = "LIBC";
 
-/// The names this slice deliberately does not offer, and why, for the report.
+/// What the shim promises about a name's arguments and its return, in one line.
+#[derive(Clone, Copy)]
+pub struct Shape {
+    /// The kind of argument list, for a table that is read rather than grepped.
+    pub class: &'static str,
+    /// Why binding it is safe, in the terms the decision was made in.
+    pub why: &'static str,
+}
+
+/// One name the loader offers.
+pub struct Entry {
+    pub name: &'static str,
+    pub addr: usize,
+    pub shape: Shape,
+}
+
+pub const BUFFERS: Shape = Shape {
+    class: "buffers",
+    why: "pointers to buffers the caller owns and a count of bytes; the host reads or writes exactly those bytes",
+};
+pub const STRINGS: Shape = Shape {
+    class: "strings",
+    why: "pointers to NUL-terminated strings the caller owns",
+};
+pub const SCALARS: Shape = Shape {
+    class: "scalars",
+    why: "scalars only, and each one the same width on both sides",
+};
+pub const DOUBLE: Shape = Shape {
+    class: "double",
+    why: "double in, double out: the same width and the same IEEE format on both sides",
+};
+pub const FLOAT: Shape = Shape {
+    class: "float",
+    why: "float in, float out: the same width and the same IEEE format on both sides",
+};
+pub const FILE: Shape = Shape {
+    class: "opaque FILE *",
+    why: "an opaque FILE the caller gets from this family and hands back to it, and never looks inside",
+};
+pub const LOCALE: Shape = Shape {
+    class: "opaque locale_t",
+    why: "an opaque locale handle the caller gets from this family and hands back to it",
+};
+pub const HANDLE: Shape = Shape {
+    class: "opaque handle",
+    why: "a handle the caller only passes back, or a pointer to memory the caller owns",
+};
+pub const CHECKED: Shape = Shape {
+    class: "checked buffers",
+    why: "the fortify variant: the same buffers plus the destination's size, checked here and then copied",
+};
+pub const ADAPTER: Shape = Shape {
+    class: "adapter",
+    why: "the comparator is the object's own code: the shim sorts or searches and calls it with the object's convention",
+};
+pub const STAMP: Shape = Shape {
+    class: "caller's struct",
+    why:
+        "a caller-owned struct this shim fills in the layout the object expects, two 64-bit fields",
+};
+pub const WIDE: Shape = Shape {
+    class: "wide characters",
+    why: "wchar_t is 4 bytes on this host, which is what Bionic's is, so the code units are the same width",
+};
+
+/// The names the loader offers, in the order the table holds them.
+pub fn entries() -> Vec<Entry> {
+    let mut out = Vec::new();
+    out.extend(crt::entries());
+    out.extend(math::entries());
+    out.extend(own::entries());
+    #[cfg(unix)]
+    out.extend(posix::entries());
+    out
+}
+
+/// How many names the loader offers on this host.
+pub fn count() -> usize {
+    entries().len()
+}
+
+/// The names the loader offers, unversioned and at `LIBC`, for a caller that compares them with an
+/// object's imports.
+pub fn names() -> Vec<String> {
+    let mut out = Vec::new();
+    for e in entries() {
+        out.push(e.name.to_string());
+        out.push(format!("{}@{BIONIC_VERSION}", e.name));
+    }
+    out
+}
+
+/// The table as a host table: every name unversioned and at `LIBC`.
+pub fn table() -> Host {
+    let mut host = Host::new();
+    for e in entries() {
+        host.add(e.name, e.addr)
+            .add_version(e.name, BIONIC_VERSION, e.addr);
+    }
+    host
+}
+
+/// The names this slice does not offer, and why, for a report that predates the widened table. The two
+/// C++ ABI names are in `refuse` with the rest now.
 pub const DEFERRED: &[(&str, &str)] = &[
     (
         "__cxa_atexit",
@@ -140,42 +148,27 @@ pub const DEFERRED: &[(&str, &str)] = &[
     ),
 ];
 
-/// The addresses of the slice, as (name, address).
-pub fn entries() -> Vec<(&'static str, usize)> {
+/// The names the loader refuses on this host, grouped by the reason, each with the measurement that makes
+/// it unsafe. A name the object imports and this list does not name is a name the loader has not decided
+/// about, and the measurement row fails on one.
+pub fn refusals() -> Vec<refuse::Group> {
+    refuse::groups()
+}
+
+/// The widths the refusal reasons turn on, measured on this host rather than asserted.
+pub fn host_sizes() -> Vec<(&'static str, usize)> {
     vec![
-        ("memcpy", memcpy as *const () as usize),
-        ("memmove", memmove as *const () as usize),
-        ("memset", memset as *const () as usize),
-        ("memcmp", memcmp as *const () as usize),
-        ("strlen", strlen as *const () as usize),
-        ("strcmp", strcmp as *const () as usize),
-        ("malloc", malloc as *const () as usize),
-        ("free", free as *const () as usize),
-        ("realloc", realloc as *const () as usize),
-        ("abort", abort as *const () as usize),
+        ("pointer", core::mem::size_of::<*const u8>()),
+        ("size_t", core::mem::size_of::<usize>()),
+        ("long", core::mem::size_of::<core::ffi::c_long>()),
+        ("wchar_t", core::mem::size_of::<Wchar>()),
+        ("time_t", core::mem::size_of::<i64>()),
     ]
 }
 
-/// How many names the slice offers.
-pub fn count() -> usize {
-    entries().len()
-}
-
-/// The slice as a host table: every name unversioned and at `LIBC`.
-pub fn table() -> Host {
-    let mut host = Host::new();
-    for (name, addr) in entries() {
-        host.add(name, addr).add_version(name, BIONIC_VERSION, addr);
-    }
-    host
-}
-
-/// The names the table holds, both forms, for a caller that wants to compare them with an object's imports.
-pub fn names() -> Vec<String> {
-    let mut out = Vec::new();
-    for (name, _) in entries() {
-        out.push(name.to_string());
-        out.push(format!("{name}@{BIONIC_VERSION}"));
-    }
-    out
-}
+/// The host's `wchar_t`, named so its width can be measured: 4 bytes on Linux and on Android, 2 in the
+/// MSVC C runtime.
+#[cfg(unix)]
+pub type Wchar = i32;
+#[cfg(windows)]
+pub type Wchar = u16;

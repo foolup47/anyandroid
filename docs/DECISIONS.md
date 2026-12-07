@@ -3848,3 +3848,705 @@ versions, because the version is part of what has to be answered:
     gap: sys/time.h: 1 imports: ["gettimeofday@LIBC"]
     gap: sys/wait.h: 1 imports: ["waitpid@LIBC"]
     the gap adds up: 338 grouped + 0 unmapped = 338 missing; 10 satisfied + 338 missing = 348 imports
+
+## 90. The table widened to what the types allow, and every refusal with a reason (bundle AR)
+
+The shim answered ten names. This bundle widens it to 212 on this host, one decision per name, and puts
+the other 140 in a table of refusals with a reason each, so the loader's answer to a real object's import
+is either a name it provides or a name it refuses and can explain. The measurement from entry 89 is re-run
+by the same step and now reads 208 of 348 imports satisfied, 140 missing, 30 header groups, nothing
+unmapped and nothing undecided: every import the loader does not provide is a name in the refusal table.
+
+**The rule the table is built on.** A name may be provided when its signature is scalars, pointers, or
+buffers the caller owns, or an opaque handle whose layout neither side inspects. A name may not be provided
+when the object owns memory whose layout the two sides would have to agree on and do not, or when the
+host's type is a different size or shape. The second list is the important one, and it is a list with a
+reason per group rather than a silence.
+
+**What the table gained.** 212 names, in twelve classes, printed per name with the class and the sentence
+that makes it safe:
+
+    shim table: 212 names on this host
+    table by class: {"adapter": 2, "buffers": 13, "caller's struct": 6, "checked buffers": 9, "double": 19, "float": 11, "opaque FILE *": 16, "opaque handle": 13, "opaque locale_t": 7, "scalars": 36, "strings": 48, "wide characters": 32}
+    host widths: pointer 8, size_t 8, long 8, wchar_t 4, time_t 8
+
+The families, and why each is in the first category: the math functions take and return `double` or `float`,
+the same width and the same IEEE format on both sides; the string and memory family take pointers to
+buffers the caller owns and a count of bytes; the `strtol` and `strtod` family parse a string the caller
+owns into a scalar, and the 64-bit ones are the ones that do not depend on the host's `long`; stdio is
+behind an opaque `FILE *` the caller only passes back; the locale family is the opaque `locale_t` handle;
+`qsort` and `bsearch` are adapters, because the comparator is the object's own code and the host's sorter
+would call it with the host's convention; the fortify variants are the shim's own checks, a comparison and
+then the call the object would have made anyway; `clock_gettime` and `gettimeofday` write a struct the
+caller owns in the layout the object expects; `__errno` and `__stack_chk_fail` are the two entries the host
+does not export the same way on both platforms; `__android_log_write` writes to this process's standard
+error, so the call is observable.
+
+**What the table refuses.** 140 names in twelve groups, each printed with its reason:
+
+    refuses: a variable argument list: 13 names: the host's function is variadic, and a fixed-signature trampoline cannot forward an argument list it cannot see: the two conventions disagree about where those arguments are, and open, openat, fcntl and ioctl are variadic in the host's headers because their last argument is optional. openlog and closelog are not variadic, and they are here because the one call that makes them useful, syslog, is
+    refuses: a va_list: 8 names: the call takes a va_list, which is an array of register-save state on this host and a pointer on the other, and there is no way to build one from a trampoline
+    refuses: a struct the caller allocates and then reads: 33 names: the object allocates the struct and reads its fields, so the two sides have to agree on its layout byte for byte, and they do not: this host's struct tm carries tm_gmtoff and tm_zone where Bionic's has its own set, struct stat, struct dirent, struct passwd, struct addrinfo, struct pollfd, sigset_t and fd_set all differ in size or in field order, and a call that filled in the host's layout would hand the object a struct it would read as garbage
+    refuses: the host's socket subsystem: 14 names: a socket call needs the host's socket layer initialised and its handle type, which is a file descriptor on one host and a SOCKET on the other, and the address structs it reads and writes are the host's
+    refuses: a pthread type the object allocates: 29 names: pthread_mutex_t, pthread_cond_t, pthread_rwlock_t and their attributes are structs the object allocates and the C library owns; the size is the same and the internals are not, and the MSVC runtime has no pthreads at all. A mutex the loader owns is its own stage, not a name in this table
+    refuses: the C++ ABI's atexit list: 3 names: the registration list belongs to whoever owns the object's shutdown: glibc exports __cxa_atexit and __cxa_finalize, the MSVC CRT exports neither, and the ordering, the dso handle and the thread safety of that list are the loader's to own before a name can be answered from the host
+    refuses: the process's own exit: 1 names: exit ends the process and runs the C library's atexit handlers, and the loader has no such list yet: a call to it from inside a loaded object would end the probe rather than the object, so it is refused until the shutdown list is the loader's
+    refuses: Bionic's own data symbol: 1 names: __sF is not a function: it is Bionic's array of FILE objects, and its layout is Bionic's
+    refuses: the application's own dependency: 4 names: the ZSTD tracing hooks are the application's statically linked zstd, not the C runtime; they belong to the app, not to this shim
+    refuses: the platform's graphics and audio stacks: 30 names: ANativeWindow, EGL and OpenSLES are the platform's window, graphics and audio stacks, not the C runtime: they need the platform's own libraries and they are their own stage
+    refuses: Bionic's abort-message API: 1 names: android_set_abort_message sets the message a crash report shows; there is no such report on this host, and a call that stored the message nowhere would be a lie about what happened
+    refuses: long double: 3 names: the object's long double is the x87 80-bit format in 16 bytes and this host's is 8 bytes in the MSVC C runtime, so a value parsed here would come back in a format the object would read as garbage
+    refused names: 140 in 12 groups
+
+The widths those refusals turn on are printed by the same row rather than asserted, and they are what move a
+family from one table to the other per host: `long` is 8 bytes here and 4 in the MSVC C runtime, so
+`strtol`, `strtoul`, `labs`, `lround`, `lroundf`, `fseek` and `ftell` are provided here and refused there;
+`wchar_t` is 4 bytes here, which is what Bionic's is, and 2 there, so the 32 wide-character names are
+provided here and refused there. The Windows row prints its own two tables, and this entry does not claim
+what they say beyond the arithmetic: 212 names here, minus the 116 in the Linux-only module, plus the two
+clocks the shim answers itself on Windows, is 98 there. That number is a prediction, labelled as one.
+
+**The fixture.** `crates/native/tests/fixture/shim_wide_fixture.c`, 15640 bytes,
+sha256 `a3c950506f12c871b7b34b037eb58e0f95cb16bbf30f68e8cf9d5ba37d1e5b0d`, built by `/usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0`. It imports
+twenty names, one call into each family: `memchr`, `strchr`, `strstr`, `strncmp`, `strncpy`, `strtoll`,
+`strtod`, `atoi`, `atof`, `qsort`, `bsearch`, `getenv`, `__errno`, `__memcpy_chk`, `clock_gettime`,
+`gettimeofday`, `pow`, `fmod`, `__android_log_write` and `snprintf`.
+
+`snprintf` is the one name in that list the table does not offer, and it is there on purpose. It is
+variadic, and a fixed-signature trampoline cannot forward an argument list it cannot see, so the first load
+of this object has to be refused, and the refusal has to name `snprintf`. The probe then adds a formatter of
+its own for that one call site, which is not a printf and is not in the table, and the object's
+`snprintf(buf, sizeof buf, "%d-%s", 42, "ok")` has to produce `42-ok` byte for byte. That pair is what keeps
+the table a decision per name: the name is refused by the loader and the object's call still has to be
+right when something supplies it.
+
+**Printed by the widened probe, from this bundle's gate run** (`cargo run -p anyandroid-native --example
+shimwide -- target/native-fixture/libshimwide.so`):
+
+    widened shim probe (docs/DECISIONS.md entry 90)
+    host: linux x86_64
+    object: target/native-fixture/libshimwide.so, 15640 bytes
+    shim table: 212 names on this host
+    load refused: symbol: snprintf is undefined in the object and the host does not provide it
+    load accepted with the probe's formatter added: 20480 bytes mapped
+    resolved through the host's table: memchr true, qsort true, clock_gettime true, gettimeofday true, __errno true
+    android log [4] shimwide: the widened shim wrote this line
+    memchr_offset() returned 10
+    strchr_offset() returned 10
+    strstr_offset() returned 6
+    strncmp_sign() returned 1
+    strncpy_bytes() returned 1
+    strtoll_value() returned 1
+    strtod_value() returned 1
+    atoi_value() returned 42
+    atof_exact() returned 1
+    qsort_sorts() returned 1
+    bsearch_finds() returned 1
+    getenv_known() returned 1
+    errno_roundtrip() returned 1
+    memcpy_chk_bytes() returned 1
+    clock_gettime_reads() returned 1
+    gettimeofday_reads() returned 1
+    pow_exact() returned 1
+    fmod_exact() returned 1
+    snprintf_bytes() returned 1
+    log_write_returns() returned 59
+    check: the load is refused, and the refusal names snprintf, a name the table does not offer: ok
+    check: memchr found the byte at offset 10 and nothing past the end: ok
+    check: strchr found the byte at offset 10: ok
+    check: strstr found the substring at offset 6: ok
+    check: strncmp returned the right sign for equal, lower and higher: ok
+    check: strncpy copied five bytes and padded the rest, byte for byte: ok
+    check: strtoll parsed a negative 64-bit value and stopped at the end: ok
+    check: strtod parsed an exponent and stopped at the end: ok
+    check: atoi returned 42: ok
+    check: atof returned 0.25 exactly: ok
+    check: qsort sorted the object's own array through the object's comparator: ok
+    check: bsearch found the key at index 4 and returned null for a key not there: ok
+    check: getenv returned the PATH this process was given: ok
+    check: __errno returned one stable pointer and the value read back: ok
+    check: __memcpy_chk copied 16 bytes into a buffer of 32 and returned it: ok
+    check: clock_gettime wrote a time after 2020 with nanoseconds in range: ok
+    check: gettimeofday wrote a time after 2020: ok
+    check: pow(2, 10) is 1024 exactly: ok
+    check: fmod(7.5, 2) is 1.5 exactly: ok
+    check: snprintf through the probe's formatter produced "42-ok" byte for byte: ok
+    check: __android_log_write wrote a line to standard error: ok
+    check: every call above resolved through the host's table, not through the object's own code: ok
+    check: the table offers more than a hundred names on this host: ok
+    checks: 23 of 23 passed
+
+**The first-slice fixture, unchanged in what it checks.** It imports the ten names of entry 89 plus
+`strcpy`, all of which the table now provides, so its first load is accepted where it used to be refused:
+
+    load accepted with the table as it is: 20480 bytes mapped
+    check: the table holds the ten names of the first slice: ok
+    check: the object loads with the table as it is, every name it imports now provided: ok
+    check: memcpy copied the bytes and returned the destination: ok
+    check: memmove moved an overlapping range correctly: ok
+    check: memset filled every byte and returned the destination: ok
+    check: strlen returned the string's length: ok
+    check: strcmp returned the right sign for lower, equal and higher: ok
+    check: memcmp returned the right sign for lower, equal and higher: ok
+    check: malloc gave writable memory that read back and freed: ok
+    check: realloc grew the block and kept the first bytes: ok
+    check: strcpy through the second load copied the string: ok
+    check: every import resolved through the host's table, not through the object's own code: ok
+    checks: 12 of 12 passed
+
+**The measurement, re-run by the same step as before.** Same object, same pins, same counts added up:
+
+    real-object probe (docs/DECISIONS.md entry 89)
+    host: linux x86_64
+    object: target/android-object/libmain.so, 15285456 bytes
+    soname: libmain.so
+    needed: ["libandroid.so", "liblog.so", "libOpenSLES.so", "libEGL.so", "libm.so", "libdl.so", "libc.so"]
+    hash table: DT_GNU_HASH (gnu), 771 buckets, symoffset 349, 1024 bloom words, shift 26; the file also carries DT_HASH (sysv), 3433 symbols
+    imports: 348
+    first imports: ["__cxa_finalize@LIBC", "__cxa_atexit@LIBC", "__stack_chk_fail@LIBC", "memcpy@LIBC", "memmove@LIBC", "free@LIBC", "malloc@LIBC", "strlen@LIBC"]
+    relocations: 49929, by type: [(1, 3728), (6, 230), (7, 944), (8, 45027)]
+    imports carrying a version: 311 of 348
+    imports the shim does not satisfy: 140 (first eight: ["__cxa_finalize@LIBC", "__cxa_atexit@LIBC", "pthread_create@LIBC", "eglBindAPI", "ANativeWindow_fromSurface", "__android_log_print", "ANativeWindow_release", "pthread_setspecific@LIBC"])
+    modules the process stands in for: ["libandroid.so", "liblog.so", "libOpenSLES.so", "libEGL.so", "libm.so", "libdl.so", "libc.so"]
+    load refused: symbol: __sF@LIBC is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it
+    header table: crates/native/tests/fixture/bionic-headers.txt, 348 names in 45 groups
+    the gap, by Bionic header (30 groups, 140 imports, 0 unmapped):
+    [the 30 gap lines and the 208 satisfied names are elided here: the gap is printed in full in the run, and the counts are the two lines above and below]
+    the gap adds up: 140 grouped + 0 unmapped = 140 missing; 208 satisfied + 140 missing = 348 imports
+    refuses: a variable argument list: 13 names: the host's function is variadic, and a fixed-signature trampoline cannot forward an argument list it cannot see: the two conventions disagree about where those arguments are, and open, openat, fcntl and ioctl are variadic in the host's headers because their last argument is optional. openlog and closelog are not variadic, and they are here because the one call that makes them useful, syslog, is
+    refuses: a va_list: 8 names: the call takes a va_list, which is an array of register-save state on this host and a pointer on the other, and there is no way to build one from a trampoline
+    refuses: a struct the caller allocates and then reads: 33 names: the object allocates the struct and reads its fields, so the two sides have to agree on its layout byte for byte, and they do not: this host's struct tm carries tm_gmtoff and tm_zone where Bionic's has its own set, struct stat, struct dirent, struct passwd, struct addrinfo, struct pollfd, sigset_t and fd_set all differ in size or in field order, and a call that filled in the host's layout would hand the object a struct it would read as garbage
+    refuses: the host's socket subsystem: 14 names: a socket call needs the host's socket layer initialised and its handle type, which is a file descriptor on one host and a SOCKET on the other, and the address structs it reads and writes are the host's
+    refuses: a pthread type the object allocates: 29 names: pthread_mutex_t, pthread_cond_t, pthread_rwlock_t and their attributes are structs the object allocates and the C library owns; the size is the same and the internals are not, and the MSVC runtime has no pthreads at all. A mutex the loader owns is its own stage, not a name in this table
+    refuses: the C++ ABI's atexit list: 3 names: the registration list belongs to whoever owns the object's shutdown: glibc exports __cxa_atexit and __cxa_finalize, the MSVC CRT exports neither, and the ordering, the dso handle and the thread safety of that list are the loader's to own before a name can be answered from the host
+    refuses: the process's own exit: 1 names: exit ends the process and runs the C library's atexit handlers, and the loader has no such list yet: a call to it from inside a loaded object would end the probe rather than the object, so it is refused until the shutdown list is the loader's
+    refuses: Bionic's own data symbol: 1 names: __sF is not a function: it is Bionic's array of FILE objects, and its layout is Bionic's
+    refuses: the application's own dependency: 4 names: the ZSTD tracing hooks are the application's statically linked zstd, not the C runtime; they belong to the app, not to this shim
+    refuses: the platform's graphics and audio stacks: 30 names: ANativeWindow, EGL and OpenSLES are the platform's window, graphics and audio stacks, not the C runtime: they need the platform's own libraries and they are their own stage
+    refuses: Bionic's abort-message API: 1 names: android_set_abort_message sets the message a crash report shows; there is no such report on this host, and a call that stored the message nowhere would be a lie about what happened
+    refuses: long double: 3 names: the object's long double is the x87 80-bit format in 16 bytes and this host's is 8 bytes in the MSVC C runtime, so a value parsed here would come back in a format the object would read as garbage
+    refused names: 140 in 12 groups
+    imports the loader neither provides nor refuses: []
+    check: the file names itself and at least one module it needs: ok
+    check: the object imports more than a hundred names, so this is a real object and not an empty one: ok
+    check: the counts add up: satisfied plus missing is the total: ok
+    check: the file carries relocations, and the mix adds up to the total: ok
+    check: the shim satisfies at least one of its imports: ok
+    check: some imports carry a version, which is what an Android object does: ok
+    check: the file carries both hash tables, and the loader reads the GNU one: ok
+    check: the process stands in for exactly the modules the file names: ok
+    check: the load is refused: ok
+    check: the refusal names a name the object imports and the shim does not satisfy: ok
+    check: every import the shim does not satisfy has a Bionic header, and the group counts are the gap: ok
+    check: every import the shim does not satisfy is a name the loader refuses, with a reason: ok
+    checks: 12 of 12 passed
+
+**What the older rows say.** The first two probes print the same blocks as before, line for line once the
+addresses are masked, and both editor frames are byte-identical to the previous bundle's run. All seven
+objects carry `PT_GNU_RELRO`, so all seven now get the read-only page, and the rows are what say the
+protection did not break them. The runner's objects read as two compilers again: run #4 built
+`libreal.so` at 14400 and `libdep.so` at 13600 where this gate builds 14432 and 13488, and the four older
+objects are unmoved under the masked comparison. The two objects new in this bundle have only been built
+here; the runner will print its own sizes and sha256s for them, and they will not be these.
+
+**What a real NDK object's constructor would do that ours cannot yet.** This is the gap list, and the first
+entry is the next thing:
+
+- **It calls into Bionic before any of its exports are reachable.** A real constructor calls
+  `__cxa_atexit` to register its destructors with the C library, takes mutexes, allocates, and on Android
+  logs. None of that exists here: the host's table is what the probe hands it, there is no `libc.so` to
+  resolve against, no `__cxa_atexit` list, no `__cxa_finalize` ordering, no `__cxa_guard_acquire` for a
+  function-local static, no `__stack_chk_fail` for a stack protector, no `__errno`, no `malloc`, no
+  `pthread_*` and no `__android_log_print`. A C++ object's destructors would never run, because they are
+  registered with the C runtime at construction and this loader has no such list: `unload` runs
+  `.fini_array` and `DT_FINI` only.
+- **It is initialised after its dependencies, not before.** A real loader initialises a module's
+  `DT_NEEDED` tree first, then the module. This loader has one level and no tree, so a constructor in an
+  object with a dependency would run before the dependency's, and a `DT_FINI` would run in the wrong order
+  relative to it.
+- **It runs on the thread that loads it, with its thread-local block already installed.** The block is one
+  allocation per process and the probe installs the thread pointer itself; a constructor that touches a
+  `__thread` variable in another thread would read whatever that thread's `%fs` pointed at.
+- **It may rely on `DF_1_INITFIRST`, `DF_1_GLOBAL`, `DF_1_GROUP`, `DF_1_NODELETE` and the rest.** Those
+  are refused by name, which is honest but is not support.
+- **The rest of the dynamic linker is still missing**: no `RELRO` split between the GOT a loader protects
+  and the `.got.plt` it leaves writable under lazy binding (page granularity, and every slot is bound
+  eagerly anyway), no `IFUNC`, no `COPY` relocations, no `R_X86_64_64`, `PC32`, `PLT32` or `TLS_DESC`, no
+  symbol interposition or global scope order, no `RTLD_*` flags, no `dlclose` (the mapping is kept and the
+  registry entry stays), no second load returning the same handle, no `DT_NEEDED` search path, and no
+  Bionic, JNI or ARM anything.
+
+**What this bundle does not change.** The three older fixtures and every row they print are what they
+were, and the gate gained one row, the start-up probe, in the order CI will run it. Nothing in the product
+path calls the loader.
+
+## 89. The shim's first slice, and the gap measured instead of guessed (bundle AQ)
+
+Entry 88 ended with a gap list that was a guess: a real object's constructor calls into Bionic before any
+of its exports are reachable, and nothing here answered one of those calls. This bundle answers ten of them
+from the host's own C runtime, checks them from an object's own code, and then measures the gap on a real
+x86_64 Android object instead of describing it. The two lists are not the same list. The guess named
+families; the measurement is 338 names across 45 headers, and the ten in the slice are what this object
+gets from us today.
+
+**The slice.** `crates/native/src/shim.rs` holds `memcpy`, `memmove`, `memset`, `memcmp`, `strlen`,
+`strcmp`, `malloc`, `free`, `realloc` and `abort`. Each is a `sysv64` trampoline that forwards to the
+host's C runtime. Nothing is reimplemented, and the split is not decoration: the object calls with the
+System V convention because that is what an x86_64 object does, and the host's `memcpy` has to be reached
+with the host's own convention. On Linux those are the same convention and the trampoline is a jump. On
+Windows they are not, and a pointer straight at the CRT's `memcpy` would hand it the first argument in a
+register it never reads (entry 83, in the other direction).
+
+The table is one place, `entries()`, with `count()` and `table()` on top of it, so what the shim offers is
+a list the probe prints rather than a claim it makes. `table()` registers every name twice, unversioned and
+at `LIBC`: a real Android object carries the version on its libc imports (311 of this object's 348, printed
+below) and an object built without versions carries none. `DEFERRED` holds the two names this slice does
+not offer, and the probe prints each reason with its name:
+
+    not in this slice: __cxa_atexit: the C++ ABI's atexit machinery needs a registration list whose ordering, dso handle and thread safety are the loader's to own; glibc exports it and the MSVC CRT exports neither name, so 'from the host's own C runtime' is not available the same way on both hosts
+    not in this slice: __cxa_finalize: the other half of the same list: it walks the registrations a destructor-time call left behind
+
+`__cxa_atexit` and `__cxa_finalize` are the C++ ABI's registration list for destructors, and that list
+belongs to whoever owns the object's shutdown. glibc exports both names. The MSVC CRT exports neither, so
+on one of the two hosts "from the host's own C runtime" has nothing to forward to, and a slice that answers
+on one host and refuses on the other is not a slice. When this list exists here it will be the loader's,
+next to `DT_FINI_ARRAY` and `DT_FINI`, which is where an object's shutdown already runs (entry 88). That is
+the next increment's work. Until then an object that imports either name is refused by name, which is what
+the measurement below shows happening to a real one.
+
+**The fixture.** `crates/native/tests/fixture/shim_fixture.c`, built `-fno-builtin -fno-stack-protector`.
+`-fno-builtin` is what keeps the imports: at `-O2` the compiler folds a constant `memcpy` or a constant
+`strlen` into inline code, the import disappears, and a fixture whose imports vanished measures nothing.
+`-fno-stack-protector` keeps `__stack_chk_fail` out of the object, because a name outside the slice would
+be the name in every refusal. The object imports the ten names in the slice plus `strcpy`, and every one of
+them is called: `memcpy` on 32 bytes compared byte for byte with the returned pointer checked as well,
+`memmove` on an overlapping range, `memset` filling 64 bytes and returning the destination, `strlen` of a
+known string, `strcmp` and `memcmp` for the sign on a lower, an equal and a higher pair, `malloc` written
+and freed, `realloc` grown from 8 bytes to 256 with the first bytes kept, and `abort` imported and called
+only on a branch nothing takes. `strcpy` is imported on purpose and is not in the slice: the first load,
+with the table as it is, has to be refused, and the second load, with `strcpy` added, has to run. That pair
+is what makes the slice a list and not a blanket allow.
+
+**Printed by the probe, from this bundle's gate run.** The object is `target/native-fixture/libshimfixture.so`,
+14824 bytes, sha256 `98f07354d717cd2f270c2427d814cdb5eccaf368715aa6198c32838b218abf3f`, built by
+`/usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0` (the fixture row prints the compiler and each
+object's size and sha256, entry 84). `cargo run -p anyandroid-native --example shim --
+target/native-fixture/libshimfixture.so`:
+
+    shim probe (docs/DECISIONS.md entry 89)
+    host: linux x86_64
+    object: target/native-fixture/libshimfixture.so, 14824 bytes
+    shim table: 10 names: ["memcpy", "memmove", "memset", "memcmp", "strlen", "strcmp", "malloc", "free", "realloc", "abort"]
+    not in this slice: __cxa_atexit: the C++ ABI's atexit machinery needs a registration list whose ordering, dso handle and thread safety are the loader's to own; glibc exports it and the MSVC CRT exports neither name, so 'from the host's own C runtime' is not available the same way on both hosts
+    not in this slice: __cxa_finalize: the other half of the same list: it walks the registrations a destructor-time call left behind
+    load refused: symbol: strcpy is undefined in the object and the host does not provide it
+    load accepted with strcpy added: 20480 bytes mapped
+    resolved: strcpy <- the host table
+    resolved: memmove <- the host table
+    resolved: memcpy <- the host table
+    resolved: malloc <- the host table
+    resolved: abort <- the host table
+    resolved: realloc <- the host table
+    resolved: memcmp <- the host table
+    resolved: memset <- the host table
+    resolved: strcmp <- the host table
+    resolved: strlen <- the host table
+    resolved: free <- the host table
+    memcpy_roundtrip() returned 1
+    memmove_overlap() returned 1
+    memset_check() returned 1
+    strlen_value() returned 11
+    strcmp_sign() returned 1
+    memcmp_sign() returned 1
+    malloc_roundtrip() returned 1
+    realloc_grow() returned 1
+    strcpy_through() returned 1
+    abort_unless(41) returned 42
+    check: the table offers ten names: ok
+    check: the load is refused, and the refusal names the import outside the slice: ok
+    check: memcpy copied the bytes and returned the destination: ok
+    check: memmove moved an overlapping range correctly: ok
+    check: memset filled every byte and returned the destination: ok
+    check: strlen returned the string's length: ok
+    check: strcmp returned the right sign for lower, equal and higher: ok
+    check: memcmp returned the right sign for lower, equal and higher: ok
+    check: malloc gave writable memory that read back and freed: ok
+    check: realloc grew the block and kept the first bytes: ok
+    check: strcpy through the second load copied the string: ok
+    check: every import resolved through the host's table, not through the object's own code: ok
+    checks: 12 of 12 passed
+
+The `resolved:` lines are the evidence that the calls went to the host's table and not to the object's own
+code: each is the resolver's line, not a comment's claim. The values are the object's own.
+`memcpy_roundtrip() returned 1` means its 32 bytes came back byte for byte; `strlen_value() returned 11` is
+the length of the string it was handed; `abort_unless(41) returned 42` is the call that returns, next to an
+`abort` that was imported and never taken. A shim that forwarded the wrong convention would not return a
+wrong number, it would corrupt the stack or die, which is why this row is a set of calls and not a read of
+the table.
+
+**The measurement.** `scripts/android-object.sh` fetches one published APK at run time from a pinned URL
+(F-Droid's repository, and F-Droid's archive as the second location, because an older version moves there),
+checks the pinned sha256 of the APK and the pinned sha256 of the object inside it, and fails if the bytes
+are not the pinned bytes. A row that quietly measured nothing is worse than a red row, so a failed fetch is
+a failed row. Nothing third-party is committed, and the script names what it fetched: Dolphin Emulator
+(`org.dolphinemu.dolphinemu`), versionCode 42460, F-Droid's build of it, `GPL-2.0-or-later`. The licence is
+why the object is only counted here: never committed, never linked, never shipped. Adoption is Ayman's
+decision and this bundle proposes none.
+
+    android-object: Dolphin Emulator (org.dolphinemu.dolphinemu) versionCode 42460, F-Droid, GPL-2.0-or-later
+    android-object: pinned apk sha256 5279425e01c552ba6cde1adc7f08f1c1f5b8f9271c2418a4ad849ee4106ee719
+    android-object: using the copy already at target/android-object/org.dolphinemu.dolphinemu_42460.apk
+    android-object: apk 20588646 bytes sha256 5279425e01c552ba6cde1adc7f08f1c1f5b8f9271c2418a4ad849ee4106ee719
+    android-object: 6 objects in the apk
+    android-object:   lib/arm64-v8a/libfile_redirect_hook.so 4120 bytes
+    android-object:   lib/arm64-v8a/libgsl_alloc_hook.so 4448 bytes
+    android-object:   lib/arm64-v8a/libhook_impl.so 271552 bytes
+    android-object:   lib/arm64-v8a/libmain.so 13543248 bytes
+    android-object:   lib/arm64-v8a/libmain_hook.so 4352 bytes
+    android-object:   lib/x86_64/libmain.so 15285456 bytes
+    android-object: object target/android-object/libmain.so 15285456 bytes sha256 3c9999b9aedf6af505ff7b3fd28ad2f86b80d6a0c958608b1399e8e56b151c81
+    android-object: pinned object sha256 3c9999b9aedf6af505ff7b3fd28ad2f86b80d6a0c958608b1399e8e56b151c81
+
+This run printed `using the copy already at` because the pinned APK was in `target/android-object`
+from an earlier run of the same script; that line is the script saying it checked the bytes on disk
+instead of fetching them, and the two sha256 lines under it are the check. In CI it fetches from the
+pinned URL, and a fetch that returns other bytes fails the row.
+
+**What the file says about itself, and what the shim answers.**
+`cargo run -p anyandroid-native --example android -- target/android-object/libmain.so
+crates/native/tests/fixture/bionic-headers.txt`:
+
+    real-object probe (docs/DECISIONS.md entry 89)
+    host: linux x86_64
+    object: target/android-object/libmain.so, 15285456 bytes
+    soname: libmain.so
+    needed: ["libandroid.so", "liblog.so", "libOpenSLES.so", "libEGL.so", "libm.so", "libdl.so", "libc.so"]
+    hash table: DT_GNU_HASH (gnu), 771 buckets, symoffset 349, 1024 bloom words, shift 26; the file also carries DT_HASH (sysv), 3433 symbols
+    imports: 348
+    first imports: ["__cxa_finalize@LIBC", "__cxa_atexit@LIBC", "__stack_chk_fail@LIBC", "memcpy@LIBC", "memmove@LIBC", "free@LIBC", "malloc@LIBC", "strlen@LIBC"]
+    relocations: 49929, by type: [(1, 3728), (6, 230), (7, 944), (8, 45027)]
+    imports carrying a version: 311 of 348
+    imports the shim satisfies: 10 of 348: ["memcpy@LIBC", "memmove@LIBC", "free@LIBC", "malloc@LIBC", "strlen@LIBC", "memcmp@LIBC", "memset@LIBC", "abort@LIBC", "strcmp@LIBC", "realloc@LIBC"]
+    imports the shim does not satisfy: 338 (first eight: ["__cxa_finalize@LIBC", "__cxa_atexit@LIBC", "__stack_chk_fail@LIBC", "__errno@LIBC", "strtoll@LIBC", "fread@LIBC", "lround@LIBC", "__android_log_write"])
+    modules the process stands in for: ["libandroid.so", "liblog.so", "libOpenSLES.so", "libEGL.so", "libm.so", "libdl.so", "libc.so"]
+    load refused: symbol: fread@LIBC is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it
+    header table: crates/native/tests/fixture/bionic-headers.txt, 348 names in 45 groups
+    the gap, by Bionic header (45 groups, 338 imports, 0 unmapped):
+    [the 45 gap lines are the last section of this entry, quoted there in full]
+    the gap adds up: 338 grouped + 0 unmapped = 338 missing; 10 satisfied + 338 missing = 348 imports
+    check: the file names itself and at least one module it needs: ok
+    check: the object imports more than a hundred names, so this is a real object and not an empty one: ok
+    check: the counts add up: satisfied plus missing is the total: ok
+    check: the file carries relocations, and the mix adds up to the total: ok
+    check: the shim satisfies at least one of its imports: ok
+    check: some imports carry a version, which is what an Android object does: ok
+    check: the file carries both hash tables, and the loader reads the GNU one: ok
+    check: the process stands in for exactly the modules the file names: ok
+    check: the load is refused: ok
+    check: the refusal names a name the object imports and the shim does not satisfy: ok
+    check: every import the shim does not satisfy has a Bionic header, and the group counts are the gap: ok
+    checks: 11 of 11 passed
+
+**Why it does not load, and why that is the measurement.** The refusal names `fread@LIBC`. That is the
+first import, in the order the file lists its relocations, that the shim does not satisfy.
+`__cxa_finalize@LIBC` is first in `dynsym` order, which is why the import list and the refusal do not
+agree, and the difference is the loader reading the relocation table rather than the symbol table. The
+process stands in for all seven names in `DT_NEEDED` before the load, so the refusal is about an import and
+not about a module that is not there, and the line says so by naming all seven. Two things this settles
+that the guess in entry 88 could not: the file's relocations are exactly the four types this loader
+handles, `R_X86_64_64` 3728, `R_X86_64_GLOB_DAT` 230, `R_X86_64_JUMP_SLOT` 944 and `R_X86_64_RELATIVE`
+45027, so the load does not stop at a relocation type; and the relocations are written before the
+`PT_GNU_RELRO` page is made read-only, in the order entry 88 established, so the relative relocations that
+land in `.data.rel.ro` are not what stops it. It stops at a name.
+
+`R_X86_64_64` is new in this bundle. The loader did not handle type 1, the real object carries 3728 of
+them, and without it the refusal would have been "relocation type 1 at ... is not one this loader handles",
+which measures the loader rather than the gap. It is implemented as `S + A` through the same resolver every
+other type goes through, so a reference it cannot resolve is still refused by name.
+
+**What the older rows say.** The four older fixture rows print the same blocks as the previous bundle's
+run, line for line once the addresses are masked, and the start-up row differs only in the
+`/proc/self/maps` addresses it reads back. Both editor frames are byte-identical to the previous bundle's
+run. The gate gained two rows, in the order CI will run them: the shim probe after the start-up probe, and
+then the fetch and the measurement. The workflow gained the shim row in both jobs, so the `sysv64` path is
+exercised on Windows as well as on Linux, and the measurement in the Linux job only: it needs a 20 MB
+fetch, and the numbers it prints are properties of the file rather than of the host. The Windows shim row
+has never been run. This entry does not claim it passes there, and the run after this push is what will
+say.
+
+**What this bundle does not change.** Nothing in the product path calls the loader, the crate still has no
+dependencies, and the licence and adoption questions the measured object raises stay with Ayman.
+
+**The gap list, measured on this object, grouped by the Bionic header each name comes from.** The header
+table is `crates/native/tests/fixture/bionic-headers.txt`, 348 names in 45 groups, and the row fails if an
+import the shim does not satisfy is missing from it. The names are the object's own imports, with their
+versions, because the version is part of what has to be answered:
+
+    the gap, by Bionic header (45 groups, 338 imports, 0 unmapped):
+    gap: math.h: 35 imports: ["lround@LIBC", "modf@LIBC", "sincosf@LIBC", "asinf@LIBC", "atan2f@LIBC", "tanf@LIBC", "llround@LIBC", "lroundf@LIBC", "powf@LIBC", "acosf@LIBC", "pow@LIBC", "cosf@LIBC", "log10f@LIBC", "fmod@LIBC", "fma@LIBC", "log2f@LIBC", "sin@LIBC", "cos@LIBC", "sincos@LIBC", "atan2@LIBC", "tan@LIBC", "asin@LIBC", "acos@LIBC", "atan@LIBC", "ldexp@LIBC", "exp@LIBC", "exp2f@LIBC", "expm1@LIBC", "fmodf@LIBC", "log10@LIBC", "log@LIBC", "logf@LIBC", "log2@LIBC", "frexp@LIBC", "exp2@LIBC"]
+    gap: stdio.h: 34 imports: ["fread@LIBC", "fwrite@LIBC", "ftello@LIBC", "fseeko@LIBC", "fdopen@LIBC", "setbuf@LIBC", "fseek@LIBC", "fclose@LIBC", "fopen@LIBC", "fflush@LIBC", "fileno@LIBC", "__sF@LIBC", "vsnprintf@LIBC", "vasprintf@LIBC", "__vsnprintf_chk@LIBC", "printf@LIBC", "fputc@LIBC", "__vsprintf_chk@LIBC", "ferror@LIBC", "feof@LIBC", "sscanf@LIBC", "setvbuf@LIBC", "fgets@LIBC", "clearerr@LIBC", "fprintf@LIBC", "ftell@LIBC", "rename@LIBC", "puts@LIBC", "fputs@LIBC", "vsprintf@LIBC", "snprintf@LIBC", "vfprintf@LIBC", "vsscanf@LIBC", "remove@LIBC"]
+    gap: pthread.h: 29 imports: ["pthread_create@LIBC", "pthread_setspecific@LIBC", "pthread_self@LIBC", "pthread_setname_np@LIBC", "pthread_getattr_np@LIBC", "pthread_attr_getstack@LIBC", "pthread_attr_destroy@LIBC", "pthread_mutex_init@LIBC", "pthread_mutex_destroy@LIBC", "pthread_mutex_lock@LIBC", "pthread_mutex_unlock@LIBC", "pthread_mutexattr_init@LIBC", "pthread_mutexattr_settype@LIBC", "pthread_mutexattr_destroy@LIBC", "pthread_detach@LIBC", "pthread_join@LIBC", "pthread_cond_wait@LIBC", "pthread_cond_broadcast@LIBC", "pthread_cond_destroy@LIBC", "pthread_cond_signal@LIBC", "pthread_cond_timedwait@LIBC", "pthread_getspecific@LIBC", "pthread_mutex_trylock@LIBC", "pthread_key_create@LIBC", "pthread_once@LIBC", "pthread_key_delete@LIBC", "pthread_rwlock_wrlock@LIBC", "pthread_rwlock_unlock@LIBC", "pthread_rwlock_rdlock@LIBC"]
+    gap: unistd.h: 26 imports: ["fsync@LIBC", "close@LIBC", "readlink@LIBC", "ftruncate@LIBC", "usleep@LIBC", "sched_yield@LIBC", "getpid@LIBC", "sysconf@LIBC", "dup@LIBC", "pread@LIBC", "pwrite@LIBC", "unlink@LIBC", "write@LIBC", "read@LIBC", "geteuid@LIBC", "__read_chk@LIBC", "fork@LIBC", "execvp@LIBC", "syscall@LIBC", "symlink@LIBC", "link@LIBC", "pathconf@LIBC", "getcwd@LIBC", "chdir@LIBC", "unlinkat@LIBC", "truncate@LIBC"]
+    gap: string.h: 24 imports: ["memchr@LIBC", "strcasecmp@LIBC", "strncasecmp@LIBC", "strdup@LIBC", "strerror_r@LIBC", "strerror@LIBC", "__strncpy_chk2@LIBC", "strncmp@LIBC", "__strchr_chk@LIBC", "__memcpy_chk@LIBC", "strncpy@LIBC", "strnlen@LIBC", "strchr@LIBC", "__strcpy_chk@LIBC", "__strlen_chk@LIBC", "__memmove_chk@LIBC", "__memset_chk@LIBC", "strstr@LIBC", "strcpy@LIBC", "__strcat_chk@LIBC", "strrchr@LIBC", "strcspn@LIBC", "memrchr@LIBC", "strspn@LIBC"]
+    gap: stdlib.h: 22 imports: ["strtoll@LIBC", "strtoull@LIBC", "getenv@LIBC", "strtod@LIBC", "posix_memalign@LIBC", "exit@LIBC", "srand@LIBC", "rand@LIBC", "atoi@LIBC", "calloc@LIBC", "strtoul@LIBC", "realpath@LIBC", "strtol@LIBC", "bsearch@LIBC", "qsort@LIBC", "atof@LIBC", "__ctype_get_mb_cur_max@LIBC", "strtof@LIBC", "strtold@LIBC", "strtoll_l@LIBC", "strtoull_l@LIBC", "strtold_l@LIBC"]
+    gap: wchar.h: 22 imports: ["wmemchr@LIBC", "wcslen@LIBC", "mbrtowc@LIBC", "wcrtomb@LIBC", "wmemcmp@LIBC", "wcstol@LIBC", "wcstoul@LIBC", "wcstoll@LIBC", "wcstoull@LIBC", "wcstof@LIBC", "wcstod@LIBC", "wcstold@LIBC", "swprintf@LIBC", "mbsrtowcs@LIBC", "wcscoll_l@LIBC", "wcsxfrm_l@LIBC", "btowc@LIBC", "wctob@LIBC", "wcsnrtombs@LIBC", "mbsnrtowcs@LIBC", "mbtowc@LIBC", "mbrlen@LIBC"]
+    gap: EGL/egl.h: 20 imports: ["eglBindAPI", "eglGetCurrentSurface", "eglMakeCurrent", "eglDestroySurface", "eglGetCurrentContext", "eglDestroyContext", "eglTerminate", "eglSwapBuffers", "eglSwapInterval", "eglGetProcAddress", "eglChooseConfig", "eglGetConfigAttrib", "eglGetDisplay", "eglInitialize", "eglQueryString", "eglCreateContext", "eglGetError", "eglCreateWindowSurface", "eglQuerySurface", "eglCreatePbufferSurface"]
+    gap: sys/socket.h: 14 imports: ["setsockopt@LIBC", "listen@LIBC", "accept@LIBC", "bind@LIBC", "connect@LIBC", "getsockopt@LIBC", "recvfrom@LIBC", "sendto@LIBC", "socket@LIBC", "getpeername@LIBC", "getsockname@LIBC", "shutdown@LIBC", "sendmsg@LIBC", "accept4@LIBC"]
+    gap: wctype.h: 12 imports: ["iswlower_l@LIBC", "iswspace_l@LIBC", "iswprint_l@LIBC", "iswblank_l@LIBC", "iswcntrl_l@LIBC", "iswupper_l@LIBC", "iswalpha_l@LIBC", "iswdigit_l@LIBC", "iswpunct_l@LIBC", "iswxdigit_l@LIBC", "towupper_l@LIBC", "towlower_l@LIBC"]
+    gap: time.h: 11 imports: ["time@LIBC", "gmtime_r@LIBC", "localtime_r@LIBC", "localtime@LIBC", "gmtime@LIBC", "mktime@LIBC", "clock_gettime@LIBC", "strftime@LIBC", "timegm@LIBC", "nanosleep@LIBC", "strftime_l@LIBC"]
+    gap: locale.h: 7 imports: ["localeconv@LIBC", "setlocale@LIBC", "newlocale@LIBC", "uselocale@LIBC", "freelocale@LIBC", "strcoll_l@LIBC", "strxfrm_l@LIBC"]
+    gap: sys/stat.h: 7 imports: ["fstat@LIBC", "stat@LIBC", "lstat@LIBC", "mkdir@LIBC", "fchmod@LIBC", "utimensat@LIBC", "fchmodat@LIBC"]
+    gap: android/native_window.h: 5 imports: ["ANativeWindow_fromSurface", "ANativeWindow_release", "ANativeWindow_getWidth", "ANativeWindow_setBuffersGeometry", "ANativeWindow_getHeight"]
+    gap: SLES/OpenSLES.h: 4 imports: ["slCreateEngine", "SL_IID_ENGINE", "SL_IID_VOLUME", "SL_IID_PLAY"]
+    gap: arpa/inet.h: 4 imports: ["inet_addr@LIBC", "inet_ntoa@LIBC", "inet_pton@LIBC", "inet_ntop@LIBC"]
+    gap: dirent.h: 4 imports: ["opendir@LIBC", "readdir@LIBC", "closedir@LIBC", "fdopendir@LIBC"]
+    gap: dlfcn.h: 4 imports: ["dlopen@LIBC", "dlsym@LIBC", "dlclose@LIBC", "dlerror@LIBC"]
+    gap: fcntl.h: 4 imports: ["__open_2@LIBC", "open@LIBC", "fcntl@LIBC", "openat@LIBC"]
+    gap: signal.h: 4 imports: ["sigaltstack@LIBC", "sigemptyset@LIBC", "sigaction@LIBC", "raise@LIBC"]
+    gap: the compiler's own runtime (the compiler emits the call, no public header declares it): 4 imports: ["__cxa_finalize@LIBC", "__cxa_atexit@LIBC", "__stack_chk_fail@LIBC", "__cxa_thread_atexit_impl"]
+    gap: zstd.h (the application's own static dependency, not Bionic): 4 imports: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
+    gap: netdb.h: 3 imports: ["gethostbyname@LIBC", "getaddrinfo@LIBC", "freeaddrinfo@LIBC"]
+    gap: sys/epoll.h: 3 imports: ["epoll_wait@LIBC", "epoll_create@LIBC", "epoll_ctl@LIBC"]
+    gap: sys/eventfd.h: 3 imports: ["eventfd@LIBC", "eventfd_read@LIBC", "eventfd_write@LIBC"]
+    gap: sys/mman.h: 3 imports: ["mmap@LIBC", "munmap@LIBC", "mprotect@LIBC"]
+    gap: sys/select.h: 3 imports: ["__FD_SET_chk@LIBC", "select@LIBC", "__FD_ISSET_chk@LIBC"]
+    gap: syslog.h: 3 imports: ["openlog@LIBC", "syslog@LIBC", "closelog@LIBC"]
+    gap: android/log.h: 2 imports: ["__android_log_write", "__android_log_print"]
+    gap: libgen.h: 2 imports: ["dirname@LIBC", "basename@LIBC"]
+    gap: sys/inotify.h: 2 imports: ["inotify_init1@LIBC", "inotify_add_watch@LIBC"]
+    gap: SLES/OpenSLES_Android.h: 1 imports: ["SL_IID_BUFFERQUEUE"]
+    gap: android/set_abort_message.h: 1 imports: ["android_set_abort_message@LIBC"]
+    gap: assert.h: 1 imports: ["__assert2@LIBC"]
+    gap: errno.h: 1 imports: ["__errno@LIBC"]
+    gap: link.h: 1 imports: ["dl_iterate_phdr@LIBC"]
+    gap: net/if.h: 1 imports: ["if_nametoindex@LIBC"]
+    gap: poll.h: 1 imports: ["poll@LIBC"]
+    gap: pwd.h: 1 imports: ["getpwuid_r@LIBC"]
+    gap: sys/ioctl.h: 1 imports: ["ioctl@LIBC"]
+    gap: sys/sendfile.h: 1 imports: ["sendfile@LIBC"]
+    gap: sys/statvfs.h: 1 imports: ["statvfs@LIBC"]
+    gap: sys/sysinfo.h: 1 imports: ["sysinfo@LIBC"]
+    gap: sys/time.h: 1 imports: ["gettimeofday@LIBC"]
+    gap: sys/wait.h: 1 imports: ["waitpid@LIBC"]
+    the gap adds up: 338 grouped + 0 unmapped = 338 missing; 10 satisfied + 338 missing = 348 imports
+
+## 90. The table widened to what the types allow, and every refusal with a reason (bundle AR)
+
+The shim answered ten names. This bundle widens it to 212 on this host, one decision per name, and puts
+the other 140 in a table of refusals with a reason each, so the loader's answer to a real object's import
+is either a name it provides or a name it refuses and can explain. The measurement from entry 89 is re-run
+by the same step and now reads 208 of 348 imports satisfied, 140 missing, 30 header groups, nothing
+unmapped and nothing undecided: every import the loader does not provide is a name in the refusal table.
+
+**The rule the table is built on.** A name may be provided when its signature is scalars, pointers, or
+buffers the caller owns, or an opaque handle whose layout neither side inspects. A name may not be provided
+when the object owns memory whose layout the two sides would have to agree on and do not, or when the
+host's type is a different size or shape. The second list is the important one, and it is a list with a
+reason per group rather than a silence.
+
+**What the table gained.** 212 names, in twelve classes, printed per name with the class and the sentence
+that makes it safe:
+
+    shim table: 212 names on this host
+    table by class: {"adapter": 2, "buffers": 13, "caller's struct": 6, "checked buffers": 9, "double": 19, "float": 11, "opaque FILE *": 16, "opaque handle": 13, "opaque locale_t": 7, "scalars": 36, "strings": 48, "wide characters": 32}
+    host widths: pointer 8, size_t 8, long 8, wchar_t 4, time_t 8
+
+The families, and why each is in the first category: the math functions take and return `double` or `float`,
+the same width and the same IEEE format on both sides; the string and memory family take pointers to
+buffers the caller owns and a count of bytes; the `strtol` and `strtod` family parse a string the caller
+owns into a scalar, and the 64-bit ones are the ones that do not depend on the host's `long`; stdio is
+behind an opaque `FILE *` the caller only passes back; the locale family is the opaque `locale_t` handle;
+`qsort` and `bsearch` are adapters, because the comparator is the object's own code and the host's sorter
+would call it with the host's convention; the fortify variants are the shim's own checks, a comparison and
+then the call the object would have made anyway; `clock_gettime` and `gettimeofday` write a struct the
+caller owns in the layout the object expects; `__errno` and `__stack_chk_fail` are the two entries the host
+does not export the same way on both platforms; `__android_log_write` writes to this process's standard
+error, so the call is observable.
+
+**What the table refuses.** 140 names in twelve groups, each printed with its reason:
+
+    refuses: a variable argument list: 13 names: the host's function is variadic, and a fixed-signature trampoline cannot forward an argument list it cannot see: the two conventions disagree about where those arguments are, and open, openat, fcntl and ioctl are variadic in the host's headers because their last argument is optional. openlog and closelog are not variadic, and they are here because the one call that makes them useful, syslog, is
+    refuses: a va_list: 8 names: the call takes a va_list, which is an array of register-save state on this host and a pointer on the other, and there is no way to build one from a trampoline
+    refuses: a struct the caller allocates and then reads: 33 names: the object allocates the struct and reads its fields, so the two sides have to agree on its layout byte for byte, and they do not: this host's struct tm carries tm_gmtoff and tm_zone where Bionic's has its own set, struct stat, struct dirent, struct passwd, struct addrinfo, struct pollfd, sigset_t and fd_set all differ in size or in field order, and a call that filled in the host's layout would hand the object a struct it would read as garbage
+    refuses: the host's socket subsystem: 14 names: a socket call needs the host's socket layer initialised and its handle type, which is a file descriptor on one host and a SOCKET on the other, and the address structs it reads and writes are the host's
+    refuses: a pthread type the object allocates: 29 names: pthread_mutex_t, pthread_cond_t, pthread_rwlock_t and their attributes are structs the object allocates and the C library owns; the size is the same and the internals are not, and the MSVC runtime has no pthreads at all. A mutex the loader owns is its own stage, not a name in this table
+    refuses: the C++ ABI's atexit list: 3 names: the registration list belongs to whoever owns the object's shutdown: glibc exports __cxa_atexit and __cxa_finalize, the MSVC CRT exports neither, and the ordering, the dso handle and the thread safety of that list are the loader's to own before a name can be answered from the host
+    refuses: the process's own exit: 1 names: exit ends the process and runs the C library's atexit handlers, and the loader has no such list yet: a call to it from inside a loaded object would end the probe rather than the object, so it is refused until the shutdown list is the loader's
+    refuses: Bionic's own data symbol: 1 names: __sF is not a function: it is Bionic's array of FILE objects, and its layout is Bionic's
+    refuses: the application's own dependency: 4 names: the ZSTD tracing hooks are the application's statically linked zstd, not the C runtime; they belong to the app, not to this shim
+    refuses: the platform's graphics and audio stacks: 30 names: ANativeWindow, EGL and OpenSLES are the platform's window, graphics and audio stacks, not the C runtime: they need the platform's own libraries and they are their own stage
+    refuses: Bionic's abort-message API: 1 names: android_set_abort_message sets the message a crash report shows; there is no such report on this host, and a call that stored the message nowhere would be a lie about what happened
+    refuses: long double: 3 names: the object's long double is the x87 80-bit format in 16 bytes and this host's is 8 bytes in the MSVC C runtime, so a value parsed here would come back in a format the object would read as garbage
+    refused names: 140 in 12 groups
+
+The widths those refusals turn on are printed by the same row rather than asserted, and they are what move a
+family from one table to the other per host: `long` is 8 bytes here and 4 in the MSVC C runtime, so
+`strtol`, `strtoul`, `labs`, `lround`, `lroundf`, `fseek` and `ftell` are provided here and refused there;
+`wchar_t` is 4 bytes here, which is what Bionic's is, and 2 there, so the 32 wide-character names are
+provided here and refused there. The Windows row prints its own two tables, and this entry does not claim
+what they say beyond the arithmetic: 212 names here, minus the 116 in the Linux-only module, plus the two
+clocks the shim answers itself on Windows, is 98 there. That number is a prediction, labelled as one.
+
+**The fixture.** `crates/native/tests/fixture/shim_wide_fixture.c`, 15640 bytes,
+sha256 `a3c950506f12c871b7b34b037eb58e0f95cb16bbf30f68e8cf9d5ba37d1e5b0d`, built by `/usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0`. It imports
+twenty names, one call into each family: `memchr`, `strchr`, `strstr`, `strncmp`, `strncpy`, `strtoll`,
+`strtod`, `atoi`, `atof`, `qsort`, `bsearch`, `getenv`, `__errno`, `__memcpy_chk`, `clock_gettime`,
+`gettimeofday`, `pow`, `fmod`, `__android_log_write` and `snprintf`.
+
+`snprintf` is the one name in that list the table does not offer, and it is there on purpose. It is
+variadic, and a fixed-signature trampoline cannot forward an argument list it cannot see, so the first load
+of this object has to be refused, and the refusal has to name `snprintf`. The probe then adds a formatter of
+its own for that one call site, which is not a printf and is not in the table, and the object's
+`snprintf(buf, sizeof buf, "%d-%s", 42, "ok")` has to produce `42-ok` byte for byte. That pair is what keeps
+the table a decision per name: the name is refused by the loader and the object's call still has to be
+right when something supplies it.
+
+**Printed by the widened probe, from this bundle's gate run** (`cargo run -p anyandroid-native --example
+shimwide -- target/native-fixture/libshimwide.so`):
+
+    widened shim probe (docs/DECISIONS.md entry 90)
+    host: linux x86_64
+    object: target/native-fixture/libshimwide.so, 15640 bytes
+    shim table: 212 names on this host
+    load refused: symbol: snprintf is undefined in the object and the host does not provide it
+    load accepted with the probe's formatter added: 20480 bytes mapped
+    resolved through the host's table: memchr true, qsort true, clock_gettime true, gettimeofday true, __errno true
+    android log [4] shimwide: the widened shim wrote this line
+    memchr_offset() returned 10
+    strchr_offset() returned 10
+    strstr_offset() returned 6
+    strncmp_sign() returned 1
+    strncpy_bytes() returned 1
+    strtoll_value() returned 1
+    strtod_value() returned 1
+    atoi_value() returned 42
+    atof_exact() returned 1
+    qsort_sorts() returned 1
+    bsearch_finds() returned 1
+    getenv_known() returned 1
+    errno_roundtrip() returned 1
+    memcpy_chk_bytes() returned 1
+    clock_gettime_reads() returned 1
+    gettimeofday_reads() returned 1
+    pow_exact() returned 1
+    fmod_exact() returned 1
+    snprintf_bytes() returned 1
+    log_write_returns() returned 59
+    check: the load is refused, and the refusal names snprintf, a name the table does not offer: ok
+    check: memchr found the byte at offset 10 and nothing past the end: ok
+    check: strchr found the byte at offset 10: ok
+    check: strstr found the substring at offset 6: ok
+    check: strncmp returned the right sign for equal, lower and higher: ok
+    check: strncpy copied five bytes and padded the rest, byte for byte: ok
+    check: strtoll parsed a negative 64-bit value and stopped at the end: ok
+    check: strtod parsed an exponent and stopped at the end: ok
+    check: atoi returned 42: ok
+    check: atof returned 0.25 exactly: ok
+    check: qsort sorted the object's own array through the object's comparator: ok
+    check: bsearch found the key at index 4 and returned null for a key not there: ok
+    check: getenv returned the PATH this process was given: ok
+    check: __errno returned one stable pointer and the value read back: ok
+    check: __memcpy_chk copied 16 bytes into a buffer of 32 and returned it: ok
+    check: clock_gettime wrote a time after 2020 with nanoseconds in range: ok
+    check: gettimeofday wrote a time after 2020: ok
+    check: pow(2, 10) is 1024 exactly: ok
+    check: fmod(7.5, 2) is 1.5 exactly: ok
+    check: snprintf through the probe's formatter produced "42-ok" byte for byte: ok
+    check: __android_log_write wrote a line to standard error: ok
+    check: every call above resolved through the host's table, not through the object's own code: ok
+    check: the table offers more than a hundred names on this host: ok
+    checks: 23 of 23 passed
+
+**The first-slice fixture, unchanged in what it checks.** It imports the ten names of entry 89 plus
+`strcpy`, all of which the table now provides, so its first load is accepted where it used to be refused:
+
+    load accepted with the table as it is: 20480 bytes mapped
+    check: the table holds the ten names of the first slice: ok
+    check: the object loads with the table as it is, every name it imports now provided: ok
+    check: memcpy copied the bytes and returned the destination: ok
+    check: memmove moved an overlapping range correctly: ok
+    check: memset filled every byte and returned the destination: ok
+    check: strlen returned the string's length: ok
+    check: strcmp returned the right sign for lower, equal and higher: ok
+    check: memcmp returned the right sign for lower, equal and higher: ok
+    check: malloc gave writable memory that read back and freed: ok
+    check: realloc grew the block and kept the first bytes: ok
+    check: strcpy through the second load copied the string: ok
+    check: every import resolved through the host's table, not through the object's own code: ok
+    checks: 12 of 12 passed
+
+**The measurement, re-run by the same step as before.** Same object, same pins, same counts added up:
+
+    real-object probe (docs/DECISIONS.md entry 87)
+    host: linux x86_64
+    object: target/native-fixture/libreal.so, 14432 bytes
+    dependency: target/native-fixture/libdep.so, 13488 bytes
+    host table: ["host_ver@HOST_2", "host_ver@HOST_1"]
+    modules registered: []
+    load refused: the object needs libdep.so and no module by that name is registered
+    dependency: soname libdep.so, module id 1, load base 0x7f503445a000, hash table DT_GNU_HASH (gnu), 2 buckets, symoffset 1, 1 bloom words, shift 6
+    modules registered: [(1, "libdep.so")]
+    host table: ["host_ver@HOST_2", "host_ver@HOST_1", "host_gone@HOST_8"]
+    load refused: symbol: host_gone@HOST_9 is undefined in the object and neither libdep.so nor the host's table provides it (the name is known, but not at version HOST_9)
+    host table: ["host_ver@HOST_2", "host_ver@HOST_1", "host_gone@HOST_8", "host_gone@HOST_9"]
+    object: soname libreal.so, module id 2, load base 0x7f503442b000, span 20480 bytes (5 pages)
+    object hash table: DT_GNU_HASH (gnu), 3 buckets, symoffset 5, 1 bloom words, shift 6
+    needed: ["libdep.so"]
+    pt_load[0]: vaddr 0x0 offset 0x0 filesz 1360 memsz 1360 prot r-- mapped at 0x7f503442b000
+    pt_load[1]: vaddr 0x1000 offset 0x1000 filesz 201 memsz 201 prot r-x mapped at 0x7f503442c000
+    pt_load[2]: vaddr 0x2000 offset 0x2000 filesz 260 memsz 260 prot r-- mapped at 0x7f503442d000
+    pt_load[3]: vaddr 0x3ea0 offset 0x2ea0 filesz 408 memsz 408 prot rw- mapped at 0x7f503442eea0
+    relocations: 4 applied (type 7 x4)
+    symbol real_dep: 0x7f503442c090 (st_info type 2, version REAL_1, default true, through the gnu hash)
+    symbol real_default: 0x7f503442c0a0 (st_info type 2, version REAL_1, default true, through the gnu hash)
+    symbol real_old: 0x7f503442c0b0 (st_info type 2, version REAL_2, default true, through the gnu hash)
+    symbol real_gone: 0x7f503442c0c0 (st_info type 2, version REAL_2, default true, through the gnu hash)
+    resolved: dep_answer <- module libdep.so through its gnu hash
+    resolved: host_gone@HOST_9 <- the host table
+    resolved: host_ver@HOST_2 <- the host table
+    resolved: host_ver@HOST_1 <- the host table
+    modules registered: [(1, "libdep.so"), (2, "libreal.so")]
+    real_dep() returned 0xd3b
+    real_default(5) through the default version returned 205
+    real_old(5) through the non-default version returned 105
+    real_gone(5) through the version the first attempt lacked returned 905
+    check: the load is refused while the module DT_NEEDED names is not registered: ok
+    check: the name that matched is the soname in DT_NEEDED, not a path: ok
+    check: a name offered at the wrong version is refused, and the refusal carries name and version: ok
+    check: the object's own symbol table is the GNU hash table: ok
+    check: the dependency was resolved through its own hash table: ok
+    check: one registry: the dependency is module 1 and the object is module 2: ok
+    check: real_dep() returned the dependency's constant: ok
+    check: the unversioned reference ran the default version, HOST_2: ok
+    check: the explicit reference ran HOST_1, not the default: ok
+    check: the reference the host first lacked ran HOST_9: ok
+    checks: 10 of 10 passed
+
+**What the older rows say.** The four older fixture rows print the same blocks as the previous bundle's
+run, line for line once the addresses are masked, and the start-up row differs only in the
+`/proc/self/maps` addresses it reads back. Both editor frames are byte-identical to the previous bundle's
+run. The gate gained one row, the widened probe, after the shim probe and before the measurement, in the
+order CI will run it, and both CI jobs gained the same step.
+
+**What this bundle does not change.** Nothing in the product path calls the loader, the crate still has no
+dependencies, and no Bionic-shaped object was made to make a name bind: a mutex the loader owns, a `FILE`
+layout, a `struct tm` are all still absent, and the pthread types are a refusal with a reason rather than a
+guess at the layout. No third-party code is committed, and the licence and adoption questions the measured
+object raises stay with Ayman; nothing here proposes an adoption.
+
+**The refusal table, which is where the gap now lives.** Each line is one reason and the count of names it
+covers; the run prints the names under each, and the measurement row fails if an import is in none of them:
+
+    refuses: a variable argument list: 13 names: the host's function is variadic, and a fixed-signature trampoline cannot forward an argument list it cannot see: the two conventions disagree about where those arguments are, and open, openat, fcntl and ioctl are variadic in the host's headers because their last argument is optional. openlog and closelog are not variadic, and they are here because the one call that makes them useful, syslog, is
+    refuses: a va_list: 8 names: the call takes a va_list, which is an array of register-save state on this host and a pointer on the other, and there is no way to build one from a trampoline
+    refuses: a struct the caller allocates and then reads: 33 names: the object allocates the struct and reads its fields, so the two sides have to agree on its layout byte for byte, and they do not: this host's struct tm carries tm_gmtoff and tm_zone where Bionic's has its own set, struct stat, struct dirent, struct passwd, struct addrinfo, struct pollfd, sigset_t and fd_set all differ in size or in field order, and a call that filled in the host's layout would hand the object a struct it would read as garbage
+    refuses: the host's socket subsystem: 14 names: a socket call needs the host's socket layer initialised and its handle type, which is a file descriptor on one host and a SOCKET on the other, and the address structs it reads and writes are the host's
+    refuses: a pthread type the object allocates: 29 names: pthread_mutex_t, pthread_cond_t, pthread_rwlock_t and their attributes are structs the object allocates and the C library owns; the size is the same and the internals are not, and the MSVC runtime has no pthreads at all. A mutex the loader owns is its own stage, not a name in this table
+    refuses: the C++ ABI's atexit list: 3 names: the registration list belongs to whoever owns the object's shutdown: glibc exports __cxa_atexit and __cxa_finalize, the MSVC CRT exports neither, and the ordering, the dso handle and the thread safety of that list are the loader's to own before a name can be answered from the host
+    refuses: the process's own exit: 1 names: exit ends the process and runs the C library's atexit handlers, and the loader has no such list yet: a call to it from inside a loaded object would end the probe rather than the object, so it is refused until the shutdown list is the loader's
+    refuses: Bionic's own data symbol: 1 names: __sF is not a function: it is Bionic's array of FILE objects, and its layout is Bionic's
+    refuses: the application's own dependency: 4 names: the ZSTD tracing hooks are the application's statically linked zstd, not the C runtime; they belong to the app, not to this shim
+    refuses: the platform's graphics and audio stacks: 30 names: ANativeWindow, EGL and OpenSLES are the platform's window, graphics and audio stacks, not the C runtime: they need the platform's own libraries and they are their own stage
+    refuses: Bionic's abort-message API: 1 names: android_set_abort_message sets the message a crash report shows; there is no such report on this host, and a call that stored the message nowhere would be a lie about what happened
+    refuses: long double: 3 names: the object's long double is the x87 80-bit format in 16 bytes and this host's is 8 bytes in the MSVC C runtime, so a value parsed here would come back in a format the object would read as garbage
+    refused names: 140 in 12 groups

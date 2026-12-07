@@ -48,6 +48,11 @@ step cargo run -p anyandroid-native --example init -- target/native-fixture/libi
 # routine it imported checked from its own code. The calls are real calls because the fixture is built
 # -fno-builtin, so this row fails if the shim forwards to anything that is not the host's own runtime.
 step cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
+# The widened table (docs/DECISIONS.md entry 90): one object that calls a name from each family the table
+# gained, loaded twice - once with the table as it is, which has to refuse snprintf by name because it is
+# variadic, and once with a formatter the probe supplies for that one call site, after which every value the
+# object computes is checked.
+step cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so
 # The honest measurement (docs/DECISIONS.md entry 89): one real x86_64 Android object, fetched at run
 # time from a pinned URL, never committed, counted rather than loaded: its soname, what it needs, the
 # symbol table it carries, its imports, how many the shim satisfies, the refusal, and the gap grouped by
