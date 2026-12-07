@@ -6380,3 +6380,36 @@ once there is a run that printed them.
 `scripts/gate.sh` and the fixture job unchanged, the probe job's gate step unchanged, and this entry. No
 change to the guest, the census, the plan or the rows' positions.
 
+## 115. The control cases are asserted, and a red run can be the gate's answer (bundle BE11d)
+
+**A printed control is not a compared one.** The three control cases from entry 114 were printed and nothing
+read them, so a control that printed nothing useful would have left the row green and taught us that the
+difference between a base we set and a base we did not is a line in a log nobody compared. Two assertions now
+run in the parent, before the verdict, and each prints what it compared.
+
+**The first: the platform's own base must not report the planted canary.** The `platform-base` child either
+dies before it prints a `%fs:0x28` line, which is what a base of 0 does to a read of address 0x28, or it
+prints a value, and that value has to differ from the canary the loader plants. If it reports the planted
+value the harness set a base on a thread that should have had none, and the row fails with a line that says
+so.
+
+**The second: the TEB case must agree with the TEB.** The `teb` child reads the TEB's own word at `%gs:0x28`
+before it sets anything, then sets the base to the TEB and reads `%fs:0x28`, and both numbers go into the log
+as values. The parent requires them equal to each other and different from the planted canary, and the
+comparison line prints both, the parent's own `%gs:0x28` beside them, and the canary, so a reader can see all
+three numbers that make the case. If they disagree, the base was not pointed where the child says it was, and
+that is a harness fault rather than a measurement.
+
+**A red run at this step can be the gate's answer rather than a fault.** The plan says a no merges 6a and 6b
+and is Ayman's decision, so a row that measures no has to be red rather than green with a sad line in a log,
+and what keeps that from reading as a bug is the line beside the verdict: the harness-broken line prints only
+when `JNI_OnLoad` did not report the version, and the verdict line prints the per-model counts when the reads
+came back wrong. Nobody should make this row green by narrowing what it measures.
+
+**What this bundle does not do.** The assertions are written and the next run is what exercises them; no
+Windows line has been printed by the version that asserts them, so nothing here is claimed about what the run
+will say. Entry 116 is where its lines go, fenced, with the guard's entry list extended at the same time.
+
+**The boundary.** `spike/fsgate/src/gate.rs` and this entry. No change to the guest, the census, the rows, the
+steps or the entries before it.
+

@@ -132,6 +132,12 @@ unsafe fn read_fs_canary() -> u64 {
 
 /// The TEB's own address, from `%gs:0x30` (`NT_TIB.Self`). On x64 Windows the TEB is reached through `%gs`;
 /// `%fs` is zero until something sets it.
+unsafe fn read_teb_word() -> u64 {
+    let value: u64;
+    core::arch::asm!("mov {}, qword ptr gs:[0x28]", out(reg) value, options(nostack, nomem));
+    value
+}
+
 unsafe fn read_teb() -> u64 {
     let value: u64;
     core::arch::asm!("mov {}, qword ptr gs:[0x30]", out(reg) value, options(nostack, nomem));
@@ -310,6 +316,7 @@ fn parent(path: &str) -> ! {
     );
     let exe = std::env::current_exe().unwrap_or_else(|error| fail(&format!("current_exe: {}", error)));
     let mut results: Vec<(String, bool)> = Vec::new();
+    let mut values: Vec<(String, u64)> = Vec::new();
     for name in MEASUREMENTS {
         let output = std::process::Command::new(&exe).arg(path).arg("--measure").arg(name).output();
         match output {
@@ -325,6 +332,14 @@ fn parent(path: &str) -> ! {
                     name, output.status, last
                 );
                 for line in text.lines() {
+                    if let Some(rest) = line.strip_prefix("fs-gate: value: ") {
+                        let mut words = rest.split_whitespace();
+                        if let (Some(what), Some(word)) = (words.next(), words.next()) {
+                            if let Some(number) = word.strip_prefix("0x").and_then(|hex| u64::from_str_radix(hex, 16).ok()) {
+                                values.push((what.to_string(), number));
+                            }
+                        }
+                    }
                     if let Some(rest) = line.strip_prefix("fs-gate: result: ") {
                         match rest.rsplit_once(' ') {
                             Some((what, verdict)) => results.push((what.to_string(), verdict == "ok")),
@@ -357,7 +372,45 @@ fn parent(path: &str) -> ! {
         "fs-gate: dtv: there is no DTV array here. __tls_get_addr is this loader's own function and it resolves module {} from the block base the thread keeps, so a general-dynamic read fails here only through the DTPMOD64/DTPOFF64 values or the call, never through a DTV slot shaped differently from a guest's expectation: a bionic guest's DTV is the question entry 112 handed forward, and this harness cannot answer it",
         crate::elf::MODULE
     );
-    let pass = initial_exec == THREADS && global_dynamic == THREADS && canary == THREADS;
+    // The controls are asserted, not merely printed: a control that printed nothing useful would leave the row
+    // green and teach us that the difference between a base we set and one we did not is a line nobody compared.
+    let value = |name: &str| values.iter().find(|(what, _)| what == name).map(|(_, value)| *value);
+    let platform_value = value("platform-fs-0x28");
+    let teb_fs_word = value("teb-fs-0x28");
+    let teb_gs_word = value("teb-gs-0x28");
+    let platform_ok = platform_value.map_or(true, |read| read != CANARY);
+    let teb_ok = match (teb_fs_word, teb_gs_word) {
+        (Some(fs), Some(gs)) => fs == gs && fs != CANARY,
+        _ => false,
+    };
+    println!(
+        "fs-gate: control: the platform's own base {}, the TEB case read 0x{:x} at %fs:0x28 against the TEB's own word 0x{:x} at %gs:0x28, this process's own %gs:0x28 is 0x{:x}, and the planted canary is 0x{:x}: the three cases are separated: {}",
+        match platform_value {
+            Some(read) => format!("read 0x{:x} at %fs:0x28, which is not the planted canary", read),
+            None => "did not reach the %fs:0x28 read, which is what a base of 0 does".to_string(),
+        },
+        teb_fs_word.unwrap_or(0),
+        teb_gs_word.unwrap_or(0),
+        unsafe { read_teb_word() },
+        CANARY,
+        if platform_ok && teb_ok { "ok" } else { "WRONG" }
+    );
+    if !platform_ok {
+        println!(
+            "fs-gate: control: WRONG: the platform-base child reported 0x{:x} at %fs:0x28, the planted canary, so a base was set on a thread that should have had none",
+            CANARY
+        );
+    }
+    if !teb_ok {
+        println!(
+            "fs-gate: control: WRONG: the TEB case's %fs:0x28 and the TEB's own word at %gs:0x28 disagree, or one of them is missing or is the planted canary, so the base was not pointed where the child says it was"
+        );
+    }
+    let pass = initial_exec == THREADS
+        && global_dynamic == THREADS
+        && canary == THREADS
+        && platform_ok
+        && teb_ok;
     println!(
         "fs-gate: gate: {} threads, {} initial-exec reads and {} general-dynamic reads, each returning the value the loader planted: {}",
         THREADS,
@@ -384,6 +437,7 @@ fn measure(path: &str, name: &str) -> ! {
             );
             let canary = unsafe { read_fs_canary() };
             println!("fs-gate: control: %fs:0x28 at the platform's own base = 0x{:x}", canary);
+            println!("fs-gate: value: platform-fs-0x28 0x{:x}", canary);
             result("platform-base", true);
         }
         "main" => {
@@ -472,15 +526,21 @@ fn measure(path: &str, name: &str) -> ! {
         }
         "teb" => {
             let teb = unsafe { read_teb() };
+            let teb_word = unsafe { read_teb_word() };
+            println!(
+                "fs-gate: control: the TEB's own word at %gs:0x28 = 0x{:x}, before anything is set",
+                teb_word
+            );
+            println!("fs-gate: value: teb-gs-0x28 0x{:x}", teb_word);
             let before = unsafe { read_fs_base() };
             unsafe { write_fs_base(teb) };
             BLOCK.with(|cell| cell.set(0));
+            let teb_fs_word = unsafe { read_fs_canary() };
             println!(
                 "fs-gate: control: fs base 0x{:x} set deliberately to the TEB 0x{:x}, %fs:0x28 = 0x{:x} (the TEB's ArbitraryUserPointer)",
-                before,
-                teb,
-                unsafe { read_fs_canary() }
+                before, teb, teb_fs_word
             );
+            println!("fs-gate: value: teb-fs-0x28 0x{:x}", teb_fs_word);
             let read_initial_exec: extern "sysv64" fn() -> i32 =
                 unsafe { std::mem::transmute(image.read_initial_exec) };
             let read_global_dynamic: extern "sysv64" fn() -> i32 =
