@@ -64,6 +64,9 @@ step cargo run -p anyandroid-native --example platform -- target/native-fixture/
 # The C++ ABI's atexit list (docs/DECISIONS.md entry 95): the order the handlers run in, the dso scoping,
 # the thread-local variant, and the loader's unload path. The expected orders come from the fixture's source.
 step cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
+# The pthread subset (docs/DECISIONS.md entry 96): Bionic's layouts printed, a mutex with a canary after it,
+# a thread whose return value comes back through join, the once flag and a key's destructor at thread exit.
+step cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
 # The honest measurement (docs/DECISIONS.md entry 89): one real x86_64 Android object, fetched at run
 # time from a pinned URL, never committed, counted rather than loaded: its soname, what it needs, the
 # symbol table it carries, its imports, how many the shim satisfies, the refusal, and the gap grouped by

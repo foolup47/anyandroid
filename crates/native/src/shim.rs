@@ -19,6 +19,7 @@ pub mod crt;
 pub mod math;
 pub mod own;
 pub mod platform;
+pub mod pthread;
 pub mod refuse;
 pub mod stdio;
 
@@ -88,6 +89,10 @@ pub const ATEXIT: Shape = Shape {
     class: "the C++ ABI's atexit list",
     why: "the loader's own registration list: a handler, its argument and the dso it belongs to, run in the reverse of the order they were registered when that dso is finalized, and every handler when finalize is called with a null dso, because the host's list would run at the host's exit with the host's dso handle and the MSVC CRT exports neither name",
 };
+pub const PTHREAD: Shape = Shape {
+    class: "a pthread the shim owns",
+    why: "the object's own pthread call, answered here in Bionic's layout rather than forwarded: the mutex and key state is this shim's, the thread handle is one it made, and the start routine runs with the object's convention, because the host's pthread types are its own and the host's thread exit is not ours to observe",
+};
 pub const DATA: Shape = Shape {
     class: "data symbol",
     why: "not a function: Bionic's `__sF` array of three FILE objects, which the object takes the address of and indexes, so what this name answers with is the bytes of the layout in `shim::bionic`",
@@ -128,6 +133,7 @@ pub fn entries() -> Vec<Entry> {
     out.extend(platform::entries());
     out.extend(appdep::entries());
     out.extend(atexit::entries());
+    out.extend(pthread::entries());
     #[cfg(unix)]
     out.extend(posix::entries());
     out

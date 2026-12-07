@@ -5127,3 +5127,132 @@ invented to make a name bind, no adoption position: licence and adoption questio
 APK is fetched at run time only, with its pinned sha256 printed by `scripts/android-object.sh`. The editor
 rows are byte-identical to the AR run, and the older fixture rows are unchanged once addresses are masked.
 Entries 89 through 94 are untouched.
+
+## 96. The pthread subset the object needs, in Bionic's layouts, and the wall moves to the log call (bundle AX)
+
+**The layouts, cited and printed.** Bionic's `libc/include/bits/pthread_types.h` at `android-14.0.0_r1`, read
+rather than recalled. The probe prints the table it implements:
+
+```
+the layouts, from Bionic's bits/pthread_types.h at android-14.0.0_r1:
+  pthread_mutex_t       40 bytes  bits/pthread_types.h line 77: int32_t __private[10]
+  pthread_cond_t        48 bytes  bits/pthread_types.h line 65: int32_t __private[12]
+  pthread_rwlock_t      56 bytes  bits/pthread_types.h line 89: int32_t __private[14]
+  pthread_attr_t        56 bytes  bits/pthread_types.h lines 38-45: flags, stack_base, stack_size, guard_size, sched_policy, sched_priority, __reserved[16]
+  pthread_mutexattr_t    8 bytes  bits/pthread_types.h line 75: long
+  pthread_condattr_t     8 bytes  bits/pthread_types.h line 71: long
+  pthread_key_t          4 bytes  bits/pthread_types.h line 73: int
+  pthread_t              8 bytes  bits/pthread_types.h line 107: long
+```
+
+One correction to the brief: a Bionic mutex is not an int. It is `int32_t __private[10]`, 40 bytes, the same
+size as glibc's and with entirely different internals. The difference this stage is built on is the layout
+and the initializer, not the width, and the record says so rather than repeating the smaller number.
+
+The object owns that memory, so the shim writes only inside it: a mutex's first four bytes carry a magic
+word, the next four the mutex's type, and the eight after them the id of the state this shim keeps for it.
+The state itself, the blocking and the owner check, live in the shim. A mutex still holding zeros is one the
+object declared with `PTHREAD_MUTEX_INITIALIZER` (pthread.h line 59, where the first word is the type and
+`PTHREAD_MUTEX_NORMAL` is 0), and it is initialised on first use.
+
+**The size contract proved from the object's side.** The fixture compiles with the host's headers, so its own
+`pthread_mutex_t` would be glibc's and would prove nothing. It declares Bionic's shapes by hand, the way the
+FILE fixture carried its own copy of the struct, and puts a canary immediately after the mutex. From the gate:
+
+```
+the fixture's own sizeof(bionic_mutex_t): 40
+mutex_roundtrip: 0 (0 means init, lock, unlock and destroy all returned 0)
+the canary after the mutex: 0x5151515151515151
+thread_roundtrip: 0x5eee (the start routine returns its argument plus one, so 0x5eed becomes 0x5eee)
+pthread_self, twice: 1 (zero if the two calls disagreed)
+once_twice: 1 (the routine runs once however often it is asked)
+key_roundtrip: 0xbeef (0xbeef is the value the thread set, written by its destructor)
+```
+
+Seven checks, all passing: the fixture and the shim agree that a Bionic mutex is 40 bytes; init, lock, unlock
+and destroy return 0; the canary after those 40 bytes is untouched, which is what catches a shim that wrote
+past the object's memory; a thread started through the shim returns its start routine's value through
+`pthread_join`; `pthread_self` answers with the same handle twice; the once routine runs exactly once across
+two calls; and a key's destructor runs when the thread that set the value finishes.
+
+**Threads and TLS: who owns what.** The shim owns the thread handle, so `pthread_self` answers with a slot in
+its own table rather than the host's thread id, and the value `pthread_create` writes is that same slot. The
+shim owns the start routine's convention: it is called as the object's own `extern "sysv64"` function with the
+object's argument, and its return value is stored so `pthread_join` can hand it back. The shim owns the key
+destructors, which is the part the host cannot do for it: a thread's exit is not something this loader is told
+about, so the wrapper the shim starts runs the destructors itself when the start routine returns, in POSIX's
+four rounds. The host owns the threads, the blocking and the scheduling, which is the part it does better. On
+Windows the same code path runs, because none of those four are the host's to own; the one thing Windows
+cannot do is `pthread_exit`, and the shim says so instead of pretending: a start routine that calls it there
+fails through the shim's abort path with that reason.
+
+**What is implemented and what is still refused, and why.** 19 of the object's pthread imports are answered:
+`pthread_create`, `pthread_join`, `pthread_detach`, `pthread_self`, `pthread_equal`, `pthread_exit`, the mutex
+family (`init`, `destroy`, `lock`, `trylock`, `unlock`, and the attribute's `init`, `destroy`, `settype`),
+`pthread_once`, the key family (`key_create`, `key_delete`, `getspecific`, `setspecific`), and the attribute's
+`init`, `destroy`, `setstacksize`, `getstacksize`, plus `pthread_setname_np`. Ten of the object's pthread
+imports are left refused, and the record names them rather than leaving a gap: the five condition variables
+(`pthread_cond_wait`, `pthread_cond_broadcast`, `pthread_cond_signal`, `pthread_cond_destroy`,
+`pthread_cond_timedwait`), the three rwlock calls (`pthread_rwlock_rdlock`, `pthread_rwlock_wrlock`,
+`pthread_rwlock_unlock`), `pthread_getattr_np` and `pthread_attr_getstack`. Conditions and rwlocks did not fit
+this stage honestly: a condition variable's wait has to release the mutex, block and reacquire it against the
+shim's own mutex state, and an rwlock needs reader counting with writer preference; both are their own stage
+with their own fixtures, and half-answering them would be worse than refusing them. `pthread_getattr_np` is
+refused because it has to report a real stack, and the shim does not track the host's stack for a thread it
+started.
+
+**The counts, each from the row that prints it.** From the measurement row:
+
+```
+imports the shim provides and implements: 231 of 348
+imports the shim binds as a platform stand-in: 30
+imports the shim binds as an application-dependency stand-in: 4
+imports the shim refuses: 83
+the gap adds up: 83 grouped + 0 unmapped = 83 refused; 231 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 83 refused = 348 imports
+```
+
+The table is 280 names, printed by the stdio probe as `shim table: 280 names on this host`, and the platform
+probe prints the split: `implemented names in the table: 246`, 30 platform stand-ins, 4 application-dependency
+stand-ins, so 246 + 30 + 4 = 280. Nineteen names moved from refused to implemented. The same row also prints
+`refused names: 102 in 8 groups`, which is the table's refusals and not the object's: the object imports 83 of
+them, and the two numbers are printed by the same row for that reason, so a reader does not mistake one for
+the other.
+
+**The wall moved again, and the object's start-up code still does not run.** From the start-up row:
+
+```
+---- child: object: target/android-object/libmain.so
+child finished in 0.05 seconds
+child exit status: ExitStatus(unix_wait_status(0))
+child exit code: Some(0), signal: None
+child stdout, 1 lines:
+  | load refused: symbol: __android_log_print is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it
+child stderr, 0 lines:
+the last line the child printed: "load refused: symbol: __android_log_print is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it"
+```
+
+And from the measurement row:
+
+```
+the load stops at __android_log_print: import 19 of 348 in the object's order
+the wall's group: a variable argument list: 13 names: the host's function is variadic, and a fixed-signature trampoline cannot forward an argument list it cannot see: ...
+```
+
+So the fourth wall is the log call, at import 19, in the variadic group the refusal table already describes,
+and it stays refused. Forwarding a variadic call is a stage of its own: the shim would have to read the
+object's argument list in the object's convention and re-issue it in the host's, and a fake formatter in its
+place would be a lie about what the object's logging did. The row pins the name (`the load stops at the log
+call, the wall after the pthread calls`), so the next move fails a check rather than passing quietly.
+
+**The boundary.** The loader now answers the pthread subset the object needs to reach its initializers: the
+mutex family, threads with join and the start routine's convention, the once flag, the keys with their
+destructors at thread exit, and the attribute calls it uses. It does not answer conditions, rwlocks, a
+thread's stack attributes, or any variadic call, and because the log call is refused, the object's own
+initializers are still never reached. That is the honest state: four walls have moved and the fifth is a
+formatter this loader does not have.
+
+**What this bundle does not change.** No third-party code, no vendored headers, no Bionic-shaped object
+invented to make a name bind, no adoption position: licence and adoption questions stay Ayman's. The measured
+APK is fetched at run time only, with its pinned sha256 printed by `scripts/android-object.sh`. The editor
+rows are byte-identical to the AR run, and the older fixture rows are unchanged once addresses are masked.
+Entries 89 through 95 are untouched.

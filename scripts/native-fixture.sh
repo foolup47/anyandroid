@@ -2,7 +2,7 @@
 # Build the ELF shared objects the loader tests load. Not committed: this script and CI build them.
 #   scripts/native-fixture.sh [DIR]     builds the objects into DIR (default target/native-fixture)
 #
-# Thirteen objects, in eight groups, because the loader is asked eight different things: one object that
+# Fourteen objects, in nine groups, because the loader is asked nine different things: one object that
 # defines everything it calls and reaches its thread-local through %fs, one that calls the host and
 # reaches its thread-local through __tls_get_addr (docs/DECISIONS.md entry 85), one that names a
 # dependency in DT_NEEDED, imports versioned symbols and carries only the GNU hash table (entry 87), and
@@ -10,7 +10,8 @@
 # with a second copy of it that sets a flag the loader refuses, and one that imports its memory and
 # string routines from outside, which is the shim's first slice (entry 89), and one that imports `__sF`
 # and indexes it, which is the shim's own Bionic FILE (entry 92), and one that registers atexit handlers on
-# its own dso handle and on a second one, which is the C++ ABI's atexit list (entry 95).
+# its own dso handle and on a second one, which is the C++ ABI's atexit list (entry 95), and one that
+# declares Bionic's pthread layouts by hand and puts a canary after its mutex (entry 96).
 #
 # The compiler and each object's size and sha256 are printed, so an object quoted in a report can be
 # attributed to the compiler that produced it (docs/DECISIONS.md entry 84): the local gate and the CI
@@ -105,3 +106,8 @@ build crates/native/tests/fixture/platform_fixture.c "$DIR/libplatformcall.so" g
 # are both visible in what it writes. Same two flags for the same reasons as the objects above.
 build crates/native/tests/fixture/atexit_fixture.c "$DIR/libatexitfixture.so" gnu \
   -Wl,-soname,libatexitfixture.so -fno-builtin -fno-stack-protector
+
+# The pthread fixture (docs/DECISIONS.md entry 96): Bionic's pthread layouts declared by hand, with a canary
+# after the mutex, so a shim that writes past the object's bytes fails the row. Same two flags as above.
+build crates/native/tests/fixture/pthread_fixture.c "$DIR/libpthreadfixture.so" gnu \
+  -Wl,-soname,libpthreadfixture.so -fno-builtin -fno-stack-protector

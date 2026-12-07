@@ -51,3 +51,7 @@ path = "examples/objectinit.rs"
 [[example]]
 name = "atexit"
 path = "examples/atexit.rs"
+
+[[example]]
+name = "pthread"
+path = "examples/pthread.rs"

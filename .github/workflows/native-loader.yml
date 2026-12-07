@@ -51,6 +51,8 @@ jobs:
         run: cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
       - name: The atexit list probe, on the platform that built the objects
         run: cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
+      - name: The pthread probe, on the platform that built the objects
+        run: cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
       - name: The real-object measurement, on the platform that built the objects
         run: |
           bash scripts/android-object.sh
@@ -93,3 +95,5 @@ jobs:
         run: cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
       - name: The atexit list probe, on Windows
         run: cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
+      - name: The pthread probe, on Windows
+        run: cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so

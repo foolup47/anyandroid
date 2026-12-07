@@ -21,13 +21,11 @@ use anyandroid_native::{inspect, loaded_modules, register_host_module, shim, Hos
 const HEADERS: &str = "crates/native/tests/fixture/bionic-headers.txt";
 
 /// `name` without its `@VERSION`: the version belongs to the library, the name to the header.
-/// The name the real object's load stops at as of entry 95. The platform names bind, the application's own
-/// dependency binds, and the C++ ABI's atexit list is the loader's own, so the wall has moved three times:
-/// from a platform name to the application's own dependency (entry 93), from there to the C++ ABI's thread
-/// atexit registration (entry 94), and from there to this one, a pthread call the loader does not answer
-/// because the types the object allocates are the C library's. The row pins it, so a move cannot pass
-/// unnoticed.
-const WALL: &str = "pthread_create";
+/// The name the real object's load stops at as of entry 96. The wall has moved four times: a platform name
+/// (entry 92), the application's own dependency (entry 93), the C++ ABI's thread atexit registration
+/// (entry 94), a pthread call (entry 95), and now this one, the log call, which is variadic and therefore
+/// refused rather than forwarded. The row pins it, so a move cannot pass unnoticed.
+const WALL: &str = "__android_log_print";
 
 fn bare(name: &str) -> &str {
     match name.find('@') {
@@ -350,7 +348,7 @@ fn main() {
             undecided.is_empty(),
         ),
         (
-            "the load stops at a pthread call, the wall after the C++ ABI's atexit list",
+            "the load stops at the log call, the wall after the pthread calls",
             bare(wall) == WALL,
         ),
     ];
