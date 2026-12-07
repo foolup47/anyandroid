@@ -2873,3 +2873,146 @@ It maps and calls, which is what this increment was for.
 that its TLS block and `WRFSBASE` behave as the spike measured, and that the host's %gs storage is
 untouched while the guest base is installed. The probe prints the host thread-local inside the window on
 Windows, which is the half Linux cannot print.
+
+## 83. The call carries its argument in the object's convention, not the host's (bundle AM)
+
+The Windows run of the probe printed `tls_write() returned 0x1f8b6ff820`, and `tls_read()` after the
+write printed the same number, where the Linux job printed `0x2222333344445555` twice. The thread-local
+half was never the defect: both hosts read the object's own initial value `0x1111222233334444` through
+%fs, and on both hosts the second read returned the value that had been stored. The defect is the one
+call that carries an argument.
+
+**The object's code, from `objdump -d` on the object `scripts/native-fixture.sh` builds in this tree:**
+
+    0000000000001020 <tls_write>:
+        1020:   f3 0f 1e fa             endbr64
+        1024:   48 8b 15 cd 2f 00 00    mov    0x2fcd(%rip),%rdx        # 3ff8 <tls_slot+0x3ff8>
+        102b:   48 89 f8                mov    %rdi,%rax
+        102e:   64 48 89 3a             mov    %rdi,%fs:(%rdx)
+        1032:   c3                      ret
+
+The argument is read from `%rdi` and the result returned in `%rax`: the x86_64 System V ABI, which is
+what a Linux compiler emits and what an Android x86_64 object will use. A Windows host's own convention
+(`extern "C"` there) passes the first integer argument in `%rcx`. The probe's pointer was typed
+`extern "C" fn(i64) -> i64` on both hosts, so on Windows the caller put `0x2222333344445555` in `%rcx`,
+the object read `%rdi`, stored what it found there and returned it. The printed `0x1f8b6ff820` is
+whatever the caller happened to leave in `%rdi`: not a base, not a block, nothing the loader computed,
+and not stable from run to run. The object is the same on both jobs, and the symbol offsets say so —
+`answer`, `tls_read` and `tls_write` land at `+0x1000`, `+0x1010` and `+0x1020` in the Linux block and
+in the Windows one.
+
+**Fixed in the crate, not in the probe.** `Image::entry0` and `Image::entry1` return
+`unsafe extern "sysv64" fn()` and `unsafe extern "sysv64" fn(i64) -> i64` — the object's convention
+under the name Rust gives it on every x86_64 host — and the probe calls only through them. On Linux
+`sysv64` is the convention `extern "C"` already names, so the Linux values cannot move, and they did
+not: the block below is this bundle's gate run, and every value in it that is not an address is the
+one the previous run printed — the same segment sizes, the same `PT_TLS`, the same one relocation of
+type 18, the same symbol offsets, the constant 42, `0x1111222233334444` before the write and
+`0x2222333344445555` after it, and the host's own thread-local unchanged. On Windows the compiler
+marshals. The same call shape compiled for
+`x86_64-pc-windows-msvc` with rustc 1.100.1 in isolation
+(`rustc --crate-type=lib --target x86_64-pc-windows-msvc --emit=asm`) prints this, with the SEH
+directives removed and the repeated `movaps` lines elided where marked:
+
+    call_sysv:
+        pushq   %rsi
+        pushq   %rdi
+        subq    $168, %rsp
+        movaps  %xmm15, 144(%rsp)
+        ...                       ; xmm14 down to xmm7 saved the same way, 16 bytes apart
+        movaps  %xmm6, (%rsp)
+        movq    %rdx, %rdi
+        callq   *%rcx
+        movaps  (%rsp), %xmm6
+        ...                       ; xmm7 up to xmm14 restored the same way
+        movaps  144(%rsp), %xmm15
+        addq    $168, %rsp
+        popq    %rdi
+        popq    %rsi
+        retq
+
+`%rdx` to `%rdi` is the argument crossing. The saves are the other half of the same boundary, and the
+half that would have been invisible: `%rdi`, `%rsi` and `%xmm6`-`%xmm15` are non-volatile to a Windows
+caller and volatile to a System V callee, so a call that moved only the argument would corrupt the
+caller's registers in a way no printed value explains. The same file with the call typed `extern "C"`
+prints `movq %rcx, %rax; movq %rdx, %rcx; jmpq *%rax`: the argument in `%rcx`, which is the defect in
+three instructions.
+
+**Printed by the probe on Linux, from this bundle's gate run:**
+
+    native loader probe (docs/DECISIONS.md entry 82)
+    host: linux x86_64
+    object: target/native-fixture/libtlsfixture.so, 13936 bytes
+    elf: class 64, machine x86_64, type 3 (read from the header by the loader)
+    load base: 0x7fd9adf70000, span 20480 bytes (5 pages)
+    pt_load[0]: vaddr 0x0 offset 0x0 filesz 904 memsz 904 prot r-- mapped at 0x7fd9adf70000
+    pt_load[1]: vaddr 0x1000 offset 0x1000 filesz 51 memsz 51 prot r-x mapped at 0x7fd9adf71000
+    pt_load[2]: vaddr 0x2000 offset 0x2000 filesz 156 memsz 156 prot r-- mapped at 0x7fd9adf72000
+    pt_load[3]: vaddr 0x3f00 offset 0x2f00 filesz 280 memsz 280 prot rw- mapped at 0x7fd9adf73f00
+    pt_tls: vaddr 0x3f00 filesz 8 memsz 8 align 8
+    tls block: 0x7fd9adfb9008, thread pointer: 0x7fd9adfb9010
+    relocations: 1 applied (type 18 x1)
+    symbol answer: 0x7fd9adf71000
+    symbol tls_read: 0x7fd9adf71010
+    symbol tls_write: 0x7fd9adf71020
+    answer() returned 42
+    tls_read() before the write: 0x1111222233334444
+    tls_write() returned 0x2222333344445555
+    tls_read() after the write: 0x2222333344445555
+    host thread-local before: 0x5a5a5a5a5a5a5a5a
+    host thread-local after: 0x5a5a5a5a5a5a5a5a
+    host thread-local unchanged: true
+    fs base: before 0x7fd9adf47bc0, in the window 0x7fd9adfb9010, after restore 0x7fd9adf47bc0
+    fs base installed: true, restored: true
+    check: answer() returned the object's constant: ok
+    check: tls_read() before the write is the object's initial value: ok
+    check: tls_write() returned the value it was given: ok
+    check: tls_read() after the write is that value: ok
+    check: the host thread-local before the window is its initial value: ok
+    check: the host thread-local after the window is unchanged: ok
+    check: the %fs base in the window is the loader's thread pointer: ok
+    check: the %fs base after the restore is the value before the window: ok
+    checks: 8 of 8 passed
+
+**The `fs base` line is three values now, because two could not answer.** It printed
+`fs base restored: 0x0 -> 0x0` on Windows, which is true and says nothing: a Windows thread's %fs base
+is 0 before the window (entry 81) and the restore puts it back to 0, so a before-and-after pair cannot
+show that anything happened. The probe reads the base a third time inside the window, after installing
+it and before restoring it, and prints a check for each end: the middle value in the block above is the
+`thread pointer:` line printed above it, so the install is a measurement and not a claim, and the
+`restored:` value is compared with the base the host started with. On Windows the outer two values are
+0 and the middle is the thread pointer.
+
+**Which lines each platform prints, and why.** One line is Windows-only: `host thread-local during the
+window`. The host's own thread-local is %gs on Windows and %fs on Linux, and on Linux the register the
+guest holds is the one the host's own thread-local lives through, so reading it inside the window would
+read the guest's block. That is what the window is for, and it is why the probe reads the host value
+before and after on Linux instead; on Windows the host's storage is a different register, it can be read
+in the window, and the run checks it against the value from before the window. Every other line is
+printed by both hosts in the same order: header and host, the object's size, the four `PT_LOAD` rows,
+`PT_TLS`, the TLS block and thread pointer, the relocations by type, the three symbol addresses, the
+constant, the thread-local read before the write, the write, the read after it, the host thread-local
+before and after, the `fs base` values, and the checks. The Windows-only line sits between
+`tls_read() after the write` and `host thread-local before`.
+
+**Every value is checked by the run, not read off it.** The probe ends with one `check:` line per value
+and a `checks: N of N passed` line, and exits 1 when any check fails, so a host that calls the object
+the wrong way fails its own job instead of printing a number a reader has to notice. The two rows the
+pre-fix Windows run would have failed are `tls_write() returned the value it was given` and
+`tls_read() after the write is that value`; the block above shows both ok on Linux. That is also why the
+probe prints no line calling the object the host's own way to show the old defect next to the fix: the
+compiler is free to leave the argument in `%rdi` for other reasons, and a line that reads as a pass when
+the convention is wrong is worse than no line.
+
+**What the next Windows run must show**, and this entry does not invent its numbers: `tls_write()
+returned 0x2222333344445555` and `tls_read() after the write: 0x2222333344445555`, the Windows-only host
+thread-local line equal to `0x5a5a5a5a5a5a5a5a`, the `fs base` line with 0 before and after the window
+and the `thread pointer:` value in it, and `checks: 9 of 9 passed` — nine on Windows and eight on Linux,
+the ninth being the read inside the window.
+
+**What it does not do.** One integer argument, in the first register. A second argument, a
+floating-point argument, a struct argument or a varargs call would each need its own type and the same
+reasoning, and the crate has none of them because the object has none. `entry0` and `entry1` also refuse
+a symbol whose `st_info` type is not `STT_FUNC`. None of this is a claim about calling a real Android
+object: no JNI, no `__tls_get_addr`, no Bionic, no `init_array`, and the call still happens on the
+caller's stack with the object mapped where the loader put it.

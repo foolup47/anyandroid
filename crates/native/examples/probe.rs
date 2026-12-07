@@ -1,16 +1,28 @@
 //! The loader probe: load one ELF object, print what the file says and what the loader did, then call
-//! into it (docs/DECISIONS.md entry 82).
+//! into it (docs/DECISIONS.md entry 82, and entry 83 for the way the call is made).
 //!
 //! Every number it prints is a measurement: the ELF class and machine, the load base, each PT_LOAD,
 //! the relocation types applied, the resolved symbol addresses, the constant the object returned, the
-//! thread-local read back before and after a write through %fs, and the host's own thread-local
-//! unchanged.
+//! thread-local read back before and after a write through %fs, the %fs base before, inside and after
+//! the guest's window, and the host's own thread-local unchanged.
+//!
+//! The object's code follows the System V ABI on every host, so every call into it goes through the
+//! crate's typed entries and never through a pointer typed with the host's own convention: on Windows
+//! that convention puts the first argument in a register the object never reads (entry 83).
 
 use anyandroid_native::{sys, Image};
 
+/// The value the probe writes to the object's thread-local. It is neither 0 nor the object's initial
+/// value, so a store that went to the wrong slot and a store that never happened both show up.
+const ARG: u64 = 0x2222_3333_4444_5555;
+/// The object's own initial value for `tls_slot`, from `tests/fixture/tls_fixture.c`.
+const GUEST_INIT: u64 = 0x1111_2222_3333_4444;
+/// What the host's own thread-local holds, and what it must still hold afterwards.
+const HOST_INIT: u64 = 0x5A5A_5A5A_5A5A_5A5A;
+
 thread_local! {
     /// The host's own thread-local storage: %gs on Windows x64, %fs on Linux x86_64.
-    static HOST_TLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0x5A5A_5A5A_5A5A_5A5A) };
+    static HOST_TLS: std::cell::Cell<u64> = const { std::cell::Cell::new(HOST_INIT) };
 }
 
 fn main() {
@@ -86,24 +98,26 @@ fn main() {
     println!("symbol tls_read: {read_at:#x}");
     println!("symbol tls_write: {write_at:#x}");
 
-    let answer: extern "C" fn() -> i64 = unsafe { std::mem::transmute(answer_at) };
-    let tls_read: extern "C" fn() -> i64 = unsafe { std::mem::transmute(read_at) };
-    let tls_write: extern "C" fn(i64) -> i64 = unsafe { std::mem::transmute(write_at) };
+    let answer = image.entry0("answer").expect("answer");
+    let tls_read = image.entry0("tls_read").expect("tls_read");
+    let tls_write = image.entry1("tls_write").expect("tls_write");
 
     let host_before = HOST_TLS.with(|c| c.get());
     let fs_before = sys::read_fs_base();
-    let constant = answer();
+    let constant = unsafe { answer() };
 
-    // The guest's window: from here to the restore, only the object's own code runs. On Linux the
-    // host's storage is %fs and reading it here would read through the guest's block, so it is read
-    // before and after instead; on Windows it is %gs and it is read inside the window.
+    // The guest's window: from here to the restore, only the object's own code runs. The %fs base is
+    // read inside the window as well as before and after it, so the install and the restore are both
+    // measurements rather than a pair of values that happen to be equal.
     sys::write_fs_base(image.tls_tp as u64);
-    let before_write = tls_read();
-    let written = tls_write(0x2222_3333_4444_5555u64 as i64);
-    let after_write = tls_read();
+    let fs_during = sys::read_fs_base();
+    let before_write = unsafe { tls_read() };
+    let written = unsafe { tls_write(ARG as i64) };
+    let after_write = unsafe { tls_read() };
     #[cfg(target_os = "windows")]
     let host_during = HOST_TLS.with(|c| c.get());
     sys::write_fs_base(fs_before);
+    let fs_after = sys::read_fs_base();
 
     let host_after = HOST_TLS.with(|c| c.get());
     println!("answer() returned {constant}");
@@ -116,10 +130,65 @@ fn main() {
     println!("host thread-local after: {host_after:#016x}");
     println!("host thread-local unchanged: {}", host_before == host_after);
     println!(
-        "fs base restored: {:#x} -> {:#x}",
-        fs_before,
-        sys::read_fs_base()
+        "fs base: before {fs_before:#x}, in the window {fs_during:#x}, after restore {fs_after:#x}"
     );
+    println!(
+        "fs base installed: {}, restored: {}",
+        fs_during == image.tls_tp as u64,
+        fs_after == fs_before
+    );
+
+    // Every value above is checked here, so a host that calls the object the wrong way fails its own
+    // run instead of printing a number a reader has to notice (entry 83).
+    #[allow(unused_mut)]
+    let mut checks: Vec<(&str, bool)> = vec![
+        ("answer() returned the object's constant", constant == 42),
+        (
+            "tls_read() before the write is the object's initial value",
+            before_write as u64 == GUEST_INIT,
+        ),
+        (
+            "tls_write() returned the value it was given",
+            written as u64 == ARG,
+        ),
+        (
+            "tls_read() after the write is that value",
+            after_write as u64 == ARG,
+        ),
+        (
+            "the host thread-local before the window is its initial value",
+            host_before == HOST_INIT,
+        ),
+        (
+            "the host thread-local after the window is unchanged",
+            host_after == host_before,
+        ),
+        (
+            "the %fs base in the window is the loader's thread pointer",
+            fs_during == image.tls_tp as u64,
+        ),
+        (
+            "the %fs base after the restore is the value before the window",
+            fs_after == fs_before,
+        ),
+    ];
+    #[cfg(target_os = "windows")]
+    checks.push((
+        "the host thread-local is unchanged inside the window",
+        host_during == host_before,
+    ));
+    let failed = checks.iter().filter(|(_, ok)| !*ok).count();
+    for (what, ok) in &checks {
+        println!("check: {what}: {}", if *ok { "ok" } else { "FAILED" });
+    }
+    println!(
+        "checks: {} of {} passed",
+        checks.len() - failed,
+        checks.len()
+    );
+    if failed > 0 {
+        std::process::exit(1);
+    }
 }
 
 fn prot(p: u32) -> String {

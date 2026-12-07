@@ -35,6 +35,21 @@ pub const STT_OBJECT: u8 = 1;
 pub const STT_FUNC: u8 = 2;
 pub const STT_TLS: u8 = 6;
 
+/// How the object's own code is called, on every host.
+///
+/// The object is an x86_64 ELF file, so its code follows the System V ABI whatever host loaded it: the
+/// first integer argument is read from `%rdi` and the result comes back in `%rax`. A Windows host's
+/// own convention (`extern "C"` there) passes the first argument in `%rcx`, so a call typed that way
+/// hands the object whatever `%rdi` happened to hold — the defect entry 83 records, which printed a
+/// Windows heap address where the value written to the thread-local should have been.
+///
+/// These two types are the boundary, and they are the crate's because the ABI is the object's, not the
+/// host's: every call into a loaded object goes through one of them, and the compiler moves the
+/// argument into `%rdi`, saves the registers a System V callee may clobber but a Windows caller expects
+/// preserved, and restores them. On a Linux host this is the convention `extern "C"` already names.
+pub type SysV0 = unsafe extern "sysv64" fn() -> i64;
+pub type SysV1 = unsafe extern "sysv64" fn(i64) -> i64;
+
 #[derive(Debug)]
 pub enum LoadError {
     NotElf(String),
@@ -363,6 +378,27 @@ impl Image {
         Err(LoadError::Symbol(format!(
             "{name} is not exported by this object"
         )))
+    }
+
+    /// The address of an exported function that takes no argument, typed with the object's own
+    /// calling convention (`SysV0`), which is the only way this crate lets its code be called.
+    pub fn entry0(&self, name: &str) -> Result<SysV0, LoadError> {
+        Ok(unsafe { std::mem::transmute::<usize, SysV0>(self.function(name)?) })
+    }
+
+    /// The address of an exported function that takes one integer argument (`SysV1`).
+    pub fn entry1(&self, name: &str) -> Result<SysV1, LoadError> {
+        Ok(unsafe { std::mem::transmute::<usize, SysV1>(self.function(name)?) })
+    }
+
+    fn function(&self, name: &str) -> Result<usize, LoadError> {
+        let (at, ty) = self.symbol(name)?;
+        if ty != STT_FUNC {
+            return Err(LoadError::Symbol(format!(
+                "{name} is st_info type {ty}, not a function, so it is not an entry point"
+            )));
+        }
+        Ok(at)
     }
 
     /// The value stored at a symbol's address, for a `STT_OBJECT` or `TLS` symbol.
