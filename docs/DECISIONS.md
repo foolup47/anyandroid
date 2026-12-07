@@ -6163,3 +6163,85 @@ edited, for the reason it gives about its own predecessor.
 `.github/workflows/native-loader.yml` plus the same list in `scripts/gate.sh` so this entry's block is read
 like the others, and this entry. No row added or removed, no counter change, and nothing in entries 105 to
 110.
+
+## 112. The gate's guest object, and the census that proves what it carries (bundle BE11a)
+
+**What this is, and what it is not.** The TLS gate needs an object to load, and it cannot be an Android
+library: the gate's question is whether a guest's thread pointer survives inside our Windows process, and an
+APK would put a second question (bionic's layout) in front of it. So the guest is ours:
+`spike/fsgate/guest/tls_gate_guest.c`, the smallest ELF64 x86_64 shared object that carries every way a guest
+can reach its thread pointer, built by `scripts/tls-gate-guest.sh`. It is not an Android library and it does
+not exercise bionic's TLS layout beyond the canary at `0x28`. What the gate measures is the mechanism, on an
+object we built; the Android surface is 6a.
+
+**The three access kinds, and why each is named.** A guest reaches its thread pointer in three ways that fail
+differently, so the object carries one of each and the loader prints which one every value came through: an
+initial-exec access, the guest's own `%fs:offset` read with no dynamic relocation; a general-dynamic access,
+which leaves through `__tls_get_addr` and is the one mechanism 2 intercepts; and the stack canary at
+`%fs:0x28`, which every function built with `-fstack-protector-strong` reads twice and which no relocation
+records at all. A gate that covered only the second would say nothing about the first or the third, and that
+is the false confidence constraint 4 in the plan warns about.
+
+**It is built on Linux and loaded on Windows, and that is why the row is in the Linux job.** The object has to
+be an ELF64 x86_64 shared object, and the job that runs the gate is Windows, so the fixture job builds it, the
+artifact that already carries the loader's fixtures carries this one beside them, and the Windows job loads
+it. The row is a `step` in `scripts/gate.sh` and a step in the fixture job, in the same position in both,
+which is what row parity now checks for every row and not only the example rows (entry 111).
+
+**The census proves the coverage before the object is loaded.** `scripts/tls-census.py --expect guest` is the
+counter from entry 110 with the guest's shape as its expectation: an initial-exec access, the general-dynamic
+pair, a canary read at `%fs:0x28`, a `__tls_get_addr` import and at least one TLS symbol. Its verdict carries
+no counts on purpose: how many relocations a compiler emits for these accesses is the compiler's business, so
+a line with numbers in it would move between the machine that cut the bundle and the runner that checks it,
+and a line an entry quotes has to reproduce (entry 111's rule). The line below is what the row prints when the
+object carries all three, and it is the block this entry holds:
+
+```
+tls-gate-guest: coverage: an initial-exec access, the general-dynamic pair, the canary and __tls_get_addr: ok
+```
+
+That block is 1 line. On the compiler this machine has, `/usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3)
+11.4.0`, the census printed `relocations 8 by section, 8 by the dynamic table: the same`, `TLS relocations 3:
+DTPMOD64 1, DTPOFF64 1, TPOFF64 1, DTPOFF32 0, GOTTPOFF 0, TPOFF32 0, TLSDESC 0`, `TLS symbols 4 (.symtab
+present), TLS data sections 1, __tls_get_addr imported 1` and `%fs: accesses 4, by offset: 0x28 4`. Those
+counts are prose and not a fence for the reason above.
+
+**The dialect is pinned, because the coverage claim depends on it.** The compile line carries
+`-mtls-dialect=gnu` rather than leaving the choice to the compiler's default. Under the other dialect the
+general-dynamic access is a TLSDESC descriptor instead of a `__tls_get_addr` call, so the object would carry
+no DTPMOD64 and DTPOFF64 pair, and the coverage check would fail on the runner for a reason that has nothing
+to do with the gate. A knob a claim depends on is pinned, and the reason sits beside the flag in
+`scripts/tls-gate-guest.sh`.
+
+**A finding the census caught in the object itself.** The first build of this file carried no initial-exec
+access at all. Both variables were plain exported `__thread` definitions, and an exported thread-local
+variable is preemptible, so the compiler reached both of them through `__tls_get_addr` whatever model the file
+was built with: the census printed `TLS relocations 4: DTPMOD64 2, DTPOFF64 2, TPOFF64 0`, which is two
+general-dynamic variables and nothing else. The fix is an explicit `tls_model` attribute on each variable, and
+the reason is written in the source beside them, because the next person to add a third variable would hit it
+again. This is the census doing the job it was built for on the first object that was not one of its own
+controls.
+
+**The JNI tables are at the ABI's slots, not at ours.** `JNI_OnLoad` is entered with a JavaVM and a JNIEnv the
+loader provides, and it makes one real call through each before it returns a version: `GetEnv` at index 6 of
+`JNIInvokeInterface` and `GetVersion` at index 4 of `JNINativeInterface`, both declared in the guest at those
+slots. The loader therefore has to build tables of the ABI's shape rather than a structure of its own, and a
+loader that gets a slot wrong fails with the negative code the guest returns for that step (-2 for `GetEnv`,
+-3 for `GetVersion`, -4 and -5 for the two thread-local round-trips, -6 for the canary) rather than with a
+crash.
+
+**What this bundle does not do.** It builds the guest and proves what it carries. Nothing loads it yet: the
+loader, the three threads, the `WRFSBASE` path and the control run with the FS base left at the TEB are the
+next bundle, and until that run exists no part of M6_NOTES section 3's four steps has been measured on
+Windows.
+
+**What a pass would say, and what it would not.** The guest is built for Linux ELF and it loads the way Linux
+ELF would, so a pass says the mechanism works for an object whose TLS layout we control end to end. It does
+not say anything yet about a bionic-built object, whose TLS block layout, DTV and `__tls_get_addr` are
+bionic's rather than ours: that is 6a's question, and it is handed forward here the way entry 110 handed the
+population question forward.
+
+**The boundary.** `spike/fsgate/guest/tls_gate_guest.c`, `scripts/tls-gate-guest.sh`, `--expect guest` in
+`scripts/tls-census.py`, one row in `scripts/gate.sh`, one step in the fixture job of
+`.github/workflows/native-loader.yml`, and this entry. No loader, no product code, no 6a work, and nothing in
+entries 105 to 111.

@@ -53,6 +53,11 @@ step bash scripts/editor-key-delivery.sh
 # the object that runs code of its own before anything calls into it). The fixture row prints the compiler and each object's size and sha256, so the object a block
 # quotes is attributable to the compiler that built it (entry 84).
 step bash scripts/native-fixture.sh
+# The guest object the TLS gate loads (docs/DECISIONS.md entry 112). It is built here because the gate
+# runs on Windows and the object has to be an ELF64 x86_64 shared object; the artifact carries it to that
+# job. The census over it is the coverage claim: an initial-exec access, the general-dynamic pair, the
+# canary and the __tls_get_addr import, each named so a partial pass cannot read as a whole one.
+step bash scripts/tls-gate-guest.sh
 step cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
 step cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
 # The object with the shape a real one has: a DT_NEEDED dependency, the GNU hash table as its only
@@ -124,8 +129,8 @@ step bash scripts/tls-census.sh
 # that runs only here prints its lines into a log the guard never reads, so a block quoted from it fails in CI
 # while this gate is green, which is what happened at c890ef1 (docs/DECISIONS.md entry 106).
 step python3 scripts/row-parity.py
-# The quoted blocks of entries 105, 107, 110 and 111, against the log this run produced. A block that is not in
+# The quoted blocks of entries 105, 107, 110, 111 and 112, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
 # carries the same list so the two cannot drift apart in silence.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112
 echo "gate: all rows passed"

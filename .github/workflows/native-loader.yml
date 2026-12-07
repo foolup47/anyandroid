@@ -48,6 +48,11 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/windows-build.sh
       - name: Build the ELF objects
         run: bash scripts/ci-log.sh bash scripts/native-fixture.sh
+      # The guest object the TLS gate loads (docs/DECISIONS.md entry 112): built here because it has to be
+      # ELF64 x86_64 and the gate runs on Windows, carried to that job by the same artifact as the loader's
+      # fixtures, and measured by the census before it is loaded.
+      - name: The TLS gate's guest object, and the census that proves what it carries
+        run: bash scripts/ci-log.sh bash scripts/tls-gate-guest.sh
       - name: The probe, on the platform that built the objects
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
       - name: The undefined-symbol probe, on the platform that built the objects
@@ -99,8 +104,8 @@ jobs:
       # Every fenced block in the newest entry of docs/DECISIONS.md has to appear in this job's own log. Four
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
-      - name: The quoted blocks of entries 105, 107, 110 and 111, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111
+      - name: The quoted blocks of entries 105, 107, 110, 111 and 112, against this job's log
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture

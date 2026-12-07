@@ -272,12 +272,44 @@ def census(data: bytes, label: str, expect=None) -> dict:
             counted = "DTPMOD64 {}, DTPOFF64 {}, TPOFF64 {}".format(
                 tls["DTPMOD64"], tls["DTPOFF64"], tls["TPOFF64"]
             )
+        elif expect == "guest":
+            # The gate's guest object (docs/DECISIONS.md entry 112): every way a guest can reach its thread
+            # pointer, in one object. Its verdict carries no numbers on purpose: how many relocations a
+            # compiler emits for these accesses is the compiler's business, so a line with counts in it
+            # would move between the machine that cut the bundle and the runner that checks it, and the
+            # line an entry quotes has to reproduce (entry 111's rule).
+            ok = (
+                tls["TPOFF64"] >= 1
+                and tls["DTPMOD64"] >= 1
+                and tls["DTPOFF64"] >= 1
+                and imports
+                and tls_symbols >= 1
+                and by_offset.get("28", 0) >= 1
+            )
+            print(
+                "tls-census:   the guest model predicts an initial-exec access, the general-dynamic pair, a "
+                "canary read at %fs:0x28 and a __tls_get_addr import: {}".format("ok" if ok else "WRONG")
+            )
+            if not ok:
+                print("tls-census: {} does not carry the three access kinds".format(label), file=sys.stderr)
+                sys.exit(1)
+            return {
+                "total": total,
+                "tls": tls,
+                "tls_total": tls_total,
+                "tls_symbols": tls_symbols,
+                "imports": imports,
+                "fs_accesses": accesses,
+            }
         elif expect == "local-exec":
             ok = tls_total == 0 and tls_symbols >= 1
             prediction = "no dynamic TLS relocation, the offset being a link-time constant, and a TLS symbol"
             counted = "TLS relocations {}, TLS symbols {}".format(tls_total, tls_symbols)
         else:
-            die("unknown model " + repr(expect) + "; the models are initial-exec, global-dynamic and local-exec")
+            die(
+                "unknown model " + repr(expect)
+                + "; the models are initial-exec, global-dynamic, local-exec and guest"
+            )
         print(
             "tls-census:   the {} model predicts {}: counted {}: {}".format(
                 expect, prediction, counted, "ok" if ok else "WRONG"
