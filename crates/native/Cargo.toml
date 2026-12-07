@@ -57,5 +57,9 @@ name = "pthread"
 path = "examples/pthread.rs"
 
 [[example]]
+name = "time"
+path = "examples/time.rs"
+
+[[example]]
 name = "variadic"
 path = "examples/variadic.rs"

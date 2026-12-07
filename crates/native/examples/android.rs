@@ -21,11 +21,13 @@ use anyandroid_native::{inspect, loaded_modules, register_host_module, shim, Hos
 const HEADERS: &str = "crates/native/tests/fixture/bionic-headers.txt";
 
 /// `name` without its `@VERSION`: the version belongs to the library, the name to the header.
-/// The name the real object's load stops at as of entry 97. The wall has moved five times: a platform name
+/// The name the real object's load stops at as of entry 101. The wall has moved six times: a platform name
 /// (entry 92), the application's own dependency (entry 93), the C++ ABI's thread atexit registration
-/// (entry 94), a pthread call (entry 95), the log call (entry 96), and now this one, a time call whose struct
-/// is the host's and not Bionic's. The row pins it, so a move cannot pass unnoticed.
-const WALL: &str = "gmtime_r";
+/// (entry 94), a pthread call (entry 95), the log call (entry 96), a time call whose struct was the host's
+/// (entry 97), and now this one: the va_list call the shim cannot build, which was behind the time call and is
+/// what the load reaches once the time surface is answered in Bionic's layout (entry 101). The row pins it, so a
+/// move cannot pass unnoticed.
+const WALL: &str = "vasprintf";
 
 fn bare(name: &str) -> &str {
     match name.find('@') {
@@ -348,7 +350,7 @@ fn main() {
             undecided.is_empty(),
         ),
         (
-            "the load stops at a time call, the wall after the log call",
+            "the load stops at the va_list call the shim cannot build, the wall behind the time calls",
             bare(wall) == WALL,
         ),
     ];

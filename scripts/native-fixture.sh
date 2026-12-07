@@ -2,7 +2,7 @@
 # Build the ELF shared objects the loader tests load. Not committed: this script and CI build them.
 #   scripts/native-fixture.sh [DIR]     builds the objects into DIR (default target/native-fixture)
 #
-# Fifteen objects, in ten groups, because the loader is asked ten different things: one object that
+# Sixteen objects, in eleven groups, because the loader is asked eleven different things: one object that
 # defines everything it calls and reaches its thread-local through %fs, one that calls the host and
 # reaches its thread-local through __tls_get_addr (docs/DECISIONS.md entry 85), one that names a
 # dependency in DT_NEEDED, imports versioned symbols and carries only the GNU hash table (entry 87), and
@@ -12,7 +12,8 @@
 # and indexes it, which is the shim's own Bionic FILE (entry 92), and one that registers atexit handlers on
 # its own dso handle and on a second one, which is the C++ ABI's atexit list (entry 95), and one that
 # declares Bionic's pthread layouts by hand and puts a canary after its mutex (entry 96), and one that calls
-# snprintf with more arguments than registers and with nine doubles (entry 97).
+# snprintf with more arguments than registers and with nine doubles (entry 97), and one that declares Bionic's
+# struct tm by hand and reads the fields the shim filled at the offsets that header gives them (entry 101).
 #
 # The compiler and each object's size and sha256 are printed, so an object quoted in a report can be
 # attributed to the compiler that produced it (docs/DECISIONS.md entry 84): the local gate and the CI
@@ -117,3 +118,9 @@ build crates/native/tests/fixture/pthread_fixture.c "$DIR/libpthreadfixture.so" 
 # doubles, a width taken from an argument, and one literal expectation. Same two flags as above.
 build crates/native/tests/fixture/variadic_fixture.c "$DIR/libvariadicfixture.so" gnu \
   -Wl,-soname,libvariadicfixture.so -fno-builtin -fno-stack-protector
+
+# The time fixture (docs/DECISIONS.md entry 101): Bionic's struct tm declared by hand, filled by the shim for the
+# epoch and read back field by field, plus the host's own sizeof(struct tm) from the header this file was
+# compiled with. Same two flags as above.
+build crates/native/tests/fixture/time_fixture.c "$DIR/libtimefixture.so" gnu \
+  -Wl,-soname,libtimefixture.so -fno-builtin -fno-stack-protector

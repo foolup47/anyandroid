@@ -87,6 +87,11 @@ step cargo run -p anyandroid-native --example pthread -- target/native-fixture/l
 # The variadic entries (docs/DECISIONS.md entry 97): the save area the stubs build, and four calls whose
 # produced bytes are compared with literals the fixture wrote out.
 step cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
+# Bionic's struct tm and the time calls that fill it (docs/DECISIONS.md entry 101): the layout printed field by
+# field against the header's declaration, the host's sizeof(struct tm) from the same object beside it, and the
+# fields the shim filled for the epoch and for a date that went out through timegm, read back out of the object's
+# own memory at those offsets.
+step cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so
 # The honest measurement (docs/DECISIONS.md entry 89): one real x86_64 Android object, fetched at run
 # time from a pinned URL, never committed, counted rather than loaded: its soname, what it needs, the
 # symbol table it carries, its imports, how many the shim satisfies, the refusal, and the gap grouped by

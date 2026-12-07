@@ -27,6 +27,9 @@ pub mod variadic;
 #[cfg(unix)]
 pub mod posix;
 
+#[cfg(unix)]
+pub mod time;
+
 #[cfg(windows)]
 pub mod winclock;
 
@@ -73,6 +76,10 @@ pub const DOUBLE: Shape = Shape {
 pub const FLOAT: Shape = Shape {
     class: "float",
     why: "float in, float out: the same width and the same IEEE format on both sides",
+};
+pub const TIME: Shape = Shape {
+    class: "Bionic struct tm *",
+    why: "a struct the caller allocates, filled field by field in Bionic's layout from the host's own answer: the object reads the fields at the offsets its header gives them, so the bytes have to be Bionic's struct and not this host's",
 };
 pub const FILE: Shape = Shape {
     class: "Bionic FILE *",
@@ -142,6 +149,8 @@ pub fn entries() -> Vec<Entry> {
     out.extend(variadic::entries());
     #[cfg(unix)]
     out.extend(posix::entries());
+    #[cfg(unix)]
+    out.extend(time::entries());
     out
 }
 
@@ -152,8 +161,8 @@ pub fn count() -> usize {
 
 /// The floor the probe's check compares the count against: the property is that the table is a real slice
 /// of a C runtime rather than a token list, and that property has to hold on every host the loader runs
-/// on. So the number is one, not one per host: this host offers 212 names and Windows offers 98 (entry 91),
-/// and 90 is below both. It is a floor and not a target: nothing here counts the table as complete, and a
+/// on. So the number is one, not one per host: this host offered 212 names and Windows offered 98 when the
+/// floor was set (entry 91), this host offers 257 now (entry 101), and 90 is below all of them. It is a floor and not a target: nothing here counts the table as complete, and a
 /// name that cannot be answered from the host is refused in `refuse` rather than added to reach a number.
 pub const MIN_TABLE_NAMES: usize = 90;
 

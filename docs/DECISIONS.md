@@ -5181,3 +5181,156 @@ This entry is the correction, and entry 98 is left as it was written.
 **The boundary.** The stubs assemble on both object formats with the same instructions, the row builds rather
 than checks and says what it cannot prove, and nothing else changed. The `struct tm` wall is BC and is not
 started here. Entries 1 through 99 are untouched.
+
+## 101. Bionic's `struct tm`, and the wall behind it: the va_list call the shim cannot build (bundle BC)
+
+**What the wall was.** Entry 100 left the object's load stopping at `gmtime_r@LIBC`, import 46 of 348, and the
+gap it belonged to was `time.h`, eight names wide. Eight names is not a struct: the object imports
+`gmtime_r`, `localtime_r`, `localtime`, `gmtime`, `mktime`, `timegm`, `strftime` and `strftime_l`, and six of
+those only need Bionic's `struct tm` filled correctly. Those six are answered here. `strftime` and
+`strftime_l` are not, and the reason is not the struct: it is a format language and a timezone database, which
+is a different stage.
+
+**Why the struct is declared rather than borrowed.** The object allocates the struct, the shim fills it, and
+then the object reads the fields at the offsets its own header gives them. Handing the host's `struct tm`
+straight to the object would work only if the two agreed byte for byte, and that is the thing this host's
+headers cannot be trusted about: entry 90 refused the whole struct group on exactly that doubt. So
+`crates/native/src/shim/time.rs` declares Bionic's struct from the header (nine `int`s, then `long int
+tm_gmtoff`, then `const char* tm_zone`, at `bionic/libc/include/time.h`, android-14.0.0_r1) and the host's
+answer is copied into it field by field from a struct of the host's own shape. Nothing is `memcpy`'d, so a host
+whose layout differed could not put its bytes into the object's memory.
+
+**What the six entries do.** `gmtime_r` and `localtime_r` fill the caller's struct; `gmtime` and `localtime`
+answer with a static struct, which is Bionic's own contract for them and is not thread-safe on either side;
+`timegm` and `mktime` take a copy of the caller's struct, ask the host, copy the normalized struct back and
+return the seconds, so a host that writes more than the fields declared here still cannot reach the object's
+memory. The functions carry no `#[no_mangle]`: the table holds their addresses and the host's functions are
+linked under `host_*` names, which is entry 90's wrapper shape one layer down.
+
+**The layout, printed field by field.** The row prints every field with the offset `offset_of!` computes for
+the shim's declaration and the width that declaration gives it, and then the struct's size. The numbers are
+therefore the declaration's, not the header's: the declaration is a transcription of the header, and the row
+says so in its own first line rather than labelling its own arithmetic as the header's.
+
+```
+the layout as offset_of! computes it, for the declaration transcribed from bionic/libc/include/time.h at android-14.0.0_r1:
+  tm_sec     offset   0  4 bytes
+  tm_min     offset   4  4 bytes
+  tm_hour    offset   8  4 bytes
+  tm_mday    offset  12  4 bytes
+  tm_mon     offset  16  4 bytes
+  tm_year    offset  20  4 bytes
+  tm_wday    offset  24  4 bytes
+  tm_yday    offset  28  4 bytes
+  tm_isdst   offset  32  4 bytes
+  tm_gmtoff  offset  40  8 bytes
+  tm_zone    offset  48  8 bytes
+  sizeof(struct tm) 56
+```
+
+**The values for a fixed instant.** The fixture declares the same struct by hand, calls `gmtime_r` for
+`time_t` 0, and reads the fields back out of its own memory at those offsets, so what follows is the object's
+read and not the shim's account of what it wrote. The fixture also prints the host header's
+`sizeof(struct tm)` from the same compilation, which is what makes "the fields are copied between structs of
+one size" a measurement rather than an assumption.
+
+```
+the fixture's own sizeof(its struct tm): 56
+the host header's sizeof(struct tm), from the same object: 56
+gmtime_r at 0: returned non-null 1
+the fields the object read back at those offsets:
+  tm_sec     0
+  tm_min     0
+  tm_hour    0
+  tm_mday    1
+  tm_mon     0
+  tm_year    70
+  tm_wday    4
+  tm_yday    0
+  tm_isdst   0
+  tm_gmtoff  0
+```
+
+The row prints one more field value, the pointer `tm_zone` holds. That number is this run's address, it moves
+with the address-space layout, and it is not quoted here. What carries the meaning is the line after the
+fields, and then the string that pointer points at:
+
+```
+the nine ints and tm_gmtoff against 1970-01-01T00:00:00Z: match
+tm_zone points at "GMT"
+```
+
+**The other direction, and the two limits.** `timegm` takes a struct to seconds and `gmtime_r` brings it
+back:
+
+```
+timegm for 2001-07-01T00:00:00Z: 993945600 seconds
+the same instant back through gmtime_r: 2001-07-01T00:00:00Z
+```
+
+`localtime` and `mktime` go through this host's timezone data and this host's `TZ`. The row prints their
+answers, and those numbers are this machine's: the `localtime` fields for the epoch read the host's offset and
+name its zone, and `mktime` returns minus that offset, so both move with the machine and neither is quoted
+here. What is quoted is what stays true on any host, the limits the row states and the checks it makes:
+
+```
+limits: strftime and strftime_l stay refused, so no format language is claimed here; localtime
+and mktime go through this host's timezone data, which a device's answer depends on and this row
+cannot measure.
+ok   the fixture's struct and the shim's both say 56 bytes
+ok   the host's struct tm is the same 56 bytes, so the fields are copied between structs of one size
+ok   gmtime_r answers with the struct it was given
+ok   the epoch reads 1970-01-01, a Thursday, day 0, no DST, no offset
+ok   tm_zone points at a string the object can read, and it is GMT
+ok   localtime_r answers with the struct it was given
+ok   2001-07-01 goes out as 993945600 and comes back as the same date
+time probe: 7 checks, 0 failed
+```
+
+**What the row proves, and what it does not.** It proves the offsets and widths the shim's declaration
+produces, printed field by field; that the host's own `struct tm` is the same size, so the fields are copied
+between structs of one size; that the object reads its values back out of its own memory at those offsets;
+that the UTC fields for the epoch and for 2001-07-01 are the ones the standard defines; that `tm_zone` points
+at a string the object can read; and that all six names bind. Agreement with the Bionic header rests on the
+transcription the provenance paragraph below describes, and no row here can check that at run time, because
+the header is not present when the row runs. It does not prove a device's answer for a non-UTC instant, which
+needs the device's timezone data: a timezone behaviour that depends on a database a device carries and this
+host does not is a limit here, not a match. It does not prove the layout on a 32-bit Android target, where
+`long` is 4 bytes and the struct is smaller, because no such object is built or loaded here. And it does not
+prove anything about `strftime`, which stays refused.
+
+**The wall afterwards, measured.** The object's load now gets past all six time calls and stops at the next
+name in its own import order, which is a `va_list` call the shim cannot build:
+
+```
+gap: time.h: 2 imports: ["strftime@LIBC", "strftime_l@LIBC"]
+```
+
+```
+the gap adds up: 72 grouped + 0 unmapped = 72 refused; 242 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 72 refused = 348 imports
+```
+
+```
+the load stops at vasprintf@LIBC: import 50 of 348 in the object's order
+```
+
+So: implemented 236 to 242, refused 78 to 72, the total unchanged at 348, the table 251 to 257 names, and the
+wall moved from import 46 to import 50 of 348. The probe's pinned name moved with it, from `gmtime_r` to
+`vasprintf`, and the check's wording now says which call the wall is.
+
+**The table's other change.** `struct tm` left the struct group, which went from 33 names to 25, and
+`strftime` and `strftime_l` are a group of their own, "a formatting language and a timezone database", which
+is why the refused names are 91 in 9 groups where entry 100's tree had 97 in 8. On a Windows host the six
+time names stay refused, in a group of their own, because the MSVC runtime spells these functions differently
+and with different signatures and no row here has measured that spelling; the time probe prints one line
+there and does not pretend to check anything.
+
+**The source this read, and what was not taken from it.** `bionic/libc/include/time.h` at
+`android-14.0.0_r1` is what decided the struct's fields, their order and the `TM_ZONE` spelling. It was read,
+not vendored, and nothing here is adopted from it or from any other project: the declaration is a restatement
+of a layout the object's ABI already fixes, and every value the row prints came from this host's own runtime,
+not from AOSP code.
+
+**The boundary.** One entry, one bundle, one attributable change: the time surface in Bionic's layout, the
+fixture and probe that print it, and the row that runs them in the gate and in the fixture job. Entries 1
+through 100 are untouched. The next wall is a `va_list` call and is not started here.

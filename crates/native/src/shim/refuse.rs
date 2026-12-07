@@ -43,15 +43,22 @@ pub fn groups() -> Vec<Group> {
         },
         Group {
             what: "a struct the caller allocates and then reads",
-            why: "the object allocates the struct and reads its fields, so the two sides have to agree on its layout byte for byte, and they do not: this host's struct tm carries tm_gmtoff and tm_zone where Bionic's has its own set, struct stat, struct dirent, struct passwd, struct addrinfo, struct pollfd, sigset_t and fd_set all differ in size or in field order, and a call that filled in the host's layout would hand the object a struct it would read as garbage",
+            why: "the object allocates the struct and reads its fields, so the two sides have to agree on its layout byte for byte, and they do not: struct stat, struct dirent, struct passwd, struct addrinfo, struct pollfd, sigset_t and fd_set all differ in size or in field order, and a call that filled in the host's layout would hand the object a struct it would read as garbage. struct tm was in this group and is answered now, in Bionic's layout (entry 101), by copying the host's answer into it field by field",
             measure: "",
             names: &[
             "stat", "lstat", "fstat", "statvfs", "sysinfo", "poll", "select", "__FD_SET_chk",
-            "__FD_ISSET_chk", "localtime", "localtime_r", "gmtime", "gmtime_r", "mktime",
-            "timegm", "strftime", "strftime_l", "readdir", "opendir", "closedir", "fdopendir",
+            "__FD_ISSET_chk", "readdir", "opendir", "closedir", "fdopendir",
             "getpwuid_r", "getaddrinfo", "freeaddrinfo", "gethostbyname", "localeconv",
             "dl_iterate_phdr", "sigaction", "sigaltstack", "sigemptyset", "epoll_create",
             "epoll_ctl", "epoll_wait",
+            ],
+        },
+        Group {
+            what: "a formatting language and a timezone database",
+            why: "strftime and strftime_l take a format language and a locale, and their answer depends on the timezone data and the locale data the running system carries: this host and a device do not carry the same ones, so a formatted string that matched here would not be evidence that a device's would. The struct they fill is answered (entry 101); the formatting is its own stage",
+            measure: "",
+            names: &[
+            "strftime", "strftime_l",
             ],
         },
         Group {
@@ -156,5 +163,17 @@ pub fn groups() -> Vec<Group> {
             ],
         },
     ]);
+    // The time surface is answered on a unix host by copying the host's answer into Bionic's struct (entry
+    // 101). On Windows the MSVC runtime spells these functions differently and with different signatures, and
+    // nothing here has measured them, so they stay refused there rather than being guessed at.
+    #[cfg(windows)]
+    out.push(Group {
+        what: "the time surface, on this host",
+        why: "the time calls are answered on a unix host (entry 101); this host's runtime spells them differently and with different signatures, and no row here has measured that spelling",
+        measure: "",
+        names: &[
+            "localtime", "localtime_r", "gmtime", "gmtime_r", "mktime", "timegm",
+        ],
+    });
     out
 }

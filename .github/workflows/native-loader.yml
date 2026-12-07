@@ -70,6 +70,8 @@ jobs:
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
       - name: The variadic probe, on the platform that built the objects
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
+      - name: The time probe, on the platform that built the objects
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so
       - name: The real-object measurement, on the platform that built the objects
         run: |
           bash scripts/ci-log.sh bash scripts/android-object.sh
@@ -121,3 +123,5 @@ jobs:
         run: cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
       - name: The variadic probe, on Windows
         run: cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
+      - name: The time probe, on Windows
+        run: cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so
