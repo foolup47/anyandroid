@@ -35,15 +35,6 @@ fn main() {
         shim::variadic::FP_START
     );
     println!("gp_offset per entry: snprintf 24 (three named), printf 8 (one), __android_log_print 24 (three)");
-    println!(
-        "printf formats into a buffer that starts at {} bytes and grows until the formatter says the text fits, and it returns the length it wrote",
-        shim::variadic::FORMAT_BUFFER_START
-    );
-    println!(
-        "the log call formats into the device's own {} bytes (liblog's LOG_BUF_SIZE), so its text is cut at {} bytes and it returns 1, as liblog's __android_log_print returns 1",
-        shim::variadic::LOG_BUF_SIZE,
-        shim::variadic::LOG_BUF_SIZE - 1
-    );
 
     let data = std::fs::read(&path).expect("read the object");
     let image = match Image::load_with(&path, data, &shim::table()) {
@@ -54,12 +45,24 @@ fn main() {
         }
     };
 
+    // The stubs are the object's convention and they exist on every target; the forward behind them needs a
+    // host whose va_list is the same structure, which this host's is not, so the row says that and stops
+    // before it loads an object it could not call into.
     if !cfg!(unix) {
         println!(
-            "the forward is not implemented on this host, so the cases are not run here: this host's va_list is a pointer into an eight-byte slot array, not the register save area the object's convention describes"
+            "the forward is not implemented on this host, so none of the cases are run here: this host's va_list is a pointer into an eight-byte slot array, not the register save area the object's convention describes, and building one from what the stub saved means knowing every argument's type first"
         );
         return;
     }
+    println!(
+        "printf formats into a buffer that starts at {} bytes and grows until the formatter says the text fits, and it returns the length it wrote",
+        shim::variadic::FORMAT_BUFFER_START
+    );
+    println!(
+        "the log call formats into the device's own {} bytes (liblog's LOG_BUF_SIZE), so its text is cut at {} bytes and it returns 1, as liblog's __android_log_print returns 1",
+        shim::variadic::LOG_BUF_SIZE,
+        shim::variadic::LOG_BUF_SIZE - 1
+    );
 
     let mut checks: Vec<(String, bool)> = Vec::new();
     for (call, buffer, expected_symbol, what) in [
@@ -158,7 +161,10 @@ fn main() {
         ));
     }
 
-    format_specs_this_host_answers_differently();
+    #[cfg(unix)]
+    {
+        format_specs_this_host_answers_differently();
+    }
 
     let failed = checks.iter().filter(|(_, ok)| !*ok).count();
     for (what, ok) in &checks {
@@ -301,6 +307,7 @@ fn capture_stdout(call: impl FnOnce() -> i64) -> (i64, Vec<u8>) {
 
 /// SHA-256 of a byte slice, lowercase hex. Written out here because this crate has no dependencies, and
 /// because the durable claim about a long line is its fingerprint rather than a paste of the line.
+#[cfg(unix)]
 fn sha256_hex(bytes: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,

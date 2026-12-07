@@ -255,6 +255,16 @@ pub fn format_literal(text: &[u8]) -> (i32, Vec<u8>) {
     unsafe { format_growing(fmt.as_ptr(), core::ptr::null_mut()).unwrap_or((-1, Vec::new())) }
 }
 
+/// On a host whose `va_list` is a pointer into an eight-byte slot array rather than the register save area the
+/// object's convention describes, there is nothing to build the host's list from without knowing every
+/// argument's type first, so a call that reaches this fails with that reason. It is defined on every target so
+/// the crate builds there: a host that cannot honour the call should refuse it at the call, not fail to
+/// compile.
+#[cfg(not(unix))]
+pub unsafe fn format_growing(fmt: *const u8, ap: *mut VaListTag) -> Result<(i32, Vec<u8>), i32> {
+    Err(forward_vsnprintf(core::ptr::null_mut(), 0, fmt, ap))
+}
+
 #[cfg(unix)]
 unsafe fn forward_vsnprintf(buf: *mut u8, n: usize, fmt: *const u8, ap: *mut VaListTag) -> i32 {
     extern "C" {

@@ -4995,3 +4995,61 @@ APK is fetched at run time only, with its pinned sha256 printed by `scripts/andr
 are byte-identical to the AR run, and the older fixture rows are unchanged once addresses are masked. Entries
 89 through 96 are untouched.
 
+
+## 98. The crate did not build on Windows, and the two checks that would have said so (bundle AZ)
+
+**What happened.** Entry 97 shipped a crate that did not compile for `x86_64-pc-windows-msvc`, and `main` went
+red at `12deda1`. `__shim_forward_printf` called `format_growing`, which was defined only under `#[cfg(unix)]`,
+so the Windows build stopped with E0425, "cannot find function `format_growing` in this scope", at
+`crates/native/src/shim/variadic.rs:143`, and the two E0277s that follow from the same line. Entry 97's
+statement that the forward fails at call time on that host was false as shipped: the code never compiled
+there, so no call was ever made, and the Windows variadic row that entry 97 describes never ran at all.
+
+**Why nothing here saw it.** Two silences, and they are different in kind. The local gate is Linux-only: no row
+in it compiled this crate for that target, so the first thing to notice was CI. And the block guard added with
+entry 97 was the last row of `scripts/gate.sh`, which neither workflow invokes: the one mechanism meant to
+catch an abridged block was enforced only when someone ran the gate by hand, while the entries quote CI's
+output.
+
+**The fix.** `format_growing` is now defined on every target. On a host whose `va_list` is a pointer into an
+eight-byte slot array it calls the forward that already ends the process with the reason, so a call fails with
+that reason at the call instead of the crate failing to build. The row also stops before it loads an object it
+could not call into, and it prints the buffer lines only where the forward exists, because on that host the
+buffer behaviour those lines describe is not the behaviour. The stubs and the save-area lines stay on every
+target: the assembly is the object's convention and it exists wherever the object can be loaded, and what is
+missing on that host is the forward behind it.
+
+**The two checks, and what each one would have caught.** `scripts/windows-check.sh` is a row in the local gate.
+It checks that the target is installed and fails with the one line that installs it rather than skipping,
+because a check that quietly skips itself is the same silence that cost the red main; then it runs `cargo
+check --workspace --all-targets --target x86_64-pc-windows-msvc`. On its first run here it caught a second
+Windows-only build error that the bundle would otherwise have carried: a `#[cfg(unix)]` attribute on an
+expression statement in the variadic example, which rustc does not apply to a statement, so the call was
+compiled on Windows and named a function that was gated out. That is the class of error this row exists for,
+and it found one before the bundle rather than after the push.
+
+```
+windows-check: rustup target list --installed has x86_64-pc-windows-msvc
+```
+
+The guard is now in CI as well as in the local gate. The `fixture` job of `.github/workflows/native-loader.yml`
+tees every row into one log file for the job (`scripts/ci-log.sh`, through `GATE_LOG`) and runs
+`scripts/entry-blocks.py` against that file as its last step, so a block that does not appear in that run's own
+log fails the job and the guard's line is printed in the run. The job also compiles the crate for the Windows
+target now, which is where the line above comes from in CI. Every block entry 97 and entry 98 quote comes from
+that job; the editor rows live in `ci.yml` and no entry quotes them as a fenced block, so the guard is not
+checking a subset of what the entries quote.
+
+**The Windows row's own output, which this run cannot print.** The row runs on a Windows host in the `probe`
+job, and there is no Windows host here, so what it prints on that host is described rather than quoted: the
+host line, the three save-area lines, then the sentence that the forward is not implemented on this host, the
+reason, and none of the cases. The next run of that job is the evidence, and if it prints anything else this
+entry is wrong about it. The guard checks the newest entry against the log of the job it runs in, which is the
+Linux fixture job, so a block quoted from a Windows-only row would fail it by design; that is why the paragraph
+above is prose.
+
+**The boundary.** The crate builds for Windows and the row refuses there with the reason; it does not format
+on that host, it does not forward `fprintf` or the scanning family anywhere, and because the load still stops
+at `gmtime_r`, the object's own initializers are still never reached. Nothing here was adopted from anyone:
+the patch the repo agent offered was a suggestion about the shape, and the shape taken is the one written
+above. Entries 1 through 97 are untouched.

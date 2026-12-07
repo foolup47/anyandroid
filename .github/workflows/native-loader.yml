@@ -12,6 +12,9 @@ on:
     paths:
       - 'crates/native/**'
       - 'scripts/native-fixture.sh'
+      - 'scripts/entry-blocks.py'
+      - 'scripts/ci-log.sh'
+      - 'docs/DECISIONS.md'
       - 'scripts/android-object.sh'
       - '.github/workflows/native-loader.yml'
   pull_request:
@@ -28,41 +31,56 @@ env:
 jobs:
   fixture:
     runs-on: ubuntu-latest
+    env:
+      # Every row in this job appends to this file, and the last step checks the newest entry of
+      # docs/DECISIONS.md against it (docs/DECISIONS.md entry 98).
+      GATE_LOG: ${{ github.workspace }}/native-loader-fixture.log
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # The crate is compiled for Windows here as well, so a Windows-only build error fails this job rather
+      # than waiting for the Windows job (docs/DECISIONS.md entry 98: entry 97 shipped exactly that error).
+      - name: The Windows target
+        run: rustup target add x86_64-pc-windows-msvc
+      - name: The crate builds for Windows, checked here
+        run: bash scripts/ci-log.sh bash scripts/windows-check.sh
       - name: Build the ELF objects
-        run: bash scripts/native-fixture.sh
+        run: bash scripts/ci-log.sh bash scripts/native-fixture.sh
       - name: The probe, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
       - name: The undefined-symbol probe, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
       - name: The real-object probe, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so
       - name: The start-up probe, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
       - name: The shim probe, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
       - name: The widened shim probe, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so
       - name: The stdio probe, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example stdio -- target/native-fixture/libstdiofixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example stdio -- target/native-fixture/libstdiofixture.so
       - name: The platform stand-in probe, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
       - name: The atexit list probe, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
       - name: The pthread probe, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
       - name: The variadic probe, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
       - name: The real-object measurement, on the platform that built the objects
         run: |
-          bash scripts/android-object.sh
-          cargo run -p anyandroid-native --example android -- target/android-object/libmain.so crates/native/tests/fixture/bionic-headers.txt
+          bash scripts/ci-log.sh bash scripts/android-object.sh
+          bash scripts/ci-log.sh cargo run -p anyandroid-native --example android -- target/android-object/libmain.so crates/native/tests/fixture/bionic-headers.txt
       # The measured object's own code runs where the object is, which is this job: the Windows job has no
       # APK and runs no measurement. The row gives the child a hard timeout, so a hang fails it.
       - name: The measured object's own start-up code, on the platform that built the objects
-        run: cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
+      # Every fenced block in the newest entry of docs/DECISIONS.md has to appear in this job's own log. Four
+      # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
+      # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
+      - name: The newest entry's quoted blocks, against this job's log
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG"
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture
