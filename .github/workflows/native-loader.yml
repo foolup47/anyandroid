@@ -86,7 +86,7 @@ jobs:
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
       - name: The newest entry's quoted blocks, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG"
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture
@@ -96,6 +96,11 @@ jobs:
   probe:
     needs: fixture
     runs-on: windows-latest
+    env:
+      # The probe job has a log of its own now, because the lines a Windows host prints are what entries quote
+      # and there was no file to check them against (docs/DECISIONS.md entry 104). The path is relative: this
+      # job runs on Windows, and a path built from the workspace would arrive in bash with backslashes.
+      GATE_LOG: native-loader-probe.log
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -104,26 +109,50 @@ jobs:
           name: tls-fixture
           path: target/native-fixture
       - name: The probe, on Windows
-        run: cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
       - name: The undefined-symbol probe, on Windows
-        run: cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
       - name: The real-object probe, on Windows
-        run: cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so
       - name: The start-up probe, on Windows
-        run: cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
       - name: The shim probe, on Windows
-        run: cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
       - name: The widened shim probe, on Windows
-        run: cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so
       - name: The stdio probe, on Windows
-        run: cargo run -p anyandroid-native --example stdio -- target/native-fixture/libstdiofixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example stdio -- target/native-fixture/libstdiofixture.so
       - name: The platform stand-in probe, on Windows
-        run: cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
       - name: The atexit list probe, on Windows
-        run: cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
       - name: The pthread probe, on Windows
-        run: cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
       - name: The variadic probe, on Windows
-        run: cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
       - name: The time probe, on Windows
-        run: cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so
+      # The log is uploaded whether or not every step passed: a run whose later step failed is exactly when the
+      # earlier rows' lines are worth having, and the guard job needs a file to read either way.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-loader-probe-log
+          path: native-loader-probe.log
+          if-no-files-found: error
+
+  # The guard for the other kind of block: the lines only a Windows host prints. A separate job on the image
+  # the fixture job uses, rather than a last step in the probe job, because nothing in this tree can show that
+  # the Windows image has a python3 on PATH, and a guard that fails for want of an interpreter is the same
+  # silence it exists to end (docs/DECISIONS.md entry 104).
+  probe-guard:
+    needs: probe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-loader-probe-log
+          path: probe-log
+      - name: The newest entry's probe-log blocks, against the probe job's log
+        run: python3 scripts/entry-blocks.py docs/DECISIONS.md probe-log/native-loader-probe.log --kind probe-log

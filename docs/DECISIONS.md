@@ -5520,3 +5520,74 @@ count and its file list with the tree being committed.
 
 **The boundary.** Two example files and this entry: the variadic row's line says what it is, and the time
 example's import is where it is used. Entries 1 through 102 are untouched.
+
+## 104. A log for the probe job, and a guard that reads it (bundle BE2)
+
+**The problem, stated once.** The guard runs in the fixture job against the fixture job's log. The probe job
+runs on a Windows host and logged nothing to a file, so every line a Windows row printed could only ever be
+prose in an entry: entry 98 described the variadic row's payload instead of quoting it, and entry 103 had to do
+the same. A row whose output cannot be verified the way every other quote in this file is verified is the same
+shape as every defect in this chain, a mechanism that cannot see the thing it exists for.
+
+**The guard now has two kinds.** `scripts/entry-blocks.py` takes `--kind log|probe-log`, required and with no
+default, so a job that forgets it fails instead of silently checking the other job's log. A fence written bare,
+or with the info string `log`, is checked against the fixture job's log; a fence whose info string is
+`probe-log` is checked against the probe job's log; any other tag is an error rather than a block nobody
+checks. Only blocks of the requested kind are checked, and the line the guard prints names the kind and counts
+the blocks of the other kind, so one job's line still shows the whole picture. Every fence written before this
+entry is bare, so nothing already in this file changed meaning.
+
+**The probe job has a log.** Every step in it now runs through `scripts/ci-log.sh` with `GATE_LOG` set for the
+job, so it writes `native-loader-probe.log` the way the fixture job writes its own, and the log is uploaded as
+an artifact with `if: always()`: a run whose later step failed is exactly when the earlier rows' lines are
+worth having, and the guard needs a file either way. The path is relative because that job runs on Windows and
+a path built from the workspace arrives in bash with backslashes.
+
+**Why the guard for that log is a job of its own.** `probe-guard` needs `probe`, runs on the same image the
+fixture job uses, downloads the artifact and runs the guard with `--kind probe-log`. A last step inside the
+probe job would run on the Windows image, and nothing in this tree can show that image has a `python3` on PATH.
+A guard that fails for want of an interpreter is the same silence it exists to end, this time in the mechanism
+built to end it, so the interpreter is on an image this tree already uses and that is why.
+
+**The payload, quoted.** The variadic row's seven lines on the Windows host, as a block of the kind the new
+guard reads:
+
+```probe-log
+variadic probe (docs/DECISIONS.md entry 97)
+host: windows x86_64
+object: target/native-fixture/libvariadicfixture.so
+the save area the stubs build: 176 bytes, 6 general registers at offsets 0..47, 8 vector registers at offsets 48..175
+the va_list sits at rbp-48: gp_offset 24, fp_offset 48, then the overflow area and the save area
+gp_offset per entry, as the fixture's call sites declare it and not as any row here measures it: snprintf 24 (three named), printf 8 (one), __android_log_print 24 (three)
+the forward is not implemented on this host, so none of the cases are run here: this host's va_list is a pointer into an eight-byte slot array, not the register save area the object's convention describes, and building one from what the stub saved means knowing every argument's type first
+```
+
+Six of those seven lines are run #19's, as the repo agent reported them: the title line, the host line, the
+object line, the save-area and `va_list` lines, which print constants identical on both hosts, and the
+sentence. The host line is that run's as well, and it reads `windows` because the probe job runs on a Windows
+host, which is exactly why no other job in this workflow could have printed it. The seventh line, `gp_offset
+per entry`, is BE's wording and no run has printed it yet; it is here from this tree's source. The next run of that job checks all seven,
+because that is what the new job is for: if its log differs by one character, `probe-guard` goes red and this
+entry is wrong about it.
+
+**The time probe's line, the same way.** Entry 101's Windows behaviour was described rather than quoted too;
+it is one line, and it is now a block of the kind the probe job's log is checked with:
+
+```probe-log
+the time probe runs on a unix host: the shim's time entries are answered there (docs/DECISIONS.md entry 101)
+```
+
+**An erratum in this entry's own style, about entry 103.** Entry 103 said the variadic row printed seven lines
+and then named six. The seventh is the row's title line, and the block above makes the count countable from
+what the entry names: seven lines, the first of them the title. Entry 103 is not edited; this is the correction.
+
+**The limit that remains.** The guard checks only the newest entry, so a block in an older entry can drift
+from the log with nothing failing. That is true of every entry before this one and it is not fixed here. What
+it would take is a log kept beside each entry, which is a different mechanism and a different bundle.
+
+**`0xc0000409` stays open.** Entry 102's sentence stands unchanged. The fix there removed the refusal from the
+call the probe job actually reached, so that status cannot be observed at all now, and nothing in this bundle
+changes that.
+
+**The boundary.** The guard's two kinds, the probe job's log and its artifact, the job that checks it, and this
+entry. Entries 1 through 103 are untouched.
