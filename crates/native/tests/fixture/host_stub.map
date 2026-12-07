@@ -1,0 +1,12 @@
+HOST_1 {
+  global: host_ver;
+  local: *;
+};
+
+HOST_2 {
+  global: host_ver;
+} HOST_1;
+
+HOST_9 {
+  global: host_gone;
+} HOST_2;

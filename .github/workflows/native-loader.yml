@@ -35,6 +35,8 @@ jobs:
         run: cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
       - name: The undefined-symbol probe, on the platform that built the objects
         run: cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
+      - name: The real-object probe, on the platform that built the objects
+        run: cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture
@@ -55,3 +57,5 @@ jobs:
         run: cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
       - name: The undefined-symbol probe, on Windows
         run: cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
+      - name: The real-object probe, on Windows
+        run: cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so

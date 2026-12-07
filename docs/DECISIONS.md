@@ -3169,3 +3169,248 @@ put the arguments in registers the object never reads.
 **What this bundle does not change.** The first fixture's rows and the editor frames are what they were:
 the gate ran every row, and the two probes printed 8 of 8 and 10 of 10. Nothing in the product path
 calls the loader.
+
+## 86. CI's compiler, named, and the two objects side by side (bundle AO)
+
+Entry 84 recorded that CI's compiler was in no log this repository kept, and left it unnamed rather than
+guess. The next run printed it, so this entry names it and puts the two builds side by side. Entry 84
+stands as written: it said what was visible then, and this is what became visible after it.
+
+**What the CI job printed**, from the native-loader run that followed bundle AN
+(https://github.com/foolup47/anyandroid/actions/runs/47729847495, the job that builds the objects):
+
+    native-fixture: compiler /usr/bin/cc cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+    native-fixture: target/native-fixture/libtlsfixture.so 13904 bytes sha256 673d91c863fb8dcd75eb50e0a61b31596656a3ccf98e68371f7d63872318a8e9
+    native-fixture: target/native-fixture/libundef.so 14376 bytes sha256 8387cb64905b161cb66b80e0083b42b97f21d85c846d9fbc86a62faaeedb2222
+
+**What this bundle's gate printed**, the same script on the machine that cuts the bundle:
+
+    native-fixture: compiler /usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+    native-fixture: target/native-fixture/libtlsfixture.so 13936 bytes sha256 0a39fe0f65b205d460cb64a645d34c805facde389aad0f8d0617088b98ad456c
+    native-fixture: target/native-fixture/libundef.so 14408 bytes sha256 397dd4ac0a3bcc46aa6dc53a5409be3cae509b84733a1709899177f311dd1816
+    native-fixture: target/native-fixture/libdep.so 13488 bytes sha256 5d5599ab3e012253a2bbdfd29efd8c7e6a0937098e158649a67bd1dda739d32f
+    native-fixture: target/native-fixture/stub/libdep.so 13912 bytes sha256 d44eb7f3eb624317a77458d444e1d4911c2ddc58a164316be4926e97b0eca1c0
+    native-fixture: target/native-fixture/libreal.so 14432 bytes sha256 e95a276aa00d3c386f0ee344cefa91dc6c7ed9e837130c45463cd356454fd074
+
+**The two compilers, on the two objects both of them build:**
+
+| object | cc 15.2.0, the CI runner | cc 11.4.0, the gate |
+| --- | --- | --- |
+| libtlsfixture.so | 13904 bytes | 13936 bytes |
+| libundef.so | 14376 bytes | 14408 bytes |
+
+Both objects are 32 bytes larger under the gate's compiler, and every sha256 differs. That is the whole
+of what a reader has to account for: the same source, the same flags, the same absence of build id and
+timestamp, and two compilers. Entry 84 sets out where the extra bytes go for the first object (its span
+and its `PT_TLS` address); nothing either probe measures moves, which is why both blocks are true of both
+objects and why neither entry had to be rewritten to say so.
+
+The block entries 82 and 83 quote is the gate's object, 13936 bytes. The CI job's object is 13904 bytes.
+From this bundle the job that builds prints its own compiler, size and sha256 before any probe runs, so a
+later block is attributable without this entry. The three objects new in this bundle have only been built
+by this gate so far: the CI runner will print its own sizes and sha256s for them in the run that follows,
+and they will not be these ones. That is the point of the line, not an agreement between the two.
+
+## 87. The hash table, the versions and the dependency: the shape a real .so has (bundle AO)
+
+Three things a real NDK-built object has that this loader did not read: the GNU hash table as its only
+symbol table, symbol versions on what it imports and on what it exports, and a `DT_NEEDED` name that has
+to be a registered module before a single symbol resolves. This bundle adds all three, and it refuses in
+the two places a resolver can be wrong: a version the host does not offer, and a module that is not
+registered.
+
+**The three new objects**, all built by `scripts/native-fixture.sh` with `-Wl,--hash-style=gnu`:
+
+- `crates/native/tests/fixture/real_fixture.c` is the object with the shape a real one has. It names
+  `libdep.so` in `DT_NEEDED` and calls into it, imports three versioned symbols (the default version of
+  `host_ver`, the non-default `host_ver@HOST_1`, and `host_gone@HOST_9`), and defines its own symbols
+  under `real_fixture.map`, so the file carries a version-definition section as well as a version-need.
+- `crates/native/tests/fixture/dep_fixture.c` is the dependency: one unversioned export, `dep_answer`,
+  soname `libdep.so`.
+- `crates/native/tests/fixture/host_stub.c` with `host_stub.map` is never loaded. The linker is the only
+  thing that can write a version into a reference, so the versions have to exist in a file at link time
+  even though the addresses come from the host's table at run time. It carries the dependency's soname on
+  purpose, so the fixture's `DT_NEEDED` names the object that will really answer.
+
+**What `readelf` says about the object.** These blocks describe the gate-built `libreal.so`, 14432 bytes,
+sha256 `e95a276aa00d3c386f0ee344cefa91dc6c7ed9e837130c45463cd356454fd074`, compiled by
+`/usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0` — the object and compiler the fixture row in
+this bundle's gate run prints:
+
+    $ readelf -dW target/native-fixture/libreal.so
+     0x0000000000000001 (NEEDED)             Shared library: [libdep.so]
+     0x000000000000000e (SONAME)             Library soname: [libreal.so]
+     0x000000006ffffef5 (GNU_HASH)           0x270
+     0x000000006ffffffc (VERDEF)             0x450
+     0x000000006ffffffd (VERDEFNUM)          3
+     0x000000006ffffffe (VERNEED)            0x4b0
+     0x000000006fffffff (VERNEEDNUM)         1
+     0x000000006ffffff0 (VERSYM)             0x438
+
+    $ readelf -VW target/native-fixture/libreal.so
+    Version symbols section '.gnu.version' contains 11 entries:
+     Addr: 0x0000000000000438  Offset: 0x000438  Link: 2 (.dynsym)
+      000:   0 (*local*)       1 (*global*)      4 (HOST_9)        5 (HOST_2)
+      004:   6 (HOST_1)        3 (REAL_2)        3 (REAL_2)        2 (REAL_1)
+      008:   2 (REAL_1)        2 (REAL_1)        3 (REAL_2)
+
+    Version definition section '.gnu.version_d' contains 3 entries:
+     Addr: 0x0000000000000450  Offset: 0x000450  Link: 3 (.dynstr)
+      000000: Rev: 1  Flags: BASE  Index: 1  Cnt: 1  Name: libreal.so
+      0x001c: Rev: 1  Flags: none  Index: 2  Cnt: 1  Name: REAL_1
+      0x0038: Rev: 1  Flags: none  Index: 3  Cnt: 2  Name: REAL_2
+      0x0054: Parent 1: REAL_1
+
+    Version needs section '.gnu.version_r' contains 1 entry:
+     Addr: 0x00000000000004b0  Offset: 0x4b0  Link: 3 (.dynstr)
+      000000: Version: 1  File: libdep.so  Cnt: 3
+      0x0010:   Name: HOST_1  Flags: none  Version: 6
+      0x0020:   Name: HOST_2  Flags: none  Version: 5
+      0x0030:   Name: HOST_9  Flags: none  Version: 4
+
+    $ readelf -rW target/native-fixture/libreal.so
+    Relocation section '.rela.plt' at offset 0x4f0 contains 4 entries:
+        Offset             Info             Type               Symbol's Value  Symbol's Name + Addend
+    0000000000004018  0000000100000007 R_X86_64_JUMP_SLOT     0000000000000000 dep_answer + 0
+    0000000000004020  0000000200000007 R_X86_64_JUMP_SLOT     0000000000000000 host_gone@HOST_9 + 0
+    0000000000004028  0000000300000007 R_X86_64_JUMP_SLOT     0000000000000000 host_ver@HOST_2 + 0
+    0000000000004030  0000000400000007 R_X86_64_JUMP_SLOT     0000000000000000 host_ver@HOST_1 + 0
+
+    $ readelf -sW --dyn-syms target/native-fixture/libreal.so
+       Num:    Value          Size Type    Bind   Vis      Ndx Name
+         0: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT  UND
+         1: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND dep_answer
+         2: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND host_gone@HOST_9 (4)
+         3: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND host_ver@HOST_2 (5)
+         4: 0000000000000000     0 FUNC    GLOBAL DEFAULT  UND host_ver@HOST_1 (6)
+         5: 00000000000010b0     9 FUNC    GLOBAL DEFAULT   10 real_old@@REAL_2
+         6: 00000000000010c0     9 FUNC    GLOBAL DEFAULT   10 real_gone@@REAL_2
+         7: 0000000000000000     0 OBJECT  GLOBAL DEFAULT  ABS REAL_1
+         8: 0000000000001090     9 FUNC    GLOBAL DEFAULT   10 real_dep@@REAL_1
+         9: 00000000000010a0     9 FUNC    GLOBAL DEFAULT   10 real_default@@REAL_1
+        10: 0000000000000000     0 OBJECT  GLOBAL DEFAULT  ABS REAL_2
+
+Read off those: there is no `DT_HASH` line at all, so the GNU table is the only way into the symbol table;
+there is no `.rela.dyn`, so all four relocations are the slots behind the object's own PLT; and every
+undefined symbol in the table is versioned. The `.gnu.version` entries are values and not symbol indexes:
+entry 4 holds the value 6, and `VERNEED` maps 6 to `HOST_1`, which is why the loader reads a version out
+of those two tables by value and never by position.
+
+**How the loader reads them.** `crates/native/src/syms.rs` is the whole of it, and the loader and the
+resolver use the same one description of a module:
+
+- `Hash` is `Sysv { nchain }` or `Gnu { at, nbuckets, symoffset, bloom, shift }`. `DT_GNU_HASH` is read
+  when it is there and `DT_HASH` when it is not; an object with neither is refused, because a symbol table
+  nothing can look up in is not a symbol table. The two older fixtures are built `--hash-style=sysv` and
+  still load through the SysV chain, so that path is exercised by the rows that already existed.
+- A GNU lookup walks the bloom word, the bucket, and the chain until the chain's low bit says stop, and
+  `symoffset` is where the hashed symbols begin. A SysV lookup walks the whole chain array. Both return
+  `dynsym` indexes, so everything above them is one code path.
+- `Found` carries the symbol's value, its type, the version it is defined at (from `VERDEF`, by the
+  `.gnu.version` value) and whether it is the default version (the high bit of that value clear).
+  `find(name)` answers the unversioned definition or the default one; `find_for(name, version)` answers an
+  exact version for a versioned reference, and an unversioned or default definition for an unversioned
+  one. That is the rule a dynamic linker uses, and it is the rule the third attempt below depends on.
+- `resolve` looks in three places in this order: the modules the object names in `DT_NEEDED`, the host's
+  table, and then nothing. A miss is a failed load whose message carries the name and the version, and
+  says so when the name is known at another version — a name-only resolver would accept that load.
+- Every name in `DT_NEEDED` is checked against the registry before a single relocation is applied, and a
+  miss is `LoadError::Needed`, whose message names the module.
+- One registry answers both questions. The module id a `DTPMOD64` relocation writes and `__tls_get_addr`
+  answers from is the same number the registry keys a module by, and the name another object's
+  `DT_NEEDED` has to match is that entry's soname. There is no second table, which is what
+  `registered_modules()` exists to show.
+
+**Printed by the probe, from this bundle's gate run** (`cargo run -p anyandroid-native --example real --
+target/native-fixture/libreal.so target/native-fixture/libdep.so`):
+
+    real-object probe (docs/DECISIONS.md entry 87)
+    host: linux x86_64
+    object: target/native-fixture/libreal.so, 14432 bytes
+    dependency: target/native-fixture/libdep.so, 13488 bytes
+    host table: ["host_ver@HOST_2", "host_ver@HOST_1"]
+    modules registered: []
+    load refused: the object needs libdep.so and no module by that name is registered
+    dependency: soname libdep.so, module id 1, load base 0x7fc3c7423000, hash table DT_GNU_HASH (gnu), 2 buckets, symoffset 1, 1 bloom words, shift 6
+    modules registered: [(1, "libdep.so")]
+    host table: ["host_ver@HOST_2", "host_ver@HOST_1", "host_gone@HOST_8"]
+    load refused: symbol: host_gone@HOST_9 is undefined in the object and neither libdep.so nor the host's table provides it (the name is known, but not at version HOST_9)
+    host table: ["host_ver@HOST_2", "host_ver@HOST_1", "host_gone@HOST_8", "host_gone@HOST_9"]
+    object: soname libreal.so, module id 2, load base 0x7fc3c73f4000, span 20480 bytes (5 pages)
+    object hash table: DT_GNU_HASH (gnu), 3 buckets, symoffset 5, 1 bloom words, shift 6
+    needed: ["libdep.so"]
+    pt_load[0]: vaddr 0x0 offset 0x0 filesz 1360 memsz 1360 prot r-- mapped at 0x7fc3c73f4000
+    pt_load[1]: vaddr 0x1000 offset 0x1000 filesz 201 memsz 201 prot r-x mapped at 0x7fc3c73f5000
+    pt_load[2]: vaddr 0x2000 offset 0x2000 filesz 260 memsz 260 prot r-- mapped at 0x7fc3c73f6000
+    pt_load[3]: vaddr 0x3ea0 offset 0x2ea0 filesz 408 memsz 408 prot rw- mapped at 0x7fc3c73f7ea0
+    relocations: 4 applied (type 7 x4)
+    symbol real_dep: 0x7fc3c73f5090 (st_info type 2, version REAL_1, default true, through the gnu hash)
+    symbol real_default: 0x7fc3c73f50a0 (st_info type 2, version REAL_1, default true, through the gnu hash)
+    symbol real_old: 0x7fc3c73f50b0 (st_info type 2, version REAL_2, default true, through the gnu hash)
+    symbol real_gone: 0x7fc3c73f50c0 (st_info type 2, version REAL_2, default true, through the gnu hash)
+    resolved: dep_answer <- module libdep.so through its gnu hash
+    resolved: host_gone@HOST_9 <- the host table
+    resolved: host_ver@HOST_2 <- the host table
+    resolved: host_ver@HOST_1 <- the host table
+    modules registered: [(1, "libdep.so"), (2, "libreal.so")]
+    real_dep() returned 0xd3b
+    real_default(5) through the default version returned 205
+    real_old(5) through the non-default version returned 105
+    real_gone(5) through the version the first attempt lacked returned 905
+    check: the load is refused while the module DT_NEEDED names is not registered: ok
+    check: the name that matched is the soname in DT_NEEDED, not a path: ok
+    check: a name offered at the wrong version is refused, and the refusal carries name and version: ok
+    check: the object's own symbol table is the GNU hash table: ok
+    check: the dependency was resolved through its own hash table: ok
+    check: one registry: the dependency is module 1 and the object is module 2: ok
+    check: real_dep() returned the dependency's constant: ok
+    check: the unversioned reference ran the default version, HOST_2: ok
+    check: the explicit reference ran HOST_1, not the default: ok
+    check: the reference the host first lacked ran HOST_9: ok
+    checks: 10 of 10 passed
+
+**What the three numbers mean.** 205, 105 and 905 are three host definitions of two names, each adding a
+different constant, and the host's table answers a versioned reference only with the entry carrying that
+same version. So the value a call returns names the definition that ran: `real_default` asked for the
+unversioned `host_ver` and got the default version `HOST_2` (205), `real_old` asked for `host_ver@HOST_1`
+and got the non-default one (105), and `real_gone` asked for `host_gone@HOST_9` and got it once the table
+offered that version (905). The second refusal is the counterfactual the probe carries: the table offered
+`host_gone` at `HOST_8` while the object asked for `HOST_9`, and the load was refused with both names in
+the message instead of binding the wrong one. A resolver that compared names and ignored versions would
+have printed the defect line the probe has for it and failed its own run.
+
+**A defect this wiring found, in the build script.** The third object would not link when the dependency
+came before the source on the compiler's command line:
+
+    /usr/bin/ld: target/native-fixture/libreal.so: no symbol version section for versioned symbol `host_gone@HOST_9'
+    /usr/bin/ld: final link failed
+
+`scripts/native-fixture.sh` passed its extra flags before the source file, so `-ldep` was read while
+nothing was undefined yet and the version definitions in the stub were never consulted. The script now
+passes the source first. The two older objects are byte-identical to what entry 84 printed for them
+(sha256 `0a39fe0f…` and `397dd4ac…` in the fixture row above), so the reordering changed nothing for
+them; the failure was a property of the new link, not of the old ones.
+
+**What a real Android `.so` still hits, after hash style, versions and dependencies exist.** This is the
+honest list, and it is why 6a is not finished:
+
+- **Bionic.** No linker namespace, no `libc.so` stub to resolve against, no `__android_log_print`,
+  `__errno`, `__system_property_get` or any of the other names an NDK object imports, no ifuncs, no
+  `DT_NEEDED` tree (this loader resolves one level, against modules the process already loaded, and has
+  no search path), no per-thread block for a module loaded after the thread started.
+- **JNI.** No `JavaVM` or `JNIEnv`, no `JNI_OnLoad` call, no `RegisterNatives`, no class or thread
+  attachment. Nothing here has been asked to run a JNI entry point.
+- **ARM.** x86_64 only, and the checks refuse any other machine. An aarch64 object has its own relocation
+  set, its own ABI and, on Android, 16 KiB page assumptions.
+- **The rest of the dynamic linker.** No `RELRO` and no `BIND_NOW` (the PLT slots are all bound eagerly,
+  before the segments get their final protection), no `init_array` or `preinit`, no lazy binding through
+  `PLT0`, no symbol interposition or global scope order, no weak or unique symbols, no `RTLD_*` flags, no
+  `dlclose`, no `COPY` relocations, no `R_X86_64_64`, `PC32`, `PLT32`, `TLS_DESC` or `IRELATIVE`.
+- **Versions.** Exact match only: no `VER_FLG_WEAK` fallback, no version inheritance between modules, and
+  the hidden bit is read for the definitions a module exports, not for anything else.
+
+**What this bundle does not change.** The two older fixtures and all their rows are what they were: the
+gate ran every row, the first probe printed 8 of 8 and the second 10 of 10, and the editor block is
+byte-identical to the previous bundle's gate run (a diff of the two gate logs shows the new probe row and
+build timings, and not one line of the editor block). The gate gained one row, the real-object probe, in
+the order CI will run it. Nothing in the product path calls the loader.

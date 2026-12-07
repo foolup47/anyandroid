@@ -15,3 +15,7 @@ path = "examples/probe.rs"
 [[example]]
 name = "undefined"
 path = "examples/undefined.rs"
+
+[[example]]
+name = "real"
+path = "examples/real.rs"

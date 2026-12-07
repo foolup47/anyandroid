@@ -1,33 +1,40 @@
 //! Loading an x86_64 ELF shared object into this process and calling into it (docs/DECISIONS.md
-//! entries 82, 83 and 85).
+//! entries 82, 83, 85 and 87).
 //!
 //! What it does, and only this: read the header and the program headers, map the `PT_LOAD` segments,
-//! apply the relocations the test objects need, resolve the symbols those relocations name against a
-//! table the host supplies, find an exported symbol, and let the caller call it.
+//! apply the relocations the test objects need, resolve the symbols those relocations name — against
+//! the modules the object names in `DT_NEEDED`, and then against a table the host supplies — find an
+//! exported symbol, and let the caller call it.
 //!
-//! What it refuses, and the refusal is part of the contract: a relocation type it does not handle is
-//! an error that names its type and offset; a symbol the object does not define and the host does not
-//! provide fails the load and names the symbol; there is no Bionic, no JNI, no ARM, no Android object,
-//! and no dynamic linker for a second module. It is the first increments of 6a and it is additive:
-//! nothing in the product path calls it.
+//! What it refuses, and the refusal is part of the contract: a relocation type it does not handle is an
+//! error that names its type and offset; a symbol the object does not define and nothing provides fails
+//! the load and names the symbol and its version; a `DT_NEEDED` name no module answers fails the load
+//! and names the module; there is no Bionic, no JNI, no ARM, no Android object, and no dynamic linker
+//! for a second module. It is the first increments of 6a and it is additive: nothing in the product
+//! path calls it.
 
+pub mod syms;
 pub mod sys;
 
 use std::fmt;
+use std::sync::Mutex;
+use syms::{Hash, Module, STT_FUNC, STT_TLS};
 
 const PT_LOAD: u32 = 1;
 const PT_DYNAMIC: u32 = 2;
 const PT_TLS: u32 = 7;
 
 const DT_NULL: i64 = 0;
+const DT_NEEDED: i64 = 1;
 const DT_PLTRELSZ: i64 = 2;
-const DT_RELA: i64 = 7;
-const DT_RELASZ: i64 = 8;
-const DT_RELAENT: i64 = 9;
 const DT_HASH: i64 = 4;
 const DT_STRTAB: i64 = 5;
 const DT_SYMTAB: i64 = 6;
+const DT_RELA: i64 = 7;
+const DT_RELASZ: i64 = 8;
+const DT_RELAENT: i64 = 9;
 const DT_SYMENT: i64 = 11;
+const DT_SONAME: i64 = 14;
 const DT_JMPREL: i64 = 23;
 
 const R_X86_64_NONE: u32 = 0;
@@ -38,11 +45,6 @@ const R_X86_64_DTPMOD64: u32 = 16;
 const R_X86_64_DTPOFF64: u32 = 17;
 const R_X86_64_TPOFF64: u32 = 18;
 
-/// Symbol types this crate can answer for.
-pub const STT_OBJECT: u8 = 1;
-pub const STT_FUNC: u8 = 2;
-pub const STT_TLS: u8 = 6;
-
 /// How the object's own code is called, on every host.
 ///
 /// The object is an x86_64 ELF file, so its code follows the System V ABI whatever host loaded it: the
@@ -51,7 +53,7 @@ pub const STT_TLS: u8 = 6;
 /// hands the object whatever `%rdi` happened to hold — the defect entry 83 records, which printed a
 /// Windows heap address where the value written to the thread-local should have been.
 ///
-/// These two types are the boundary, and they are the crate's because the ABI is the object's, not the
+/// These types are the boundary, and they are the crate's because the ABI is the object's, not the
 /// host's: every call into a loaded object goes through one of them, and the compiler moves the
 /// argument into `%rdi`, saves the registers a System V callee may clobber but a Windows caller expects
 /// preserved, and restores them. On a Linux host this is the convention `extern "C"` already names.
@@ -63,14 +65,53 @@ pub type SysVPtr0 = unsafe extern "sysv64" fn() -> *const u8;
 /// `__tls_get_addr`: the object asks the loader where a thread-local lives (entry 85).
 pub type SysVTlsGetAddr = unsafe extern "sysv64" fn(*const TlsIndex) -> *mut u8;
 
-/// The symbols the host provides to an object it loads: a name and the address of a function with one
-/// of the `SysV*` types above (docs/DECISIONS.md entry 85).
+#[derive(Debug)]
+pub enum LoadError {
+    NotElf(String),
+    Unsupported(String),
+    Relocation { kind: u32, offset: u64 },
+    Symbol(String),
+    Needed(String),
+    System(String),
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LoadError::NotElf(m) => write!(f, "not an x86_64 ELF shared object: {m}"),
+            LoadError::Unsupported(m) => write!(f, "unsupported: {m}"),
+            LoadError::Relocation { kind, offset } => write!(
+                f,
+                "relocation type {kind} at offset {offset:#x} is not one this loader handles"
+            ),
+            LoadError::Symbol(m) => write!(f, "symbol: {m}"),
+            LoadError::Needed(m) => write!(
+                f,
+                "the object needs {m} and no module by that name is registered"
+            ),
+            LoadError::System(m) => write!(f, "system: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for LoadError {}
+
+/// One entry in the host's symbol table: a name, optionally a version, and an address.
+#[derive(Clone)]
+struct HostEntry {
+    name: String,
+    version: Option<String>,
+    addr: usize,
+}
+
+/// The symbols the host provides to an object it loads (docs/DECISIONS.md entries 85 and 87).
 ///
-/// This is the whole of the resolution policy: a name is looked up here and nowhere else, and a name
-/// that is not here fails the load. There is no search order, no lazy binding and no default.
+/// This is the whole of the host half of the resolution policy: a name is looked up here or in the
+/// modules the object names, and nowhere else. A versioned entry answers only a reference to that
+/// version, and an unversioned entry answers only an unversioned reference.
 #[derive(Default)]
 pub struct Host {
-    entries: Vec<(String, usize)>,
+    entries: Vec<HostEntry>,
 }
 
 impl Host {
@@ -80,23 +121,47 @@ impl Host {
         }
     }
 
-    /// Add one symbol. The address must be a function with one of the `SysV*` types: the object calls
-    /// it with the System V ABI, which is not the Windows host's own.
+    /// Add one unversioned symbol. The address must be a function with one of the `SysV*` types: the
+    /// object calls it with the System V ABI, which is not the Windows host's own.
     pub fn add(&mut self, name: &str, addr: usize) -> &mut Host {
-        self.entries.push((name.to_string(), addr));
+        self.entries.push(HostEntry {
+            name: name.to_string(),
+            version: None,
+            addr,
+        });
         self
     }
 
-    pub fn lookup(&self, name: &str) -> Option<usize> {
+    /// Add one symbol at one version, which answers a reference to `name@version` and nothing else.
+    pub fn add_version(&mut self, name: &str, version: &str, addr: usize) -> &mut Host {
+        self.entries.push(HostEntry {
+            name: name.to_string(),
+            version: Some(version.to_string()),
+            addr,
+        });
+        self
+    }
+
+    fn lookup(&self, name: &str, version: Option<&str>) -> Option<usize> {
         self.entries
             .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, a)| *a)
+            .find(|e| e.name == name && e.version.as_deref() == version)
+            .map(|e| e.addr)
+    }
+
+    fn knows(&self, name: &str) -> bool {
+        self.entries.iter().any(|e| e.name == name)
     }
 
     /// The names in the table, in the order they were added, for the report.
-    pub fn names(&self) -> Vec<&str> {
-        self.entries.iter().map(|(n, _)| n.as_str()).collect()
+    pub fn names(&self) -> Vec<String> {
+        self.entries
+            .iter()
+            .map(|e| match &e.version {
+                Some(v) => format!("{}@{v}", e.name),
+                None => e.name.clone(),
+            })
+            .collect()
     }
 }
 
@@ -108,10 +173,13 @@ pub struct TlsIndex {
     pub offset: u64,
 }
 
-/// The modules this loader has registered, by the id it wrote into `DTPMOD64`, and where each one's
-/// thread-local block starts. One entry per successful load, and nothing else: the loader has no
-/// dynamic TLS, no per-thread blocks for a second module and no unregistration.
-static MODULES: std::sync::Mutex<Vec<(u64, usize)>> = std::sync::Mutex::new(Vec::new());
+/// The modules this loader has registered, by the id it wrote into `DTPMOD64` and by the name another
+/// object's `DT_NEEDED` has to match. One entry per successful load, and nothing else: the loader has
+/// no dynamic TLS, no per-thread blocks for a second module and no unregistration.
+///
+/// The same registry answers both questions on purpose (docs/DECISIONS.md entry 87): a module id for
+/// `__tls_get_addr` and a module name for `DT_NEEDED` are two names for one thing.
+static MODULES: Mutex<Vec<Module>> = Mutex::new(Vec::new());
 
 /// The id this load will have if it succeeds: one more than the modules registered so far. A load that
 /// fails registers nothing and leaves no gap in the numbering.
@@ -122,10 +190,39 @@ fn next_module_id() -> u64 {
     MODULES.lock().map(|m| m.len() as u64 + 1).unwrap_or(1)
 }
 
-fn register_module(id: u64, block: usize) {
+fn register_module(module: Module) {
     if let Ok(mut modules) = MODULES.lock() {
-        modules.push((id, block));
+        modules.push(module);
     }
+}
+
+fn module_named(name: &str) -> Option<Module> {
+    MODULES
+        .lock()
+        .ok()?
+        .iter()
+        .find(|m| m.name == name)
+        .cloned()
+}
+
+/// The names of the modules that are registered, for a message that has to say what was there.
+pub fn loaded_modules() -> Vec<String> {
+    MODULES
+        .lock()
+        .map(|m| m.iter().map(|x| x.name.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// The modules registered so far, as (id, name), oldest first.
+///
+/// One registry answers both questions (entry 87): the id is the number a `DTPMOD64` relocation writes
+/// and the one `__tls_get_addr` answers from, and the name is what another object's `DT_NEEDED` has to
+/// match. There is no second table.
+pub fn registered_modules() -> Vec<(u64, String)> {
+    MODULES
+        .lock()
+        .map(|m| m.iter().map(|x| (x.id, x.name.clone())).collect())
+        .unwrap_or_default()
 }
 
 /// The loader's own `__tls_get_addr`, which is the one host symbol it provides itself: the object's
@@ -141,7 +238,7 @@ pub unsafe extern "sysv64" fn tls_get_addr(ti: *const TlsIndex) -> *mut u8 {
     let block = MODULES
         .lock()
         .ok()
-        .and_then(|m| m.iter().find(|(id, _)| *id == module).map(|(_, b)| *b));
+        .and_then(|m| m.iter().find(|x| x.id == module).map(|x| x.tls_block));
     match block {
         Some(b) => (b as u64 + offset) as *mut u8,
         None => {
@@ -156,32 +253,6 @@ pub unsafe extern "sysv64" fn tls_get_addr(ti: *const TlsIndex) -> *mut u8 {
 fn tls_get_addr_address() -> usize {
     tls_get_addr as SysVTlsGetAddr as usize
 }
-
-#[derive(Debug)]
-pub enum LoadError {
-    NotElf(String),
-    Unsupported(String),
-    Relocation { kind: u32, offset: u64 },
-    Symbol(String),
-    System(String),
-}
-
-impl fmt::Display for LoadError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            LoadError::NotElf(m) => write!(f, "not an x86_64 ELF shared object: {m}"),
-            LoadError::Unsupported(m) => write!(f, "unsupported: {m}"),
-            LoadError::Relocation { kind, offset } => write!(
-                f,
-                "relocation type {kind} at offset {offset:#x} is not one this loader handles"
-            ),
-            LoadError::Symbol(m) => write!(f, "symbol: {m}"),
-            LoadError::System(m) => write!(f, "system: {m}"),
-        }
-    }
-}
-
-impl std::error::Error for LoadError {}
 
 /// One `PT_LOAD` segment, as the file declares it and as it was mapped.
 #[derive(Debug, Clone, Copy)]
@@ -217,10 +288,16 @@ pub struct Image {
     pub tls_tp: usize,
     /// The id this load wrote into every `DTPMOD64` slot, which is what `__tls_get_addr` is asked for.
     pub module: u64,
+    /// This object as the resolver sees it: its symbol table, hash table and version tables.
+    pub info: Module,
     /// The dynamic section's virtual address, and the values read from it, for the report.
     pub dynamic: Vec<(i64, u64)>,
     /// Every relocation that was applied, as (type, offset), so the report can count them by type.
     pub relocations: Vec<(u32, u64)>,
+    /// The names this object says it needs, in the order the file gives them.
+    pub needed: Vec<String>,
+    /// One line per symbol that was resolved, saying where it came from.
+    pub resolutions: Vec<String>,
 }
 
 impl Image {
@@ -231,7 +308,8 @@ impl Image {
         Image::load_with(path, data, &Host::new())
     }
 
-    /// Load `data` and map it, resolving undefined symbols against `host` (docs/DECISIONS.md entry 85).
+    /// Load `data` and map it, resolving undefined symbols against the modules it names and then
+    /// against `host` (docs/DECISIONS.md entries 85 and 87).
     pub fn load_with(path: &str, data: Vec<u8>, host: &Host) -> Result<Image, LoadError> {
         let bytes = data.len();
         let (phoff, phnum) = check_header(&data)?;
@@ -321,9 +399,44 @@ impl Image {
             tls_block: 0,
             tls_tp: 0,
             module: 0,
+            info: Module {
+                id: 0,
+                name: String::new(),
+                path: path.to_string(),
+                base,
+                tls_block: 0,
+                symtab: 0,
+                strtab: 0,
+                syment: 24,
+                hash: Hash::Sysv { nchain: 0 },
+                versym: None,
+                verdef: None,
+                verneed: None,
+            },
             dynamic: Vec::new(),
             relocations: Vec::new(),
+            needed: Vec::new(),
+            resolutions: Vec::new(),
         };
+
+        // The dynamic section: what the file says about itself, before anything is resolved.
+        if let Some((dvaddr, dsize)) = dynamic {
+            let mut entries = Vec::new();
+            let mut at = (image.base + dvaddr as usize) as *const u8;
+            let mut left = dsize as usize;
+            while left >= 16 {
+                let tag = unsafe { std::ptr::read_unaligned(at as *const i64) };
+                let val = unsafe { std::ptr::read_unaligned((at as *const u64).add(1)) };
+                entries.push((tag, val));
+                if tag == DT_NULL {
+                    break;
+                }
+                at = unsafe { at.add(16) };
+                left -= 16;
+            }
+            image.dynamic = entries;
+        }
+        image.describe()?;
 
         // The thread-local block first: the relocations below write the offset a `__tls_get_addr` call
         // will be answered from, and registering the module needs the block's address.
@@ -342,27 +455,20 @@ impl Image {
             }
             image.tls_block = data_start;
             image.tls_tp = tp;
+            image.info.tls_block = data_start;
         }
 
-        // The dynamic section, and the relocations it points at.
-        if let Some((dvaddr, dsize)) = dynamic {
-            let mut entries = Vec::new();
-            let mut at = (image.base + dvaddr as usize) as *const u8;
-            let mut left = dsize as usize;
-            while left >= 16 {
-                let tag = unsafe { std::ptr::read_unaligned(at as *const i64) };
-                let val = unsafe { std::ptr::read_unaligned((at as *const u64).add(1)) };
-                entries.push((tag, val));
-                if tag == DT_NULL {
-                    break;
-                }
-                at = unsafe { at.add(16) };
-                left -= 16;
+        // Everything the object names has to be here before a single symbol is resolved: a real loader
+        // loads the dependencies first, and a name it cannot find is a refusal and not a null.
+        for name in &image.needed {
+            if module_named(name).is_none() {
+                return Err(LoadError::Needed(name.clone()));
             }
-            image.dynamic = entries;
-            image.module = next_module_id();
-            image.relocate(host, image.module)?;
         }
+
+        image.module = next_module_id();
+        image.info.id = image.module;
+        image.relocate(host, image.module)?;
 
         // Now that the relocations are written, give each segment the protection it asked for.
         for s in &image.segments {
@@ -371,11 +477,8 @@ impl Image {
             sys::protect(image.base + start, end - start, s.prot).map_err(LoadError::System)?;
         }
 
-        // Registered last, so a load that fails leaves nothing behind for `__tls_get_addr` to answer
-        // with. A module with no `PT_TLS` has no block and no id to answer for.
-        if image.tls.is_some() {
-            register_module(image.module, image.tls_block);
-        }
+        // Registered last, so a load that fails leaves nothing behind to resolve against.
+        register_module(image.info.clone());
         Ok(image)
     }
 
@@ -384,6 +487,83 @@ impl Image {
             .iter()
             .find(|(t, _)| *t == tag)
             .map(|(_, v)| *v)
+    }
+
+    /// Fill in what the resolver needs from the dynamic section: the symbol table, the hash table, the
+    /// version tables, the module's own name and the names it needs.
+    fn describe(&mut self) -> Result<(), LoadError> {
+        let strtab = self
+            .dynamic_value(DT_STRTAB)
+            .ok_or_else(|| LoadError::NotElf("no DT_STRTAB".into()))?;
+        let symtab = self
+            .dynamic_value(DT_SYMTAB)
+            .ok_or_else(|| LoadError::NotElf("no DT_SYMTAB".into()))?;
+        let syment = self.dynamic_value(DT_SYMENT).unwrap_or(24) as usize;
+        if syment < 24 {
+            return Err(LoadError::Unsupported(format!(
+                "DT_SYMENT {syment} is smaller than the 24-byte Elf64_Sym"
+            )));
+        }
+        self.info.strtab = strtab;
+        self.info.symtab = symtab;
+        self.info.syment = syment;
+        self.info.versym = self.dynamic_value(syms::DT_VERSYM);
+        self.info.verdef = self.dynamic_value(syms::DT_VERDEF);
+        self.info.verneed = self.dynamic_value(syms::DT_VERNEED);
+
+        // A real object is built --hash-style=gnu and may carry no DT_HASH at all, so the GNU table is
+        // read when it is there and the SysV one when it is not (docs/DECISIONS.md entry 87).
+        self.info.hash = if let Some(at) = self.dynamic_value(syms::DT_GNU_HASH) {
+            let nbuckets =
+                unsafe { std::ptr::read_unaligned((self.base + at as usize) as *const u32) }
+                    as usize;
+            let symoffset =
+                unsafe { std::ptr::read_unaligned((self.base + at as usize + 4) as *const u32) }
+                    as usize;
+            let bloom =
+                unsafe { std::ptr::read_unaligned((self.base + at as usize + 8) as *const u32) }
+                    as usize;
+            let shift =
+                unsafe { std::ptr::read_unaligned((self.base + at as usize + 12) as *const u32) };
+            if nbuckets == 0 || bloom == 0 {
+                return Err(LoadError::Unsupported(format!(
+                    "DT_GNU_HASH at {at:#x} has {nbuckets} buckets and {bloom} bloom words"
+                )));
+            }
+            Hash::Gnu {
+                at,
+                nbuckets,
+                symoffset,
+                bloom,
+                shift,
+            }
+        } else if let Some(at) = self.dynamic_value(DT_HASH) {
+            let nchain =
+                unsafe { std::ptr::read_unaligned((self.base + at as usize + 4) as *const u32) }
+                    as usize;
+            Hash::Sysv { nchain }
+        } else {
+            return Err(LoadError::Unsupported(
+                "neither DT_GNU_HASH nor DT_HASH: this object has no symbol table to look up in"
+                    .into(),
+            ));
+        };
+
+        let soname = self.dynamic_value(DT_SONAME);
+        let name = match soname {
+            Some(off) => self.info.string(off),
+            None => self.path.clone(),
+        };
+        self.info.name = name;
+        let info = &self.info;
+        let needed: Vec<String> = self
+            .dynamic
+            .iter()
+            .filter(|(t, _)| *t == DT_NEEDED)
+            .map(|(_, off)| info.string(*off))
+            .collect();
+        self.needed = needed;
+        Ok(())
     }
 
     /// Apply the relocations the object carries, and refuse every type this loader does not handle.
@@ -446,33 +626,34 @@ impl Image {
                     )
                 },
                 R_X86_64_TPOFF64 => {
-                    let (name, ty, st_value) = self.symbol_at(sym)?;
-                    self.require_tls(r_offset, &name, ty)?;
+                    let s = self.info.sym(sym);
+                    self.require_tls(r_offset, &s.name, s.ty)?;
                     // A TLS symbol's st_value is its offset inside the module's thread-local block,
                     // not a virtual address (ELF gABI, "Symbol Values"). Variant II puts the block
                     // below the thread pointer, so the offset the code uses is negative.
-                    let tpoff = st_value as i64 - tls_size as i64;
+                    let tpoff = s.value as i64 - tls_size as i64;
                     unsafe {
                         std::ptr::write_unaligned(where_, (tpoff.wrapping_add(r_addend)) as u64)
                     };
                 }
                 R_X86_64_GLOB_DAT | R_X86_64_JUMP_SLOT => {
-                    let (name, _ty, _value) = self.symbol_at(sym)?;
-                    let addr = self.resolve(host, &name, r_offset)?;
+                    let s = self.info.sym(sym);
+                    let version = self.info.needed_version(sym);
+                    let addr = self.resolve(host, &s.name, version.as_deref(), r_offset)?;
                     unsafe { std::ptr::write_unaligned(where_, addr as u64) };
                 }
                 R_X86_64_DTPMOD64 => {
-                    let (name, ty, _value) = self.symbol_at(sym)?;
-                    self.require_tls(r_offset, &name, ty)?;
+                    let s = self.info.sym(sym);
+                    self.require_tls(r_offset, &s.name, s.ty)?;
                     // The id this load registered, which is what the loader's own `__tls_get_addr`
                     // answers from. There is no other module to name.
                     unsafe { std::ptr::write_unaligned(where_, module) };
                 }
                 R_X86_64_DTPOFF64 => {
-                    let (name, ty, st_value) = self.symbol_at(sym)?;
-                    self.require_tls(r_offset, &name, ty)?;
+                    let s = self.info.sym(sym);
+                    self.require_tls(r_offset, &s.name, s.ty)?;
                     unsafe {
-                        std::ptr::write_unaligned(where_, st_value.wrapping_add(r_addend as u64))
+                        std::ptr::write_unaligned(where_, s.value.wrapping_add(r_addend as u64))
                     };
                 }
                 other => {
@@ -484,35 +665,6 @@ impl Image {
             }
         }
         Ok(())
-    }
-
-    /// The symbol at `index` in `DT_SYMTAB`: its name, its `st_info` type and its `st_value`.
-    fn symbol_at(&self, index: usize) -> Result<(String, u8, u64), LoadError> {
-        let symtab = self
-            .dynamic_value(DT_SYMTAB)
-            .ok_or_else(|| LoadError::NotElf("no DT_SYMTAB".into()))?;
-        let strtab = self
-            .dynamic_value(DT_STRTAB)
-            .ok_or_else(|| LoadError::NotElf("no DT_STRTAB".into()))?;
-        let syment = self.dynamic_value(DT_SYMENT).unwrap_or(24) as usize;
-        let at = self.base + symtab as usize + index * syment;
-        let st_name = unsafe { std::ptr::read_unaligned(at as *const u32) } as usize;
-        let st_info = unsafe { std::ptr::read_unaligned((at as *const u8).add(4)) };
-        let st_value = unsafe { std::ptr::read_unaligned((at as *const u64).add(1)) };
-        let name = if st_name == 0 {
-            String::new()
-        } else {
-            let name_at = (self.base + strtab as usize + st_name) as *const i8;
-            let mut len = 0usize;
-            unsafe {
-                while *name_at.add(len) != 0 {
-                    len += 1;
-                }
-                String::from_utf8_lossy(std::slice::from_raw_parts(name_at as *const u8, len))
-                    .into_owned()
-            }
-        };
-        Ok((name, st_info & 0xf, st_value))
     }
 
     fn require_tls(&self, offset: u64, name: &str, ty: u8) -> Result<(), LoadError> {
@@ -529,79 +681,95 @@ impl Image {
         Ok(())
     }
 
-    /// The address a relocation against `name` gets, or a failure that names the symbol.
+    /// The address a relocation against `name` gets, or a failure that names the symbol and its
+    /// version.
     ///
-    /// The loader's own `__tls_get_addr` is the one name it answers itself; everything else comes from
-    /// the host's table. A name in neither is not guessed, not left as a null and not skipped: the load
-    /// fails and the message carries the name (docs/DECISIONS.md entry 85).
-    fn resolve(&self, host: &Host, name: &str, offset: u64) -> Result<usize, LoadError> {
+    /// Three places, in this order: the modules this object names in `DT_NEEDED`, the host's table, and
+    /// nothing else. The loader's own `__tls_get_addr` is the one name it answers itself. A name in
+    /// neither is not guessed, not left as a null and not skipped: the load fails and the message
+    /// carries the name and, when there is one, the version (docs/DECISIONS.md entries 85 and 87).
+    fn resolve(
+        &mut self,
+        host: &Host,
+        name: &str,
+        version: Option<&str>,
+        offset: u64,
+    ) -> Result<usize, LoadError> {
+        let asked = match version {
+            Some(v) => format!("{name}@{v}"),
+            None => name.to_string(),
+        };
         if name.is_empty() {
             return Err(LoadError::Symbol(format!(
                 "a symbol relocation at {offset:#x} names symbol 0, which has no name to resolve"
             )));
         }
-        if name == "__tls_get_addr" {
+        if name == "__tls_get_addr" && version.is_none() {
+            self.resolutions
+                .push(format!("{asked} <- the loader's own __tls_get_addr"));
             return Ok(tls_get_addr_address());
         }
-        host.lookup(name).ok_or_else(|| {
-            LoadError::Symbol(format!(
-                "{name} is undefined in the object and the host does not provide it"
-            ))
-        })
-    }
-
-    /// Find an exported symbol by name, using the SysV hash table for the symbol count.
-    ///
-    /// The address is the one to call: the load base plus `st_value` for a function or object, and the
-    /// thread-local block plus the symbol's offset inside it for a `TLS` symbol.
-    pub fn symbol(&self, name: &str) -> Result<(usize, u8), LoadError> {
-        let hash = self.dynamic_value(DT_HASH).ok_or_else(|| {
-            LoadError::Unsupported("no DT_HASH: this loader has no GNU-hash reader".into())
-        })?;
-        let symtab = self
-            .dynamic_value(DT_SYMTAB)
-            .ok_or_else(|| LoadError::NotElf("no DT_SYMTAB".into()))?;
-        let strtab = self
-            .dynamic_value(DT_STRTAB)
-            .ok_or_else(|| LoadError::NotElf("no DT_STRTAB".into()))?;
-        let syment = self.dynamic_value(DT_SYMENT).unwrap_or(24) as usize;
-        let nchain =
-            unsafe { std::ptr::read_unaligned((self.base + hash as usize + 4) as *const u32) }
-                as usize;
-        for i in 0..nchain {
-            let at = self.base + symtab as usize + i * syment;
-            let st_name = unsafe { std::ptr::read_unaligned(at as *const u32) } as usize;
-            let st_info = unsafe { std::ptr::read_unaligned((at as *const u8).add(4)) };
-            let st_value = unsafe { std::ptr::read_unaligned((at as *const u64).add(1)) };
-            if st_name == 0 {
+        for needed in self.needed.clone() {
+            let Some(module) = module_named(&needed) else {
                 continue;
-            }
-            let name_at = (self.base + strtab as usize + st_name) as *const i8;
-            let mut len = 0usize;
-            unsafe {
-                while *name_at.add(len) != 0 {
-                    len += 1;
-                }
-                let slice = std::slice::from_raw_parts(name_at as *const u8, len);
-                if slice == name.as_bytes() {
-                    let ty = st_info & 0xf;
-                    let addr = if ty == STT_TLS {
-                        if self.tls.is_none() {
-                            return Err(LoadError::Symbol(format!(
-                                "{name} is TLS but there is no PT_TLS"
-                            )));
-                        }
-                        self.tls_block + st_value as usize
-                    } else {
-                        self.base + st_value as usize
-                    };
-                    return Ok((addr, ty));
-                }
+            };
+            if let Some(found) = module.find_for(name, version) {
+                let addr = if found.ty == STT_TLS {
+                    module.tls_block + found.value as usize
+                } else {
+                    module.base + found.value as usize
+                };
+                self.resolutions.push(format!(
+                    "{asked} <- module {} through its {}",
+                    module.name,
+                    module.hash.kind()
+                ));
+                return Ok(addr);
             }
         }
-        Err(LoadError::Symbol(format!(
-            "{name} is not exported by this object"
-        )))
+        if let Some(addr) = host.lookup(name, version) {
+            self.resolutions.push(format!("{asked} <- the host table"));
+            return Ok(addr);
+        }
+        let mut hint = String::new();
+        let known_in_module = self
+            .needed
+            .iter()
+            .filter_map(|n| module_named(n))
+            .any(|m| m.knows(name));
+        if known_in_module || host.knows(name) {
+            hint = match version {
+                Some(v) => format!(" (the name is known, but not at version {v})"),
+                None => " (the name is known only at a version this reference does not ask for)"
+                    .to_string(),
+            };
+        }
+        Err(LoadError::Symbol(if self.needed.is_empty() {
+            format!("{asked} is undefined in the object and the host does not provide it{hint}")
+        } else {
+            format!(
+                "{asked} is undefined in the object and neither {} nor the host's table provides it{hint}",
+                self.needed.join(", ")
+            )
+        }))
+    }
+
+    /// Find an exported symbol by name, through the module's own hash table.
+    ///
+    /// The address is the one to call: the load base plus `st_value` for a function or object, and the
+    /// thread-local block plus the symbol's offset inside it for a `TLS` symbol. When the name is
+    /// exported at more than one version, this returns the unversioned one or the default version.
+    pub fn symbol(&self, name: &str) -> Result<(usize, u8), LoadError> {
+        let found = self
+            .info
+            .find(name)
+            .ok_or_else(|| LoadError::Symbol(format!("{name} is not exported by this object")))?;
+        let addr = if found.ty == STT_TLS {
+            self.tls_block + found.value as usize
+        } else {
+            self.base + found.value as usize
+        };
+        Ok((addr, found.ty))
     }
 
     /// The address of an exported function that takes no argument, typed with the object's own

@@ -1,0 +1,8 @@
+REAL_1 {
+  global: real_dep; real_default;
+  local: *;
+};
+
+REAL_2 {
+  global: real_old; real_gone;
+} REAL_1;

@@ -27,10 +27,14 @@ step bash scripts/java-lib-test.sh
 # (docs/WORKING_RULES.md, "A build configuration is part of the measurement").
 step bash scripts/editor-key-delivery.sh
 # The ELF loader objects: build them and load them. They need a C compiler, and they exercise
-# crates/native end to end (docs/DECISIONS.md entry 82, and entry 85 for the object that calls out of
-# itself). The fixture row prints the compiler and each object's size and sha256, so the object a block
+# crates/native end to end (docs/DECISIONS.md entry 82, entry 85 for the object that calls out of
+# itself, and entry 87 for the object that names a dependency and imports versioned symbols). The fixture row prints the compiler and each object's size and sha256, so the object a block
 # quotes is attributable to the compiler that built it (entry 84).
 step bash scripts/native-fixture.sh
 step cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
 step cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
+# The object with the shape a real one has: a DT_NEEDED dependency, the GNU hash table as its only
+# symbol table, and versioned references, one of which the host first offers at the wrong version
+# (docs/DECISIONS.md entry 87). It takes two paths because the dependency is loaded first.
+step cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so
 echo "gate: all rows passed"
