@@ -6009,3 +6009,99 @@ neither guard. Entry 108 has no fenced block, so neither guard reads it.
 **The boundary.** Two lines of `.github/workflows/native-loader.yml`, the `probe-guard` step's name and its
 `run:` command, add `--entry 109` and rename that step to the entries it reads; `docs/DECISIONS.md` gains this
 entry. No code, no row output, and nothing in entry 105, 107 or 108 is edited.
+
+## 110. The TLS relocation census, proved on three controls and answered by one app (bundle BE9)
+
+**What this stage is for.** `docs/PLAN-M6.md` A0 says the choice between setting the FS base per thread with
+`WRFSBASE` and intercepting `__tls_get_addr` is decided by a relocation census that needs no spike. This entry
+is that census: a counter, proved before it is believed, run over every x86_64 library in the app the loader
+is measured against.
+
+**The instrument, proved before it is believed.** Three control objects are built by the row, one per TLS
+access model, and each has to land in the bucket its model predicts before the app is counted: a counter that
+is blind prints a plausible zero, and a zero is the answer that would read as "the guest never touches `%fs`".
+On the compiler this machine has, `/usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0`, the three rows
+printed `the initial-exec model predicts a TPOFF64 and no DTPMOD64 or DTPOFF64: counted TPOFF64 1, DTPMOD64 0,
+DTPOFF64 0: ok`, `the global-dynamic model predicts a DTPMOD64 and a DTPOFF64 and no TPOFF64: counted DTPMOD64
+1, DTPOFF64 1, TPOFF64 0: ok` and `the local-exec model predicts no dynamic TLS relocation, the offset being a
+link-time constant, and a TLS symbol: counted TLS relocations 0, TLS symbols 1: ok`. Each object is also read
+twice, once from its relocation sections and once from its dynamic table, and the two readings have to be the
+same total; a file where they disagree fails rather than being quoted, and a control that yields no
+relocations at all fails too, because a counter that finds nothing is not measuring.
+
+**The third control is an executable, and that is a finding.** A shared object cannot carry the local-exec
+model: the linker refuses it, `relocation R_X86_64_TPOFF32 against symbol 'tls_counter' can not be used when
+making a shared object`. So the local-exec control is built as a non-PIE executable, where the offset is a
+link-time constant, and what it proves is the absence of a dynamic TLS relocation in an object that plainly
+uses the thread pointer: `TLS relocations 0, TLS symbols 1`, with `%fs:` accesses of its own printed beside
+them.
+
+**The measurement.** The app is the one the loader is already measured against: Dolphin Emulator, versionCode
+42460, from F-Droid, GPL-2.0-or-later, fetched at run time from a pinned URL and never committed, its APK
+sha256 `5279425e01c552ba6cde1adc7f08f1c1f5b8f9271c2418a4ad849ee4106ee719`. It carries 6 objects, and 1 of them
+is under `lib/x86_64/`. The census of that library, from the row:
+
+```
+tls-census: apk target/android-object/org.dolphinemu.dolphinemu_42460.apk 20588646 bytes sha256 5279425e01c552ba6cde1adc7f08f1c1f5b8f9271c2418a4ad849ee4106ee719: 6 objects, 1 under lib/x86_64/
+tls-census: lib/x86_64/libmain.so 15285456 bytes sha256 3c9999b9aedf6af505ff7b3fd28ad2f86b80d6a0c958608b1399e8e56b151c81 ELF64 x86_64 DYN (shared object)
+tls-census:   relocations 49929 by section, 49929 by the dynamic table: the same
+tls-census:   2 relocation sections, TLS relocations 0: DTPMOD64 0, DTPOFF64 0, TPOFF64 0, DTPOFF32 0, GOTTPOFF 0, TPOFF32 0, TLSDESC 0
+tls-census:   TLS symbols 0 (no .symtab), TLS data sections 0, __tls_get_addr imported 0
+tls-census:   %fs: accesses 14859, by offset: 0x28 14859
+tls-census: total across the app's 1 x86_64 libraries: objects 1, objects with a TLS relocation 0, DTPMOD64 0, DTPOFF64 0, TPOFF64 0, DTPOFF32 0, GOTTPOFF 0, TPOFF32 0, TLSDESC 0, TLS symbols 0, __tls_get_addr imported in 0, %fs: accesses 14859
+```
+
+That block is 7 lines, and every number in it is printed by the row: the APK's size and sha256, the library's
+size and sha256, the two readings of its 49929 relocations agreeing, seven TLS kinds at zero, no TLS symbol,
+no TLS data section, no `__tls_get_addr` import, and 14859 `%fs:` accesses.
+
+**What the census decides about this app, and it is less than it looks.** For this app the relocation census
+decides nothing between mechanism 1 and mechanism 2, because the library carries no TLS relocation of any
+kind. That is a weaker result than a non-zero would have been and it is not a pass: it says this app's own
+library needs no TLS block of its own and no dynamic TLS relocation, and it says nothing about another app's
+libraries or about games in general. A zero here cannot license mechanism 2, and the row prints it rather than
+treating it as agreement.
+
+**What a relocation count cannot see, and why the mechanism question is settled anyway.** A thread-pointer
+access with a constant offset needs no relocation at all. The same library has 14859 of them, every one of
+them `%fs:0x28`, which is where bionic and glibc both keep the stack canary. Mechanism 2 intercepts
+`__tls_get_addr` and leaves `%fs` pointing wherever Windows points it, so it would not cover one of those
+reads; mechanism 1 sets the FS base per thread and covers all of them, and the block it points at has to carry
+the canary at `0x28` for the check to mean anything. So the zero in the relocation column does not make
+mechanism 2 enough: the stack guard is why the spike has to make mechanism 1 work, and that is a conclusion
+the relocation census alone could not have produced.
+
+**What would make the canary a false pass, and what the spike prints instead.** The canary is read twice, in a
+function's prologue and its epilogue on the same thread, so a `%fs` that pointed at the Windows thread
+environment block would compare equal anyway. On x64 the TEB begins with `NT_TIB`, and that structure's field
+at offset `0x28` is `ArbitraryUserPointer`: a per-thread pointer the OS sets only around a module-mapping call
+and restores afterwards. Two references read here give the layout, the Terminus Project's x64 `_NT_TIB` table
+and CodeMachine's note on the field's uses, and both put `ArbitraryUserPointer` at `0x28`. If that reading is
+right, a library whose only thread-pointer access is the canary could run with `%fs` left exactly where
+Windows put it, look healthy, and pass a test that only asks whether the app runs. So this is stated as a
+hypothesis and not asserted, and what settles it is a print rather than an argument: the spike prints
+`RDFSBASE` and the value at `%fs:0x28` twice, once with the FS base set to our block and once with it left at
+the TEB. If the offset reading is right, those two runs print different values at `0x28` and the canary check
+fires in neither. That is why the gate's pass condition is the guest's own value coming back, a value the
+loader planted and can name, and not a process that did not crash.
+
+**The hole this leaves in the guard.** A block is checked only when its entry number is added to the step by
+hand, so a new entry's block is unchecked until somebody remembers, and nothing fails when they forget. That
+is the same species as the guard that ran in CI's order but not in CI. The shape of the fix is a fence that
+names the job whose log it quotes, so the guard reads every block in the file and needs no list. It is not
+built here: it changes the fence format of every block already in the record, and it is tooling, while the
+gate is the question the plan is actually asking. What is done here is smaller and it is stated so nobody
+mistakes it for the fix: the step is named after the entries it reads, so the list and the name cannot drift
+apart in silence, and adding an entry means editing that name.
+
+**The coverage, stated the way the plan states it.** One app, one x86_64 library, named by its sha256: the
+population is that app's own x86_64 libraries, which is a bounded claim a reader can check rather than an
+anecdote. The three controls prove the instrument, not the population. A second app would be a second
+measurement, and a game whose libraries are full of `R_X86_64_TPOFF64` would be the measurement that decides
+the mechanism on relocations alone.
+
+**The boundary.** `scripts/tls-census.py` (the counter), `scripts/tls-census.sh` (the row that builds the
+three controls and runs it), `crates/native/tests/fixture/tls_census_control.c` (the control's source), one
+row in `scripts/gate.sh`, one step and the guard step's entry list and name in
+`.github/workflows/native-loader.yml`, and this entry. No M6 code, no loader change, no spike, and
+`docs/PLAN-M6.md` is untouched.

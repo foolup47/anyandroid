@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Count the TLS relocations the measured app's x86_64 libraries carry, after proving the counter on three
+# control objects (docs/DECISIONS.md entry 110).
+#   scripts/tls-census.sh [APK]     default target/android-object/org.dolphinemu.dolphinemu_42460.apk
+#
+# Why: docs/PLAN-M6.md's A0 says the choice between setting the FS base per thread and intercepting
+# __tls_get_addr is decided by counting relocations, and that this needs no spike. A count is only worth
+# what the counter is worth, so three controls come first, one per TLS access model, each landing in the
+# bucket its model predicts, and then the app is measured.
+#
+# The app is the measurement, and one app is not the population: the entry states what the count covers.
+# The APK is fetched by scripts/android-object.sh, which runs before this row; nothing third-party is
+# committed and this row reads the same pinned bytes.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+DIR=target/tls-census
+APK=${1:-target/android-object/org.dolphinemu.dolphinemu_42460.apk}
+CC=${CC:-cc}
+command -v "$CC" >/dev/null || {
+  echo "tls-census: no C compiler at $CC, so the counter cannot be proved and nothing is counted" >&2
+  exit 1
+}
+[ -f "$APK" ] || {
+  echo "tls-census: no apk at $APK; scripts/android-object.sh fetches it and this row reads the pinned bytes" >&2
+  exit 1
+}
+mkdir -p "$DIR"
+COMPILER="$(command -v "$CC") $("$CC" --version | head -1)"
+echo "tls-census: compiler $COMPILER"
+SRC=crates/native/tests/fixture/tls_census_control.c
+"$CC" -shared -fPIC -O2 -ftls-model=initial-exec -o "$DIR/libtls-initial-exec.so" "$SRC"
+"$CC" -shared -fPIC -O2 -ftls-model=global-dynamic -o "$DIR/libtls-global-dynamic.so" "$SRC"
+# The third model is built as an executable, not a shared object: local-exec resolves the offset at link
+# time, and a shared object would need an R_X86_64_TPOFF32 the linker refuses in one. What that build must
+# show is the absence of a dynamic TLS relocation while the object plainly uses the thread pointer.
+"$CC" -no-pie -O2 -ftls-model=local-exec -o "$DIR/tls-local-exec" "$SRC"
+python3 scripts/tls-census.py --expect initial-exec "$DIR/libtls-initial-exec.so"
+python3 scripts/tls-census.py --expect global-dynamic "$DIR/libtls-global-dynamic.so"
+python3 scripts/tls-census.py --expect local-exec "$DIR/tls-local-exec"
+python3 scripts/tls-census.py --apk "$APK"

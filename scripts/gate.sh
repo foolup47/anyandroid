@@ -115,11 +115,17 @@ step cargo run -p anyandroid-native --example android -- target/android-object/l
 # DT_INIT_ARRAY, so this is the first time a real third-party object's code runs under the loader. The row
 # runs it in a child with a hard timeout and reports what happened, including a hang.
 step cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
+# The relocation census behind the TLS gate (docs/DECISIONS.md entry 110): the counter is proved on three
+# control objects, one per TLS access model, and each has to land in the bucket its model predicts before the
+# app is measured. Then every x86_64 library in the measured app, with the %fs: accesses a relocation count
+# cannot see, because the stack guard reads %fs with no relocation at all.
+step bash scripts/tls-census.sh
 # The rows this script runs and the rows the fixture job runs have to be the same rows in the same order: a row
 # that runs only here prints its lines into a log the guard never reads, so a block quoted from it fails in CI
 # while this gate is green, which is what happened at c890ef1 (docs/DECISIONS.md entry 106).
 step python3 scripts/row-parity.py
-# The newest entry's quoted blocks, against the log this run produced. A block that is not in the log fails
-# here with its line number, rather than being read as verbatim and being short.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107
+# The quoted blocks of entries 105, 107 and 110, against the log this run produced. A block that is not in the
+# log fails here with its line number, rather than being read as verbatim and being short, and the step's name
+# carries the same list so the two cannot drift apart in silence.
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110
 echo "gate: all rows passed"
