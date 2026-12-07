@@ -5334,3 +5334,117 @@ not from AOSP code.
 **The boundary.** One entry, one bundle, one attributable change: the time surface in Bionic's layout, the
 fixture and probe that print it, and the row that runs them in the gate and in the fixture job. Entries 1
 through 100 are untouched. The next wall is a `va_list` call and is not started here.
+
+
+## 102. The probe row that supplied a formatter it never reached, and the class behind it (bundle BD)
+
+**What happened.** BB is `24d1cd4`. ci #93 (run 47747229952) is the first run in this repository with a green
+Windows job: `cargo test --all --target x86_64-pc-windows-msvc` ran to the end in 5m41s and no assembler error
+appeared anywhere, and native-loader #17's fixture job was green with the guard passing on entry 100's block.
+Those two sentences are read off the run's own page, not from a row here: nothing in this tree runs on a
+Windows host.
+
+The `probe` job of that same workflow went red, and the failure is the subject of this entry. It passed steps
+5 to 9 (the probe, the undefined-symbol probe, the real-object probe, the start-up probe and the shim probe),
+then step 10, the widened shim probe, ended with exit code `0xc0000409`. The last line it printed was the
+shim's own refusal: the variadic forward, saying this host's `va_list` is a pointer into an eight-byte slot
+array. So a row called an entry that refuses on that host, the refusal ended the process, and the job stopped
+there. The variadic row is step 11 and has still never run on that host.
+
+**The cause, which is worse than a row that cannot survive a refusal.** The widened shim row loads its object
+twice. The second load is meant to supply a formatter of the probe's own for the object's one `snprintf` call.
+It built that table from `shim::table()` and then called `Host::add("snprintf", ...)`. `add` appends, and the
+loader resolves a name to the first entry that matches, so the shim's own stub stayed first and the object's
+call reached the stub. The probe's formatter was never in the path. On Linux the stub's forward formats the
+same `%d-%s` into the same bytes, so the row's check on the produced bytes passed either way and could not
+tell the difference; on Windows the same stub refuses, and the row died. The row has been reporting a
+measurement of the shim's stub while saying it measured a supplied formatter, since it was written.
+
+**The fix.** The second table is now the table the row already builds without the variadic entries, with the
+probe's formatter added to that. The formatter counts its own calls, and a new check reads the count:
+
+```
+the probe's own formatter was reached 1 times by the object's call
+log_write_returns() returned 59
+check: the load is refused, and the refusal names snprintf, a name the table does not offer: ok
+check: memchr found the byte at offset 10 and nothing past the end: ok
+check: strchr found the byte at offset 10: ok
+check: strstr found the substring at offset 6: ok
+check: strncmp returned the right sign for equal, lower and higher: ok
+check: strncpy copied five bytes and padded the rest, byte for byte: ok
+check: strtoll parsed a negative 64-bit value and stopped at the end: ok
+check: strtod parsed an exponent and stopped at the end: ok
+check: atoi returned 42: ok
+check: atof returned 0.25 exactly: ok
+check: qsort sorted the object's own array through the object's comparator: ok
+check: bsearch found the key at index 4 and returned null for a key not there: ok
+check: getenv returned the PATH this process was given: ok
+check: __errno returned one stable pointer and the value read back: ok
+check: __memcpy_chk copied 16 bytes into a buffer of 32 and returned it: ok
+check: clock_gettime wrote a time after 2020 with nanoseconds in range: ok
+check: gettimeofday wrote a time after 2020: ok
+check: pow(2, 10) is 1024 exactly: ok
+check: fmod(7.5, 2) is 1.5 exactly: ok
+check: snprintf through the probe's formatter produced "42-ok" byte for byte: ok
+check: the object's snprintf resolved to the probe's formatter, which was reached once: ok
+```
+
+**The class, and the row that keeps it swept.** A refusal is one line and the end of the process, so any probe
+row that calls such a name inline dies before it reports anything. Rather than sweep by hand, the shim now
+answers the question as data: `shim::call_refusals()` lists every name whose call can end the process, with
+the reason and the host it happens on, built from the stand-in lists the shim already keeps and the entries
+whose forward or exit path refuses on one host or the other. A new row, `scripts/probe-refusals.sh`, reads the
+probe job's steps out of `.github/workflows/native-loader.yml`, so a step added there is covered without
+anyone remembering this row, and asks for each object which of its imports are on that list. Each one has to be
+declared by the row that loads it: called in a child, imported and never called, or replaced in the row's own
+table. The declarations are in the script, one line each with its reason. The row also prints the list itself,
+name by name with the host and the reason, so a reader can audit a name instead of trusting the count.
+
+```
+probe-refusals: 12 steps read from .github/workflows/native-loader.yml, 15 objects
+rows checked: 15, names met: 7, declared: 7, undeclared: 0, declarations never met: 0
+check: every name whose call can end the process is declared by the row that loads its object: ok
+```
+
+The seven names met across the fifteen objects are the three the variadic fixture imports and never calls (its
+row stops before it loads an object it cannot call into), the two the platform objects import (one called in a
+child, one never called), the `snprintf` the widened shim row replaces in its own table, and that is all: no
+other probe row's object imports a name that can end the process on either host. The row is a gate row and a
+fixture-job step, so CI enforces it from now on.
+
+**The child pattern, in one place.** The platform stand-in row has run its call in a child since entry 93. That
+code is now `crates/native/examples/common/child.rs`, used by the platform row and available to any row that
+needs it: it re-runs the binary with a marker and a tag, and returns the child's exit status, its first stderr
+line and its stderr. The platform row's behaviour is unchanged and its checks still pass:
+
+```
+check: the child that calls a stand-in did not exit successfully: ok
+check: the child's first stderr line names the call and the stack it belongs to, word for word: ok
+```
+
+**The variadic row, and a correction to entry 98.** Entry 98 says "The row also stops before it loads an
+object it could not call into". That was not true of the code as shipped in BB: the row loaded the object and
+then stopped. This bundle moves the check above the load, so the sentence is now true of the code, and entry 98
+is left as it was written. What the row prints on a Windows host is therefore the host line, the object line,
+the three save-area lines and the sentence that the forward is not implemented there with its reason, and no
+cases. That is described from the code path, not quoted: there is no Windows host here, and a block quoted from
+a Windows-only row would fail the guard, which checks the newest entry against the log of the job it runs in.
+
+**The exit code, and what is not established here.** `0xc0000409` is `STATUS_STACK_BUFFER_OVERRUN`, and two
+readings fit it. The shim's refusal path ends with `std::process::abort()`, and the Rust standard library
+implements that on this target with a fast-fail that reports exactly this status. A genuine stack overrun would
+report the same status. The printed line before the exit is the shim's refusal, which fits the first reading,
+and the refusal is the last thing the row did, which fits it too, but neither is a measurement. What is
+established is that the process ended at a call the shim refuses; what is not established here is that the
+status is the abort rather than an overrun, and no row in this tree can settle it, because no row here runs on
+that host. The fix removes the refusal from that call path, so the next run will not answer it either. It stays
+open, and it is written down here rather than assumed.
+
+**What this does not prove.** It does not prove that the probe job now reaches its end on a Windows host. That
+needs the next run: the fix removes the one refusal the job actually met, and the new guard says no probe row's
+object imports a name that can end the process on either host without a declaration, but nothing here executes
+on Windows.
+
+**The boundary.** One entry, one bundle, one change: the widened shim row's table and its count, the shared
+child helper, the variadic row's check moved above its load, and the row that keeps the sweep. Entries 1
+through 101 are untouched.

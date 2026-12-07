@@ -103,8 +103,14 @@ fn sha256_hex(bytes: &[u8]) -> String {
     h.iter().map(|x| format!("{x:08x}")).collect()
 }
 
+/// How many times the probe's own formatter was reached. The row reads it after the object's call: one means
+/// the object's `snprintf` resolved to this function, which is the whole claim of the second load, and zero
+/// means the object reached something else, which is what this row could not tell before (entry 102).
+static PROBE_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// The one format the fixture asks for: `%d-%s`, with an `int` and a string.
 unsafe extern "sysv64" fn probe_snprintf(dst: i64, n: i64, fmt: i64, a: i64, b: i64) -> i64 {
+    PROBE_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let fmt = unsafe { std::ffi::CStr::from_ptr(fmt as *const i8) }.to_string_lossy();
     if fmt != "%d-%s" || n < 1 {
         return -1;
@@ -166,7 +172,12 @@ fn main() {
         }
     }
 
-    let mut host = shim::table();
+    // The second load is the table without its variadic entries, with the probe's formatter added: `Host::add`
+    // appends and the first match wins, so adding to the whole table left the shim's own stub in place and the
+    // object's call reached the stub instead of the formatter this row says it supplies. On Linux both paths
+    // format the same bytes, so nothing here could see it; on Windows the stub's forward refuses and the row
+    // died at this call. Entry 102.
+    let mut host = without_variadic;
     host.add("snprintf", probe_snprintf as *const () as usize);
     let image = match Image::load_with(&path, data, &host) {
         Ok(i) => i,
@@ -238,9 +249,13 @@ fn main() {
     println!("pow_exact() returned {pow_exact}");
     println!("fmod_exact() returned {fmod_exact}");
     println!("snprintf_bytes() returned {snprintf_bytes}");
+    println!(
+        "the probe's own formatter was reached {} times by the object's call",
+        PROBE_CALLS.load(std::sync::atomic::Ordering::SeqCst)
+    );
     println!("log_write_returns() returned {log_write_returns}");
 
-    let checks: [(&str, bool); 25] = [
+    let checks: [(&str, bool); 26] = [
         (
             "the load is refused, and the refusal names snprintf, a name the table does not offer",
             refused.contains("snprintf"),
@@ -302,6 +317,10 @@ fn main() {
         (
             "snprintf through the probe's formatter produced \"42-ok\" byte for byte",
             snprintf_bytes == 1,
+        ),
+        (
+            "the object's snprintf resolved to the probe's formatter, which was reached once",
+            PROBE_CALLS.load(std::sync::atomic::Ordering::SeqCst) == 1,
         ),
         (
             "__android_log_write wrote a line to standard error",

@@ -92,6 +92,10 @@ step cargo run -p anyandroid-native --example variadic -- target/native-fixture/
 # fields the shim filled for the epoch and for a date that went out through timegm, read back out of the object's
 # own memory at those offsets.
 step cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so
+# Which of the probe job's objects call a name that can end the process, and how each row observes it
+# (docs/DECISIONS.md entry 102). The rows are read from the workflow, so a step added there is covered here
+# without anyone remembering to add it, and an undeclared name fails this row.
+step bash scripts/probe-refusals.sh
 # The honest measurement (docs/DECISIONS.md entry 89): one real x86_64 Android object, fetched at run
 # time from a pinned URL, never committed, counted rather than loaded: its soname, what it needs, the
 # symbol table it carries, its imports, how many the shim satisfies, the refusal, and the gap grouped by

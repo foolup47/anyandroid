@@ -6,6 +6,9 @@
 //! asserted inside this process, the row runs that half as a child of itself and reads the child's exit
 //! status and stderr.
 
+#[path = "common/child.rs"]
+mod child;
+
 use anyandroid_native::{shim, Image};
 
 /// The line a stand-in has to print. It is written out here, not taken from the shim, so a change to the
@@ -14,9 +17,10 @@ const EXPECTED: &str = "shim: platform call: eglGetDisplay is from the platform'
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("child") {
+    if child::tag().is_some() {
+        // The child's arguments: --refusal-child <tag> <object>, so the object is the fourth.
         let path = args
-            .get(2)
+            .get(3)
             .expect("the child needs an object to call through");
         let data = std::fs::read(path).expect("read the object");
         let image = Image::load_with(path, data, &shim::table()).expect("load the object");
@@ -102,19 +106,12 @@ fn main() {
     ));
 
     // The call half, in a child process.
-    let exe = std::env::current_exe().expect("this binary's own path");
-    let child = std::process::Command::new(exe)
-        .arg("child")
-        .arg(&call_path)
-        .output()
-        .expect("spawn the child");
-    let stderr = String::from_utf8_lossy(&child.stderr).into_owned();
-    let first = stderr.lines().next().unwrap_or("").to_string();
-    println!("child exit status: {:?}", child.status);
-    println!("child stderr, first line: {first:?}");
+    let outcome = child::observe("call-a-stand-in", &[&call_path]);
+    println!("{}", child::describe(&outcome));
+    let first = outcome.first_stderr_line.clone();
     checks.push((
         "the child that calls a stand-in did not exit successfully".to_string(),
-        !child.status.success(),
+        !outcome.status.success(),
     ));
     checks.push((
         "the child's first stderr line names the call and the stack it belongs to, word for word"

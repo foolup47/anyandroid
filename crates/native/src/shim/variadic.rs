@@ -271,6 +271,14 @@ pub unsafe fn format_growing(fmt: *const u8, ap: *mut VaListTag) -> Result<(i32,
     }
 }
 
+/// Whether the forward behind these stubs refuses on this host, which is the same question as whether the
+/// `va_list` the object's convention builds is the structure the host's formatter reads. The probes ask this
+/// before they call one of these names, so a call that would end the process is run in a child instead
+/// (docs/DECISIONS.md entry 102).
+pub fn forward_refuses() -> bool {
+    cfg!(not(unix))
+}
+
 /// The same path `printf` uses, on a format with no arguments, so the row can show that a line longer than
 /// any fixed buffer comes back whole.
 #[cfg(unix)]

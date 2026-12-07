@@ -36,6 +36,17 @@ fn main() {
     );
     println!("gp_offset per entry: snprintf 24 (three named), printf 8 (one), __android_log_print 24 (three)");
 
+    // The stubs are the object's convention and they exist on every target; the forward behind them needs a
+    // host whose va_list is the same structure, which this host's is not, so the row says that and stops
+    // before it loads an object it could not call into (entry 102: this check used to sit below the load, so
+    // the row loaded the object before saying it would not call it).
+    if !cfg!(unix) {
+        println!(
+            "the forward is not implemented on this host, so none of the cases are run here: this host's va_list is a pointer into an eight-byte slot array, not the register save area the object's convention describes, and building one from what the stub saved means knowing every argument's type first"
+        );
+        return;
+    }
+
     let data = std::fs::read(&path).expect("read the object");
     let image = match Image::load_with(&path, data, &shim::table()) {
         Ok(i) => i,
@@ -45,15 +56,6 @@ fn main() {
         }
     };
 
-    // The stubs are the object's convention and they exist on every target; the forward behind them needs a
-    // host whose va_list is the same structure, which this host's is not, so the row says that and stops
-    // before it loads an object it could not call into.
-    if !cfg!(unix) {
-        println!(
-            "the forward is not implemented on this host, so none of the cases are run here: this host's va_list is a pointer into an eight-byte slot array, not the register save area the object's convention describes, and building one from what the stub saved means knowing every argument's type first"
-        );
-        return;
-    }
     println!(
         "printf formats into a buffer that starts at {} bytes and grows until the formatter says the text fits, and it returns the length it wrote",
         shim::variadic::FORMAT_BUFFER_START

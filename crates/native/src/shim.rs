@@ -240,6 +240,59 @@ pub fn refusals() -> Vec<refuse::Group> {
     refuse::groups()
 }
 
+/// The names whose call ends the process rather than returning, with the reason and the host it happens on
+/// (docs/DECISIONS.md entry 102). A probe row that calls one of these inline is a row that cannot report what
+/// it measured, so the probe job's rows are checked against this list: each name a row's object imports has to
+/// be either absent from this list or declared as observed in a child of the row.
+///
+/// The host field says where the refusal happens: `any` on both, `this host` on this one, `windows` on the
+/// MSVC runtime. A name can be in the list for a host this process is not running on, and that is the point:
+/// the rows that load these objects run on both.
+pub fn call_refusals() -> Vec<(String, &'static str, &'static str)> {
+    let mut out: Vec<(String, &'static str, &'static str)> = Vec::new();
+    for name in platform_names() {
+        out.push((
+            name,
+            "a platform stand-in: the call names the stack it belongs to and ends the process",
+            "any",
+        ));
+    }
+    for name in appdep_names() {
+        out.push((
+            name,
+            "an application-dependency stand-in: the call says the name is the application's own library and ends the process",
+            "any",
+        ));
+    }
+    // The variadic forwards, on the host whose `va_list` is not the object's structure: the entry is in the
+    // table on both, and only the forward behind it differs.
+    let variadic_host = if cfg!(unix) { "windows" } else { "this host" };
+    for name in [
+        "snprintf",
+        "printf",
+        "__android_log_print",
+        "vsnprintf",
+        "vsprintf",
+    ] {
+        out.push((
+            name.to_string(),
+            "the variadic forward: the va_list the object built is not the structure this host's formatter reads",
+            variadic_host,
+        ));
+    }
+    out.push((
+        "pthread_exit".to_string(),
+        "this host has no pthread_exit, so a start routine that calls it ends the process",
+        if cfg!(unix) { "windows" } else { "this host" },
+    ));
+    out.push((
+        "__read_chk".to_string(),
+        "the fortify check on a read: the call ends the process when the length exceeds the buffer",
+        "any",
+    ));
+    out
+}
+
 /// The widths the refusal reasons turn on, measured on this host rather than asserted.
 pub fn host_sizes() -> Vec<(&'static str, usize)> {
     vec![
