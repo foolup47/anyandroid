@@ -6482,3 +6482,42 @@ unchanged from BE11d.
 `.github/workflows/native-loader.yml`, which now checks entry 116's three blocks against the probe job's log.
 No change to the gate, the loader, the guest or the census.
 
+## 117. The controls asserted on Windows, and what the green row actually rests on (bundle BE11f)
+**BE11d is pushed as `33b2667` and run #32 is green on all three jobs, with the gate step at exit 0.** That
+run is the first one that carried the two control assertions from entry 115, so it is the first run whose
+green row means the controls were compared rather than printed. What #32 printed that #31 did not, in order
+between the `teb` child's status line and the three counts, is the TEB's own word read before anything is set,
+the two value lines behind the assertions, and then, after the `dtv` line, the assertion's own line.
+Everything else is #31's output again apart from the addresses.
+**The values, written down because they are the run's and not a promise.** The `teb` child read `0x0` at
+`%gs:0x28` before it set anything, then set `%fs` to the TEB `0x81ab2d3000` and read `0x0` at `%fs:0x28`. The
+platform-base child never reached its read: it died at `0xc0000005`, at address `0x28`, which is what a base
+of 0 does. The parent's own `%gs:0x28` was `0x0`, and the planted canary is `0xc0de1ce0ff00`.
+**What the assertion rests on, stated plainly, because a green row invites the wrong reading.** The TEB case's
+`%fs:0x28` and the TEB's own `%gs:0x28` were both `0x0`, and what carries the claim is that they are the same
+word reached two ways, not that the value is distinctive. That `0x0` also coincides with the general-dynamic
+read's zero page in the same run, so the value by itself does not separate those two cases: what separates the
+platform case is that it never reached the read at all and died at the access violation instead. A future
+reader should take the assertion as evidence that the base was pointed where the child said it was, and not as
+evidence that any of these values is characteristic.
+**The fence is the assertion's own line.** It carries no address, and it is the line that turns the three
+cases from something printed into something compared:
+```probe-log
+fs-gate: control: the platform's own base did not reach the %fs:0x28 read, which is what a base of 0 does, the TEB case read 0x0 at %fs:0x28 against the TEB's own word 0x0 at %gs:0x28, this process's own %gs:0x28 is 0x0, and the planted canary is 0xc0de1ce0ff00: the three cases are separated: ok
+```
+**A limit of that fence, said here rather than discovered later.** The line embeds the three values it
+compared, so it reproduces while they are `0x0`, which is what this runner leaves in the TEB's
+`ArbitraryUserPointer`, and it would stop reproducing if a runner ever set one. The fix at that point is not
+to loosen the fence: it is to print the comparison's verdict on a line of its own with no values in it and
+fence that, leaving the numbers beside it as prose, which is the same split the rest of this entry uses.
+**What this does not settle.** Nothing about a bionic object: the guest is still the object we built for Linux
+ELF, its block layout, thread pointer placement and `__tls_get_addr` are ours, and the harness still has no
+DTV array, which entry 116's `dtv` line says in the run's own words. 6a's question stays open, and this entry
+adds nothing to it.
+**The provenance of this bundle.** It was cut on the tree that carries BE11e2 on top of the pushed `33b2667`,
+so it contains entries 116 and 117 and the probe-guard change that checks both; BE11e2 had not landed when it
+was cut. No change to the gate, the loader, the guest, the census or any row.
+**The boundary.** `docs/DECISIONS.md` (entries 116 and 117 as cut here) and `probe-guard`'s entry list in
+`.github/workflows/native-loader.yml`, which now checks entries 104, 109, 116 and 117 against the probe job's
+log.
+

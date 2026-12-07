@@ -189,5 +189,5 @@ jobs:
         with:
           name: native-loader-probe-log
           path: probe-log
-      - name: The probe-log blocks of entries 104, 109 and 116, against the probe job's log
-        run: python3 scripts/entry-blocks.py docs/DECISIONS.md probe-log/native-loader-probe.log --kind probe-log --entry 104 --entry 109 --entry 116
+      - name: The probe-log blocks of entries 104, 109, 116 and 117, against the probe job's log
+        run: python3 scripts/entry-blocks.py docs/DECISIONS.md probe-log/native-loader-probe.log --kind probe-log --entry 104 --entry 109 --entry 116 --entry 117
