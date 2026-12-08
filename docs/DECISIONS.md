@@ -4370,10 +4370,12 @@ imports `eglGetDisplay` and `slCreateEngine`, takes both addresses and never cal
 same source built with `-DPLATFORM_CALL`, whose `call_egl()` calls `eglGetDisplay(0)`. `scripts/gate.sh` runs
 `cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so
 target/native-fixture/libplatformcall.so`, and the probe re-executes itself as the child that calls, so the
-abort happens in a process whose status and stderr the row can read. From the gate:
+abort happens in a process whose status and stderr the row can read. From the gate, with one line of it in prose because the runner prints a different one: the loader's span
+is 16384 bytes over four pages there against 20480 bytes over five here, which is the object's own segment
+layout and moves with the compiler that lays the object out (entry 83 records the same pair for another
+fixture). Everything else in the block is the same on both hosts:
 
 ```
-load completed: 20480 bytes mapped, 2 symbols resolved
 resolved: eglGetDisplay <- the host table
 resolved: slCreateEngine <- the host table
 child exit status: ExitStatus(unix_wait_status(6)), child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
@@ -4383,15 +4385,12 @@ checks: 6 of 6 passed
 The child was killed by signal 6, SIGABRT, which is the shim's own abort path and not a segfault, and its
 first stderr line is the one above, compared word for word against a copy of the text written into the probe
 rather than read from the shim, so a change to the shim's wording fails the row instead of agreeing with
-itself. The fixture objects, with the compiler that built them:
-
-```
-native-fixture: compiler /usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
-native-fixture: target/native-fixture/libplatform.so 13856 bytes sha256 f4891880ffc8b06bce6845bb9207740a6e7b804f3e3c292443c4bbcb84f8e323
-native-fixture: target/native-fixture/libplatformcall.so 13896 bytes sha256 57a7ac03251911916848e9af40a8be3ab153a6cfddc7a91f19120b5e9c026b42
-```
-
-Those are this compiler's bytes. CI's cc 15.2.0 builds the same sources to different sizes, as entry 92
+itself. The two fixture objects are prose rather than a block, because both their size and the compiler that
+built them are this host's: `/usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0` built
+`target/native-fixture/libplatform.so` to 13856 bytes, sha256 `f4891880ffc8b06bce6845bb9207740a6e7b804f3e3c292443c4bbcb84f8e323`,
+and `target/native-fixture/libplatformcall.so` to 13896 bytes, sha256
+`57a7ac03251911916848e9af40a8be3ab153a6cfddc7a91f19120b5e9c026b42`. Those are this compiler's bytes. The runner's
+`/usr/bin/cc cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0` builds the same two sources to different sizes, as entry 92
 already records for the stdio fixture (16528 bytes there against 16560 here), so any size quoted from this
 entry carries the compiler beside it.
 
@@ -4886,16 +4885,13 @@ the literal case: literal_case returned 16
 
 A sixth case is the one the growth and the copy exist for, and it is the only one that would fail if the
 `va_list` descriptor were walked once and not restored. The row prints lengths and fingerprints rather than
-the line itself, so the block below is the whole of what it printed:
-
-```
-a line longer than the first buffer, with ints, strings and doubles: long_args_case returned 736
-  produced: 736 bytes, sha256 c30eb7e1414b0b8a00fe364a6ed107bebd87841eedad6a00084a24d3d545e91a
-  expected: 736 bytes, sha256 c30eb7e1414b0b8a00fe364a6ed107bebd87841eedad6a00084a24d3d545e91a
-  produced first 32 bytes: "1/a/1.50;2/b/2.50;3/c/3.50;4/d/4"
-  produced last 32 bytes: "50;8/h/8.50;9/i/9.50;10/j/10.50;"
-  the 672 bytes between them are elided here: the two hashes above are the comparison
-```
+the line itself, and those numbers are this host's C runtime formatting the fixture's own text, so they are
+prose: the case returned 736, produced 736 bytes with sha256
+`c30eb7e1414b0b8a00fe364a6ed107bebd87841eedad6a00084a24d3d545e91a`, and expected 736 bytes with the same
+digest; the first 32 bytes were `1/a/1.50;2/b/2.50;3/c/3.50;4/d/4` and the last 32
+`50;8/h/8.50;9/i/9.50;10/j/10.50;`, with the 672 bytes between them elided, the two digests being the
+comparison. A host whose formatter disagrees about any spec the fixture uses moves both digests together, so
+the row stays green while the numbers change; that is why they cannot be a block (entry 141).
 
 736 bytes, with ints, strings and doubles, and the fixture's literal is the same eight groups of ten. The
 check is that the two hashes are equal and the two lengths are equal, so a difference anywhere in the line
@@ -4936,17 +4932,13 @@ pid or tid, and nothing for a reader to attach to.
 **Where Bionic's formatter and this host's disagree.** The object's text is now formatted by the host, so a
 format spec the two implement differently is a divergence the fixture cannot see, because the fixture uses
 only specs both agree on. Bionic's `vfprintf` (`libc/stdio/vfprintf.cpp`, android-14.0.0_r1) does four things
-worth checking against this host, and the row measures all four rather than asserting them:
-
-```
-format specs where Bionic and this host disagree, and what this host does with each:
-  "%b" with 42: this host returned 6 and printed "101010"; Bionic prints the value in binary
-  "%w8d" with 42: this host returned 4 and printed "%w8d"; Bionic reads it as an eight-bit integer
-  "%'d" with 1234567: this host returned 7 and printed "1234567"; Bionic ignores the flag, and this host groups only under a locale that has grouping, which this process does not set
-  "%D" with 42: this host returned 2 and printed "%D"; Bionic reads it as a long decimal
-  "%m": this host returned 7 and printed "Success"; Bionic answers it too, so the two agree here
-  "abc%n" with a pointer: this host returned 3 and wrote 3 through the pointer; Bionic aborts with "%%n not allowed on Android"
-```
+worth checking against this host, and the row measures all four rather than asserting them. Every one of
+those measurements is this host's C runtime answering, so they are prose, and entry 141 records the one that
+moved on the CI runner. Measured on the host this entry was cut on, whose C runtime is glibc 2.35
+(`ldd --version`) and whose compiler is named above: `%b` with 42 returned 6 and printed `101010`; `%w8d` with
+42 returned 4 and printed `%w8d`; `%'d` with 1234567 returned 7 and printed `1234567`; `%D` with 42 returned
+2 and printed `%D`; `%m` returned 7 and printed `Success`; and `abc%n` with a pointer returned 3 and wrote 3
+through the pointer.
 
 What that settles: `%b` agrees, which I expected to be a divergence and is not, because this glibc prints
 binary too; `%w8`..`%w64` (Bionic's own width modifiers) and the `%D`/`%O`/`%U` aliases diverge, and a real
@@ -8096,3 +8088,68 @@ row parity: 15 example rows in scripts/gate.sh, 15 in the fixture job of .github
 `94 names to trap a, 94 to trap b`: 188 names nothing provides. The same row prints 72 on Linux (entry 133). The
 `94 names to trap a, 94 to trap b` on Windows: a total, and then a search that ends by naming one name. A reader who
 ```
+
+## 141. Four blocks held this host's values: three went red on the runner, and the fourth was one image from it (bundle A2n2)
+
+**What went red.** The fixture job ran A2n's widened log guard for the first time and failed on three blocks,
+every one of them repaired or added by that bundle: the loader's span in entry 93, the fixture objects'
+compiler and sizes in the same entry, and the format-spec measurements in entry 97. Each held a value this
+host produced. The guard did what it was built to do and the blocks were the defect, so the repair is in the
+blocks and not in the guard.
+
+**The rule, with the piece that was missing.** A fenced line has to be a line the run that reads it prints. In
+the gate that is this machine's log; in the fixture job it is the runner's log, and the runner's log is not
+mine to produce. So a line carrying a version, a byte count, a host-resolved path, or a value this host
+measures cannot be fenced for that job at all: it becomes prose, with the value and the host named. The three
+that went red are only the ones that happened to differ on this image. A block that matches today is one
+image away from the same red, which is why the audit below went looking for the rest instead of stopping at
+the three.
+
+**What the three measured, on both hosts.** The loader's span for the same source is 16384 bytes over four
+pages on the runner against 20480 bytes over five here; the span is the object's own segment layout, so it
+moves with the compiler that lays the object out, and entry 83 already records the same pair for another
+fixture. The compiler: `/usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0` built the two fixture objects
+here, to 13856 bytes and 13896 bytes, and the runner's `/usr/bin/cc cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0`
+builds the same two sources to different sizes. This entry does not print the runner's sizes: the line that
+carries them is in a log I do not have, and a number typed from someone's summary is the defect entries 105,
+116 and 137 are each about.
+
+**`%w8d` is the finding, not the noise.** On the runner, `%w8d` with 42 returned 2 and printed `42`; on the
+host this entry was cut on it returned 4 and printed `%w8d`. That is not a rounding difference. The older C
+runtime treats the spec as invalid and echoes it; the newer one consumes it and prints the value, which is
+what Bionic does with it. So entry 97's sentence characterising what this host does with `%w8d` is true of one
+C runtime and false of another, and it is now prose that says whose answer it is. Both versions named as far
+as the two logs go: `cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0` with glibc 2.35 here (`ldd --version` on this
+host), and `cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0` on the runner. The runner's C runtime version is not in any
+line either log prints, so this entry names the compiler there rather than inventing a version number. The
+stronger finding is the one the block was for: it is not that Bionic and the host disagree, it is that the
+host disagrees with itself across versions, and a claim of the form "this host does X" is a claim about a
+version.
+
+**The audit, and where the line is.** Every fenced block in the thirty entries the log row names was scanned
+for a version, a path, a byte count, or the phrase "this host": 105 lines in 16 entries out of 60 blocks.
+Most of that is not the hazard. Bionic's own header paths and tag (`bits/pthread_types.h`,
+`android-14.0.0_r1`), a `target/` path that is the same relative path on both hosts, and a sentence that says
+"this host" without measuring anything are all fixed by the tree and cannot move with the image. The blocks
+that can move are four, in two entries, and all four are prose now: the two in entry 93, and in entry 97 the
+format-spec measurements and the long-line fingerprint, whose two digests are this host's C runtime formatting
+the fixture's own text and move together, leaving the row green while the numbers change. Six blocks in five
+entries carry a size or a digest of data the tree pins and stay fenced: the APK and `libmain.so` in entry 110,
+the eight map files in entry 128, the made case's 20 bytes in entry 130, and the two sentences in entries 100
+and 101 that say "this host" without a measured value. Those numbers are pinned by the sha256 the row compares,
+so a divergence there is the row failing, not the host changing, and fencing them is what makes that check
+work.
+
+**Three step names, not two.** The record step's name omitted `--entry 140`, the log step's name still named
+seven entries where its command names thirty, and the probe-log step's name named four where its command names
+seven. All three now name the row the entries come from instead of listing them, so a name cannot drift away
+from its command again: a name that disagrees with its command is the same defect as a check that does not say
+what it read.
+
+**What the guard prints for entry 138.** A2n added a block to entry 138, and the guard now counts two log
+blocks there where A2m counted one. That is the repair working, not a regression, and it is written here so a
+reader does not have to notice it from the per-entry counts.
+
+**The boundary.** `docs/DECISIONS.md` and `.github/workflows/native-loader.yml`. No source, no row, no guard
+script, and no change to what any row measures: the four blocks now say the same things in prose, naming the
+host each value came from.
