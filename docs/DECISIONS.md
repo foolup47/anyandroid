@@ -7354,3 +7354,98 @@ does not.
 **The boundary.** `scripts/bionic-maps.py`, one fence in entry 128, the guard lists that now name this entry, and
 this entry.
 
+
+## 132. The four names nothing provides are left unresolved, and the row learns a third bucket (bundle A2h)
+
+**What this bundle does.** Entry 128 proved the negative this bundle spends: the four `ZSTD_trace_*` names are
+exported by none of the eight platform version scripts, read from every one of them at a pinned commit. Entry 94
+had bound them as application-dependency stand-ins so that the load could complete. This bundle drops those four
+bindings, and with them the last members of that class, and teaches the row that was counting them a third answer:
+a name the shim does not provide that the object itself imports weak, which nothing provides and which the loader
+therefore leaves at zero. The row's arithmetic and its check learn that bucket in the same change, because a
+bucket the check does not know is a hole with a name on it.
+
+**The premise, in the entry's own numbers.** Entry 128's negative line names all eight scripts before it says what
+none of them exports: `bionic-census: maps: nothing exports: 4 names in none of the 8: ZSTD_trace_compress_begin
+ZSTD_trace_compress_end ZSTD_trace_decompress_begin ZSTD_trace_decompress_end`. The census counts the same four in
+its own weak line, `bionic-census:   weak   call (PLT), data (address) no provider rule covers it   4:
+ZSTD_trace_compress_begin ZSTD_trace_compress_end ZSTD_trace_decompress_begin ZSTD_trace_decompress_end`, and
+reports `uncovered 4` in the provider split. Nothing in the object's `DT_NEEDED` (libandroid.so, liblog.so,
+libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so) is expected to provide them: they are zstd's own tracing
+hooks, declared weak on purpose, and a build without a tracer leaves them at zero.
+
+**The change.** `crates/native/src/shim/appdep.rs` keeps the module and its reasoning and binds nothing:
+`pub fn entries() -> Vec<Entry> { Vec::new() }`, with the doc comment saying why the four are gone and what the
+class still means. `Facts` gains `weak_imports`, the subset of `imports` the object binds weak, filled in
+`inspect` from `st_info`'s high four bits (`syms::binding_of` against `STB_WEAK`), read through a new `u8_at`
+beside the existing `u16_at` and `u32_at` readers. `crates/native/examples/android.rs` computes the bucket as the
+imports the shim does not provide that are also in `weak_imports`, prints it by name, subtracts it from the
+undecided list, and counts it in the line that adds the buckets up and in the check that reads that line.
+
+**Why the bucket comes from the object and not from the loader's record.** Entry 126's `Image::weak_unresolved` is
+the loader's own record of the same fact, and this row cannot use it: the row's load is refused at
+`vasprintf@LIBC`, the first name in its not-provided list, so no load of this object ever reaches the four. The
+row's table is built from `inspect`, so the object's own `st_info` is the source that exists at the point the
+table is counted. The row's line says what it read, "the object asked for weakly", and not "the loader left at
+zero", which no load here could show.
+
+**What the row printed before this bundle.** At `aabfdc5` the same row printed
+`imports the shim binds as an application-dependency stand-in: 4: ["ZSTD_trace_compress_begin",
+"ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]`,
+`the gap, by Bionic header (23 groups, 72 imports, 0 unmapped)`, `the gap adds up: 72 grouped + 0 unmapped = 72
+refused; 242 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 72 refused = 348 imports`,
+`imports the loader neither provides, stands in for, nor refuses: []`, and `checks: 15 of 15 passed`.
+
+**What it prints now.** The measured object, the same row, in the gate log this entry is guarded against:
+```
+imports the shim binds as an application-dependency stand-in: 0: []
+imports nothing provides and the object asked for weakly: 4: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
+imports the shim does not provide: 76 (first eight: ["vasprintf@LIBC", "localeconv@LIBC", "__vsnprintf_chk@LIBC", "pthread_getattr_np@LIBC", "pthread_attr_getstack@LIBC", "sysinfo@LIBC", "__vsprintf_chk@LIBC", "exit@LIBC"])
+the gap, by Bionic header (24 groups, 76 imports, 0 unmapped):
+gap: zstd.h (the application's own static dependency, not Bionic): 4 imports: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
+the gap adds up: 76 grouped + 0 unmapped = 76 not provided; 242 implemented + 30 platform stand-ins + 0 app-dependency stand-ins + 72 refused of the 91 in the table + 4 weak imports nothing provides = 348 imports
+refused names: 91 in 9 groups
+imports the loader neither provides, stands in for, refuses, nor leaves at zero as a weak import: []
+checks: 15 of 15 passed
+```
+The refusal table holds 91 names and this object imports 72 of them, which is why the line says both numbers: the
+bucket is what the object imports, and the table is what the shim refuses.
+
+**The bucket, its count, and why each name is in it.** Four names, each there for two reasons the object states
+about itself: its `DT_VERNEED` has no entry for it (311 of the 348 imports carry a version and these are among the
+37 that do not), and the eight export lists that answer the other 33 unversioned names export none of the four.
+That is entry 128's negative read at the row: not "no provider rule covers it" but "there is no provider to find".
+
+**The real-object start-up row cannot tell them apart, and this entry does not claim it does.**
+`crates/native/examples/objectinit.rs` loads the measured object and runs its start-up code. It printed the same
+thing before and after this bundle: `load refused: symbol: vasprintf@LIBC is undefined in the object and neither
+libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it`,
+child exit code 0, `checks: 4 of 4 passed`. The load stops at `vasprintf`, so `DT_INIT` never runs for this object
+in either tree and never reaches a ZSTD hook. The reading is therefore narrow: this row shows the four bindings
+did not change the measured object's start-up outcome, because the start-up code does not run at all here. It does
+not show the application never calls the four, and nothing in this bundle shows that; on a device the app's own
+zstd provides them.
+
+**Entry 94's class, narrowed rather than contradicted.** Entry 94 gave the four a stand-in class of their own
+because the application links its own zstd statically and that library defines them. That was right about where
+the names come from and wrong about what this loader should do with them: the class is for a name the application's
+own library is expected to provide, and the census showed nothing in this object's world provides these. The class
+keeps its meaning and loses its only members, and a future name of that shape would still belong there. The rule
+that makes leaving these unresolved correct is the one the plan words and entry 125 restates: no symbol may resolve
+to a stub that returns zero, and a weak import with no provider has no value at all rather than a wrong one, so
+zero is the object's own answer and not a value this loader invented.
+
+**The declaration row, unchanged in its counts.** The row that lists every name whose call can end the process no
+longer lists the four; it listed them as `an application-dependency stand-in: the call says the name is the
+application's own library and ends the process`. Its counts are the same in both trees: `rows checked: 18, names
+met: 8, declared: 8, undeclared: 0, declarations never met: 0`. The four were never among the names it counts, so
+nothing there was standing on them.
+
+**What this bundle does not prove.** It does not prove the app never calls the four; it proves the loader no longer
+invents values for them, and that the row can account for all 348 imports without them. It does not run the
+measured object's start-up code, which stays where entry 94 left it, behind the wall at `vasprintf`. It does not
+move the four out of the header table: `zstd.h` still answers them as "the application's own static dependency,
+not Bionic", which is the group the gap prints them under.
+
+**The boundary.** `crates/native/src/shim/appdep.rs`, `crates/native/src/lib.rs` (`Facts`, `inspect`, `u8_at`),
+`crates/native/examples/android.rs`, this entry, and the two guard lists that name it.

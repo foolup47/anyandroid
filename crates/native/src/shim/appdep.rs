@@ -1,47 +1,24 @@
-//! The application's own dependency, bound at load and refused at call (docs/DECISIONS.md entry 94).
+//! The application's own dependency: no names bound here, and why (docs/DECISIONS.md entries 94 and 132).
 //!
-//! The four ZSTD tracing hooks are not the C runtime's and not the platform's. The application links its
-//! own zstd statically, and that library is what defines them, so the loader must not answer them as if
-//! they were its own. They bind as stand-ins with their own class and their own reason: the load
-//! completes, and the first call says the name belongs to the application's library.
+//! Four names used to bind here as stand-ins: `ZSTD_trace_compress_begin`, `ZSTD_trace_compress_end`,
+//! `ZSTD_trace_decompress_begin` and `ZSTD_trace_decompress_end`. The object imports them weak, and the stand-ins
+//! answered them so that the load could complete, with a call ending the process.
 //!
-//! This is not support for zstd. Nothing here compresses or decompresses anything, and in a real run the
-//! application's own library provides these four names.
+//! They are gone because nothing provides them. The census read the eight platform version scripts the pinned
+//! object's own libraries resolve against, and none of them exports any of the four (entry 128). A weak import that
+//! nothing provides resolves to zero, which is the object's own "I can do without this" answer. A stand-in that
+//! answers it instead hands the name a value nothing has, which is the failure entry 94 forbids, in the other
+//! direction. Entry 94's rule is that a symbol with a value must not resolve to a zero stub, and a weak import with
+//! no provider has no value at all, so leaving it unresolved is not that failure.
+//!
+//! The module stays, empty, because the shape it names is still real: an application-dependency stand-in is what a
+//! name would be if the application's own library were expected to provide it and this loader carried no such
+//! library. Nothing here compresses or decompresses anything, and in a real run the application's own zstd provides
+//! these four names.
 
-use super::{Entry, APPDEP};
+use super::Entry;
 
-/// What a stand-in does when the object calls it: one line saying the name is the application's own
-/// dependency, then the shim's own abort. The line is the report, so it says where the name comes from.
-fn unimplemented(name: &str) -> ! {
-    super::own::fail(
-        "application dependency call",
-        &format!(
-            "{name} is from the application's own statically linked zstd, which this loader does not carry: in a real run the app's own library provides it, so this stand-in exists so the load can complete and the first call reports itself"
-        ),
-    )
+/// Nothing, today: the four names this module used to answer are left unresolved as weak imports instead.
+pub fn entries() -> Vec<Entry> {
+    Vec::new()
 }
-
-macro_rules! stand_ins {
-    ($( $name:ident ),* $(,)?) => {
-        $(
-            #[allow(clippy::missing_safety_doc, non_snake_case)]
-            pub unsafe extern "sysv64" fn $name() -> ! {
-                unimplemented(stringify!($name))
-            }
-        )*
-
-        /// Every name in this module, in the order the list names them.
-        pub fn entries() -> Vec<Entry> {
-            vec![
-                $( Entry { name: stringify!($name), addr: $name as *const () as usize, shape: APPDEP } ),*
-            ]
-        }
-    };
-}
-
-stand_ins![
-    ZSTD_trace_compress_begin,
-    ZSTD_trace_compress_end,
-    ZSTD_trace_decompress_begin,
-    ZSTD_trace_decompress_end,
-];

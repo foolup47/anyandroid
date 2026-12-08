@@ -1175,6 +1175,10 @@ pub struct Facts {
     pub hash: String,
     /// Every name the file imports, in `dynsym` order, as `name` or `name@VERSION`.
     pub imports: Vec<String>,
+    /// The subset of `imports` the file binds weak, in the same form: the names it says it can live without.
+    /// Which of them nothing provides is decided by the load and not here, and this is what lets a row say a
+    /// name was left at zero rather than treating it as a hole in the table (docs/DECISIONS.md entry 132).
+    pub weak_imports: Vec<String>,
     /// How many relocations the file carries of each type, as (type, count), lowest type first. The mix
     /// is a fact about the file, and it is what says whether the loader's handled set is the one this
     /// object needs — a reader can compare it with the types the loader handles instead of taking a
@@ -1346,18 +1350,24 @@ pub fn inspect(data: &[u8]) -> Result<Facts, LoadError> {
     };
 
     let mut imports = Vec::new();
+    let mut weak_imports = Vec::new();
     for i in 0..count {
         let at = symtab + i * syment;
         let st_name = u32_at(data, at)? as usize;
+        let st_info = u8_at(data, at + 4)?;
         let shndx = u16_at(data, at + 6)?;
         if shndx != 0 || st_name == 0 {
             continue;
         }
         let name = cstring(data, strtab + st_name);
-        imports.push(match version_of(i) {
+        let printed = match version_of(i) {
             Some(v) => format!("{name}@{v}"),
             None => name,
-        });
+        };
+        if syms::binding_of(st_info) == STB_WEAK {
+            weak_imports.push(printed.clone());
+        }
+        imports.push(printed);
     }
 
     Ok(Facts {
@@ -1371,6 +1381,7 @@ pub fn inspect(data: &[u8]) -> Result<Facts, LoadError> {
             .collect(),
         hash,
         imports,
+        weak_imports,
         relocations,
     })
 }
@@ -1445,6 +1456,12 @@ fn prot_from_flags(f: u32) -> u32 {
         p |= sys::PROT_EXEC;
     }
     p
+}
+
+fn u8_at(d: &[u8], at: usize) -> Result<u8, LoadError> {
+    d.get(at)
+        .copied()
+        .ok_or_else(|| LoadError::NotElf(format!("read past the end at {at}")))
 }
 
 fn u16_at(d: &[u8], at: usize) -> Result<u16, LoadError> {

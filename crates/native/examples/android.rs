@@ -122,6 +122,14 @@ fn main() {
         .iter()
         .filter(|i| !offered.contains(i))
         .collect();
+    // The third bucket (docs/DECISIONS.md entries 126 and 132): a name the shim does not provide and the object
+    // imports weak. Nothing provides it, so the loader leaves it at zero, which is the object's own answer rather
+    // than a hole in this table. The four ZSTD tracing hooks are the case that put this bucket here.
+    let weak_missing: Vec<&String> = missing
+        .iter()
+        .copied()
+        .filter(|m| facts.weak_imports.contains(*m))
+        .collect();
     println!(
         "imports the shim provides and implements: {} of {} (first ten: {:?})",
         satisfied.len(),
@@ -139,7 +147,12 @@ fn main() {
         appstandins
     );
     println!(
-        "imports the shim refuses: {} (first eight: {:?})",
+        "imports nothing provides and the object asked for weakly: {}: {:?}",
+        weak_missing.len(),
+        weak_missing
+    );
+    println!(
+        "imports the shim does not provide: {} (first eight: {:?})",
         missing.len(),
         &missing[..missing.len().min(8)]
     );
@@ -207,25 +220,32 @@ fn main() {
         println!("gap: unmapped, no header in the table: {unmapped:?}");
     }
     let grouped: usize = ordered.iter().map(|(_, n)| n.len()).sum();
+    // The other half of the table: every name the shim does not satisfy has to be a name the loader refuses
+    // with a reason, or a name the object asked for weakly and nothing provides.
+    let groups = shim::refusals();
+    let refused_names: Vec<&str> = groups
+        .iter()
+        .flat_map(|g| g.names.iter().copied())
+        .collect();
+    // The refusal table names more than this object imports, so the bucket is the imports it refuses, not the table.
+    let refused_missing: Vec<&String> = missing
+        .iter()
+        .copied()
+        .filter(|m| refused_names.contains(&bare(m)))
+        .collect();
     println!(
-        "the gap adds up: {} grouped + {} unmapped = {} refused; {} implemented + {} platform stand-ins + {} app-dependency stand-ins + {} refused = {} imports",
+        "the gap adds up: {} grouped + {} unmapped = {} not provided; {} implemented + {} platform stand-ins + {} app-dependency stand-ins + {} refused of the {} in the table + {} weak imports nothing provides = {} imports",
         grouped,
         unmapped.len(),
         missing.len(),
         satisfied.len(),
         standins.len(),
         appstandins.len(),
-        missing.len(),
+        refused_missing.len(),
+        refused_names.len(),
+        weak_missing.len(),
         facts.imports.len()
     );
-
-    // The other half of the table: every name the shim does not satisfy has to be a name the loader
-    // refuses with a reason, or the table has a hole in it.
-    let groups = shim::refusals();
-    let refused_names: Vec<&str> = groups
-        .iter()
-        .flat_map(|g| g.names.iter().copied())
-        .collect();
     let sizes = shim::host_sizes();
     for g in &groups {
         let width = match sizes.iter().find(|(n, _)| *n == g.measure) {
@@ -247,10 +267,15 @@ fn main() {
     let undecided: Vec<&&String> = missing
         .iter()
         .filter(|m| {
-            !refused_names.contains(&bare(m)) && !stood.contains(*m) && !appstood.contains(*m)
+            !refused_names.contains(&bare(m))
+                && !stood.contains(*m)
+                && !appstood.contains(*m)
+                && !weak_missing.contains(*m)
         })
         .collect();
-    println!("imports the loader neither provides, stands in for, nor refuses: {undecided:?}");
+    println!(
+        "imports the loader neither provides, stands in for, refuses, nor leaves at zero as a weak import: {undecided:?}"
+    );
 
     // Where the wall sits (docs/DECISIONS.md entry 93). The load stops at the first refused name in the
     // object's own import order, and the next stage needs that name, its position against the platform
@@ -307,8 +332,12 @@ fn main() {
             facts.imports.len() > 100,
         ),
         (
-            "the counts add up: implemented plus both kinds of stand-in plus refused is the total",
-            satisfied.len() + standins.len() + appstandins.len() + missing.len()
+            "the counts add up: implemented, both kinds of stand-in, refused, and left at zero is the total",
+            satisfied.len()
+                + standins.len()
+                + appstandins.len()
+                + refused_missing.len()
+                + weak_missing.len()
                 == facts.imports.len(),
         ),
         (
@@ -346,7 +375,7 @@ fn main() {
             unmapped.is_empty() && grouped == missing.len(),
         ),
         (
-            "every import the shim does not implement is a stand-in or a name the loader refuses, with a reason",
+            "every import the shim does not implement is a stand-in, a name the loader refuses, or a weak import nothing provides, with a reason",
             undecided.is_empty(),
         ),
         (
