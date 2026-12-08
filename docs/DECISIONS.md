@@ -7448,11 +7448,11 @@ refused; 242 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 
 ```
 imports the shim binds as an application-dependency stand-in: 0: []
 imports nothing provides and the object asked for weakly: 4: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
-imports the shim does not provide: 76 (first eight: ["vasprintf@LIBC", "localeconv@LIBC", "__vsnprintf_chk@LIBC", "pthread_getattr_np@LIBC", "pthread_attr_getstack@LIBC", "sysinfo@LIBC", "__vsprintf_chk@LIBC", "exit@LIBC"])
-the gap, by Bionic header (24 groups, 76 imports, 0 unmapped):
+imports the shim does not provide: 75 (first eight: ["vasprintf@LIBC", "localeconv@LIBC", "__vsnprintf_chk@LIBC", "pthread_getattr_np@LIBC", "pthread_attr_getstack@LIBC", "sysinfo@LIBC", "__vsprintf_chk@LIBC", "exit@LIBC"])
+the gap, by Bionic header (23 groups, 75 imports, 0 unmapped):
 gap: zstd.h (the application's own static dependency, not Bionic): 4 imports: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
-the gap adds up: 76 grouped + 0 unmapped = 76 not provided; 242 implemented + 30 platform stand-ins + 0 app-dependency stand-ins + 72 refused of the 91 in the table + 4 weak imports nothing provides = 348 imports
-refused names: 91 in 9 groups
+the gap adds up: 75 grouped + 0 unmapped = 75 not provided; 243 implemented + 30 platform stand-ins + 0 app-dependency stand-ins + 71 refused of the 90 in the table + 4 weak imports nothing provides = 348 imports
+refused names: 90 in 9 groups
 imports the loader neither provides, stands in for, refuses, nor leaves at zero as a weak import: []
 checks: 15 of 15 passed
 ```
@@ -7945,13 +7945,11 @@ figure. It does not decide the Windows plan for any group; it states that each g
 
 ## 138. The trap set is printed as a list of groups, not a total (bundle A2m)
 
-**What the row printed before this bundle.** On Linux:
-
-```
-the trap set, in the object's own import order: 72 names
-```
-
-and on Windows the same set split in two, 94 names bound to each of the two traps: a total, and then a search that
+**What the row printed before this bundle.** On Linux a single line gave the size of the trap set in names, which was
+72 on the run this bundle was cut on and is 71 since `syscall` left the refused set (entry 146). The exact text of the
+line as it stood is in the commit that added entry 145, `39eef33bdef81207ac9ef11ac842265fccac8c7e`. It was a fenced
+block here until entry 146 and is prose now, because a block that quotes a past log is not a fence on the current log
+and cannot be kept as one. On Windows the row printed the same set split in two, 94 names bound to each of the two traps: a total, and then a search that
 ends by naming one name. A reader who
 wanted to know what the 188 were had to reconstruct them from the shim's tables by hand, and a trap that ends the
 start-up run by naming `open` said nothing about which of five different reasons put `open` there.
@@ -8431,3 +8429,66 @@ changes no source, no row, no guard list and no workflow, and implements nothing
 own bundle, and the harness change is a third.
 
 **The boundary.** `docs/DECISIONS.md`.
+
+## 146. `syscall` answers one number, 186, and refuses every other by name (bundle A2q)
+
+**What this bundle does.** It moves `syscall` from the shim's refused set to its implemented set, for one number. The
+object's own C++ runtime calls it from `__cxa_guard_acquire` with 186 to learn the calling thread's id, and that is
+the first name both JNI value calls reach (entry 145). `crates/native/src/shim/syscall.rs` is new, `crates/native/src/shim.rs`
+lists it in the table and gives it a shape, and `crates/native/src/shim/refuse.rs` no longer names it.
+
+**What it is not.** It is not a Linux syscall emulator. 186 is `SYS_gettid` on x86_64 Linux and it is the only number
+answered. The object holds six more direct calls to `syscall` that load 202, `SYS_futex`, from libc++'s atomic wait and
+notify functions (entry 145's static scan); those are not implemented here, and 202 is refused like every other number.
+
+**What a refusal does, and why.** A number other than 186 prints the number and stops: the shim's own abort path prints
+`number N is not implemented: this shim answers only 186 (gettid)` and ends the process, and it returns no value. The
+reason is the whole justification for the shim being this narrow. A `syscall` that returned zero for every number would
+let the object take branches that never happened, and a row that recorded those branches as measured would be
+recording fiction. A named stop makes the next stop a name instead of a silence. The test that holds this is
+`crates/native/tests/syscall.rs`: for 0, 202 and 999 a child process of the test binary makes the refused call, and the
+parent asserts that the child exits non-zero, never prints a return, and names the number on its standard error. The
+same file asserts that 186 is positive, stable on one thread and different on a second live thread.
+
+**What 186 returns, both halves.** The id is the host's. On a Linux host it is what the kernel's `gettid` answers for
+the calling thread. On a Windows host it is `GetCurrentThreadId`, a different number space. That is the right value
+for `__cxa_guard_acquire`, which stores the id in a guard to tell threads apart and needs a value that is stable per
+thread and different between threads. It is the wrong value for anything that compares the id with a Linux thread id,
+for instance a value the app reads from `/proc`. Nothing on the path measured so far does that. A host that is neither
+Linux nor Windows has no answer in this shim and refuses 186 by name too.
+
+**Two blocks in older entries moved: one was corrected in place and one became prose.** `syscall` leaving the refused set changes counts
+that entries 132 and 138 quote in fenced `log` blocks, and the guard reported both as lines not in the log. Entry 132's
+block had four lines change: the unprovided count went from 76 to 75, the gap header from 24 groups and 76 imports to
+23 groups and 75 imports, the sum line from 76 grouped and 76 not provided to 75 and 75 with 242 implemented and 72
+refused of the 91 in the table becoming 243 implemented and 71 refused of the 90, and the line `refused names` went from
+91 to 90. Entry 138's block, the one headed "What the row printed before this bundle", had its first line change from
+72 names to 71. Both are fixture-job blocks, named by the `log` list that the fixture job runs, so the Linux log
+reproduces them. Entry 132's block was corrected in place, as ordered, and its old text is in the commit
+`39eef33bdef81207ac9ef11ac842265fccac8c7e`. Entry 138's was not: its block was headed "What the row printed before this
+bundle", a historical snapshot, and correcting it to 71 would have made it say something the row never printed on the
+day. It is converted to prose that carries both numbers, 72 at A2m and 71 now, with the reason, and cites the same
+commit for the old text instead of reproducing it.
+
+**The cost of fencing a count the tree determines.** A count that is a function of the tree is safe from hosts and is
+not safe from the tree: every change that moves it re-opens the block that quotes it. This is the first shim change
+since entry 140 put the guard on every fence, and it re-opened two blocks and five lines, and one of them could not be re-opened at all. A reader should expect that
+rate on the next shim change, and expect the guard to name the block rather than the count.
+
+**A second lesson about fences, different from the first.** A block that quotes a past log is not a fence on the
+current log at all, and it cannot be maintained as one: the guard compares lines and does not read headings, so it will
+call a historical quote stale the first time the tree moves, and the only ways to satisfy it are to falsify the
+history or to leave the block unlisted, which the coverage row reports as a fence in no list. A historical quote
+belongs in prose that carries the before and the after. Entry 138 is the instance. It still carries one other fenced
+block, the nine-group listing, so it stays in the lists and the count of entries carrying a fence is unchanged by this
+bundle; the gate run this bundle was cut on prints that count and it is the number to read.
+
+**What moved in the rows, all printed by the gate run this bundle was cut on.** The shim provides 273 of the object's
+348 imports, where it provided 272. Nothing provides 75 of them, 71 imported global and 4 weak, where it was 76, 72
+and 4. The chain row's trap set is 71 names, and its group `a variable argument list` holds 9 names where it held 10.
+The census row says 243 implemented and 71 refused of the 90 in the table. The chain row's finding is unchanged: the
+start-up code reaches none of the 71 names, and the new count of provided names changes no result of it.
+
+**The boundary.** `crates/native/src/shim/syscall.rs`, `crates/native/src/shim.rs`, `crates/native/src/shim/refuse.rs`,
+`crates/native/tests/syscall.rs`, the four lines of entry 132's block, the first block of entry 138 (now prose), and this entry. No row, no guard list and no workflow changes, and the harness that calls the object is its own
+bundle.

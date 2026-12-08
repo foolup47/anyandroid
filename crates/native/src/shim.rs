@@ -22,6 +22,7 @@ pub mod platform;
 pub mod pthread;
 pub mod refuse;
 pub mod stdio;
+pub mod syscall;
 pub mod variadic;
 
 #[cfg(unix)]
@@ -105,6 +106,10 @@ pub const VARIADIC: Shape = Shape {
     class: "variadic, forwarded",
     why: "an entry whose arguments the object passes under its own convention: the stub saves the six general and eight vector registers, builds the va_list the object's convention describes, and hands it to the host's own formatted function, so the object's argument list is read once and formatted by the host rather than by a formatter of this shim's own",
 };
+pub const SYSCALL: Shape = Shape {
+    class: "one syscall number",
+    why: "a variadic dispatcher answered for one number only: 186 (gettid) returns the host's id for the calling thread and every other number prints itself and ends the process, so no number is answered by a guess",
+};
 pub const DATA: Shape = Shape {
     class: "data symbol",
     why: "not a function: Bionic's `__sF` array of three FILE objects, which the object takes the address of and indexes, so what this name answers with is the bytes of the layout in `shim::bionic`",
@@ -146,6 +151,7 @@ pub fn entries() -> Vec<Entry> {
     out.extend(appdep::entries());
     out.extend(atexit::entries());
     out.extend(pthread::entries());
+    out.extend(syscall::entries());
     out.extend(variadic::entries());
     #[cfg(unix)]
     out.extend(posix::entries());

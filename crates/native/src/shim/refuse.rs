@@ -25,11 +25,11 @@ pub fn groups() -> Vec<Group> {
     let mut out = vec![
         Group {
             what: "a variable argument list",
-            why: "a variadic call this shim does not forward: the ones that format are answered through the register save area (entry 97), and what is left is left for its own reason. fprintf would have to reach the host's stream through this shim's Bionic FILE registry, which the formatting path cannot do without a second stage. sscanf reads arguments rather than writing them, which is a different contract from formatting. open, openat, fcntl, ioctl and syscall are variadic in the host's headers because their last argument is optional, and openlog, closelog and syslog are here because the one call that makes them useful, syslog, is variadic",
+            why: "a variadic call this shim does not forward: the ones that format are answered through the register save area (entry 97), and what is left is left for its own reason. fprintf would have to reach the host's stream through this shim's Bionic FILE registry, which the formatting path cannot do without a second stage. sscanf reads arguments rather than writing them, which is a different contract from formatting. open, openat, fcntl and ioctl are variadic in the host's headers because their last argument is optional, and openlog, closelog and syslog are here because the one call that makes them useful, syslog, is variadic",
             measure: "",
             names: &[
             "fprintf", "sscanf", "syslog", "openlog", "closelog",
-            "fcntl", "ioctl", "open", "openat", "syscall",
+            "fcntl", "ioctl", "open", "openat",
             ],
         },
         Group {
