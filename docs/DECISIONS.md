@@ -6893,7 +6893,7 @@ shows up as a call resolved to nothing. The remaining four are the other kind:
 ```
 bionic-census:   weak   call (PLT), data (address) no provider rule covers it   4: ZSTD_trace_compress_begin ZSTD_trace_compress_end ZSTD_trace_decompress_begin ZSTD_trace_decompress_end
 bionic-census: references: 328 call-only, 15 call and data, 5 data-only, 0 thread-local, 0 none
-bionic-census: by provider: libc.so 271 libm.so 36 libEGL.so 20 libOpenSLES.so 5 libandroid.so 5 libdl.so 5 uncovered 4 liblog.so 2
+bionic-census: by provider: libc.so 273 libm.so 34 libEGL.so 20 libOpenSLES.so 5 libandroid.so 5 libdl.so 5 uncovered 4 liblog.so 2
 ```
 The four `ZSTD_trace_*` are weak imports of a tracing hook that nothing in `DT_NEEDED` provides: zstd declares them
 weak on purpose, a build without a tracer leaves them unresolved, and their absence is expected rather than a
@@ -6997,3 +6997,109 @@ leave the row where it is.
 lines in `scripts/native-fixture.sh`, the new example, one row in `scripts/gate.sh` and its mirror in the fixture
 job of `.github/workflows/native-loader.yml`, and this entry. No change to the shim's table, to the guest object, to
 the TLS measurement, or to any other row's object.
+
+
+## 127. The census put `truncate` in libm, and the header table is what said so (bundle A2d)
+**What the row printed, and what was wrong with it.** Entry 124's census printed a libm line ending `... sincos
+sincosf tan tanf truncate` and a split of `libc.so 271 libm.so 36 libEGL.so 20 libOpenSLES.so 5 libandroid.so 5
+libdl.so 5 uncovered 4 liblog.so 2`, and entry 125 quotes that split in a fenced block and states 271 and 36 in its
+prose. The census row was green in every run that printed it, because `BASELINE` asserted those numbers: the wrong
+number was not a number the row could disagree with itself about. `truncate` is the file-truncation call. Bionic
+declares it in `unistd.h`, which `crates/native/tests/fixture/bionic-headers.txt` lists it under, and exports it
+from `libc.so`; libm has `trunc`, `truncf` and `truncl`. The provider table matched every provider's names as
+prefixes, so libm's `trunc` claimed `truncate`. That is the failure entry 124 already names on the libc side, where
+a prefix rule would let `open` claim `opendir`: the libm list was written as a list and then matched as prefixes
+anyway.
+**The fix: two kinds of rule, kept apart.** A family rule is a prefix and is only used where the prefix is the
+family's own spelling: `ANativeWindow_`, `AInputEvent_`, `__android_log`, `egl`, `SL_`, `SL_IID_`. A name rule is
+matched exactly, and the two libraries that need one, libm and libdl, are read out of
+`crates/native/tests/fixture/bionic-headers.txt` at run time rather than typed into the script. That last part is
+not tidiness: the first version of this fix typed the libm list, and the typed copy lost ten names the header table
+carries, `acosf asinf atan2f exp2f expm1 fmodf log10f log2f lroundf sincosf`, which the row then reported as ten
+uncovered names and a libm count of 25. A list typed beside a table that already exists is a second copy of that
+table, and the copy is what goes wrong; reading it removes the copy. `truncate` itself is named in `LIBC_NAMES`,
+with the header that declares it in the comment beside it, so nothing about it is left to a prefix.
+**What the number now rests on.** libc 273, libm 34, and nothing else moves: libEGL 20, libOpenSLES 5, libandroid
+5, libdl 5, liblog 2, and the four uncovered names, which add to 348. The row now prints where each number came
+from, and `BASELINE` carries those counts too: 311 names from the object's own version need, 33 from the family
+rules, 4 from nothing. The 33 are the unversioned Android families, where the object has nothing to say and a rule
+is still doing the work; the maps bundle is what replaces them, and the four are the weak `ZSTD_trace_*` names that
+nothing provides, which that bundle will prove from every library's export list rather than assume from the absence
+of a rule.
+```
+bionic-census: by provider: libc.so 273 libm.so 34 libEGL.so 20 libOpenSLES.so 5 libandroid.so 5 libdl.so 5 uncovered 4 liblog.so 2
+bionic-census: version needs: 311 of 348 imports carry one, in 3 files: libc.so (LIBC), libdl.so (LIBC), libm.so (LIBC)
+bionic-census: attribution: 311 from the object's version need, 33 from the family rules, 4 from nothing
+bionic-census: the object and our tables disagree: ldexp: DT_VERNEED names libc.so, the family rules said libm.so
+bionic-census:   ldexp: symbol 166, DT_VERSYM[166] gives version index 2, DT_VERNEED[2] names libc.so, version LIBC
+bionic-census: provider rules naming a library the object does not declare: none
+bionic-census: header table agreement: 348 of 348 names, 0 disagree, and a disagreement here does not fail this row: the object is the authority and this table is the weaker source
+bionic-census: baseline: 1 libraries, 3432 dynamic symbols, 3084 defined, 348 imported, the provider split, the reference split and 4 uncovered names all match the numbers the entries quote
+```
+**`ldexp` is libc's, and the artifact is what says so.** The rule table put `ldexp` in libm, and the third table
+agreed with it because `bionic-headers.txt` lists `ldexp` under `math.h`. The object disagrees with both, and the
+fence quotes the object's own reading of the name rather than a description of it:
+`bionic-census:   ldexp: symbol 166, DT_VERSYM[166] gives version index 2, DT_VERNEED[2] names libc.so, version LIBC`.
+That is `DT_VERSYM` and `DT_VERNEED` read out of the pinned `libmain.so`: the reference's version word points at
+version index 2, and `DT_VERNEED`'s entry for index 2 names the file `libc.so` and the version `LIBC`. So the
+artifact is right and both of our tables are wrong on this name, which is the strongest case yet for the direction
+the next bundle takes: a prefix rule got `truncate` wrong, a hand-typed header table gets `ldexp` wrong, and the
+object that has to resolve the name gets it right. `ldexp` is not in the family rules' reach any more, because a
+versioned reference is answered by the file its own version need names, before any rule is consulted.
+**What the header table is.** `crates/native/tests/fixture/bionic-headers.txt` is a hand-written file in this
+tree, 45 header groups and 348 names, written with entry 89 so the real-object row could print its gap grouped by
+header. It is not generated from AOSP's headers, it names no source and no commit, and nothing in the tree
+regenerates it. How it is counted matters, because the file contains the shape it wants written down: line 6 is
+the format example `<header> :: <name> <name> ...`, which carries a ` :: ` and three name tokens and no data, so a
+count over every line containing ` :: ` reads 46 groups and 351 names, and a count over the data lines alone reads
+45 groups, 45 distinct headers and 348 names. The second is the number, and it is the number the check's own line
+carries: the check covers the 348 names this object imports. So a check that reads it is three of this repository's tables agreeing with each other, and a
+reader should count them rather than take "second opinion" for two. The first is the census's own provider rules.
+The second is that header table. The third is `HEADER_PROVIDERS` in the census, which maps a header prefix to the
+library the symbol would come from: a hand-typed table of ours, with named exceptions for
+`android/set_abort_message.h`, `link.h` and `zstd.h` and a default, where a header it does not match falls to
+`libc.so`. That default leans the wrong way: an unmatched header is called libc's, so a name wrongly bucketed as
+libc under a header the third table does not know agrees with itself and passes, which hides a misattribution
+rather than exposing one. Only the named headers are checked closely. That does not sink the check, which is what
+caught `truncate`, and it sizes it: three of our tables and not one line of Bionic's.
+**What the check is and is not.** It compares, name by name, the library this census gives a name against the
+library the header table's header implies, in both directions, and it prints and never fails. `header_check`'s
+result is discarded at the call site, whose comment says "Printed, never fatal", and the row's only failing return
+is the `BASELINE` comparison. That is not an oversight; it is what `ldexp` teaches. The object is right and both of
+our tables are wrong on that name, so a check that failed on a header-table disagreement would refuse the correct
+answer. What the check is worth is what it prints, in its own words. On the pinned object it prints the agreement
+line the fence carries, `bionic-census: header table agreement: 348 of 348 names, 0 disagree, and a disagreement
+here does not fail this row: the object is the authority and this table is the weaker source`, and for a name it
+does disagree about, `bionic-census: header table disagrees: ` followed by the name, the library this census gives
+it, and the library the header table's header implies.
+Two mutations show it still detects a disagreement in both directions, and both print, and both leave the row
+green. With `truncate` put back in libm's hands the run prints
+`bionic-census: header table agreement: 347 of 348 names, 1 disagree, and a disagreement here does not fail this row: the object is the authority and this table is the weaker source`
+and `bionic-census: header table disagrees: truncate is libm.so by this table and ['libc.so'] by bionic-headers.txt (unistd.h)`
+and exits 0; with `truncate` taken out of the libc set it prints
+`bionic-census: header table disagrees: truncate is None by this table and ['libc.so'] by bionic-headers.txt (unistd.h)`
+and exits 0 too. That is a change this bundle made: in the first cut of A2d the check was fatal, and it stopped
+being fatal when the object became the authority, because from then on our tables are the weaker source and a
+disagreement between them is a line to print, not a row to fail.
+The other two disagreements the check printed when it was first run are headers whose name does not decide the
+library, and both are now named in the mapping rather than left to a default: `dl_iterate_phdr` is `libdl.so`'s and
+is declared in `link.h`, and `android_set_abort_message` is `libc.so`'s and is declared in
+`android/set_abort_message.h`. What those two rest on is AOSP's own layout, where libdl is the stub the linker
+exports the `dl` names through and bionic's libc defines `android_set_abort_message`, and that is not checkable
+from this tree: nothing here holds bionic's sources or its export lists. They are named so a later reader knows
+which two names are an attribution rather than a measurement.
+**The fence in entry 125 had to be edited.** Entry 125's fence contains the `by provider:` line and the guard reads
+that fence against every gate log, so a corrected number could not stand beside a fence asserting the old one. That
+one line is edited and nothing else in 125 is: its prose still says 271 and 36, which is what the run printed when
+it was written, and this entry is the correction, in the shape entry 105 used for entry 104.
+**What the next bundle is for, and what it is not.** The object answers for 311 of the 348 imports, so the maps are
+being fetched to settle a residual and to prove a negative rather than to be an authority: the 33 unversioned names
+get attributed from bionic's own export lists, and the four `ZSTD_trace_*` names get shown to be in no platform
+library's export list at all, which is what the bundle after that will lean on when it drops their stand-ins. The
+object stays the authority: where a map and the object disagree on a versioned name, the object wins, because it is
+the thing that has to resolve. That bundle carries its own pinned commits and hashes and its own entry.
+**What this does not prove.** That every name in the libc set is libc's: the header table covers the 348 names this
+one object imports, so it is a check over this app's surface and not over the whole of bionic.
+**The boundary.** `scripts/bionic-census.py`, the one fence line in entry 125, the guard list that now names this
+entry, and this entry.
+

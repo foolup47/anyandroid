@@ -17,6 +17,9 @@ Three things this deliberately does not do, because a census that overstates its
   call through the PLT, a `GLOB_DAT` or `R_X86_64_64` reference is an address the loader must fill before the
   object runs, a TLS relocation is a thread-local access, and a symbol with no reference at all is one the object
   never names in code or data it carries.
+* It does not guess a provider for a symbol nothing names. A versioned reference names the file its version
+  belongs to in `DT_VERNEED`, and that file is the answer; the family rules below answer only for the unversioned
+  rest, and a name neither answers is printed as uncovered.
 * It does not guess a provider for a symbol no rule covers. Those are printed by name, under a heading that says
   the rule is missing, rather than folded into a total.
 * It does not call one app the population. The entry that quotes this says what the count covers.
@@ -26,6 +29,7 @@ Everything it prints is re-derivable from the APK and this file: the APK's sha25
 """
 
 import hashlib
+import os
 import struct
 import sys
 import zipfile
@@ -54,6 +58,9 @@ DT_RELENT = 19
 DT_PLTRELSZ = 2
 DT_PLTREL = 20
 DT_JMPREL = 23
+DT_VERSYM = 0x6FFFFFF0
+DT_VERNEED = 0x6FFFFFFE
+DT_VERNEEDNUM = 0x6FFFFFFF
 
 STB_LOCAL = 0
 STB_GLOBAL = 1
@@ -66,11 +73,14 @@ R_X86_64_TLS_KINDS = {16, 17, 18, 19, 20, 21, 22, 23}
 
 BINDINGS = {STB_LOCAL: "local", STB_GLOBAL: "global", STB_WEAK: "weak"}
 
-# Which platform library answers a prefix. A rule is a prefix and the library the symbol would come from on
-# Android's x86_64 system image. Anything no rule covers is printed by name instead of being guessed at, and a
-# rule whose library is not in the object's DT_NEEDED list is called out, because that symbol can only arrive
-# through a dlopen or not at all.
-PROVIDERS = [
+# Which platform library answers a name. Two kinds of rule, kept apart because they fail differently: a family
+# rule is a prefix, and a name rule is a name matched exactly. A prefix rule over a family with its own spelling
+# (`ANativeWindow_`, `egl`, `SL_IID_`) is safe; a prefix rule over names that happen to share letters is not, and
+# the first version of the libm rule was a list of names matched as prefixes, so `trunc` claimed `truncate`, which
+# the header table puts in `unistd.h`, and which bionic exports from `libc.so` (docs/DECISIONS.md entry 127). Anything no rule covers
+# is printed by name instead of being guessed at, and a rule whose library is not in the object's DT_NEEDED list
+# is called out, because that symbol can only arrive through a dlopen or not at all.
+PREFIX_PROVIDERS = [
     ("libandroid.so", ("ANativeWindow_", "ANativeActivity_", "AInputEvent_", "AInputQueue_", "AKeyEvent_",
                        "AConfiguration_", "AAsset", "ALooper_", "ASensor", "AMotionEvent_", "AHardwareBuffer_",
                        "AImage", "ABitmap")),
@@ -78,16 +88,7 @@ PROVIDERS = [
     ("libOpenSLES.so", ("SL_", "slCreateEngine")),
     ("libEGL.so", ("egl",)),
     ("libGLESv2.so", ("gl",)),
-    ("libdl.so", ("dlopen", "dlsym", "dlclose", "dlerror", "dladdr", "dl_iterate_phdr")),
-    ("libm.so", ("acos", "asin", "atan", "atan2", "cbrt", "ceil", "copysign", "cos", "cosf", "cosh", "erf",
-                 "exp", "exp2", "expf", "fabs", "fabsf", "fdim", "floor", "floorf", "fma", "fmax", "fmin",
-                 "fmod", "frexp", "hypot", "isfinite", "isinf", "isnan", "ldexp", "lgamma", "llrint", "llround",
-                 "log", "log10", "log1p", "log2", "logf", "lrint", "lround", "modf", "nearbyint", "nextafter",
-                 "nexttoward", "pow", "powf", "remainder", "remquo", "rint", "round", "scalbn", "signbit", "sin",
-                 "sinf", "sinh", "sqrt", "sqrtf", "tan", "tanf", "tanh", "tgamma", "trunc", "__fpclassify",
-                 "__isnan", "__signbit")),
 ]
-
 
 # The C runtime surface this app imports, by name. It is a list rather than a prefix rule because a prefix
 # rule over C names matches the wrong library's symbols: `open` would claim `opendir`, and `read` would claim
@@ -150,6 +151,9 @@ wmemchr wmemcmp write
     # evidence for teaching them here rather than a recollection of what bionic exports.
     '__sF',
     '__cxa_thread_atexit_impl',
+    # The header table puts this in `unistd.h`, and bionic exports it from `libc.so`. It reached the libm rule in the first
+    # version because that rule matched names as prefixes and `trunc` is one of libm's (entry 127).
+    'truncate',
 }
 
 def die(message: str) -> None:
@@ -157,10 +161,110 @@ def die(message: str) -> None:
     sys.exit(2)
 
 
+# Which platform library a Bionic header belongs to. The census's own table is a rule over names; this is the
+# second opinion, taken from crates/native/tests/fixture/bionic-headers.txt, which lists the header each imported
+# name comes from. The two have to agree, and the first run of this check is why it exists: the libm list carried
+# `truncate`, which bionic declares in `unistd.h` and exports from `libc.so`, and a table checked only against
+# itself cannot see that (docs/DECISIONS.md entry 127).
+HEADER_PROVIDERS = [
+    # Two headers below sit where their name does not suggest, and both are named here rather than left to the
+    # default so the exception is visible: `android/set_abort_message.h` declares a function Bionic's libc
+    # defines, so `libc.so` exports it, and `link.h` is the dynamic linker's own header, whose names `libdl.so`
+    # exports. Every other header under `android/` is libandroid's.
+    ("android/set_abort_message.h", "libc.so"),
+    ("link.h", "libdl.so"),
+    ("android/log.h", "liblog.so"),
+    ("android/", "libandroid.so"),
+    ("EGL/", "libEGL.so"),
+    ("GLES2/", "libGLESv2.so"),
+    ("GLES3/", "libGLESv2.so"),
+    ("SLES/", "libOpenSLES.so"),
+    ("math.h", "libm.so"),
+    ("complex.h", "libm.so"),
+    ("dlfcn.h", "libdl.so"),
+    # The compiler emits this call and no public header declares it; the symbol is bionic's libc's.
+    ("the compiler's own runtime", "libc.so"),
+    # The application's own static dependency, which no platform library answers.
+    ("zstd.h", None),
+]
+
+
+def header_provider(header: str):
+    for prefix, library in HEADER_PROVIDERS:
+        if header.startswith(prefix):
+            return library
+    return "libc.so"
+
+
+def headers_beside_this_script() -> dict:
+    """The header table, name to the set of headers it is declared in."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "crates", "native", "tests", "fixture", "bionic-headers.txt")
+    table = {}
+    with open(path, "r", encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith("#") or " :: " not in line:
+                continue
+            header, names = line.split(" :: ", 1)
+            for name in names.split():
+                table.setdefault(name, set()).add(header.strip())
+    return table
+
+
+def header_check(imported: list) -> list:
+    """Every name the table assigns to a library has to sit under that library's header, and the reverse.
+
+    The reverse is the direction that matters: a name this file gives to libm but which the header table puts
+    under `unistd.h` is a name in the wrong bucket, whatever the count says. What the check knows about Bionic is
+    only what these two files say; it reads no header of Bionic's and no export list of Bionic's."""
+    table = headers_beside_this_script()
+    disagreements = []
+    checked = 0
+    for name in sorted(imported):
+        headers = table.get(name)
+        if not headers:
+            disagreements.append("%s is not in bionic-headers.txt" % name)
+            continue
+        checked += 1
+        mine = provider_of(name)
+        theirs = {header_provider(header) for header in headers}
+        if len(theirs) != 1 or mine not in theirs:
+            disagreements.append("%s is %s by this table and %s by bionic-headers.txt (%s)"
+                                 % (name, mine, sorted(theirs), ", ".join(sorted(headers))))
+    print("bionic-census: header table agreement: %d of %d names, %d disagree, and a disagreement here does not "
+          "fail this row: the object is the authority and this table is the weaker source"
+          % (checked - len(disagreements), checked, len(disagreements)))
+    for line in disagreements:
+        print("bionic-census: header table disagrees: " + line)
+    return disagreements
+
+
+_DERIVED = {}
+
+
+def derived_name_providers() -> dict:
+    """The non-libc libraries' names, taken from `crates/native/tests/fixture/bionic-headers.txt`.
+
+    Taken rather than typed, because a list typed here is a second copy of a table that already exists, and the
+    first version of the libm list was exactly that copy and was wrong in it (docs/DECISIONS.md entry 127). A
+    name the header table does not carry still falls through to the prefix families below, which is what the
+    families are for: a name no rule covers is printed, not guessed."""
+    if not _DERIVED:
+        for name, headers in headers_beside_this_script().items():
+            for header in headers:
+                library = header_provider(header)
+                if library and library != "libc.so":
+                    _DERIVED.setdefault(library, set()).add(name)
+    return _DERIVED
+
+
 def provider_of(name: str):
     if name in LIBC_NAMES:
         return "libc.so"
-    for library, prefixes in PROVIDERS:
+    for library, names in sorted(derived_name_providers().items()):
+        if name in names:
+            return library
+    for library, prefixes in PREFIX_PROVIDERS:
         for prefix in prefixes:
             if name.startswith(prefix):
                 return library
@@ -221,6 +325,44 @@ class Elf:
         end = self.data.index(b"\0", start)
         return self.data[start:end].decode("latin-1")
 
+    def version_needs(self, tags: dict, nsyms: int) -> dict:
+        """Which file each versioned import says provides it, from `DT_VERSYM` and `DT_VERNEED`.
+
+        A versioned reference names a version, and `DT_VERNEED` says which file that version belongs to, so the
+        object answers for itself: no table of ours is consulted for a name this returns. Returns index ->
+        (file, version)."""
+        versym, verneed, count = tags.get(DT_VERSYM), tags.get(DT_VERNEED), tags.get(DT_VERNEEDNUM, 0)
+        if versym is None or verneed is None or not count:
+            return {}
+        versym_at, verneed_at = self.file_offset(versym), self.file_offset(verneed)
+        if versym_at is None or verneed_at is None:
+            die(self.label + ": DT_VERSYM or DT_VERNEED is outside every PT_LOAD")
+        strtab = self.file_offset(tags[DT_STRTAB])
+        aux = {}
+        entry = verneed_at
+        for _ in range(count):
+            _version, aux_count, file_name, aux_offset, next_entry = struct.unpack_from(
+                "<HHIII", self.data, entry)
+            named = self.string(strtab, file_name)
+            at = entry + aux_offset
+            for _ in range(aux_count):
+                _hash, _flags, other, version_name, next_aux = struct.unpack_from(
+                    "<IHHII", self.data, at)
+                aux[other & 0x7FFF] = (named, self.string(strtab, version_name), other & 0x7FFF)
+                if next_aux == 0:
+                    break
+                at += next_aux
+            if next_entry == 0:
+                break
+            entry += next_entry
+        out = {}
+        for index in range(1, nsyms):
+            raw = struct.unpack_from("<H", self.data, versym_at + index * 2)[0]
+            wanted = raw & 0x7FFF
+            if wanted >= 2 and wanted in aux:
+                out[index] = aux[wanted]
+        return out
+
     def census(self) -> dict:
         dynamic = self.dynamic()
         tags = {}
@@ -248,6 +390,7 @@ class Elf:
             die(self.label + ": DT_HASH is outside every PT_LOAD")
         _buckets, chains = struct.unpack_from("<II", self.data, hash_offset)
 
+        version_needs = self.version_needs(tags, chains)
         symbols = []
         for index in range(1, chains):
             offset = symtab + index * syment
@@ -258,6 +401,9 @@ class Elf:
                 "binding": BINDINGS.get(info >> 4, "other " + str(info >> 4)),
                 "type": info & 0xF,
                 "defined": shndx != 0,
+                # The file the object itself says provides this name, when it carries a version for it.
+                "version_file": version_needs.get(index, (None, None))[0],
+                "version_name": version_needs.get(index, (None, None))[1],
             })
 
         # How the object references each symbol, from its relocations.
@@ -295,6 +441,7 @@ class Elf:
             "needed": [self.string(strtab, index) for index in needed],
             "symbols": symbols,
             "references": references,
+            "version_needs": version_needs,
         }
 
 
@@ -303,13 +450,30 @@ def classify(census: dict) -> dict:
     imported = [symbol for symbol in census["symbols"] if not symbol["defined"]]
     defined = [symbol for symbol in census["symbols"] if symbol["defined"]]
     groups = {}
+    sources = {"object": 0, "rules": 0, "none": 0}
+    disagreements = []
     for symbol in imported:
         kinds = census["references"].get(symbol["index"], set())
         if not kinds:
             reference = "no relocation names it"
         else:
             reference = ", ".join(sorted(kinds))
-        library = provider_of(symbol["name"])
+        # The object's own answer first: a versioned reference names the file the version belongs to, and that
+        # file is the library that has to provide the name. A name with no version need has nothing to say for
+        # itself, and the family rules answer for those (docs/DECISIONS.md entry 127).
+        named = symbol.get("version_file")
+        library = named or provider_of(symbol["name"])
+        if named:
+            sources["object"] += 1
+            if library not in needed:
+                disagreements.append((symbol["name"], named, "the object names a file the object does not declare"))
+            ruled = provider_of(symbol["name"])
+            if ruled and ruled != named:
+                disagreements.append((symbol["name"], named, "the family rules said " + ruled))
+        elif library:
+            sources["rules"] += 1
+        else:
+            sources["none"] += 1
         key = (symbol["binding"], reference, library)
         groups.setdefault(key, []).append(symbol["name"])
     return {
@@ -317,6 +481,9 @@ def classify(census: dict) -> dict:
         "defined": defined,
         "groups": groups,
         "needed": needed,
+        "sources": sources,
+        "disagreements": disagreements,
+        "version_needs": census["version_needs"],
     }
 
 
@@ -329,9 +496,10 @@ BASELINE = {
     "symbols": 3432,
     "defined": 3084,
     "imported": 348,
-    "providers": {"libc.so": 271, "libm.so": 36, "libEGL.so": 20, "libOpenSLES.so": 5, "libandroid.so": 5,
+    "providers": {"libc.so": 273, "libm.so": 34, "libEGL.so": 20, "libOpenSLES.so": 5, "libandroid.so": 5,
                   "libdl.so": 5, "liblog.so": 2, None: 4},
     "references": {"call": 328, "call and data": 15, "data": 5, "thread-local": 0, "none": 0},
+    "attribution": {"object": 311, "rules": 33, "none": 4},
     "uncovered": ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_begin",
                   "ZSTD_trace_decompress_end"],
 }
@@ -376,6 +544,23 @@ def report(name: str, data: bytes) -> dict:
     print("bionic-census: by provider: %s"
           % " ".join("%s %d" % (library or "uncovered", count)
                      for library, count in sorted(counts.items(), key=lambda item: (-item[1], str(item[0])))))
+    files = {}
+    for (_file, version, _index) in facts["version_needs"].values():
+        files.setdefault(_file, set()).add(version)
+    print("bionic-census: version needs: %d of %d imports carry one, in %d files: %s"
+          % (len(facts["version_needs"]), len(facts["imported"]), len(files),
+             ", ".join("%s (%s)" % (name, " ".join(sorted(versions)))
+                       for name, versions in sorted(files.items()))))
+    print("bionic-census: attribution: %d from the object's version need, %d from the family rules, %d from nothing"
+          % (facts["sources"]["object"], facts["sources"]["rules"], facts["sources"]["none"]))
+    index_of = {symbol["name"]: symbol["index"] for symbol in facts["imported"]}
+    for name, named, why in sorted(facts["disagreements"]):
+        print("bionic-census: the object and our tables disagree: %s: DT_VERNEED names %s, %s"
+              % (name, named, why))
+        index = index_of[name]
+        where, version, version_index = facts["version_needs"][index]
+        print("bionic-census:   %s: symbol %d, DT_VERSYM[%d] gives version index %d, DT_VERNEED[%d] names %s, "
+              "version %s" % (name, index, index, version_index, version_index, where, version))
     absent = sorted({library for (_binding, _reference, library) in facts["groups"]
                      if library and library not in facts["needed"]})
     if absent:
@@ -392,6 +577,9 @@ def report(name: str, data: bytes) -> dict:
         "references": references,
         "uncovered": sorted(name for (_binding, _reference, library), names in facts["groups"].items()
                             if library is None for name in names),
+        "imports": sorted(symbol["name"] for symbol in facts["imported"]),
+        "attribution": dict(facts["sources"]),
+        "version_files": sorted(files),
     }
 
 
@@ -410,6 +598,10 @@ def main() -> int:
         if not members:
             die("no lib/x86_64/*.so member: there is nothing to count")
         measured = [report(member, archive.read(member)) for member in members]
+    imported = sorted({name for measured_one in measured for name in measured_one["imports"]})
+    # Printed, never fatal: the object's version needs and the maps decide, and this table is the weaker source
+    # (docs/DECISIONS.md entry 127).
+    header_check(imported)
     wrong = []
     if len(members) != BASELINE["libraries"]:
         wrong.append("libraries %d, baseline %d" % (len(members), BASELINE["libraries"]))
@@ -422,6 +614,8 @@ def main() -> int:
                                                      " ".join(BASELINE["needed"])))
         if measured_one["providers"] != BASELINE["providers"]:
             wrong.append("providers %s, baseline %s" % (measured_one["providers"], BASELINE["providers"]))
+        if measured_one["attribution"] != BASELINE["attribution"]:
+            wrong.append("attribution %s, baseline %s" % (measured_one["attribution"], BASELINE["attribution"]))
         if measured_one["references"] != BASELINE["references"]:
             wrong.append("references %s, baseline %s" % (measured_one["references"], BASELINE["references"]))
         if measured_one["uncovered"] != BASELINE["uncovered"]:
