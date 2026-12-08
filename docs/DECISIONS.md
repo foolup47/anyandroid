@@ -8329,3 +8329,56 @@ would read like a host value when it is a toolchain value.
 **The boundary.** `tests/java-lib/src/java/lang/Thread.java`, `tests/java-lib/src/java/util/concurrent/Executors.java`,
 the rebuilt `crates/vm/boot/classes.dex.hex` (a class added to the boot dex changes it), the A5 sentence in
 `docs/PLAN-M6.md`, and this entry. No change to the loader, the shim's tables, `Looper`, `Handler` or any row.
+
+## 144. A5 measures the JNI route, and the Activity path is rejected as its instrument (bundle A2p)
+
+**The finding, on its own line.** The Dolphin probe stopped before any app logic. `run-activity` on
+`Lorg/dolphinemu/dolphinemu/ui/main/MainActivity;` with the pinned APK's `classes.dex` exited 1 with one line,
+`vm error: unresolved class Ljava/util/concurrent/atomic/AtomicReference;`, and printed no `thread:` line at all: the
+count is zero, not an inference from a missing summary. The same run with `--trace` puts the resolution inside the
+Activity's own constructor chain, `MainActivity.<init>`, then `AppCompatActivity.<init>`, `FragmentActivity.<init>`,
+both `ComponentActivity.<init>`, `LifecycleRegistry.<init>`, `Lifecycle.<init>`, and last
+`androidx/lifecycle/AtomicReference.<init>(Ljava/lang/Object;)V`, which fills its one instance field `base`, of type
+`Ljava/util/concurrent/atomic/AtomicReference;`. The app class is not the gap: `androidx/lifecycle/AtomicReference`
+extends `Object`, and the class that is missing is the platform's.
+
+**The size of the gap, measured from two start classes.** From `MainActivity`: 734 classes that neither app dex nor the
+boot dex defines, by first path segment `android` 447, `java` 245, `javax` 19, `androidx.window` 12, `org` 10
+(bouncycastle, conscrypt, openjsse, xmlpull) and `sun` 1; the largest single packages are `android/view` 71,
+`android/widget` 48, `java/lang` 46, `android/graphics` 42 and `java/util` 39. From `DirectoryInitialization` alone:
+622, barely smaller because that class is reached from Activities and pulls their UI graph in with it. The method is a
+reader over `classes.dex`, `classes2.dex` and the boot dex that collects every type, method and field reference in
+every body, walks class by class from the start class and expands only classes the app defines, counting a reference
+only when no dex defines the class; the app defines 5,554 classes and 4,751 of them are reachable from `MainActivity`,
+and every name in the 734 was checked to be a descriptor string that occurs in an app dex, so none is a parser
+artifact.
+
+**Both directions of the error, because the number is used as a reason.** It is an upper bound because the VM resolves
+lazily: okhttp, bouncycastle and conscrypt sit on network and TLS paths this run never reaches, and `androidx.window.*`
+is the platform extension surface the app references and does not bundle. It is low by an unknown amount because 239
+method bodies in 117 classes could not be walked by the reader and references from them are missing entirely, array
+types were normalised to their element class, primitives were skipped, and interfaces count as classes. A reader who
+takes 734 as the total needs both halves.
+
+**Why that rejects the Activity as A5's instrument.** 447 `android.*` and 245 `java.*` is the M3/M4 surface, and 622
+from `DirectoryInitialization` alone says the Thread path is not reachable before the platform is. The Activity is
+therefore not a probe that happens to be blocked but the wrong instrument, and walking the tail would be a stage of its
+own.
+
+**What A5 measures instead, and it has to be green on both hosts.** One real released APK, pinned by sha256 as M5 pins
+its APK, whose x86_64 native code produces a value Java cannot fake: `libmain.so` exports 280 `Java_*` entry points
+plus `JNI_OnLoad`, and the app's `NativeLibrary` declares 45 name-based native methods, so no `RegisterNatives` is
+needed. The primary value is `GetGitRevision()Ljava/lang/String;`, and the assertion is on `2603a-dirty` rather than on
+`2603a`: the object carries `Dolphin 2603a-dirty`, `2603a-dirty` and `Dolphin/2603a-dirty`, `2603a-dirty` occurs zero
+times in `classes.dex` and zero in `classes2.dex`, and the bare `2603a` occurs once in `classes.dex`, so a row
+asserting the version name would be asserting something Java can produce while the `-dirty` build string exists only
+inside the binary. The second value is the `SetUserDirectory` then `GetUserDirectory` round trip, because
+`SetUserDirectory` is the call the app's own Runnable makes and the path that comes back is the library's own stored
+state. A Linux-only pass does not close it.
+
+**What a green A5 does not establish, in as many words.** Not that the app starts, not that its Activity runs, not that
+the Thread path is reachable, and not that any of the 734 is satisfied. A green A5 says one thing: the pinned APK's
+x86_64 code ran on this host and returned a value that exists only inside it.
+
+**The boundary.** `docs/DECISIONS.md`. No source, no row, no guard list, no workflow, and nothing about entry 143,
+whose evidence is its own row outcomes and does not depend on Dolphin.
