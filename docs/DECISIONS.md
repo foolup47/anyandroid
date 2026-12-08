@@ -7449,3 +7449,166 @@ not Bionic", which is the group the gap prints them under.
 
 **The boundary.** `crates/native/src/shim/appdep.rs`, `crates/native/src/lib.rs` (`Facts`, `inspect`, `u8_at`),
 `crates/native/examples/android.rs`, this entry, and the two guard lists that name it.
+
+## 133. The app's own start-up code reaches none of the 72, and the probe that measured it names what it binds (bundle A2i)
+
+**What this bundle does.** Entry 132 left the measured object unable to load, refused at `vasprintf@LIBC`, with 72
+global names nothing provides. Before any of them is implemented the question is which ones the app actually
+reaches, and the census cannot answer it because it counts imports and not calls. This bundle adds a probe row that
+answers it by binding every one of the 72 to a trap and letting the load complete, and the answer on this object is
+none: the app's own start-up code reaches not one of the 72. Nothing in the loader, the shim's table or the
+shipping path changed.
+
+**The instrument.** `crates/native/examples/chain.rs` builds a host table for its own run only: `shim::table()` plus
+one binding per name nothing provides, each pointing at a trap. The trap prints one line naming the group it was
+bound to, or the name itself, and calls `std::process::abort()`, which is the shape entry 105's refusal probe
+established. It never returns a value, so a name it reaches is a name the app really called; a probe that returned
+one could make an app look like it works, which is the thing this project has not done. The object is loaded in a
+child of the probe with the 60 second hard timeout the start-up row uses, and the row reads how the child ended and
+what it printed.
+
+**Why the search is a bisection.** One trap cannot say which of 72 addresses it was called through, and a trap per
+name would need either a name list in the tree that goes stale or code generated at run time. So the row splits the
+candidate set: half the names go to trap a, half to trap b, the child dies in one of them, and that half is the new
+candidate set. 72 names take at most seven splits, and one more run binds the last name to a trap that prints it.
+Every run is a fresh child, so nothing continues past a trap; continuing past one would mean returning a value.
+
+**The four weak names are left at zero.** The object imports four names weak, and the loader leaves a weak import
+nothing provides at zero (entry 126). The probe does the same rather than binding them: zstd tests its tracing hooks
+for null before calling them, so a trap there would manufacture a call the app does not make and the first name the
+probe reported would be its own doing. The row prints them by name so a reader can see the four are excluded on
+purpose, and one of its checks is that every name left at zero is one the object imports weak.
+
+**What the row printed, on the pinned object.** The instrument is measured before the object is used, so the row's
+claim about the trap does not rest on a run that happens to reach one:
+```
+instrument: the trap called directly in a child, with the name the instrument self-test's own name
+instrument: the child ended: signal 6, no exit code
+instrument: the child's stderr: chain: the object called the instrument self-test's own name, a name nothing provides: the probe's trap ends the process here and returns no value
+run 1: the child said: no trap fired: the load was accepted and the start-up code returned
+the object's start-up code reaches none of the names nothing provides: the load completes and every initializer returns
+```
+**The counts, in prose because they move.** The same run prints 348 imports, 272 of them provided by the shim, 76
+provided by nothing, 72 of those imported global and 4 weak; the first run bound 36 names to each trap; the load
+mapped 29,421,568 bytes and resolved 4902 symbols; and the row's own 8 checks passed. None of those numbers is in the
+block, because the first bundle that implements one of the 72 moves every one of them, and a fence that moves goes
+red on an entry that is not about that change. That is the repair entry 129 made to the probe job's count and entry
+131 made to the map row, and this row is written for it rather than around it: the closing line is the claim and
+carries no count, the counts print on the line under it, and if the claim itself ever flips the row's check fails
+loudly and the entry gets a named correction.
+
+**Three endings, printed as one of three.** The row distinguishes a trap that named a name, a load that completed
+with the start-up code returning, and a child that ended without either, and it says which it saw. The third is not a
+measurement and does not pretend to be one: the row prints that it does not claim which phase the child died in,
+because a host where the object's own code faults would produce exactly that ending and nothing in the child says
+whether the fault was in the load or in the start-up code. Saying so is what lets the row be a row on both platforms
+rather than a Linux-only one.
+
+**Where the row runs.** It is a step of `scripts/gate.sh` and of the fixture job, in the same position, so the lines
+this entry quotes are in the log the guard reads. Running it on Windows as well needs the object carried across jobs,
+and a cross-job artifact has to be named by the attempt that wrote it before it can be trusted; that is the next
+bundle's subject and not this one, so this row runs where the object is built and this entry claims nothing about the
+Windows host.
+
+**The finding, and what it changes about the order of work.** The 72 names are not needed by the app's start-up
+path: `DT_INIT` and every `DT_INIT_ARRAY` entry ran and returned without calling one of them. So the implementation
+order cannot start from the start-up path, and the census's 72 are needed somewhere the start-up does not go: a call
+the app makes after start-up, a thread it starts later, or a path it only takes on a device with the platform
+libraries present. The probe is the instrument for that day rather than an answer today: as soon as a path that
+reaches one of the 72 is exercised, the same row names it, and each name it names is the next thing to implement.
+
+**What this does not prove.** It does not prove the app never calls the 72; it proves its start-up code does not.
+It does not order the names across a session, and it says nothing about which of the 72 are unreachable and could be
+left alone indefinitely. It does not exercise a guest thread other than the main one, and it does not make a call
+through a thunk rather than directly; those are where A3 and A4 arrive.
+
+**The probe is not a rule.** The loader's default path still refuses a global import it cannot bind, and this row
+changes nothing about that: the trap lives in a host table built inside one example binary, `shim::table()` is
+untouched, and no other row's load can reach a trap. The row is a probe that orders the work, and its own line says
+so: `trap: one line naming the group or the name, then std::process::abort(); it returns no value`.
+
+**The boundary.** `crates/native/examples/chain.rs`, its `[[example]]` entry in `crates/native/Cargo.toml`, one step
+in `scripts/gate.sh`, the matching step in the fixture job of `.github/workflows/native-loader.yml`, this entry, and
+the guard lists that name it.
+
+## 134. The weak row measured on Windows: the same ending in the platform's own encoding (bundle A2i)
+
+**What was open.** Entry 126 held the weak-import row out of the probe job, and entry 129 put it in and said plainly
+that the Windows behaviour was unmeasured until that job ran it. It has now run: native-loader `48000648608`, probe
+job `147255398908`, step 19, `weak: 35 checks, 0 failed`.
+
+**What the run shows.** Every check line matches Linux except one. The unguarded call in a child printed
+`child: exit code -1073741819, no signal` on Windows where Linux printed `child: signal 11, no exit code`, and the
+two checks that read that line passed on both hosts:
+```
+child: signal 11, no exit code
+check: the child did not return a number from the call: ok
+check: the child ended abnormally: ok
+```
+The object hashes, the five refusals, the three unresolved names, the zero slots, the guarded branch at -1 and the
+provided name at 22 are identical on the two hosts, so the rule itself agrees across platforms and only its
+encoding differs.
+
+**How to read the number.** A reader should not read `-1073741819` as a different failure from `signal 11`: it is
+`0xC0000005`, the same access violation, and it appears as an exit code because Windows reports it that way to the
+parent process instead of as a signal. The two checks that read it were written against the ending rather than
+against the encoding, which is why they passed on both without being loosened for either host.
+
+**What remains unmeasured.** A guest thread other than the main one, and a call reached through a thunk rather than
+directly. Both are where A3 and A4 arrive, and neither is claimed here.
+
+**The boundary.** This entry. No file changed for it: the row and the checks are entry 129's, and this records what
+its Windows run printed.
+
+## 135. The TLS gate's JNI check says what it read, on every path (bundle A2i)
+
+**What failed, and why the log could not say why.** The probe job of run `48000648608` (job `147255398908`) went
+green on every reading of the Windows TLS gate and then failed at the harness's own self-check:
+`fs-gate: gate: JNI_OnLoad did not report JNI_VERSION_1_6, so the harness is broken and the readings above are not a
+measurement of the guest`. That line named no value, so the log could not distinguish a guest that returned a wrong
+version from a guest that returned one of its own negative step codes from a child that never returned at all, and a
+reader had to reproduce the run to find out which. The child did print the value, but the gate line that decides the
+row did not carry it, and a check that fails without naming what it saw sends the next person to a reproduction
+instead of to the log.
+
+**What this bundle changes.** Three lines in the child and one in the parent, all in `spike/fsgate/src/gate.rs`.
+Before the call the child now prints the `%fs` base in force on the thread that is about to enter the guest, so a
+crash inside the call leaves that as the last line and the log says whether the base was set. After the call it
+prints `fs-gate: value: jni-returned 0x...`, which is how the parent reads the number, and then a line carrying the
+returned value in decimal and in hex, the constant it was compared against, and the guest's own name for what that
+value means. The parent's gate line now has three shapes and prints the value in the first two: the constant, which
+is a pass; a value that is not the constant, printed with the constant and the step it names, which fails; and no
+value at all, which fails and points at the child's status and last line, both of which are already in the log. The
+row stays fatal in the second and third cases; nothing was loosened.
+
+**The step codes are the guest's own.** `jni_step` maps the numbers `spike/fsgate/guest/tls_gate_guest.c` returns:
+-1 a null JavaVM, -2 GetEnv through the JavaVM table, -3 GetVersion through the JNIEnv table, -4 the initial-exec
+round trip, -5 the general-dynamic round trip, -6 the stack-protector canary round trip. The mapping is read from the
+guest rather than invented here, and printing it turns a number into a diagnosis.
+
+**The shape this instrument was built for is the one the failure had.** The failing attempt's log carries no
+`fs-gate: JNI_OnLoad: entered and returned` line at all, on the same guest object and the same harness as the attempt
+that passed, so the guest never reached the call in that attempt: the child ended before `JNI_OnLoad` returned. The
+observed failure was therefore not a wrong version and not one of the guest's own negative codes. It was a child that
+never entered the call, which is the third shape the parent's gate line now names, and the reason the `%fs` base is
+printed immediately before the call. So this entry's claim is anchored to an observation: the instrument exists
+because a run produced exactly the ending it now reports in words, and the next run of that ending will carry the base
+in force and say that no value was reported instead of leaving both to be inferred from a missing line.
+
+**The comparison stays exact.** A guest that returns something other than `JNI_VERSION_1_6` is either a guest whose
+own step failed or a harness handing it the wrong table, and both should fail the row. Dropping the comparison and
+letting the thread readings stand alone would let a guest that failed its own round trips pass on the strength of a
+different measurement in different children. What changes is that the row now says which of the two it was.
+
+**It is not a race with the per-thread base.** The call is made in the `main` child, after that child has set `%fs`
+to the thread pointer and run `DT_INIT` and `DT_INIT_ARRAY`, and the base is restored only after the call returns.
+So a thread-local read inside the guest's start-up entry point reads the block the loader allocated. The new line
+prints that base immediately before the call, so the log says it rather than leaving it to the code.
+
+**What is not measured.** No Windows run of this row has happened since the change. It compiles for
+`x86_64-pc-windows-msvc` in the gate, the block arithmetic tests pass, and the guest is unchanged, but the first
+execution is the next probe job, and this entry claims nothing about what that run will print beyond the fact that
+it will carry the value either way.
+
+**The boundary.** `spike/fsgate/src/gate.rs` and this entry. No change to the guest, the loader, the TLS
+measurement or any other row.

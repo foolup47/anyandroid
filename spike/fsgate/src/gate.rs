@@ -408,7 +408,11 @@ fn one_pass(path: &str) -> bool {
     let initial_exec = count("initial-exec");
     let global_dynamic = count("general-dynamic");
     let canary = count("canary");
-    let jni = results.iter().any(|(what, ok)| what == "jni" && *ok);
+    let jni_returned = values
+        .iter()
+        .find(|(what, _)| what == "jni-returned")
+        .map(|(_, value)| *value);
+    let jni = jni_returned == Some(JNI_VERSION_1_6 as u64);
     say!(
         "fs-gate: initial-exec: {} of {} threads read back the value the loader planted",
         initial_exec, THREADS
@@ -471,10 +475,42 @@ fn one_pass(path: &str) -> bool {
         global_dynamic,
         if pass { "ok" } else { "WRONG" }
     );
-    if !jni {
-        say!("fs-gate: gate: JNI_OnLoad did not report JNI_VERSION_1_6, so the harness is broken and the readings above are not a measurement of the guest");
+    // The JNI reading said in full on every path: what the call returned, what it was compared against, and
+    // which of the three outcomes this run had (docs/DECISIONS.md entry 135). A row that fails without saying
+    // what it read sends the next person to a reproduction instead of to the log.
+    match jni_returned {
+        Some(returned) if returned == JNI_VERSION_1_6 as u64 => say!(
+            "fs-gate: gate: JNI_OnLoad returned 0x{:x}, which is JNI_VERSION_1_6 0x{:x}: the harness reached the guest's own start-up entry point and the guest reported the version it supports",
+            returned,
+            JNI_VERSION_1_6
+        ),
+        Some(returned) => say!(
+            "fs-gate: gate: JNI_OnLoad returned 0x{:x} ({}), not JNI_VERSION_1_6 0x{:x}: {}. That is the guest's own answer to this harness, so the readings above are not a measurement of the guest",
+            returned,
+            returned as u32 as i32,
+            JNI_VERSION_1_6,
+            jni_step(returned as u32 as i32)
+        ),
+        None => say!(
+            "fs-gate: gate: JNI_OnLoad reported no value at all: the child that calls it ended before the call returned, and its status and last line are above. The readings above are not a measurement of the guest"
+        ),
     }
     pass && jni
+}
+
+/// The guest's own negative codes, read from `spike/fsgate/guest/tls_gate_guest.c`, where each one names the step
+/// that failed. A wrong value is then a diagnosis rather than a number.
+fn jni_step(code: i32) -> &'static str {
+    match code {
+        JNI_VERSION_1_6 => "the constant, so every step the guest checks passed",
+        -1 => "the guest was handed a null JavaVM",
+        -2 => "GetEnv through the JavaVM table failed or left the JNIEnv null",
+        -3 => "GetVersion through the JNIEnv table did not report JNI_VERSION_1_6",
+        -4 => "the initial-exec round trip did not read back 0x11",
+        -5 => "the general-dynamic round trip did not read back 0x22",
+        -6 => "the stack-protector canary round trip did not return 3",
+        _ => "a value that is neither the constant nor one of the guest's own codes",
+    }
 }
 
 /// One measurement, in its own process.
@@ -553,17 +589,23 @@ fn measure(path: &str, name: &str) -> ! {
                 "fs-gate: JNI_OnLoad: the JavaVM handed over is the address of a word holding the table's address at 0x{:x} (the guest dereferences it once, then indexes slot 6), the JNIEnv is the table's address 0x{:x} (indexed directly, slot 4)",
                 vm, table
             );
+            // The base in force before the call, printed before it: the guest's start-up entry point reads its
+            // thread-locals, and a crash inside it leaves this as the last line, which says whether the base
+            // was set rather than leaving that to be argued about (docs/DECISIONS.md entry 135).
+            say!(
+                "fs-gate: JNI_OnLoad: about to call it with %fs base 0x{:x} set on this thread, so a thread-local read inside it reads the block the loader allocated",
+                unsafe { read_fs_base() }
+            );
             let on_load: extern "sysv64" fn(*mut c_void, *mut c_void) -> i32 =
                 unsafe { std::mem::transmute(image.jni_on_load) };
             let returned = on_load(vm_slot, std::ptr::null_mut());
+            say!("fs-gate: value: jni-returned 0x{:x}", returned as u32 as u64);
             say!(
-                "fs-gate: JNI_OnLoad: entered and returned 0x{:x} ({})",
+                "fs-gate: JNI_OnLoad: entered and returned {} (0x{:x}) against JNI_VERSION_1_6 = 0x{:x}: {}",
                 returned,
-                if returned == JNI_VERSION_1_6 {
-                    "JNI_VERSION_1_6"
-                } else {
-                    "NOT JNI_VERSION_1_6, and the guest's negative codes name the step that failed"
-                }
+                returned as u32 as u64,
+                JNI_VERSION_1_6,
+                jni_step(returned)
             );
             unsafe { write_fs_base(before) };
             BLOCK.with(|cell| cell.set(0));

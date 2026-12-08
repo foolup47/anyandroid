@@ -106,6 +106,11 @@ jobs:
       # APK and runs no measurement. The row gives the child a hard timeout, so a hang fails it.
       - name: The measured object's own start-up code, on the platform that built the objects
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
+      # Which of the names nothing provides the app's own start-up code reaches (docs/DECISIONS.md entry 133), in
+      # the position scripts/gate.sh gives it: a probe row that binds every one of them to a fatal trap and reads
+      # which trap ended the child, so it measures the app's order rather than the loader's behaviour.
+      - name: Which names nothing provides the measured object's start-up code reaches
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example chain -- target/android-object/libmain.so
       # A2's census (docs/DECISIONS.md entries 124, 125, 127 and 128), in the position scripts/gate.sh gives it:
       # it reads the pinned APK, so it runs where the APK is, which is this job, and it fetches the eight platform
       # version scripts at the pinned tag before it attributes anything.
@@ -129,7 +134,7 @@ jobs:
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
       - name: The quoted blocks of entries 105, 107, 110, 111, 112, 113 and 121, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture

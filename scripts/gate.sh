@@ -140,6 +140,11 @@ step cargo run -p anyandroid-native --example android -- target/android-object/l
 # DT_INIT_ARRAY, so this is the first time a real third-party object's code runs under the loader. The row
 # runs it in a child with a hard timeout and reports what happened, including a hang.
 step cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
+# Which of the names nothing provides the app's own start-up code reaches (docs/DECISIONS.md entry 133): a probe
+# row, not the loader's behaviour. Every name nothing provides is bound to a fatal trap in a host table built for
+# this row alone, the object is loaded in a child, and the trap that ends the child names what it was bound to.
+# The trap returns no value, so a name it reaches is a name the app really called.
+step cargo run -p anyandroid-native --example chain -- target/android-object/libmain.so
 # A2's census (docs/DECISIONS.md entries 124, 127 and 128): the surface the measured app's own x86_64 libraries
 # need, read out of the pinned APK rather than recalled, and attributed to the object's version need, to a platform
 # library's own export list, or to nothing, so every count in the entries is printed by a row in this log. The row
@@ -161,5 +166,5 @@ step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
 # carries the same list so the two cannot drift apart in silence.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134
 echo "gate: all rows passed"
