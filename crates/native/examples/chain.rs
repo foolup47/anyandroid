@@ -95,6 +95,34 @@ fn main() {
         "the trap set, in the object's own import order: {} names",
         strong.len()
     );
+    // Which refusal group put each name in the trap set, printed as a list rather than left as a total
+    // (docs/DECISIONS.md entry 137): a trap that names `open` is only actionable if the log says which of the
+    // reasons put it there, and on a Windows host the same set is five groups of different work. Every trapped
+    // name is looked up in the shim's own refusal table, and a name that table does not account for is printed
+    // as its own group rather than dropped, so the list is the whole set and not the part that has a reason.
+    let mut groups: std::collections::BTreeMap<&str, Vec<&String>> =
+        std::collections::BTreeMap::new();
+    let refusal_groups = shim::refusals();
+    let unaccounted: &str = "not in any refusal group";
+    for name in &strong {
+        let mut what = unaccounted;
+        for group in &refusal_groups {
+            let bare = name.split('@').next().unwrap_or(name);
+            if group
+                .names
+                .iter()
+                .any(|n| *n == name.as_str() || *n == bare)
+            {
+                what = group.what;
+                break;
+            }
+        }
+        groups.entry(what).or_default().push(name);
+    }
+    println!("the trap set by group: {} groups", groups.len());
+    for (what, names) in &groups {
+        println!("  {what}: {} names: {names:?}", names.len());
+    }
 
     // The instrument, measured before the object is used: the trap called directly in a child, with a name in
     // it, so the row's claim about the trap does not rest on a run that happens to reach one.
@@ -182,8 +210,13 @@ fn main() {
     // (docs/DECISIONS.md entry 133).
     match (&answer, &returned, &other, &refused) {
         (Some((name, _)), _, _, _) => {
+            let group = groups
+                .iter()
+                .find(|(_, names)| names.iter().any(|n| **n == *name))
+                .map(|(what, _)| *what)
+                .unwrap_or(unaccounted);
             println!(
-                "the object's start-up code reaches {name} first: the trap that ended the child named it"
+                "the object's start-up code reaches {name} first, from the group {group}: the trap that ended the child named it"
             );
             println!(
                 "  the search took {runs} runs over {} names nothing provides",

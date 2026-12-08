@@ -7894,3 +7894,59 @@ its outcome is one of three lines, not a count. It does not change the loader, t
 figure. It does not decide the Windows plan for any group; it states that each group needs one.
 
 **The boundary.** `docs/DECISIONS.md` and this entry. No code, no workflow, no table.
+
+## 138. The trap set is printed as a list of groups, not a total (bundle A2m)
+
+**What the row printed before this bundle.** `the trap set, in the object's own import order: 72 names` on Linux and
+`94 names to trap a, 94 to trap b` on Windows: a total, and then a search that ends by naming one name. A reader who
+wanted to know what the 188 were had to reconstruct them from the shim's tables by hand, and a trap that ends the
+start-up run by naming `open` said nothing about which of five different reasons put `open` there.
+
+**What it prints now.** The row looks every name in the trap set up in the shim's own refusal table and prints the
+set as groups, one line each, with the names in it:
+
+```
+the trap set by group: 9 groups
+  Bionic's abort-message API: 1 names: ["android_set_abort_message@LIBC"]
+  a formatting language and a timezone database: 2 names: ["strftime@LIBC", "strftime_l@LIBC"]
+  long double: 3 names: ["strtold@LIBC", "wcstold@LIBC", "strtold_l@LIBC"]
+  the process's own exit: 1 names: ["exit@LIBC"]
+```
+
+Those are four of the nine lines, whole and in the order the row prints them, taken from the gate run this bundle
+was cut on; the other five are longer because their groups are larger (`a struct the caller allocates and then reads`
+holds 25 names, `the host's socket subsystem` 14) and the run's log carries them in the same form. Nothing above is an
+abridgement of a line the row printed: an abridged line reads as verbatim and is not, which is what entries 84, 86, 93
+and 97 were each about, so the block quotes whole lines and says how many of the nine it is showing.
+
+and the conclusion names the group of the first name the start-up code reaches. A name no refusal group accounts for
+is printed under `not in any refusal group` rather than dropped, so the list is the whole set and not the part that
+has a reason. Nothing about the trap, the bisection or the conclusion changed: this is the same measurement with its
+input made readable.
+
+**Why it matters more on Windows than here.** The same set on a Windows host is five groups of different work
+(entry 137): a widening shim for `long`, an own conversion for `wchar_t`, a locale object, seventy names that map
+onto Win32 surfaces, and the time surface. A start-up run that stops there now says which of the five it stopped in,
+which is the difference between "the gap" and "this piece of the gap".
+
+**What the Windows run has to print for this row to count as settling the five, written before the run.** Three
+things, and none of them is "the list appears":
+1. The group lines must sum to the trap set's own total, which the row prints on the line above them. If they do not,
+   names are being dropped or double-counted and the list is not the set, whatever else it shows.
+2. Every name must appear under one of the five Windows groups or under `not in any refusal group`. A name in the
+   latter is a name nothing provides that no refusal group explains: that is a hole in the tables and a defect
+   whatever the totals say, and the name is the finding.
+3. The comparison that settles 123 against 116 is name by name between the two hosts' group lists: the names the
+   Windows five groups hold that the Linux run provides are the gap. If that yields 116, my intersection
+   over-counted five names that the Windows loader resolves by another path and entry 137's arithmetic stands; if it
+   yields 123, the 160-provided figure is off by five and the totals are what is wrong. Either answer is a settled
+   question; a list that does not permit the comparison is not.
+
+**What it does not settle.** It does not settle the five itself, because this run is a Linux host and the Windows
+list comes from the probe job. And it does not assert any count of groups or names: those move with the host and with
+the shim's tables, which is the reason this row prints names at all.
+
+**The boundary.** `crates/native/examples/chain.rs`, the two guard lists that now name this entry
+(`scripts/gate.sh` and `.github/workflows/native-loader.yml`), and this entry. No change to the trap, the loader, the
+shim's tables or any other row. The guard lists change because a fenced block nothing checks is a block that drifts
+from its row the way entry 116's did: entry 138's block is now named by both jobs that print the lines in it.
