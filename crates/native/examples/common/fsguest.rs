@@ -14,6 +14,8 @@
 mod handler {
     use anyandroid_native::fault::{self, Buffer, ACCESS_VIOLATION};
     use core::ffi::c_void;
+    use core::fmt::Write as _;
+    use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -35,6 +37,36 @@ mod handler {
     /// `STD_OUTPUT_HANDLE`, which is -11 as the unsigned argument `GetStdHandle` takes.
     const STD_OUTPUT_HANDLE: u32 = 0xffff_fff5;
     const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
+
+    /// A value no write has recorded, so the handler can tell "no write yet" from a write that read back zero.
+    const NOT_RECORDED: u64 = u64::MAX;
+
+    /// The write the call was made under, the object's load base, and the address of the fixture's phase word,
+    /// kept so the handler can print them: a call that faults cannot print its own re-written line, because that
+    /// line is printed after the call returns (entry 153). Each child is its own process, so these never carry
+    /// one child's write into another's, and the handler runs on the faulting thread, which is the thread that
+    /// made these stores (entries 157, 158).
+    static LAST_BLOCK: AtomicU64 = AtomicU64::new(0);
+    static LAST_READ_BACK: AtomicU64 = AtomicU64::new(NOT_RECORDED);
+    static LAST_WHAT: AtomicUsize = AtomicUsize::new(0);
+    static LAST_WHAT_LEN: AtomicUsize = AtomicUsize::new(0);
+    static OBJECT_BASE: AtomicUsize = AtomicUsize::new(0);
+    static PHASE_AT: AtomicUsize = AtomicUsize::new(0);
+
+    /// Record the write a call is about to be made under, before the call. The read-back is stored last, and its
+    /// being set is what tells the handler there is a write to report.
+    pub fn record_write(block: u64, read_back: u64, what: &'static str) {
+        LAST_WHAT_LEN.store(what.len(), Ordering::Relaxed);
+        LAST_WHAT.store(what.as_ptr() as usize, Ordering::Relaxed);
+        LAST_BLOCK.store(block, Ordering::Relaxed);
+        LAST_READ_BACK.store(read_back, Ordering::Relaxed);
+    }
+
+    /// Where the object was mapped and where the fixture's phase word lives, so a fault can be placed.
+    pub fn set_placement(base: usize, phase_at: usize) {
+        PHASE_AT.store(phase_at, Ordering::Relaxed);
+        OBJECT_BASE.store(base, Ordering::Relaxed);
+    }
 
     /// `EXCEPTION_RECORD` on x64. `repr(C)` supplies the padding after `number_parameters`.
     #[repr(C)]
@@ -73,6 +105,50 @@ mod handler {
             &record.information,
             super::fs_base(),
         );
+        // The write the call was made under. Evidence and not a check: it is printed on the run that faults, and
+        // nothing the row asserts reads it (entries 157, 158).
+        let read_back = LAST_READ_BACK.load(Ordering::Relaxed);
+        if read_back != NOT_RECORDED {
+            let name = LAST_WHAT.load(Ordering::Relaxed);
+            let len = LAST_WHAT_LEN.load(Ordering::Relaxed);
+            let what = if name == 0 {
+                "a call this row did not name"
+            } else {
+                core::str::from_utf8(unsafe { core::slice::from_raw_parts(name as *const u8, len) })
+                    .unwrap_or("a call this row did not name")
+            };
+            let _ = write!(
+                buffer,
+                "fsguest: the write the last call was made under, for {what}: asked for 0x{:x}, read back 0x{:x}\n",
+                LAST_BLOCK.load(Ordering::Relaxed),
+                read_back
+            );
+        }
+        // Where the fault is: the instruction's offset into the object, and how far the fixture had got. Phase 0
+        // is the prologue's canary read, so the body never ran; 2 is the epilogue's, so the body ran to its end.
+        let base = OBJECT_BASE.load(Ordering::Relaxed);
+        if base != 0 {
+            let offset = (record.address as usize).wrapping_sub(base);
+            let phase_at = PHASE_AT.load(Ordering::Relaxed);
+            let phase = if phase_at == 0 {
+                u64::MAX
+            } else {
+                unsafe { *(phase_at as *const u64) }
+            };
+            let (text, meaning) = match phase {
+                0 => ("0", "the prologue's canary read, so the body never ran"),
+                1 => ("1", "inside the body, after the prologue's canary read"),
+                2 => (
+                    "2",
+                    "the epilogue's canary read, so the body ran to its end",
+                ),
+                _ => ("unread", "this row did not read the fixture's phase"),
+            };
+            let _ = write!(
+                buffer,
+                "fsguest: the faulting instruction is 0x{offset:x} into the object loaded at 0x{base:x}, and the fixture's phase is {text}: {meaning}\n"
+            );
+        }
         let bytes = buffer.as_bytes();
         let mut written = 0u32;
         WriteFile(
@@ -106,6 +182,19 @@ pub fn install_handler() -> bool {
     #[cfg(not(windows))]
     {
         false
+    }
+}
+
+/// Tell the handler where the object was mapped and where the fixture's phase word lives. Does nothing on a
+/// host with no such handler.
+pub fn set_placement(base: usize, phase_at: usize) {
+    #[cfg(windows)]
+    {
+        handler::set_placement(base, phase_at);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (base, phase_at);
     }
 }
 
@@ -196,13 +285,14 @@ pub fn rewrite(block: usize) {
 
 /// A call into the object with `%fs` written as late as the instruction sequence allows: the write, the
 /// read-back into a variable, the call, and only then the line naming it (entry 153).
-pub fn with_guest_fs<T>(block: usize, what: &str, call: impl FnOnce() -> T) -> T {
+pub fn with_guest_fs<T>(block: usize, what: &'static str, call: impl FnOnce() -> T) -> T {
     #[cfg(windows)]
     {
         if block != 0 {
             rewrite(block);
         }
         let read_back = fs_base();
+        handler::record_write(block as u64, read_back, what);
         let out = call();
         println!(
             "%fs re-written with wrfsbase immediately before {what}: asked for 0x{block:x}, read back 0x{read_back:x}"

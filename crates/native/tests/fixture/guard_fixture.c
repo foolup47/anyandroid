@@ -18,10 +18,16 @@ extern u64 fread(void *buffer, u64 size, u64 items, void *file);
 extern int fclose(void *file);
 extern void __stack_chk_fail(void);
 
+/* How far the function that is running has got, so a fault's handler can say which canary read it was. Each
+ * child runs one function, so this starts at 0: 0 means the prologue's read faulted and the body never ran, 1
+ * means the fault is inside the body, 2 means the body finished and the epilogue's read faulted (entry 158). */
+volatile u64 guard_phase = 0;
+
 /* (a1) Host calls that do real work, then a local written after them. */
 u64 guard_host_io(const char *path, u64 rounds) {
     u64 total = 0;
     u64 i;
+    guard_phase = 1;
     for (i = 0; i < rounds; i++) {
         void *file = fopen(path, "rb");
         char buffer[64];
@@ -36,6 +42,7 @@ u64 guard_host_io(const char *path, u64 rounds) {
         for (k = 0; k < 8; k++) after[k] = (char)(k + total);
         for (k = 0; k < 8; k++) total += (u64)(unsigned char)after[k];
     }
+    guard_phase = 2;
     return total;
 }
 
@@ -43,6 +50,7 @@ u64 guard_host_io(const char *path, u64 rounds) {
 u64 guard_spin(u64 iterations) {
     volatile u64 acc = 0;
     u64 i;
+    guard_phase = 1;
     for (i = 0; i < iterations; i++) acc = acc + i * 2654435761UL;
     {
         char after[8];
@@ -50,12 +58,14 @@ u64 guard_spin(u64 iterations) {
         for (k = 0; k < 8; k++) after[k] = (char)(k + acc);
         for (k = 0; k < 8; k++) acc += (u64)(unsigned char)after[k];
     }
+    guard_phase = 2;
     return acc;
 }
 
 /* (b) The control: a real null dereference at the address the guard is read from. */
 u64 guard_null(void) {
     volatile u64 *at = (volatile u64 *)0x28;
+    guard_phase = 1;
     return *at;
 }
 
@@ -63,8 +73,11 @@ u64 guard_null(void) {
 __thread u64 guard_slot = 0x1111222233334444UL;
 
 u64 guard_tls(u64 value) {
-    u64 before = guard_slot;
+    u64 before;
+    guard_phase = 1;
+    before = guard_slot;
     guard_slot = value;
+    guard_phase = 2;
     return before ^ guard_slot;
 }
 
@@ -72,6 +85,8 @@ u64 guard_tls(u64 value) {
 u64 guard_smash(u64 count) {
     volatile char buffer[16];
     u64 i;
+    guard_phase = 1;
     for (i = 0; i < count; i++) buffer[i] = (char)i;
+    guard_phase = 2;
     return (u64)(unsigned char)buffer[0];
 }

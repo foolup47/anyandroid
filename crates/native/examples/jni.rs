@@ -281,6 +281,8 @@ static GROUPS: Mutex<Vec<Vec<String>>> = Mutex::new(Vec::new());
 mod fault_handler {
     use anyandroid_native::fault::{self, Buffer, ACCESS_VIOLATION};
     use core::ffi::c_void;
+    use core::fmt::Write as _;
+    use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -302,6 +304,28 @@ mod fault_handler {
     /// `STD_OUTPUT_HANDLE`, which is -11 as the unsigned argument `GetStdHandle` takes.
     const STD_OUTPUT_HANDLE: u32 = 0xffff_fff5;
     const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
+
+    /// A value no write has recorded, so the handler can tell "no write yet" from a write that read back zero.
+    const NOT_RECORDED: u64 = u64::MAX;
+
+    /// The last write this child made, kept so the handler can print it: a call that faults cannot print its own
+    /// re-written line, because that line is printed after the call returns (entry 153). Each child is its own
+    /// process, so these never carry one child's write into another's, and the handler runs on the faulting
+    /// thread, which is the thread that made these stores, so relaxed ordering is enough (entry 157).
+    static LAST_BLOCK: AtomicU64 = AtomicU64::new(0);
+    static LAST_READ_BACK: AtomicU64 = AtomicU64::new(NOT_RECORDED);
+    static LAST_WHAT: AtomicUsize = AtomicUsize::new(0);
+    static LAST_WHAT_LEN: AtomicUsize = AtomicUsize::new(0);
+
+    /// Record the write a call is about to be made under, before the call, so the line the handler prints names
+    /// the call it belongs to. The read-back is stored last, and its being set is what tells the handler there is
+    /// a write to report.
+    pub fn record_write(block: u64, read_back: u64, what: &'static str) {
+        LAST_WHAT_LEN.store(what.len(), Ordering::Relaxed);
+        LAST_WHAT.store(what.as_ptr() as usize, Ordering::Relaxed);
+        LAST_BLOCK.store(block, Ordering::Relaxed);
+        LAST_READ_BACK.store(read_back, Ordering::Relaxed);
+    }
 
     /// `EXCEPTION_RECORD` on x64. `repr(C)` supplies the padding after `number_parameters`.
     #[repr(C)]
@@ -340,6 +364,25 @@ mod fault_handler {
             &record.information,
             fs_base(),
         );
+        // What the write the last call was made under produced. This is evidence and not a check: it is printed
+        // on the run that faults, and none of the row's checks reads it (entry 157).
+        let read_back = LAST_READ_BACK.load(Ordering::Relaxed);
+        if read_back != NOT_RECORDED {
+            let name = LAST_WHAT.load(Ordering::Relaxed);
+            let len = LAST_WHAT_LEN.load(Ordering::Relaxed);
+            let what = if name == 0 {
+                "a call this row did not name"
+            } else {
+                core::str::from_utf8(unsafe { core::slice::from_raw_parts(name as *const u8, len) })
+                    .unwrap_or("a call this row did not name")
+            };
+            let _ = write!(
+                buffer,
+                "jni: the write the last call was made under, for {what}: asked for 0x{:x}, read back 0x{:x}\n",
+                LAST_BLOCK.load(Ordering::Relaxed),
+                read_back
+            );
+        }
         let bytes = buffer.as_bytes();
         let mut written = 0u32;
         WriteFile(
@@ -404,13 +447,16 @@ mod guest_tcb {
 
 /// A call into the object with `%fs` written as late as the instruction sequence allows: the write, the read-back
 /// into a variable, the call, and only then the line naming it. No I/O between the write and the call, because a
-/// call that yields the thread is what takes the base away (docs/DECISIONS.md entry 153).
+/// call that yields the thread is what takes the base away (docs/DECISIONS.md entry 153). The read-back is also
+/// kept in a static before the call, so a call that faults still reports what its write produced, which is the
+/// one thing this order otherwise loses (entry 157).
 #[cfg(windows)]
-fn with_guest_fs<T>(block: usize, what: &str, call: impl FnOnce() -> T) -> T {
+fn with_guest_fs<T>(block: usize, what: &'static str, call: impl FnOnce() -> T) -> T {
     if block != 0 {
         guest_tcb::rewrite(block);
     }
     let read_back = fault_handler::fs_base();
+    fault_handler::record_write(block as u64, read_back, what);
     let out = call();
     println!(
         "%fs re-written with wrfsbase immediately before {what}: asked for 0x{block:x}, read back 0x{read_back:x}"
@@ -420,7 +466,7 @@ fn with_guest_fs<T>(block: usize, what: &str, call: impl FnOnce() -> T) -> T {
 
 /// The same call on a host whose `%fs` the C library owns and the loader does not write.
 #[cfg(not(windows))]
-fn with_guest_fs<T>(_block: usize, _what: &str, call: impl FnOnce() -> T) -> T {
+fn with_guest_fs<T>(_block: usize, _what: &'static str, call: impl FnOnce() -> T) -> T {
     call()
 }
 
