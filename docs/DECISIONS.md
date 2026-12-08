@@ -8587,3 +8587,100 @@ Windows passes. A green Linux row says that the object's own code returned a val
 
 **The boundary.** `crates/native/examples/jni.rs`, `crates/native/Cargo.toml`, `scripts/android-object.sh`,
 `scripts/gate.sh`, `scripts/probe-refusals.sh`, `.github/workflows/native-loader.yml`, and this entry.
+
+## 148. The TLS gate died at `e5cf536` the way it did at `e0fb3c3`, and the gate cannot tell a lost base from a read that landed elsewhere (bundle A2s)
+
+**A withdrawal first.** When the Windows probe job at `e5cf53697251d25e5e67b4268892cc5079ac46cd` (A2r) came back red
+at the TLS gate, the first reading was that the `syscall` shim of entry 146 had broken it. That reading was wrong, and
+it is wrong for a structural reason that does not depend on a measurement. `spike/fsgate` is its own workspace with
+an empty dependency list, so `anyandroid-native` and its shim table are not in the binary. The guest is validated
+against `ANSWERED`, two names, `__tls_get_addr` and `__stack_chk_fail`, and refuses any other import, so it cannot
+call `syscall`. A search of the gate's source and guest for `syscall` and `gettid` finds neither. The harness uses no
+thread id. Nothing between `da222898707486db41dd05e7bdf4747f707c26c6` and `e5cf536` that touches the gate's binary or
+guest changed, and the shim cannot cause a fault inside a binary that does not contain it.
+
+**What the red was.** The repo agent compared the probe logs of the two commits and reported the following; the logs
+are CI's and were not re-read for this entry. At `da222898707486db41dd05e7bdf4747f707c26c6` the `main` child exited 0
+with `result: jni ok` and the `teb` child exited `0xc0000005` with last line `value: teb-fs-0x28 0x0`. At `e5cf536` the
+`main` child exited `0xc0000005` with last line `thread pointer at the block's end`, and the `teb` child exited 0
+with `result: teb ok`. The same swap is reported for A2m and A2i. That is the signature entry 122 recorded at
+`e0fb3c3`: `main` dead after the base line and before the `%fs:0x28` line, `teb` dead after
+`value: teb-fs-0x28`, green on a re-run of the same commit, no cause, rate unknown. This entry does not claim a cause
+either. It records that the intermittency is old and that it recurred. In the green runs the repo agent compared
+(`da222898707486db41dd05e7bdf4747f707c26c6`, A2m and A2i) the `teb` child died, and entry 116 records a green run, #31 at
+`d704893`, in which `teb` exited 0, so the `teb` death is not on every green run and the record holds one run where it
+did not happen.
+
+**The first defect: the gate is blind to the guest-read half of the `teb` child.** `teb_ok` in `spike/fsgate/src/gate.rs`
+is true when the `teb` child printed both `teb-fs-0x28` and `teb-gs-0x28`, they are equal and neither is the planted
+canary. The `teb` child prints both before it makes the guest's initial-exec and general-dynamic reads. A `teb` child
+that dies inside those reads has already delivered both values, so `teb_ok` stays true. The line `result: teb ok` is
+parsed into the results and nothing reads it. The reads where the child dies are not seen by the gate's verdict.
+What the child is for is stated in the record: entry 114 makes it the third control, the base pointed deliberately at
+the TEB, and entry 115 asserts only that its `%fs:0x28` equals the TEB's own word at `%gs:0x28` and differs from
+the planted canary. Entry 116 says that in run #31 the guest's initial-exec read in this child returned `0x0`, because
+it reads four bytes below the TEB. The record does not say that the guest reads were expected to fault, and it does not
+assert them: they are printed. So the guest-read half was observed to complete at least once, as the record reports,
+and nothing checks that it still does.
+
+**The second defect: the pass condition rides on one child.** The closing verdict is `pass && jni`, and `jni` is read from
+the `main` child only. So the gate is red when `main` dies and green when it survives, and `main` is the child that
+died at `e5cf536`. This bundle does not change either defect: the verdict, `teb_ok` and the parsing are as they were. They
+are named here so a later bundle can take them as its own change.
+
+**What the planted values do and do not show, which is the sentence A0's record needed.** Entries 114 to 117 are not
+edited. The planted values are read back through the guest's own reads whenever the child survives. Survival is
+not guaranteed: a child that sets `%fs` and reads `%fs:0x28` has died with an access violation on a commit that passed on
+a re-run, twice. Whether that is the runner or the mechanism is not settled, and a log does not say which runner it
+came from, so no per-runner statement is made. One hypothesis, labelled as one and not tested: Windows may not preserve the
+`%fs` base across some context switch or asynchronous procedure call between the `wrfsbase` write and the read, in
+which case the read addresses `0x28`, as the `platform-base` control does on purpose. If that is so the question A0
+answered has a sometimes-no answer that green runs hid. The handler below is what settles it.
+
+**The instrument.** `crates/native`'s gate is not touched. `spike/fsgate/src/gate.rs` installs a vectored exception
+handler first thing in every child, before the child writes the `%fs` base, so the window it observes is the one the
+fault happens in. On an access violation it prints one line starting `fs-gate: fault: `: the exception code, the
+instruction address, the kind of access, the address it touched from `ExceptionInformation[1]`, and the `%fs` base. The
+base is read with `rdfsbase`, not through `%fs`, so the line does not depend on the base being valid. The handler
+writes through `WriteFile` from a fixed stack buffer rather than through the standard library's stdout, because the thread
+may have faulted while holding that lock. It then returns "continue search", so the process ends exactly as before. Two
+limits of what it prints. The base it reads is the base in force when the handler runs, after the kernel has
+delivered the exception, which is not proof of the base at the instant of the fault. And an access address of `0x28` or
+anything below `0x1000` is the address a base of 0 gives `%fs:0x28`, which is consistent with a lost base and does not
+prove one.
+
+**Two outcomes, and neither is to be read as the other.** A red run with a fault line says where the read went. A red
+run with no `fs-gate: fault:` line says the handler did not run, so the instrument failed and the base can not be
+called fine. Each child also prints one line starting `fs-gate: fault: handler installed`, or one saying it could not
+be installed, so a missing fault line is attributable. The parent leaves lines with that prefix out of `last line`,
+so `last line` keeps meaning the last line the child reached.
+
+**What was measured and what was not.** The handler has never run: there is no Windows host where this bundle was cut. Its
+Windows build was checked by the gate's `cargo check` for the Windows target, which compiles it and does not run
+it. The format of the fault line, its parse, the buffer that drops overlong text, and the tally lines are covered by five unit
+tests in `spike/fsgate/src/fault.rs`, which run on the host that cuts the bundle. A fault line printed by a real fault
+has not been seen, and the first one is the first measurement.
+
+**The probe step.** The probe job's one TLS step now runs `--repeat 5 --pass-if-any`. Each measurement of each repeat is a
+fresh child process, so a first `%fs` setup is exercised five times and not once. All five share one runner, so what
+the step reports is a rate on a runner and not a rate. The step passes when at least one run is green. It prints, after
+the existing `repeat` line, a tally line per child saying in how many of the runs it died, with `platform-base` marked
+as a death by design, one line counting the access violations the handler reported in the other children and how many
+were at an address below `0x1000`, and a line saying which rule decided the exit code and how many runs were green.
+Without `--pass-if-any` the exit code is as before, every run green, so the flag changes nothing for another caller. The
+Linux gate runs the gate only to inspect and to test it, so nothing there changes.
+
+**What a green step now means, and must not be quoted as.** A green probe step under the at-least-one rule means one
+run in five was green. It does not mean the gate passed. The `jni` row of entry 147 on Windows runs in a job whose TLS
+step may have survived on one run in five, so a Windows result for A5 is a measurement of the JNI path on a run where the
+TLS setup survived, M of N, and the M and the N are printed by the step.
+
+**What does not move.** The probe-log blocks of entries 116, 117, 135 and 136 quote lines that a run prints only when
+the gate's own condition held, so any green run contains them, and a run set with no green run fails the step. The
+probe-refusals row reads only the probe job's lines that contain `--example`, which this step does not, so the new
+arguments are not read by it. Entry 147's statement that a Windows red on the jni row is the measurement stands for the row
+itself; this entry adds that the TLS step can fail first, as it did at `e5cf536`, before the row runs.
+
+**The boundary.** `spike/fsgate/src/fault.rs` (new), `spike/fsgate/src/gate.rs`, `spike/fsgate/src/main.rs`,
+`.github/workflows/native-loader.yml` (the probe job's TLS step), and this entry. No fence, so no guard list changes. Nothing in
+`crates/native`, nothing on Linux, no change to entries 114 to 117.

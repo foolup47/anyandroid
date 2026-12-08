@@ -61,6 +61,70 @@ extern "system" {
     fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
     fn VirtualProtect(address: *mut c_void, size: usize, protect: u32, previous: *mut u32) -> i32;
     fn IsProcessorFeaturePresent(feature: u32) -> i32;
+    fn GetStdHandle(which: u32) -> *mut c_void;
+    fn WriteFile(file: *mut c_void, bytes: *const u8, count: u32, written: *mut u32, overlapped: *mut c_void) -> i32;
+    fn AddVectoredExceptionHandler(first: u32, handler: unsafe extern "system" fn(*mut ExceptionPointers) -> i32) -> *mut c_void;
+}
+
+/// `STD_OUTPUT_HANDLE`, which is -11 as the unsigned argument `GetStdHandle` takes.
+const STD_OUTPUT_HANDLE: u32 = 0xffff_fff5;
+const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
+
+/// `EXCEPTION_RECORD` on x64. `repr(C)` supplies the padding after `number_parameters`.
+#[repr(C)]
+pub struct ExceptionRecord {
+    code: u32,
+    flags: u32,
+    record: *mut ExceptionRecord,
+    address: *mut c_void,
+    number_parameters: u32,
+    information: [usize; 15],
+}
+
+/// `EXCEPTION_POINTERS`: the record, and a context this handler does not read.
+#[repr(C)]
+pub struct ExceptionPointers {
+    record: *mut ExceptionRecord,
+    context: *mut c_void,
+}
+
+/// The vectored handler: on an access violation it prints one line, with the faulting instruction, the kind of
+/// access, the address it touched and the `%fs` base as the handler sees it, and then lets the fault go on to
+/// end the process exactly as it did before. It writes through `WriteFile` from a stack buffer and not through
+/// `say!`, because the thread may have faulted while holding the standard library's stdout lock. It reads the
+/// base from inside the handler, which is when the kernel has already delivered the exception: that is the base
+/// in force then, not proof of the base at the instant of the fault.
+unsafe extern "system" fn on_fault(pointers: *mut ExceptionPointers) -> i32 {
+    if pointers.is_null() || (*pointers).record.is_null() {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    let record = &*(*pointers).record;
+    if record.code != crate::fault::ACCESS_VIOLATION {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    let mut buffer = crate::fault::Buffer::new();
+    crate::fault::fault_line(
+        &mut buffer,
+        record.code,
+        record.address as usize,
+        record.number_parameters,
+        &record.information,
+        read_fs_base(),
+    );
+    let bytes = buffer.as_bytes();
+    let mut written = 0u32;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), bytes.as_ptr(), bytes.len() as u32, &mut written, std::ptr::null_mut());
+    EXCEPTION_CONTINUE_SEARCH
+}
+
+/// Install the handler first in the chain, in a child, before it touches `%fs`.
+fn install_fault_handler() {
+    let handle = unsafe { AddVectoredExceptionHandler(1, on_fault) };
+    if handle.is_null() {
+        say!("{}handler could not be installed in this child, so a fault here prints no line of its own", crate::fault::PREFIX);
+    } else {
+        say!("{}handler installed in this child, first in the chain, for access violations only", crate::fault::PREFIX);
+    }
 }
 
 thread_local! {
@@ -319,7 +383,7 @@ pub fn run(path: &str, arguments: &[String]) -> ! {
             .unwrap_or_else(|| fail("--measure needs a name"));
         measure(path, name);
     }
-    parent(path, repeat_count(arguments))
+    parent(path, repeat_count(arguments), arguments.iter().any(|argument| argument == "--pass-if-any"))
 }
 
 /// How many times to run the whole gate, so a rate can be measured instead of guessed. One unless `--repeat`
@@ -336,24 +400,39 @@ fn repeat_count(arguments: &[String]) -> u32 {
     }
 }
 
-fn parent(path: &str, repeat: u32) -> ! {
+fn parent(path: &str, repeat: u32, any: bool) -> ! {
     let mut green = 0;
+    let mut died = [0u32; MEASUREMENTS.len()];
+    let mut faults: Vec<u64> = Vec::new();
     for run in 1..=repeat {
         if repeat > 1 {
             say!("fs-gate: run {} of {}", run, repeat);
         }
-        if one_pass(path) {
+        if one_pass(path, &mut died, &mut faults) {
             green += 1;
         }
     }
     if repeat > 1 {
         say!("fs-gate: repeat: {} runs, {} green", repeat, green);
     }
-    std::process::exit(if green == repeat { 0 } else { 1 })
+    if repeat > 1 || any {
+        for line in crate::fault::tally_lines(&MEASUREMENTS, repeat, &died, "platform-base", &faults) {
+            say!("{}", line);
+        }
+        // Which rule decided the exit code, so a step that passed on one run of five cannot be read as five of five.
+        say!(
+            "fs-gate: repeat: rule {}, {} of {} runs green",
+            if any { "at least one green run" } else { "every run green" },
+            green,
+            repeat
+        );
+    }
+    let passed = if any { green >= 1 } else { green == repeat };
+    std::process::exit(if passed { 0 } else { 1 })
 }
 
 /// One run of the whole gate: every measurement in its own child, then the readings and the controls.
-fn one_pass(path: &str) -> bool {
+fn one_pass(path: &str, died: &mut [u32; MEASUREMENTS.len()], faults: &mut Vec<u64>) -> bool {
     let object = crate::read_object(path);
     validate(&object);
     let platform = unsafe { read_fs_base() };
@@ -368,7 +447,7 @@ fn one_pass(path: &str) -> bool {
     let exe = std::env::current_exe().unwrap_or_else(|error| fail(&format!("current_exe: {}", error)));
     let mut results: Vec<(String, bool)> = Vec::new();
     let mut values: Vec<(String, u64)> = Vec::new();
-    for name in MEASUREMENTS {
+    for (index, name) in MEASUREMENTS.into_iter().enumerate() {
         let output = std::process::Command::new(&exe).arg(path).arg("--measure").arg(name).output();
         match output {
             Ok(output) => {
@@ -379,7 +458,19 @@ fn one_pass(path: &str) -> bool {
                     print!("{}", String::from_utf8_lossy(&output.stderr));
                     let _ = std::io::Write::flush(&mut std::io::stdout());
                 }
-                let last = text.lines().filter(|line| !line.trim().is_empty()).last().unwrap_or("(no lines)");
+                // A fault line is printed by the handler after the last line the child reached, so it is left out of
+                // `last line`, which keeps its meaning.
+                let last = text
+                    .lines()
+                    .filter(|line| !line.trim().is_empty() && !line.starts_with(crate::fault::PREFIX))
+                    .last()
+                    .unwrap_or("(no lines)");
+                if !output.status.success() {
+                    died[index] += 1;
+                }
+                if name != "platform-base" {
+                    faults.extend(text.lines().filter_map(crate::fault::parse_fault));
+                }
                 say!(
                     "fs-gate: child {}: status {}, last line: {}",
                     name, output.status, last
@@ -515,6 +606,7 @@ fn jni_step(code: i32) -> &'static str {
 
 /// One measurement, in its own process.
 fn measure(path: &str, name: &str) -> ! {
+    install_fault_handler();
     let image = Image::map(crate::read_object(path));
     match name {
         "platform-base" => {

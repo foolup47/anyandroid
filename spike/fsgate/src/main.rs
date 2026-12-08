@@ -10,6 +10,7 @@
 //! the guest would read a value that never came from the loader.
 
 mod elf;
+mod fault;
 #[cfg(windows)]
 mod gate;
 mod tls;
