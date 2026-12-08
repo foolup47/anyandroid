@@ -25,6 +25,25 @@ step() {
 # Every row script parses, first, because a script that does not parse kills the row it is in and every row
 # after it (docs/DECISIONS.md entry 99: an apostrophe in ci-log.sh's message stopped the CI job before a single
 # row ran).
+# What a cold run means (docs/DECISIONS.md entry 136): every input a row fetches rather than builds, deleted in
+# one step before the first row runs.
+#   scripts/gate.sh --cold
+# "Cold" used to mean whichever directory the person cutting the bundle happened to delete. A run that deleted
+# target/bionic-maps and nothing else left target/android-object on disk from an earlier run, so a row that reads
+# the pinned APK's object passed on an object this run had not fetched, and the gate reported green for a tree it
+# had not tested. That is the same defect as a warm-cache fence and a stale artifact read: state from before the
+# run deciding what the run says. The list below is every directory or file a row downloads rather than builds,
+# and it is a property of this script so that nobody has to remember it.
+if [ "${1:-}" = "--cold" ]; then
+  rm -rf target/bionic-maps target/android-object target/tools
+  rm -f target/editor-198.apk
+  rm -f assets/fonts/Roboto.ttf assets/fonts/NotoSansArabic.ttf assets/fonts/NotoEmoji.ttf assets/fonts/RobotoMono.ttf
+  echo "gate: cold run, fetched inputs deleted"
+  # The fonts are the one fetched input no row fetches: the UI tests fail without them and nothing in this
+  # script downloads them, so a cold run fetches them back here rather than leaving the tests to fail on a clean
+  # tree. Everything else on the list is fetched by the row that reads it.
+  bash scripts/fetch-fonts.sh
+fi
 step bash scripts/syntax-check.sh
 step cargo fmt --all -- --check
 step cargo clippy --all-targets -- -D warnings
@@ -125,10 +144,6 @@ step cargo run -p anyandroid-native --example variadic -- target/native-fixture/
 # fields the shim filled for the epoch and for a date that went out through timegm, read back out of the object's
 # own memory at those offsets.
 step cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so
-# Which of the probe job's objects call a name that can end the process, and how each row observes it
-# (docs/DECISIONS.md entry 102). The rows are read from the workflow, so a step added there is covered here
-# without anyone remembering to add it, and an undeclared name fails this row.
-step bash scripts/probe-refusals.sh
 # The honest measurement (docs/DECISIONS.md entry 89): one real x86_64 Android object, fetched at run
 # time from a pinned URL, never committed, counted rather than loaded: its soname, what it needs, the
 # symbol table it carries, its imports, how many the shim satisfies, the refusal, and the gap grouped by
@@ -136,6 +151,12 @@ step bash scripts/probe-refusals.sh
 # than a red row.
 step bash scripts/android-object.sh
 step cargo run -p anyandroid-native --example android -- target/android-object/libmain.so crates/native/tests/fixture/bionic-headers.txt
+# Which of the probe job's objects call a name that can end the process, and how each row observes it
+# (docs/DECISIONS.md entry 102). The rows are read from the workflow, so a step added there is covered here
+# without anyone remembering to add it, and an undeclared name fails this row. It runs after the row above
+# because the chain row reads the pinned APK's own object, and a sweep that runs before the object is fetched
+# skips that row with "could not be read" and passes on an object it never opened (docs/DECISIONS.md entry 136).
+step bash scripts/probe-refusals.sh
 # The measured object's own start-up code (docs/DECISIONS.md entry 94): the load runs DT_INIT and
 # DT_INIT_ARRAY, so this is the first time a real third-party object's code runs under the loader. The row
 # runs it in a child with a hard timeout and reports what happened, including a hang.

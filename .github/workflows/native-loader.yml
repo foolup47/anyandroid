@@ -103,14 +103,17 @@ jobs:
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
       - name: The time probe, on the platform that built the objects
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so
-      - name: Which probe rows call a name that can end the process
-        run: bash scripts/ci-log.sh bash scripts/probe-refusals.sh
       - name: The real-object measurement, on the platform that built the objects
         run: |
           bash scripts/ci-log.sh bash scripts/android-object.sh
           bash scripts/ci-log.sh cargo run -p anyandroid-native --example android -- target/android-object/libmain.so crates/native/tests/fixture/bionic-headers.txt
       # The measured object's own code runs where the object is, which is this job: the Windows job has no
       # APK and runs no measurement. The row gives the child a hard timeout, so a hang fails it.
+      # After the object exists: the chain row reads the pinned APK's own object, and a sweep that runs before
+      # the fetch skips that row with "could not be read" and passes on an object it never opened
+      # (docs/DECISIONS.md entry 136).
+      - name: Which probe rows call a name that can end the process
+        run: bash scripts/ci-log.sh bash scripts/probe-refusals.sh
       - name: The measured object's own start-up code, on the platform that built the objects
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
       # Which of the names nothing provides the app's own start-up code reaches (docs/DECISIONS.md entry 133), in

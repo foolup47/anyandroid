@@ -7761,7 +7761,7 @@ than written down: the names are a set of base names with the version suffix str
 reason each entry already carries. The 19 is not a second move: the chain row is the probe job's nineteenth step and
 this bundle is what adds it.
 
-**Entry 135's closing paragraph, corrected in place at your order.** Its last paragraph said no Windows run had
+**Entry 135's closing paragraph, corrected in place.** Its last paragraph said no Windows run had
 happened and that the entry claimed nothing about what one would print. Both sentences stopped being true when the
 run above executed the change, so the paragraph now reads in the past tense, points at the record above it, and
 keeps the heading with what is still unmeasured: the two items entry 134 names, a guest thread other than the main
@@ -7787,3 +7787,23 @@ directly.
 **Entry 135's fence, and where it is guarded.** The four lines it now fences are the probe job's, so 135 joins the
 probe-log guard list in `.github/workflows/native-loader.yml` beside 104, 109, 116 and 117 rather than the gate's own
 log list, which never produces them.
+
+**The sweep ran before the object it reads existed.** `scripts/probe-refusals.sh` reads the chain row's object, which
+is the pinned APK's own `libmain.so`, and it sat above `scripts/android-object.sh` in both lists, so the fixture job at
+`1266fe8` printed `target/android-object/libmain.so could not be read`, skipped that row, and reported
+`declarations never met: 1`. The row was right to fail and the message is what turned it into a diagnosis in one line,
+so that message stays exactly as it is. The row moved below the fetch in `scripts/gate.sh` and in the fixture job
+together, because `row-parity` compares the two orders one for one, and it is still ahead of nothing else that reads a
+different object.
+
+**What a cold run means now.** The local gate passed on a tree it had not tested. Deleting `target/bionic-maps` and
+nothing else left `target/android-object` on disk from an earlier run, so the chain row read an object this run never
+fetched and the gate went green on state from before the run. That is the same defect as a fence over a warm cache and
+as a guard reading another attempt's artifact: something outside the run deciding what the run says. `scripts/gate.sh
+--cold` now deletes every input a row downloads rather than builds, in one step, before the first row:
+`target/bionic-maps`, `target/android-object`, `target/tools`, `target/editor-198.apk` and the four font files, and it
+prints a line saying it did. The list lives in the script rather than in a brief, so the next cold run does not depend
+on anyone remembering which directory mattered.
+
+**The probe job's step numbers all moved by one.** The digest step sits above the probe rows, so every row's step
+number in that job is one higher than it was, and a citation of the chain row or the TLS gate uses the new number.
