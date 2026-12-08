@@ -8831,3 +8831,41 @@ not establish anything about the object's behaviour on Linux, where the child ru
 
 **The boundary.** `crates/native/src/fault.rs` (new), `crates/native/src/lib.rs` (one line, the module), 
 `crates/native/examples/jni.rs`, and this entry. No fence, so no guard list changes.
+
+## 151. The guest never had a thread pointer: `%fs` was 0 before the object loaded, and A2v gives it a Bionic TCB at `%fs` (bundle A2v)
+
+**What A2u's Windows run printed.** Three lines, quoted from the report of that run:
+
+- `jni: fault: code 0xc0000005, instruction at 0x1a9bd2c965c, read of address 0x28, %fs base read inside the handler 0x0`
+- `%fs base before the object is loaded: 0x0`
+- `the object's addresses: base 0x1a9bce10000, 29421568 bytes, so 0x1a9bce10000 to 0x1a9bea1f000`
+
+The instruction is inside the object: its offset from the base is 0x4b965c, and the load mapped 0x1c0f000 bytes, so it is not a call through a pointer left at zero. The read is at 0x28. And the base is 0 on the line printed before the object was loaded as well as in the handler, so nothing this row did gave the guest a thread pointer at all. The loader has no path that would: `readelf` on the object this bundle's row loads reports no `PT_TLS` program header, no TLS relocation and no TLS dynamic symbol, so the loader's TLS code never runs for it and the base is whatever the host started the thread with.
+
+**The A0 hypothesis, measured, with its caveat.** A0's record left the Bionic object's thread pointer and DTV unsettled, and entry 150 wrote the prediction that "an access address of `0x28` with a `%fs` base of 0 is the guest's thread pointer never having been set". That is the shape the run shows, and the pre-load line shows it before any of the object's code ran. Two caveats belong with it. The handler reads the base after the kernel delivered the exception, so that reading alone does not prove the base was zero at the moment of the fault; the access address does, because a read through `%fs:0x28` with any nonzero base reports base plus 0x28, and the address reported is 0x28 itself. And the pre-load line is the stronger reading of the two, because it is a separate read taken before the object started rather than a reconstruction after it stopped.
+
+**The same two numbers in the gate's run 3 of 5.** In that run the gate's `main` died, and its fault line reads `read of address 0x28, %fs base read inside the handler 0x0`, printed after a line from the child saying `fs base 0x0 -> 0x1d8a92b0008, block 0x1d8a92b0000 of 8 bytes, thread pointer at the block's end`. So a process that had written a base still faulted with 0x28 and 0 in the handler, which is exactly the shape entry 148 said the gate could not interpret, and the caveat above applies to it identically: the handler's reading is after the fact, and the access address is the independent evidence. That the two deaths have one cause is not established here; they are different processes on different rows.
+
+**The death rate, as counted.** 12 green child-runs of 13, one `main` death, on two of three commits' runs, so it is not tied to a commit. Those counts are the parent's, from the run reports; the CI logs were not read here.
+
+**The at-least-one rule earned itself.** The rule was that a run keeps going and every row prints its own evidence, rather than one verdict standing for the whole run. In run 3 of 5 a death landed inside the gate and the run still reached the jni row, so a single run carried both the gate's fault line and the object's, and neither had to be re-run to be read.
+
+**What Bionic's thread control block is, read at `android-14.0.0_r1`.** Not taken from a report or from memory; these are the lines read for this bundle:
+
+- `libc/private/bionic_tls.h:52-53` — `struct bionic_tcb { void* raw_slots_storage[BIONIC_TLS_SLOTS]; }`, and `:54-55` — "Return a reference to a slot given its TP-relative TLS_SLOT_xxx index. The thread pointer (i.e. `__get_tls()`) points at `&tls_slot(0)`."
+- `libc/platform/bionic/tls_defines.h:89` — `#elif defined(__i386__) || defined(__x86_64__)`, and inside it `:93` `#define MIN_TLS_SLOT 0`, `:94` `TLS_SLOT_SELF 0`, `:95` `TLS_SLOT_THREAD_ID 1`, `:99` `TLS_SLOT_STACK_GUARD 5`, `:102` `TLS_SLOT_DTV 8`, `:104` `MAX_TLS_SLOT 9`.
+- `libc/platform/bionic/tls_defines.h:124` — `#define BIONIC_TLS_SLOTS (MAX_TLS_SLOT - MIN_TLS_SLOT + 1)`, which is 10 here.
+- `libc/bionic/__libc_init_main_thread.cpp:79-86` — `__init_tcb` sets slot 0 to the address of slot 0 ("On x86, slot 0 must point to itself so code can read the thread pointer by loading %fs:0 or %gs:0") and slot 1 to the thread; `:87-92` — `__init_tcb_dtv` points slot 8 at a static empty `TlsDtv`.
+- `libc/bionic/pthread_create.cpp:54-56` — `__init_tcb_stack_guard` copies `__stack_chk_guard` into slot 5, and `libc/private/bionic_ssp.h:34` declares it `extern uintptr_t __stack_chk_guard;`.
+
+So the thread pointer points at slot 0, a slot is a pointer, and the stack guard is slot 5, which is byte offset 5 times 8 = 0x28 from the thread pointer: the address the object read is the guard its own prologue was checking. On Android that slot always holds a value; here it held nothing, because there was no block.
+
+**What A2v builds.** `crates/native/src/tcb.rs` (new) holds the layout as constants cited to the lines above, the guard offset, and `init`, which fills slot 0 with the block's own address, slot 1 with 0, slot 5 with a constant guard, and slot 8 with the empty DTV, leaving the other six slots zeroed. Three unit tests cover the offset, the block's size and every word `init` writes; they run on the host that cuts the bundle, where the register write does not. In the Windows child, before `Image::load_with`, `guest_tcb::build` takes two zeroed pages from `sys::alloc`, one for the block and one for the empty DTV, calls `init`, writes `%fs` with `wrfsbase`, and the child prints the block's base, the guard's value and offset, the DTV's base, and the base read back with `rdfsbase` immediately after the write. The existing `%fs base before the object is loaded` line follows as a third reading of the same register, still before the object starts.
+
+**The limits of that block, stated rather than papered over.** Slot 1, `TLS_SLOT_THREAD_ID`, holds 0: nothing here supplies a `pthread_internal_t`, so a guest that asked for the thread would get 0 rather than a lie shaped like a thread. Slot 9, `TLS_SLOT_BIONIC_TLS`, is left 0, as are the slots Bionic leaves unused for this object. The guard is a constant, not `__stack_chk_guard`'s random value, which the object cannot detect because its prologue and epilogue read the same slot. No TLS module is ever registered, so the DTV stays empty and a guest that asked for a dynamic TLS variable would find no module there.
+
+**Why the same read succeeds on Linux.** Measured on the host that cut this bundle: reading the word at the thread pointer plus 0x28 from a small C program returns a nonzero 64-bit value, which is glibc's stack canary in its own thread control block. The object's prologue does the same load on both hosts; on Linux the host has already put a guard there, and on Windows nothing had.
+
+**What this entry does not establish.** It does not establish that the block fixes the Windows death: no run has been made with it, and the next Windows run is the first measurement of that. It does not establish that `wrfsbase` is available on the runner; the read-back line is what tells a write apart from a faulting instruction. It does not establish how the object behaves with slot 1 at 0, since the object's code past the prologue has not been reached on Windows at all. It does not establish that the gate's run-3 death and the object's death have one cause. And it does not establish that a nonzero base at 0x28 is the only thing the Windows child needs, only that the address it faulted on is the guard slot and that the slot was empty.
+
+**The boundary.** `crates/native/src/tcb.rs` (new), `crates/native/src/lib.rs` (one line, the module), `crates/native/examples/jni.rs`, and this entry. The Linux row is unchanged and still passes: 71 names bound to a trap each, 4 weak left at zero, the load accepted at 29421568 bytes with 4902 symbols resolved, and the same two values returned. No fence, so no guard list changes.

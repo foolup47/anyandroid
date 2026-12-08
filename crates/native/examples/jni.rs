@@ -373,6 +373,29 @@ mod fault_handler {
     }
 }
 
+/// The guest's thread control block: a zeroed page shaped the way Bionic's `__init_tcb` shapes it, and `%fs`
+/// pointed at it with `wrfsbase` (docs/DECISIONS.md entry 151). The layout and the slot arithmetic live in
+/// `anyandroid_native::tcb`, which is tested on every host; the page and the register write are here because
+/// they are what only this host needs.
+#[cfg(windows)]
+mod guest_tcb {
+    use anyandroid_native::{sys, tcb};
+
+    /// One page for the block and one for the empty DTV the block's slot 8 points at, then `%fs`. Returns the
+    /// block's base, the DTV's base, and the base read back after the write.
+    pub fn build() -> Result<(usize, usize, u64), String> {
+        let block = sys::alloc(4096)?;
+        let dtv = sys::alloc(4096)?;
+        tcb::init(block, dtv);
+        // SAFETY: `wrfsbase` needs the FSGSBASE feature; a host without it faults on this instruction rather
+        // than writing the base, and the read-back below is what tells the two apart.
+        unsafe {
+            core::arch::asm!("wrfsbase {}", in(reg) block, options(nostack, nomem));
+        }
+        Ok((block, dtv, super::fault_handler::fs_base()))
+    }
+}
+
 /// The child: bind the names nothing provides to traps, load the object, call the two entry points, and print
 /// one `check:` line per property. It exits 0 only when every check passed.
 fn child(args: &[String]) -> ! {
@@ -456,6 +479,24 @@ fn child(args: &[String]) -> ! {
             Image::load_with as *const () as usize,
             fault_handler::module_base()
         );
+        match guest_tcb::build() {
+            Ok((block, dtv, read_back)) => {
+                println!(
+                    "the guest's thread control block: 0x{:x}, {} slots of {} bytes, the stack guard 0x{:x} at slot {} (0x{:x}), the empty dtv 0x{:x}",
+                    block,
+                    anyandroid_native::tcb::SLOTS,
+                    anyandroid_native::tcb::SLOT_SIZE,
+                    anyandroid_native::tcb::GUARD,
+                    anyandroid_native::tcb::TLS_SLOT_STACK_GUARD,
+                    anyandroid_native::tcb::STACK_GUARD_OFFSET,
+                    dtv
+                );
+                println!(
+                    "%fs written with wrfsbase: asked for 0x{block:x}, read back immediately after the write 0x{read_back:x}"
+                );
+            }
+            Err(e) => println!("the guest's thread control block could not be built: {e}"),
+        }
         println!(
             "%fs base before the object is loaded: 0x{:x}",
             fault_handler::fs_base()

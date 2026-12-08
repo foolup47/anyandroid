@@ -17,6 +17,7 @@ pub mod fault;
 pub mod shim;
 pub mod syms;
 pub mod sys;
+pub mod tcb;
 
 use std::fmt;
 use std::sync::Mutex;
