@@ -8869,3 +8869,56 @@ So the thread pointer points at slot 0, a slot is a pointer, and the stack guard
 **What this entry does not establish.** It does not establish that the block fixes the Windows death: no run has been made with it, and the next Windows run is the first measurement of that. It does not establish that `wrfsbase` is available on the runner; the read-back line is what tells a write apart from a faulting instruction. It does not establish how the object behaves with slot 1 at 0, since the object's code past the prologue has not been reached on Windows at all. It does not establish that the gate's run-3 death and the object's death have one cause. And it does not establish that a nonzero base at 0x28 is the only thing the Windows child needs, only that the address it faulted on is the guard slot and that the slot was empty.
 
 **The boundary.** `crates/native/src/tcb.rs` (new), `crates/native/src/lib.rs` (one line, the module), `crates/native/examples/jni.rs`, and this entry. The Linux row is unchanged and still passes: 71 names bound to a trap each, 4 weak left at zero, the load accepted at 29421568 bytes with 4902 symbols resolved, and the same two values returned. No fence, so no guard list changes.
+
+## 152. The fault at object offset 0x4b965c is the stack canary read, and the base is gone by the time it runs: A2w measures when it goes (bundle A2w)
+
+**What A2v's run printed.** Quoted from the report of that run, six lines in order:
+
+- `the guest's thread control block: 0x25ce9000000, 10 slots of 8 bytes, the stack guard 0x5a1720246b100001 at slot 5 (0x28), the empty dtv 0x25ce9010000`
+- `%fs written with wrfsbase: asked for 0x25ce9000000, read back immediately after the write 0x25ce9000000`
+- `%fs base before the object is loaded: 0x25ce9000000`
+- `the load was accepted: 29421568 bytes mapped, 4902 symbols resolved, started: true`
+- `the object's addresses: base 0x25cea0d0000, 29421568 bytes, so 0x25cea0d0000 to 0x25cebcdf000`
+- `jni: fault: code 0xc0000005, instruction at 0x25cea58965c, read of address 0x28, %fs base read inside the handler 0x0`
+
+The block is built, the guard is in slot 5 at offset 0x28, `wrfsbase` took, and the reading before the load is the block's base. The faulting instruction is `0x25cea58965c - 0x25cea0d0000 = 0x4b965c` into the object, the same offset as the run with no thread control block at all, and by then the base is 0. So the block's shape and the register write are not in question and the only thing wrong is that the base does not survive.
+
+**What the instruction at that offset is.** Disassembled from the object this row loads, `target/android-object/libmain.so`, sha256 `3c9999b9aedf6af505ff7b3fd28ad2f86b80d6a0c958608b1399e8e56b151c81`, with `objdump -d -M intel`:
+
+    4b9650: 55                    push   rbp
+    4b9651: 48 89 e5              mov    rbp,rsp
+    4b9654: 53                    push   rbx
+    4b9655: 48 83 ec 28           sub    rsp,0x28
+    4b9659: 48 89 fb              mov    rbx,rdi
+    4b965c: 64 48 8b 04 25 28 00  mov    rax,QWORD PTR fs:0x28
+    4b9663: 00 00
+    4b9665: 48 89 45 f0           mov    QWORD PTR [rbp-0x10],rax
+    4b9669: 48 8d 7d d8           lea    rdi,[rbp-0x28]
+    4b966d: e8 de 8d 02 00        call   4e2450 <JNI_OnUnload@@Base+0x265b0>
+
+and the same line in the AT&T syntax objdump prints by default: `4b965c: 64 48 8b 04 25 28 00 00 00  mov %fs:0x28,%rax`.
+
+The encoding is the FS prefix `64`, then `48 8b 04 25`, a `mov r64, m64` whose SIB byte names no base register and no index register, then disp32 `28 00 00 00`. The address is therefore the FS base plus 0x28 and **no register takes part in forming it**, so there is no register whose earlier instructions could be the cause of the address, and no null pointer could produce it either: a null pointer plus 0x28 would be written `[reg+0x28]` and this is not that form.
+
+**The function it is in.** The object carries no `.symtab`, only `.dynsym`, so the containing function has no name in the file. The nearest exported symbol at or below the address is `Java_org_dolphinemu_dolphinemu_utils_WiiUtils_syncSdImageToSdFolder` at 0x4b8ef0 with size 116, which ends at 0x4b8f64; 0x4b965c is 0x76c past that symbol's start and 0x6f8 past its end, which is why objdump labels the whole region with that symbol plus 0x760. The function's real extent is in `.eh_frame`: one FDE covers pc=0x4b9650 to 0x4b96d1, so the function begins at 0x4b9650 and the faulting instruction is the sixth in it.
+
+**The epilogue is the other half of the same canary.** The same function reloads `fs:0x28` into `rcx` before it returns, compares it against the copy in `[rbp-0x10]`, and on a mismatch calls `__stack_chk_fail@plt` at 0xdcfe60. The object imports `__stack_chk_fail` and the shim provides it (`crates/native/src/shim/own.rs`), so the instruction that faulted is the guard being loaded, not a guard being compared.
+
+**14,859 occurrences of `fs:0x28` in the object's text.** Counted over the whole object with `objdump -d -M intel` and `grep -c`. Every stack-protected function in it begins with that read, so whichever protected function the object enters first is the one that faults, which is why the run with a thread control block and the run without one fault at the same offset with the same access address.
+
+**The four readings that rule out every writer in reach.** Each is a source read of the tree this bundle cuts, not a measurement of a run. First, our loader never writes the register: `sys::write_fs_base` is defined in `sys.rs` and called only from `examples/probe.rs`, and `Image::load_with`'s TLS install records `image.tls_tp` only for a module with `PT_TLS`, which this object does not have (0 `PT_TLS` program headers, 0 TLS relocations, 0 TLS dynamic symbols), so that branch does not run for it. Second, the object cannot write it: 0 `wrfsbase` and 0 `wrgsbase` instructions in its entire disassembly. Third, of its 348 undefined dynamic symbols, none is a thread-pointer setter: not `__set_tls`, `__init_tcb`, `__init_tcb_dtv`, `__set_tcb_dtv`, `__tls_get_addr`, `__libc_init_tls`, `__libc_init_main_thread`, `__emutls_get_address`. Fourth, the pthread family it does import, `pthread_setspecific`, `pthread_getspecific`, `pthread_self`, `pthread_key_create`, `pthread_key_delete` and `pthread_create`, is in the shim's refusal list (`crates/native/src/shim/refuse.rs`, group "a pthread type the object allocates"), so the row binds each of them to a trap and no trap printed; `__cxa_thread_atexit_impl`, the one TLS-adjacent name it imports that the shim does provide, does not set a thread pointer. What clears the register is therefore neither our code nor the object's, and the only remaining window is a call we make into the host while the object is loading.
+
+**The handler's reading, and the asymmetry, resolving usefully here.** The handler reads `%fs` after the kernel delivered the exception, so its 0 is not by itself proof of the base at the moment of the fault. The access address is: a read of `fs:0x28` through a nonzero base reports base plus 0x28, and the address reported is 0x28 itself. Because the instruction is segment-relative, that reasoning holds and the handler's 0 is corroborated by an independent number. Had the instruction been `[reg+0x28]`, the access address would have said nothing about `%fs` and the handler's own reading, the one the caveat discounts, would have been the only evidence there was. It is the segment-relative case that obtains.
+
+**What A2w measures.** Four changes, all in `crates/native/examples/jni.rs`, with every line A2u and A2v printed left where it was, and each new reading on its own line naming the moment it was taken:
+
+1. after the block is built and `%fs` written and read back, sleep 100 ms and read the base again, printing that reading next to the one taken before the sleep;
+2. read the base immediately after `Image::load_with` returns;
+3. read the base immediately before each call into the object, which is the first `GetVersionString` call, `JNI_OnLoad`, the call after it, and `GetGitRevision`;
+4. re-write `%fs` with `wrfsbase` and read it back immediately before the first entry-point call, then make that call.
+
+The readings are ordered so that the first answers whether a plain sleep with no object in the window loses the base, the second splits the load from the gap after it, the third localises the loss to a call, and the fourth asks whether freshness alone is enough.
+
+**What this entry does not establish.** No run has been made with the sleep test or the re-write, so nothing here says when the base goes, whether a sleep alone loses it, or whether re-writing it before the call saves the canary read. It does not establish that the base was the block's at the moment the object's first instruction ran, only at the last reading taken before the load. It does not establish what clears the register, only that no code of ours, no instruction in the object and no import of the object can be the writer. And it does not establish that this canary read is the only place the object touches `%fs` on a path A5 needs, only that it is the first.
+
+**The boundary.** `crates/native/examples/jni.rs` and this entry. The 187, the row's checks and the gate's verdict are untouched, the Linux row is unchanged and still passes its 5 of 5 and its 3 of 3, and no fence is added, so no guard list changes.

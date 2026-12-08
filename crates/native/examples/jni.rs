@@ -387,12 +387,18 @@ mod guest_tcb {
         let block = sys::alloc(4096)?;
         let dtv = sys::alloc(4096)?;
         tcb::init(block, dtv);
-        // SAFETY: `wrfsbase` needs the FSGSBASE feature; a host without it faults on this instruction rather
-        // than writing the base, and the read-back below is what tells the two apart.
+        rewrite(block);
+        Ok((block, dtv, super::fault_handler::fs_base()))
+    }
+
+    /// Write `%fs` again with `wrfsbase`, for the readings taken around a call into the object.
+    ///
+    /// SAFETY: `wrfsbase` needs the FSGSBASE feature; a host without it faults on this instruction rather than
+    /// writing the base, and every caller reads the base back so the two are told apart.
+    pub fn rewrite(block: usize) {
         unsafe {
             core::arch::asm!("wrfsbase {}", in(reg) block, options(nostack, nomem));
         }
-        Ok((block, dtv, super::fault_handler::fs_base()))
     }
 }
 
@@ -461,6 +467,10 @@ fn child(args: &[String]) -> ! {
         .filter(|i| !offered.iter().any(|o| o == *i))
         .map(String::as_str)
         .collect();
+    // The guest's block, so a reading taken just before a call into the object can write the base again when the
+    // readings say it has gone (docs/DECISIONS.md entry 152).
+    #[cfg(windows)]
+    let mut guest_block: usize = 0;
     // The instrument and the addresses a fault line has to be read against, printed before the object is loaded
     // and so before any of its code runs (docs/DECISIONS.md entry 150).
     #[cfg(windows)]
@@ -494,6 +504,14 @@ fn child(args: &[String]) -> ! {
                 println!(
                     "%fs written with wrfsbase: asked for 0x{block:x}, read back immediately after the write 0x{read_back:x}"
                 );
+                guest_block = block;
+                // The cheapest question first: does the base survive a context switch and nothing else, with no
+                // object loaded and nothing in the window but a sleep.
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                println!(
+                    "%fs base after a 100 ms sleep, the reading before the sleep being 0x{read_back:x}: 0x{:x}",
+                    fault_handler::fs_base()
+                );
             }
             Err(e) => println!("the guest's thread control block could not be built: {e}"),
         }
@@ -517,6 +535,13 @@ fn child(args: &[String]) -> ! {
             std::process::exit(1);
         }
     };
+    // The reading that splits the window in two: zero here means the loss is inside the load, the block's base
+    // here means it is between the load returning and the first call into the object.
+    #[cfg(windows)]
+    println!(
+        "%fs base immediately after the load returned: 0x{:x}",
+        fault_handler::fs_base()
+    );
     if let Ok(mut b) = BASE.lock() {
         *b = image.base;
     }
@@ -574,14 +599,38 @@ fn child(args: &[String]) -> ! {
 
     // The property value, GetVersionString: it must occur in the object and in neither dex. Called directly first,
     // and through JNI_OnLoad only if the direct call gives nothing.
+    // The reading, a fresh write and its own read-back, all immediately before the first call into the object
+    // (docs/DECISIONS.md entry 152).
+    #[cfg(windows)]
+    {
+        println!(
+            "%fs base immediately before the first entry-point call: 0x{:x}",
+            fault_handler::fs_base()
+        );
+        guest_tcb::rewrite(guest_block);
+        println!(
+            "%fs re-written with wrfsbase immediately before the first entry-point call: asked for 0x{guest_block:x}, read back 0x{:x}",
+            fault_handler::fs_base()
+        );
+    }
     let mut value = call_string(&image, env, GET_VERSION_STRING);
     let mut via = "the exported entry point, called directly";
     if value.as_deref().map(str::is_empty).unwrap_or(true) && image.symbol("JNI_OnLoad").is_ok() {
         let on_load: SysV3 = unsafe {
             std::mem::transmute::<usize, SysV3>(image.symbol("JNI_OnLoad").expect("JNI_OnLoad").0)
         };
+        #[cfg(windows)]
+        println!(
+            "%fs base immediately before the JNI_OnLoad call: 0x{:x}",
+            fault_handler::fs_base()
+        );
         let got = unsafe { on_load(env as i64, 0, 0) };
         println!("JNI_OnLoad returned {got}");
+        #[cfg(windows)]
+        println!(
+            "%fs base immediately before the entry-point call that follows JNI_OnLoad: 0x{:x}",
+            fault_handler::fs_base()
+        );
         value = call_string(&image, env, GET_VERSION_STRING);
         via = "the exported entry point, after JNI_OnLoad";
     }
@@ -648,6 +697,11 @@ fn child(args: &[String]) -> ! {
 
     // Second evidence, and not the property: GetGitRevision returns a hash that the Java side also holds, so
     // its counts are printed and nothing is asserted on them.
+    #[cfg(windows)]
+    println!(
+        "%fs base immediately before the GetGitRevision call: 0x{:x}",
+        fault_handler::fs_base()
+    );
     let git = call_string(&image, env, GET_GIT_REVISION);
     match &git {
         Some(g) => {
