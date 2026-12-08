@@ -73,6 +73,10 @@ declared=(
   # (docs/DECISIONS.md entry 136). One declaration for the row, because the object's import table is 348 names
   # and the names that can end the process in it are whatever the shim stands in for today.
   "chain:*=child"
+  # The value row loads the same object in a child of its own, with every name nothing provides bound to a trap, and
+  # calls one exported entry point there, so a name it reaches ends the child and not the row (docs/DECISIONS.md
+  # entry 147). The same declaration as the chain row, for the same reason.
+  "jni:*=child"
 )
 
 args=()

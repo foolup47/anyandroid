@@ -53,7 +53,7 @@ fi
 echo "android-object: apk $(wc -c <"$DIR/$APK") bytes sha256 $(sum "$DIR/$APK")"
 
 python3 - "$DIR/$APK" "$DIR/libmain.so" <<'PY'
-import sys, zipfile
+import sys, zipfile, os
 apk, out = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(apk) as z:
     names = [n for n in z.namelist() if n.endswith(".so")]
@@ -62,6 +62,11 @@ with zipfile.ZipFile(apk) as z:
         print("android-object:   %s %d bytes" % (n, z.getinfo(n).file_size))
     with z.open("lib/x86_64/libmain.so") as src, open(out, "wb") as dst:
         dst.write(src.read())
+    # The two dex files the JNI row measures the value against.
+    for dex in ("classes.dex", "classes2.dex"):
+        with z.open(dex) as src, open(os.path.join(os.path.dirname(out), dex), "wb") as dst:
+            dst.write(src.read())
+        print("android-object: %s %d bytes" % (dex, z.getinfo(dex).file_size))
 PY
 
 got=$(sum "$DIR/libmain.so")

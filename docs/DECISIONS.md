@@ -8492,3 +8492,98 @@ start-up code reaches none of the 71 names, and the new count of provided names 
 **The boundary.** `crates/native/src/shim/syscall.rs`, `crates/native/src/shim.rs`, `crates/native/src/shim/refuse.rs`,
 `crates/native/tests/syscall.rs`, the four lines of entry 132's block, the first block of entry 138 (now prose), and this entry. No row, no guard list and no workflow changes, and the harness that calls the object is its own
 bundle.
+
+## 147. The first value the object returns to a caller: `GetVersionString` from the pinned APK's `libmain.so` (bundle A2r)
+
+**What this bundle does.** It adds the harness entry 144 promised and entry 145 reassigned: the example `jni`
+(`crates/native/examples/jni.rs`), a row of the gate and of both workflow jobs that runs it, and the changes the row
+needs. The example loads the object in a child with every name nothing provides bound to a trap, calls the exported
+entry point for `GetVersionString` directly, and checks the string it gets back against the object and against both
+dex files. `crates/native/Cargo.toml` declares the example, `scripts/android-object.sh` now also extracts
+`classes.dex` and `classes2.dex` from the pinned APK, the `measured-object` artifact now carries the whole
+`target/android-object/` directory and not only `libmain.so` so the Windows job has the two dex files, and
+`scripts/probe-refusals.sh` declares the row's names as called in a child, the same declaration the chain row has.
+
+**A tightening of entry 146's test, recorded here so 146 is not read as describing a weaker test than the one in the
+tree.** Entry 146 says the refusal test names the number on standard error. It was tightened in
+`17766ef48b08401fff4af6ace0a97fd7d9a6e8de` to assert the function name as well as the number for all three refused
+numbers, because a refusal that named only the number would still pass if some other shim function ever printed that
+sentence.
+
+**What the row asserts.** The property is that the string `GetVersionString` returns occurs inside `libmain.so` and
+occurs zero times in `classes.dex` and in `classes2.dex`, so Java cannot have produced it. `GetGitRevision` is also
+called, and its value and counts are printed as evidence and not asserted on, because its hash occurs in `classes.dex`
+(entry 145). The two blocks below are quoted from one run of the row: the property lines, then the check lines.
+
+```log
+  | property value: obtained
+  | GetVersionString: "Dolphin 2603a-dirty" (19 bytes) via the exported entry point, called directly
+  | occurrences of that value in the object: 1
+  | occurrences of that value in target/android-object/classes.dex: 0 (4864340 bytes read)
+  | occurrences of that value in target/android-object/classes2.dex: 0 (493040 bytes read)
+  | second value: GetGitRevision: "5e7cc91d8c9a43ca189b288937f65c9763af9c22" (40 bytes)
+  | second value: occurrences in the object 1
+  | second value: occurrences in target/android-object/classes.dex 1
+  | second value: occurrences in target/android-object/classes2.dex 0
+  | second value: obtained, printed as evidence and not asserted on
+```
+
+```log
+  | check: GetVersionString returned a string: ok
+  | check: the returned string is not empty: ok
+  | check: the returned string occurs inside the object it came from: ok
+  | check: the returned string does not occur in target/android-object/classes.dex, so Java cannot have produced it: ok
+  | check: the returned string does not occur in target/android-object/classes2.dex, so Java cannot have produced it: ok
+  | checks: 5 of 5 passed
+check: the child ran to an ending of its own, not to the timeout: ok
+check: every check the child printed passed: ok
+check: the child exited 0, so the value was obtained and the property held: ok
+checks: 3 of 3 passed
+```
+
+The load line of the same row is a count the tree determines, so it is fenced too:
+
+```log
+  | imports: 348, the shim provides 273, this row binds 71 to a trap each, 4 weak left at zero
+```
+
+These counts re-open this block whenever the shim changes, which is the known cost of fencing a count the tree
+determines (entry 146).
+
+**A line the row prints that is not fenced.** The row prints `child finished in N seconds`, a wall time the host
+measures. It is prose here, on purpose: a different machine running the same tree prints a different number, so no
+fence may quote it. The mapped size and symbol count on the load line are left out of the fence for the same reason.
+
+**The limit of what the row can see.** The object's exception functions never report, so a Java exception raised
+inside the object is visible only as a null or empty return, which fails the row. No mechanism for the object to raise
+one was built.
+
+**The failure shapes, and which of them were measured.** These are four, and they are different claims.
+- Measured against a fake dex: a dex that holds the value. The row printed that the value occurs once in that file,
+  so Java holds the string too, and the check failed with exit 1. The dex was a scratch file in `/tmp`, not committed.
+- Measured with the dex files absent: before the extraction ran in a fresh sandbox, the row printed that each dex
+  could not be read or is empty and that it therefore cannot say Java does not hold the value, and both dex checks
+  failed. The same line was measured with a path that does not exist.
+- In the code, never seen to print: the value comes back empty or null. The row prints that the value was not obtained
+  and names which of the two happened, then the failing checks. It was designed and not run against the real object.
+- In the code, never seen to print: the value is non-empty and occurs nowhere in the object. The row prints the value
+  and says the object's own data cannot have produced it. It could not be produced by mutation, and the reason is a
+  property of the measurement and not an accident: a mutated copy of the object changes the bytes and the string the
+  object returns together, so the count stays at 1. The value and the bytes cannot come apart unless the environment
+  assembles the string itself, which is the case the check exists to catch, so the check is sound and not lucky.
+
+**What a Windows red here means.** The probe job runs the row on Windows, and a red there is acceptable and expected,
+and it is not a reason to hold this bundle. It is the first test of `global_asm!` Intel syntax on Windows for the
+calls the object makes, so a red is the measurement and not a fault of the job. The row is last of the probe rows and
+is also placed after the chain row in the fixture job, so that the gate and the fixture job keep the same rows in
+the same order (entry 106).
+
+**A named, unstarted probe.** `SetUserDirectory` and `GetUserDirectory`. The evidence that it needs a filesystem
+surface is a `stat` call at 0xdaa449 in `__create_directories` and another at 0xdac207 in `__status`, both measured in
+a scratch run (entry 145). Nothing in this bundle starts it.
+
+**What A5 does not establish.** It does not establish that the Activity runs, that `SetUserDirectory` works, or that
+Windows passes. A green Linux row says that the object's own code returned a value Java does not hold, on Linux.
+
+**The boundary.** `crates/native/examples/jni.rs`, `crates/native/Cargo.toml`, `scripts/android-object.sh`,
+`scripts/gate.sh`, `scripts/probe-refusals.sh`, `.github/workflows/native-loader.yml`, and this entry.

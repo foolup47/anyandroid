@@ -166,6 +166,11 @@ step cargo run -p anyandroid-native --example objectinit -- target/android-objec
 # this row alone, the object is loaded in a child, and the trap that ends the child names what it was bound to.
 # The trap returns no value, so a name it reaches is a name the app really called.
 step cargo run -p anyandroid-native --example chain -- target/android-object/libmain.so
+# The first value the measured object's own code returns to a caller (docs/DECISIONS.md entry 147): the object is
+# loaded in a child, `GetVersionString` is called through its exported entry point, and the row fails unless the
+# returned string occurs in the object and in neither dex, so Java cannot have produced it. It runs after the row
+# that fetches the object and the two dexes, and next to the chain row it extends.
+step cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so target/android-object/classes.dex target/android-object/classes2.dex
 # A2's census (docs/DECISIONS.md entries 124, 127 and 128): the surface the measured app's own x86_64 libraries
 # need, read out of the pinned APK rather than recalled, and attributed to the object's version need, to a platform
 # library's own export list, or to nothing, so every count in the entries is printed by a row in this log. The row
@@ -187,7 +192,7 @@ step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
 # carries the same list so the two cannot drift apart in silence.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147
 # The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
 # (docs/DECISIONS.md entry 140). This tree is not a repository, so the row prints how many it did not check and why;

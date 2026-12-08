@@ -126,6 +126,8 @@ jobs:
       # which trap ended the child, so it measures the app's order rather than the loader's behaviour.
       - name: Which names nothing provides the measured object's start-up code reaches
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example chain -- target/android-object/libmain.so
+      - name: The value the measured object returns to a caller, on the platform that built the objects
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so target/android-object/classes.dex target/android-object/classes2.dex
       # A2's census (docs/DECISIONS.md entries 124, 125, 127 and 128), in the position scripts/gate.sh gives it:
       # it reads the pinned APK, so it runs where the APK is, which is this job, and it fetches the eight platform
       # version scripts at the pinned tag before it attributes anything.
@@ -149,7 +151,7 @@ jobs:
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
       - name: The quoted blocks of every entry the gate's log row names, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147
       # The record quotes, against this repository's history rather than against a log: the old text a correction
       # records, and the lines a row printed at a commit whose log has expired (docs/DECISIONS.md entry 140). A sha
       # that does not resolve fails this step, so a shallow clone cannot turn the check into a skip.
@@ -170,7 +172,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: measured-object-${{ github.run_attempt }}
-          path: target/android-object/libmain.so
+          path: target/android-object/
           if-no-files-found: error
 
   probe:
@@ -243,6 +245,11 @@ jobs:
       # number an entry already names changes, and scripts/probe-refusals.sh reads it out of this file.
       - name: Which names nothing provides the measured object's start-up code reaches, on Windows
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example chain -- target/android-object/libmain.so
+      # The value probe, mirrored here for the same reason as the chain probe, and last of the probe rows. A red here is
+      # the measurement and not a fault of the job: it is the first time `global_asm!` Intel syntax is assembled on
+      # Windows for the object's calls (docs/DECISIONS.md entry 147).
+      - name: The value the measured object returns to a caller, on Windows
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so target/android-object/classes.dex target/android-object/classes2.dex
       # The log is uploaded whether or not every step passed: a run whose later step failed is exactly when the
       # earlier rows' lines are worth having, and the guard job needs a file to read either way.
       - uses: actions/upload-artifact@v4
