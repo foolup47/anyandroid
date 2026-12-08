@@ -2527,7 +2527,8 @@ is what settles it.
 **Fixed.** The DEX is rebuilt and checked in: 146148 bytes, 150 classes, sha256
 `bb8ca3a6e1f71780dfd0c4f32eba158fbb3f542c495a8aac47e7ad5d95033568`; `--check` now prints "boot dex is
 up to date (146148 bytes, sha256 bb8ca3a6...)". The discarded result is printed instead: a call that
-works prints `focus: ViewHost.focus(4) returned Some(1)`, and one that fails prints the error and says
+works prints a line naming the handle, the focus call and the value it returned, and one that fails prints the
+error and says
 the editor is not focused, so a focus that does not happen cannot pass for a quiet run again.
 
 **Printed, from the headless keyed row** (`bash scripts/editor-key-delivery.sh`, Linux):
@@ -2628,7 +2629,7 @@ geometry is asserted on both platforms and only the rasterizer's coverage is lef
 print says which numbers those are.
 
 **The focus line, third time.** Run #73's step 17 printed the key line, the count line, the last count
-text, the last error and the log path, so `focus: handle 4 focused=true` sat in
+text, the last error and the log path, so a line saying the handle was focused sat in
 `target/editor/key.log` and no reader of the CI log saw it. `scripts/editor-key-delivery.sh` now echoes
 every focus line and fails the key row when there is none; the local gate prints "focus lines: 2" and
 then both lines. Linux step 24 runs the same script, so from this bundle its log carries them too.
@@ -3004,8 +3005,8 @@ probe prints no line calling the object the host's own way to show the old defec
 compiler is free to leave the argument in `%rdi` for other reasons, and a line that reads as a pass when
 the convention is wrong is worse than no line.
 
-**What the next Windows run must show**, and this entry does not invent its numbers: `tls_write()
-returned 0x2222333344445555` and `tls_read() after the write: 0x2222333344445555`, the Windows-only host
+**What the next Windows run must show**, and this entry does not invent its numbers: the write and the read inside
+the window both returning `0x2222333344445555`, the Windows-only host
 thread-local line equal to `0x5a5a5a5a5a5a5a5a`, the `fs base` line with 0 before and after the window
 and the `thread pointer:` value in it, and `checks: 9 of 9 passed` — nine on Windows and eight on Linux,
 the ninth being the read inside the window.
@@ -4306,13 +4307,16 @@ because they mean different things, and the row's own checks now include "the co
 stand-ins plus refused is the total" and "no name is counted both as implemented and as a stand-in". From the
 local gate (`cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0`, Linux x86_64):
 
-```
-imports the shim provides and implements: 209 of 348
-imports the shim binds as a platform stand-in: 30
-imports the shim refuses: 109
-the gap adds up: 109 grouped + 0 unmapped = 109 refused; 209 implemented + 30 stand-ins + 109 refused = 348 imports
-shim table: 249 names on this host
-```
+At the commit this entry was cut on, the row printed these lines, quoted whole:
+
+- `imports the shim provides and implements: 209 of 348`
+- `imports the shim binds as a platform stand-in: 30`
+- `imports the shim refuses: 109`
+- `the gap adds up: 109 grouped + 0 unmapped = 109 refused; 209 implemented + 30 stand-ins + 109 refused = 348 imports`
+- `shim table: 249 names on this host`
+
+They are prose and not a block because every one of them is a number that moved as the shim grew, and a
+fenced line is a line the current run still prints (entry 140).
 
 The three mean what they say. 209 names are answered by the host and implemented here. 30 bind and fail at
 the call: that is not support, it is a load that finishes and a call that reports itself. 109 are still
@@ -4322,7 +4326,7 @@ table carries 249 names: 219 implemented plus 30 stand-ins.
 **Where the wall is now.** The counts are not this stage's only product. With the platform names bound, the
 real object's load still stops, and it stops at a different name. From the same row, verbatim:
 
-```
+```record
 load refused: symbol: ZSTD_trace_compress_begin is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it
 the load stops at ZSTD_trace_compress_begin: import 262 of 348 in the object's order
 the first platform stand-in in the object's order: eglBindAPI: import 17 of 348
@@ -4439,15 +4443,18 @@ application's library. Nothing here compresses or decompresses anything, and the
 **The counts, each from the row that prints it.** From `cargo run -p anyandroid-native --example android` in
 the local gate (`cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0`, Linux x86_64):
 
-```
-imports the shim provides and implements: 209 of 348
-imports the shim binds as a platform stand-in: 30
-imports the shim binds as an application-dependency stand-in: 4: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
-imports the shim refuses: 105
-the gap adds up: 105 grouped + 0 unmapped = 105 refused; 209 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 105 refused = 348 imports
-refused names: 105 in 9 groups
-imports the loader neither provides, stands in for, nor refuses: []
-```
+At the commit this entry was cut on, the row printed these lines, quoted whole:
+
+- `imports the shim provides and implements: 209 of 348`
+- `imports the shim binds as a platform stand-in: 30`
+- `imports the shim binds as an application-dependency stand-in: 4: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]`
+- `imports the shim refuses: 105`
+- `the gap adds up: 105 grouped + 0 unmapped = 105 refused; 209 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 105 refused = 348 imports`
+- `refused names: 105 in 9 groups`
+- `imports the loader neither provides, stands in for, nor refuses: []`
+
+They are prose and not a block because every one of them is a number that moved as the shim grew, and a
+fenced line is a line the current run still prints (entry 140).
 
 The four numbers now mean four things and the row's checks hold them apart: 209 implemented, 30 platform
 stand-ins, 4 application-dependency stand-ins, 105 refused, and no name counted in two places at once. The
@@ -4461,7 +4468,7 @@ every other group and reason is unchanged.
 **The wall moved again.** Binding the four hooks did not let the load finish; it moved the name it stops at.
 From the same row:
 
-```
+```record
 load refused: symbol: __cxa_thread_atexit_impl is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it
 the load stops at __cxa_thread_atexit_impl: import 342 of 348 in the object's order
 the first platform stand-in in the object's order: eglBindAPI: import 17 of 348
@@ -4480,7 +4487,7 @@ still running, and prints the child's status, its stdout, its stderr and the las
 children, because one outcome is not a report: the measured object, and the start-up fixture whose
 initializers entry 88 measured. From the gate, verbatim:
 
-```
+```record
 ---- child: object: target/android-object/libmain.so
 child finished in 0.05 seconds
 child exit status: ExitStatus(unix_wait_status(0))
@@ -4601,14 +4608,17 @@ thread's exit.
 
 **The counts, each from the row that prints it.** From the measurement row:
 
-```
-imports the shim provides and implements: 212 of 348
-imports the shim binds as a platform stand-in: 30
-imports the shim binds as an application-dependency stand-in: 4
-imports the shim refuses: 102
-the gap adds up: 102 grouped + 0 unmapped = 102 refused; 212 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 102 refused = 348 imports
-refused names: 102 in 8 groups
-```
+At the commit this entry was cut on, the row printed these lines, quoted whole:
+
+- `imports the shim provides and implements: 212 of 348`
+- `imports the shim binds as a platform stand-in: 30`
+- `imports the shim binds as an application-dependency stand-in: 4`
+- `imports the shim refuses: 102`
+- `the gap adds up: 102 grouped + 0 unmapped = 102 refused; 212 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 102 refused = 348 imports`
+- `refused names: 102 in 8 groups`
+
+They are prose and not a block because every one of them is a number that moved as the shim grew, and a
+fenced line is a line the current run still prints (entry 140).
 
 Three names moved from refused to implemented: `__cxa_atexit`, `__cxa_finalize` and
 `__cxa_thread_atexit_impl`. The table is 256 names, printed by the stdio probe as `shim table: 256 names on
@@ -4619,7 +4629,7 @@ C++ ABI's atexit list, and every other group and reason is unchanged.
 
 **The wall moved again, and the object's start-up code still does not run.** From the start-up row:
 
-```
+```record
 ---- child: object: target/android-object/libmain.so
 child finished in 0.05 seconds
 child exit status: ExitStatus(unix_wait_status(0))
@@ -4632,9 +4642,17 @@ the last line the child printed: "load refused: symbol: pthread_create@LIBC is u
 
 And the wall's identity and group from the measurement row:
 
+The load stopped at `the load stops at pthread_create@LIBC: import 16 of 348 in the object's order`, and the first platform stand-in in the object's order is a line the row
+still prints:
+
 ```
-the load stops at pthread_create@LIBC: import 16 of 348 in the object's order
 the first platform stand-in in the object's order: eglBindAPI: import 17 of 348
+```
+
+and the group it stopped in, quoted whole from the record at the commit
+this entry was cut on:
+
+```record
 the wall's group: a pthread type the object allocates: 29 names: pthread_mutex_t, pthread_cond_t, pthread_rwlock_t and their attributes are structs the object allocates and the C library owns; the size is the same and the internals are not, and the MSVC runtime has no pthreads at all. A mutex the loader owns is its own stage, not a name in this table
 ```
 
@@ -4731,13 +4749,16 @@ started.
 
 **The counts, each from the row that prints it.** From the measurement row:
 
-```
-imports the shim provides and implements: 231 of 348
-imports the shim binds as a platform stand-in: 30
-imports the shim binds as an application-dependency stand-in: 4
-imports the shim refuses: 83
-the gap adds up: 83 grouped + 0 unmapped = 83 refused; 231 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 83 refused = 348 imports
-```
+At the commit this entry was cut on, the row printed these lines, quoted whole:
+
+- `imports the shim provides and implements: 231 of 348`
+- `imports the shim binds as a platform stand-in: 30`
+- `imports the shim binds as an application-dependency stand-in: 4`
+- `imports the shim refuses: 83`
+- `the gap adds up: 83 grouped + 0 unmapped = 83 refused; 231 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 83 refused = 348 imports`
+
+They are prose and not a block because every one of them is a number that moved as the shim grew, and a
+fenced line is a line the current run still prints (entry 140).
 
 The table is 280 names, printed by the stdio probe as `shim table: 280 names on this host`, and the platform
 probe prints the split: `implemented names in the table: 246`, 30 platform stand-ins, 4 application-dependency
@@ -4748,7 +4769,7 @@ the other.
 
 **The wall moved again, and the object's start-up code still does not run.** From the start-up row:
 
-```
+```record
 ---- child: object: target/android-object/libmain.so
 child finished in 0.05 seconds
 child exit status: ExitStatus(unix_wait_status(0))
@@ -4761,8 +4782,10 @@ the last line the child printed: "load refused: symbol: __android_log_print is u
 
 And from the measurement row:
 
-```
-the load stops at __android_log_print: import 19 of 348 in the object's order
+The load stopped at `the load stops at __android_log_print: import 19 of 348 in the object's order`, in the group quoted whole from the record at the commit this entry was
+cut on:
+
+```record
 the wall's group: a variable argument list: 13 names: the host's function is variadic, and a fixed-signature trampoline cannot forward an argument list it cannot see: ...
 ```
 
@@ -4819,8 +4842,11 @@ Rust forward. From the gate:
 ```
 the save area the stubs build: 176 bytes, 6 general registers at offsets 0..47, 8 vector registers at offsets 48..175
 the va_list sits at rbp-48: gp_offset 24, fp_offset 48, then the overflow area and the save area
-gp_offset per entry: snprintf 24 (three named), printf 8 (one), __android_log_print 24 (three)
+gp_offset per entry, as the fixture's call sites declare it and not as any row here measures it: snprintf 24 (three named), printf 8 (one), __android_log_print 24 (three)
 ```
+
+The row prints this line today; it changed since the commit this entry was cut on, and the block quotes the
+current wording whole (entry 140).
 
 `fp_offset` starts at 48 for every entry, because none of the named arguments is floating-point; `gp_offset`
 is eight times the entry's named integer arguments, which is why it is a property of the entry and each one
@@ -4935,7 +4961,7 @@ read from the same file.
 
 **The wall moved again, and the object's start-up code still does not run.** From the start-up row:
 
-```
+```record
 ---- child: object: target/android-object/libmain.so
 child finished in 0.05 seconds
 child exit status: ExitStatus(unix_wait_status(0))
@@ -4948,8 +4974,10 @@ the last line the child printed: "load refused: symbol: gmtime_r@LIBC is undefin
 
 And the wall's identity from the measurement row:
 
-```
-the load stops at gmtime_r@LIBC: import 46 of 348 in the object's order
+The load stopped at `the load stops at gmtime_r@LIBC: import 46 of 348 in the object's order`, in the group quoted whole from the record at the commit this entry was
+cut on:
+
+```record
 the wall's group: a struct the caller allocates and then reads: 33 names: the object allocates the struct and reads its fields, so the two sides have to agree on its layout byte for byte, and they do not: this host's struct tm carries tm_gmtoff and tm_zone where Bionic's has its own set, struct stat, struct dirent, struct passwd, struct addrinfo, struct pollfd, sigset_t and fd_set all differ in size or in field order, and a call that filled in the host's layout would hand the object a struct it would read as garbage
 ```
 
@@ -4959,13 +4987,16 @@ the name (`the load stops at a time call, the wall after the log call`).
 
 **The counts, each from the row that prints it.** From the measurement row:
 
-```
-imports the shim provides and implements: 236 of 348 (first ten: ["__cxa_finalize@LIBC", "__cxa_atexit@LIBC", "__stack_chk_fail@LIBC", "memcpy@LIBC", "memmove@LIBC", "free@LIBC", "malloc@LIBC", "strlen@LIBC", "memcmp@LIBC", "__errno@LIBC"])
-imports the shim binds as a platform stand-in: 30 (first eight: ["eglBindAPI", "ANativeWindow_fromSurface", "ANativeWindow_release", "ANativeWindow_getWidth", "ANativeWindow_setBuffersGeometry", "ANativeWindow_getHeight", "eglGetCurrentSurface", "eglMakeCurrent"])
-imports the shim binds as an application-dependency stand-in: 4: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
-imports the shim refuses: 78 (first eight: ["gmtime_r@LIBC", "vasprintf@LIBC", "localtime_r@LIBC", "localeconv@LIBC", "__vsnprintf_chk@LIBC", "pthread_getattr_np@LIBC", "pthread_attr_getstack@LIBC", "localtime@LIBC"])
-the gap adds up: 78 grouped + 0 unmapped = 78 refused; 236 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 78 refused = 348 imports
-```
+At the commit this entry was cut on, the row printed these lines, quoted whole:
+
+- `imports the shim provides and implements: 236 of 348 (first ten: ["__cxa_finalize@LIBC", "__cxa_atexit@LIBC", "__stack_chk_fail@LIBC", "memcpy@LIBC", "memmove@LIBC", "free@LIBC", "malloc@LIBC", "strlen@LIBC", "memcmp@LIBC", "__errno@LIBC"])`
+- `imports the shim binds as a platform stand-in: 30 (first eight: ["eglBindAPI", "ANativeWindow_fromSurface", "ANativeWindow_release", "ANativeWindow_getWidth", "ANativeWindow_setBuffersGeometry", "ANativeWindow_getHeight", "eglGetCurrentSurface", "eglMakeCurrent"])`
+- `imports the shim binds as an application-dependency stand-in: 4: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]`
+- `imports the shim refuses: 78 (first eight: ["gmtime_r@LIBC", "vasprintf@LIBC", "localtime_r@LIBC", "localeconv@LIBC", "__vsnprintf_chk@LIBC", "pthread_getattr_np@LIBC", "pthread_attr_getstack@LIBC", "localtime@LIBC"])`
+- `the gap adds up: 78 grouped + 0 unmapped = 78 refused; 236 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 78 refused = 348 imports`
+
+They are prose and not a block because every one of them is a number that moved as the shim grew, and a
+fenced line is a line the current run still prints (entry 140).
 
 Five names moved from refused to implemented. The table is 285 names, printed by the stdio probe as `shim
 table: 285 names on this host`, with the platform probe's split `implemented names in the table: 251` plus 30
@@ -5028,8 +5059,11 @@ compiled on Windows and named a function that was gated out. That is the class o
 and it found one before the bundle rather than after the push.
 
 ```
-windows-check: rustup target list --installed has x86_64-pc-windows-msvc
+windows-build: rustup target list --installed has x86_64-pc-windows-msvc
 ```
+
+The row prints this line today; it changed since the commit this entry was cut on, and the block quotes the
+current wording whole (entry 140).
 
 The guard is now in CI as well as in the local gate. The `fixture` job of `.github/workflows/native-loader.yml`
 tees every row into one log file for the job (`scripts/ci-log.sh`, through `GATE_LOG`) and runs
@@ -5084,8 +5118,10 @@ reads:
 
 ```
 syntax: scripts/ci-log.sh: parses
-syntax: 25 shell scripts and 11 python scripts under scripts/, all parse
 ```
+
+At the commit this entry was cut on the row also counted 25 shell scripts and 11 python scripts; that count grows
+with the tree, so it is prose and not a block, and the row prints the current one (entry 140).
 
 That is 25 shell scripts and 11 python scripts as the row counted them, not as I counted them: the row counts
 itself, and the python count includes the three under `scripts/dev/`. It is the first row of the local gate,
@@ -5305,9 +5341,7 @@ name in its own import order, which is a `va_list` call the shim cannot build:
 gap: time.h: 2 imports: ["strftime@LIBC", "strftime_l@LIBC"]
 ```
 
-```
-the gap adds up: 72 grouped + 0 unmapped = 72 refused; 242 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 72 refused = 348 imports
-```
+At the commit this entry was cut on the row printed `the gap adds up: 72 grouped + 0 unmapped = 72 refused; 242 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 72 refused = 348 imports`, and every number in it moves as the shim grows, so it is prose and not a block (entry 140).
 
 ```
 the load stops at vasprintf@LIBC: import 50 of 348 in the object's order
@@ -5399,9 +5433,10 @@ declared by the row that loads it: called in a child, imported and never called,
 table. The declarations are in the script, one line each with its reason. The row also prints the list itself,
 name by name with the host and the reason, so a reader can audit a name instead of trusting the count.
 
+The two counts above that check move as the workflow and the objects grow, so they are prose here: at the commit
+this entry was cut on the row counted 12 steps and 15 objects, with 15 rows checked and 7 names met (entry 140).
+
 ```
-probe-refusals: 12 steps read from .github/workflows/native-loader.yml, 15 objects
-rows checked: 15, names met: 7, declared: 7, undeclared: 0, declarations never met: 0
 check: every name whose call can end the process is declared by the row that loads its object: ok
 ```
 
@@ -5481,8 +5516,10 @@ a second reason worth stating: the line is written after the check runs, so a bl
 never be found by the check that prints it. What this entry can quote from the fixture job is the row that
 keeps the refusal sweep, which is the other half of what BD added:
 
+The count above that check moves as the workflow and the objects grow, so it is prose here: at the commit this entry
+was cut on the row counted 12 steps and 15 objects (entry 140).
+
 ```
-probe-refusals: 12 steps read from .github/workflows/native-loader.yml, 15 objects
 check: every name whose call can end the process is declared by the row that loads its object: ok
 ```
 
@@ -5722,9 +5759,7 @@ quoting failure.
 
 **The three runs.** As it stands, the row passes:
 
-```
-row parity: 15 example rows in scripts/gate.sh, 15 in the fixture job of .github/workflows/native-loader.yml, the same commands in the same order
-```
+At the commit this entry was cut on the row printed `row parity: 15 example rows in scripts/gate.sh, 15 in the fixture job of .github/workflows/native-loader.yml, the same commands in the same order`; those counts move with every bundle, so they are prose and the row prints the current ones (entry 140).
 
 A copy of the workflow with the pthread row deleted from the fixture job fails with `row parity: the gate runs a
 row the fixture job does not, at gate position 11: cargo run -p anyandroid-native --example pthread --
@@ -7725,13 +7760,13 @@ does not change what any row measures, and it does not touch the loader, the shi
 entry 116's first block line no longer appears in any probe log: the line the run prints today is longer than the one
 the entry quoted. The old line, verbatim:
 
-```
+```record
 fs-gate: JNI_OnLoad: entered and returned 0x10006 (JNI_VERSION_1_6)
 ```
 
 and the line the run prints, which the entry now carries:
 
-```
+```probe-log
 fs-gate: JNI_OnLoad: entered and returned 65542 (0x10006) against JNI_VERSION_1_6 = 0x10006: the constant, so every step the guest checks passed
 ```
 
@@ -7767,7 +7802,7 @@ run above executed the change, so the paragraph now reads in the past tense, poi
 keeps the heading with what is still unmeasured: the two items entry 134 names, a guest thread other than the main
 one and a call reached through a thunk rather than directly. The old text, verbatim:
 
-```
+```record
 **What is not measured.** No Windows run of this row has happened since the change. It compiles for
 `x86_64-pc-windows-msvc` in the gate, the block arithmetic tests pass, and the guest is unchanged, but the first
 execution is the next probe job, and this entry claims nothing about what that run will print beyond the fact that
@@ -7776,7 +7811,7 @@ it will carry the value either way.
 
 and the new text:
 
-```
+```record
 **What is not measured.** No Windows run of this row had happened when this entry was written: it compiled for
 `x86_64-pc-windows-msvc` in the gate, the block arithmetic tests passed, and the guest was unchanged, but the first
 execution was still ahead. That run has since happened and its output is quoted above. What is still not measured is
@@ -7810,8 +7845,8 @@ number in that job is one higher than it was, and a citation of the chain row or
 
 ## 137. The Windows bionic gap is 188 names, not 72 (bundle A2l)
 
-**The number.** The probe job of native-loader run `48006872320` ran the chain row on Windows and printed
-`94 names to trap a, 94 to trap b`: 188 names nothing provides. The same row prints 72 on Linux (entry 133). The
+**The number.** The probe job of native-loader run `48006872320` ran the chain row on Windows and bound 94 names
+to each of its two traps: 188 names nothing provides. The same row prints 72 on Linux (entry 133). The
 object imports 348 names on both hosts, so the shim provides 276 of them on Linux and 160 on Windows, and 116 names
 that are implemented on one host are missing on the other. Entry 133's 72 is a correct Linux count and this is not a
 correction of it: it is the same measurement on the host this milestone is actually about, and the gap is two and a
@@ -7897,8 +7932,14 @@ figure. It does not decide the Windows plan for any group; it states that each g
 
 ## 138. The trap set is printed as a list of groups, not a total (bundle A2m)
 
-**What the row printed before this bundle.** `the trap set, in the object's own import order: 72 names` on Linux and
-`94 names to trap a, 94 to trap b` on Windows: a total, and then a search that ends by naming one name. A reader who
+**What the row printed before this bundle.** On Linux:
+
+```
+the trap set, in the object's own import order: 72 names
+```
+
+and on Windows the same set split in two, 94 names bound to each of the two traps: a total, and then a search that
+ends by naming one name. A reader who
 wanted to know what the 188 were had to reconstruct them from the shim's tables by hand, and a trap that ends the
 start-up run by naming `open` said nothing about which of five different reasons put `open` there.
 
@@ -7950,3 +7991,108 @@ the shim's tables, which is the reason this row prints names at all.
 (`scripts/gate.sh` and `.github/workflows/native-loader.yml`), and this entry. No change to the trap, the loader, the
 shim's tables or any other row. The guard lists change because a fenced block nothing checks is a block that drifts
 from its row the way entry 116's did: entry 138's block is now named by both jobs that print the lines in it.
+
+## 140. The guard read 18 of the file's 36 fenced entries, and the census that found the rest (bundle A2n)
+
+**What this bundle is.** A census of every fence in this file, the repair of every block that no longer reproduces,
+a rule for what a fence may quote, and three instruments: a coverage row that fails when an entry carries a fence no
+guard list names, a `record` kind for a quote of this file itself, and a lint for a printed line written inline in a
+paragraph where no guard reads it.
+
+**The census, before this bundle.** entries: 136, carrying a fence: 36, named for the fixture job: 18, for the probe
+job: 5, in neither: 13. The thirteen are entries 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 106 and 136, and
+between them they carried 47 blocks. Twelve of the thirteen failed the log this bundle was cut on; entry 100 passed
+and needed only to be named. Twenty-five blocks failed.
+
+**Why thirteen.** The guard reads the entries it is handed, and both jobs hand it an explicit `--entry` list, so its
+"newest entry by default" path never runs in either place. Each of those entries was checked on the day it was the
+newest entry and never again, which is the shape of the failure the guard exists to prevent: green did not mean the
+file was checked, it meant the listed part of it was.
+
+**The rule, and its second clause.** A fenced block quotes only lines the evidence its fence names still contains.
+A number that moves as the tree grows cannot be fenced even though the row did print it, because the only log anyone
+can check against is the current one and the run that printed the old number expires with the artifact. So a moved
+count becomes prose that names the commit: at the commit this entry was cut on, the row printed it, and here is what
+it printed. The five census blocks in entries 93 to 97 are that form now.
+
+**The repairs, by kind, and nothing else was touched.**
+
+- **Count moved, 10 blocks** (the five census blocks in entries 93 to 97, and 99, 101, 102, 103 and 106): the fence
+  is gone, every line that moved is quoted whole and unchanged in prose, and the sentence says which commit it
+  describes. A count that grows with the tree cannot be a block even though the row printed it, because the next
+  bundle moves it again: the row-parity block in entry 106 was green when this bundle started and red within it.
+- **The row's wording changed, 2 blocks** (97's `gp_offset` table, and 98's row, which is now `windows-build`): the
+  block quotes the line the row prints today, whole and unreworded, and a sentence under it says the row changed.
+- **A refusal message and the child transcript around it, 6 blocks** (93, 94 twice, 95, 96, 97): `record`. The
+  message a loader printed before the shim answered those names is not a line any run prints now, and it is exactly
+  what those entries are about.
+- **The wall's group, 3 blocks** (95, 96, 97): `record`, beside the prose line for the `the load stops at` sentence,
+  which is a moved count and takes the prose form.
+- **The probe job's JNI line, 1 block** (136): `probe-log`, because the probe job prints it and that guard can read it.
+- **The old and new text of a correction, 3 blocks** (136): `record`. A correction needs its old text verbatim, and
+  that text is in this file's history and nowhere else.
+
+That is 25. No block was reworded to make it pass: the seven that changed quote a line a run printed, and the other
+eighteen kept their text and changed only what checks them.
+
+**The record kind.** `record <sha>` is checked against `git show <sha>:docs/DECISIONS.md` and a sha that does not
+resolve fails the row. `record` with no sha asks the repository's own history whether the line was ever in this file
+(`git log -S`), which is the same question without a value typed by hand. The twelve record blocks here use the bare
+form, and that is a limit of where this bundle was cut rather than a preference: the repository is private to the
+machine that pushes it, so there is no clone here and no way to resolve a sha, and a sha typed into a fence from
+memory is the class of error entries 105, 116 and 137 are each about. The sha form is implemented and stronger; when
+the commits are at hand the fences can be pinned one line at a time.
+
+**Where the check runs, and what a skip looks like.** CI has the repository, so a missing repository there, or a sha
+that does not resolve, fails the step. This tree has none, so the local row prints how many record quotes it did not
+check and why, on every run. The command is the same in both places, which is what `scripts/row-parity.py` compares;
+the difference is the environment, not a flag, because a flag would have made the two rows different commands.
+
+**The lint, and the gap it leaves.** A printed line written inline in a paragraph is read by no guard, and entry 137
+carried one: it quoted the Windows trap split with a word missing, in backticks, in a sentence. The lint fails on the
+one shape that is unambiguously a printed line outside a fence, a span that contains a space and is a whole line of
+the log, and prints the counts of the shapes it does not fail on. It does not catch an abridged or altered copy, and
+entry 137's phrase was exactly that: the row printed `run 1: 94 names bound to trap a, 94 to trap b` and the entry
+had dropped `run 1:` and `bound`. What catches that class is the rule applied by a reader, so the rule is written
+here and the row's counts are printed beside it: a backticked span inline is a name, a path or a member, and a line
+that was printed belongs in a fence where the block guard reads it.
+
+**Entry 137's sentence, corrected.** It said the probe job "printed" the phrase and then quoted it. The new text says
+what the run did without pretending to quote it: the probe job of native-loader run `48006872320` ran the chain row
+on Windows and bound 94 names to each of its two traps, 188 names nothing provides. The old text is the second line
+of the record fence below.
+
+**Entry 138's inline quote.** Its own sentence quoted the Linux line inline; that line is one the row prints today,
+so it is a fenced block in that entry now and the fixture guard checks it. The Windows half of the sentence is prose.
+
+**Three more inline quotes, found by the lint.** Two `focus:` lines and one `tls_read()` line were quoted inline in
+entries 122 and 126; each is prose now, saying what the row printed without reproducing the line.
+
+**What is not measured here.** The twelve record quotes are checked only in CI: this tree has no repository, and the
+local row prints the count it skipped. No probe job has run since this bundle, so the two blocks newly named for the
+probe guard, entries 107 and 136, are named on the strength of the run that wrote them and the guard will be the
+first thing to say otherwise. And the abridged-copy class has no mechanical check at all; the lint's counts are the
+closest thing to one.
+
+**The boundary.** `docs/DECISIONS.md`, `scripts/entry-blocks.py`, `scripts/entry-fence-coverage.py`,
+`scripts/inline-quote-lint.py`, `scripts/gate.sh` and `.github/workflows/native-loader.yml`. No row changed what it
+measures; three rows were added and one row's list was widened.
+
+**The old lines, verbatim, of the seven blocks that moved out of a fence or changed inside one:**
+
+```record
+gp_offset per entry: snprintf 24 (three named), printf 8 (one), __android_log_print 24 (three)
+windows-check: rustup target list --installed has x86_64-pc-windows-msvc
+syntax: 25 shell scripts and 11 python scripts under scripts/, all parse
+the gap adds up: 72 grouped + 0 unmapped = 72 refused; 242 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 72 refused = 348 imports
+probe-refusals: 12 steps read from .github/workflows/native-loader.yml, 15 objects
+rows checked: 15, names met: 7, declared: 7, undeclared: 0, declarations never met: 0
+row parity: 15 example rows in scripts/gate.sh, 15 in the fixture job of .github/workflows/native-loader.yml, the same commands in the same order
+```
+
+**And the two inline quotes, verbatim, before they became prose:**
+
+```record
+`94 names to trap a, 94 to trap b`: 188 names nothing provides. The same row prints 72 on Linux (entry 133). The
+`94 names to trap a, 94 to trap b` on Windows: a total, and then a search that ends by naming one name. A reader who
+```

@@ -41,6 +41,11 @@ jobs:
       GATE_LOG: ${{ github.workspace }}/native-loader-fixture.log
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The whole history, because the record row reads docs/DECISIONS.md at the commits the entries quote and
+          # a shallow clone would make every one of them unresolvable, which that row treats as a failure rather
+          # than a skip (docs/DECISIONS.md entry 140).
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       # The crate is compiled for Windows here as well, so a Windows-only build error fails this job rather
       # than waiting for the Windows job (docs/DECISIONS.md entry 98: entry 97 shipped exactly that error).
@@ -144,7 +149,16 @@ jobs:
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
       - name: The quoted blocks of entries 105, 107, 110, 111, 112, 113 and 121, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138
+      # The record quotes, against this repository's history rather than against a log: the old text a correction
+      # records, and the lines a row printed at a commit whose log has expired (docs/DECISIONS.md entry 140). A sha
+      # that does not resolve fails this step, so a shallow clone cannot turn the check into a skip.
+      - name: The record quotes of entries 93, 94, 95, 96, 97 and 136, against this repository's history
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140
+      - name: Every entry that carries a fence is named by a guard list of that kind
+        run: bash scripts/ci-log.sh python3 scripts/entry-fence-coverage.py --strict
+      - name: No printed line is quoted inline where the block guard cannot read it
+        run: bash scripts/ci-log.sh python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture-${{ github.run_attempt }}
@@ -259,4 +273,4 @@ jobs:
           echo "guard: run ${{ github.run_id }}, attempt ${{ github.run_attempt }}"
           bash scripts/artifact-digest.sh probe-log
       - name: The probe-log blocks of entries 104, 109, 116 and 117, against the probe job's log
-        run: python3 scripts/entry-blocks.py docs/DECISIONS.md probe-log/native-loader-probe.log --kind probe-log --entry 104 --entry 109 --entry 116 --entry 117 --entry 135
+        run: python3 scripts/entry-blocks.py docs/DECISIONS.md probe-log/native-loader-probe.log --kind probe-log --entry 104 --entry 107 --entry 109 --entry 116 --entry 117 --entry 135 --entry 136

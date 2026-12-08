@@ -187,5 +187,17 @@ step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
 # carries the same list so the two cannot drift apart in silence.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138
+# The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
+# commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
+# (docs/DECISIONS.md entry 140). This tree is not a repository, so the row prints how many it did not check and why;
+# CI has the repository and fails there instead, including on a sha that does not resolve.
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140
+# Every entry that carries a fence has to be named by a guard list of that kind. The guard reads only the entries it
+# is handed, so an entry in no list is checked by nothing and the run prints green anyway: entries 93 to 106 and 136
+# carried 47 blocks between them and 25 of those no longer reproduced (docs/DECISIONS.md entry 140).
+step python3 scripts/entry-fence-coverage.py --strict
+# A printed line written inline in a paragraph, where the block guard cannot read it, and the counts of the shapes
+# this row does not fail on, so the gap between the rule and the row stays visible (docs/DECISIONS.md entry 140).
+step python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
 echo "gate: all rows passed"
