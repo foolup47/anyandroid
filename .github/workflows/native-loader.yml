@@ -253,6 +253,11 @@ jobs:
       # Windows for the object's calls (docs/DECISIONS.md entry 147).
       - name: The value the measured object returns to a caller, on Windows
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so target/android-object/classes.dex target/android-object/classes2.dex
+      # The guard fixture (docs/DECISIONS.md entry 155): five functions, each with the stack guard, run in children
+      # on the platform whose %fs base it sets. Last of the probe rows, so that no step number an entry already
+      # names changes.
+      - name: The guard fixture, on the platform whose %fs base it sets
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example guard -- target/native-fixture/libguardfixture.so
       # The log is uploaded whether or not every step passed: a run whose later step failed is exactly when the
       # earlier rows' lines are worth having, and the guard job needs a file to read either way.
       - uses: actions/upload-artifact@v4

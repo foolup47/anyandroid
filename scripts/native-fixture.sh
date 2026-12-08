@@ -134,3 +134,10 @@ build crates/native/tests/fixture/weak_fixture.c "$DIR/libweakstrong.so" gnu \
   -Wl,-soname,libweakstrong.so -fno-builtin -fno-stack-protector -DWEAK_STRONG
 build crates/native/tests/fixture/weak_fixture.c "$DIR/libweak.so" gnu \
   -Wl,-soname,libweak.so -fno-builtin -fno-stack-protector
+
+# The guard fixture (docs/DECISIONS.md entry 155): five functions, each with the stack guard, for the row that
+# asks whether the %fs base survives a yield on Windows. -fstack-protector-all so every function below carries
+# the guard read at its entry and its exit, and initial-exec so the object carries a real PT_TLS block and a
+# %fs-relative access as well as the guard reads.
+build crates/native/tests/fixture/guard_fixture.c "$DIR/libguardfixture.so" gnu \
+  -Wl,-soname,libguardfixture.so -fno-builtin -fstack-protector-all -ftls-model=initial-exec

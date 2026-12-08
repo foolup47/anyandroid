@@ -1,0 +1,229 @@
+//! The guard fixture row (docs/DECISIONS.md entry 155): five functions in one object, each with the stack
+//! guard, run in a child of this binary so that a fault in one is reported and the other four still run.
+//!
+//! The question is what happens to the `%fs` base when a guest yields. Entry 153 measured that a 100 ms sleep
+//! in the row's own code loses it, and that writing it again immediately before a call brings it back. This
+//! row asks the same question from inside the object: one function yields through a host call, one spins with
+//! no host call at all so that only a scheduler preemption can take the base away, and three more are the
+//! controls that say what a fix must keep doing.
+//!
+//! Every function is compiled with the guard, so every one of them reads `%fs:0x28` at its entry and compares
+//! it at its exit. The row prints, per function, everything the child printed and how the child ended; it
+//! draws no conclusion, because the four answers are what the next decision rests on.
+
+#[path = "common/fsguest.rs"]
+mod fsguest;
+
+use std::process::Command;
+
+use anyandroid_native::{shim, Image, SysV0, SysV1, SysV2};
+
+/// The marker a child is started with, so this binary can tell it is the child before it reads its arguments.
+const MARKER: &str = "--guard-child";
+
+/// The five functions, in the order the row runs them, and what each one is for.
+const FUNCTIONS: [(&str, &str); 5] = [
+    (
+        "guard_host_io",
+        "host calls that do real work, then a local written after them",
+    ),
+    (
+        "guard_spin",
+        "a spin with no host call in it, long enough to cross several quanta",
+    ),
+    (
+        "guard_null",
+        "the control: a real null dereference at the address the guard is read from",
+    ),
+    ("guard_tls", "a real thread-local variable, not the guard"),
+    (
+        "guard_smash",
+        "the control: writes past a local, so the guard must be detected",
+    ),
+];
+
+/// How many times the host-call function opens, reads and closes the object file.
+const HOST_IO_ROUNDS: u64 = 2000;
+/// How many times the spin loop runs. Large enough that the call takes far longer than a scheduling quantum.
+const SPIN_ITERATIONS: u64 = 1_000_000_000;
+/// How far past a 16-byte local the smash function writes.
+const SMASH_BYTES: u64 = 64;
+/// The value passed to the TLS function. Its return is this value exclusive-ored with whatever the function read
+/// before it stored, so the printed line says which memory the access found: the module's initial value where the
+/// row writes `%fs`, something else where the register belongs to the host.
+const TLS_VALUE: u64 = 0x7777_8888_9999_aaaa;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(at) = args.iter().position(|a| a == MARKER) {
+        let name = args
+            .get(at + 1)
+            .cloned()
+            .expect("the child's function name");
+        let object = args.get(at + 2).cloned().expect("the child's object");
+        child(&name, &object);
+        return;
+    }
+    let object = match args.get(1) {
+        Some(p) => p.clone(),
+        None => {
+            eprintln!("usage: guard <object.so>");
+            std::process::exit(2);
+        }
+    };
+    println!("guard fixture row (docs/DECISIONS.md entry 155)");
+    println!("host: {} {}", std::env::consts::OS, std::env::consts::ARCH);
+    println!("object: {object}");
+    for (name, what) in FUNCTIONS {
+        println!("guard {name}: what it is: {what}");
+        let outcome = observe(name, &object);
+        for line in String::from_utf8_lossy(&outcome.stdout).lines() {
+            println!("  | {line}");
+        }
+        for line in String::from_utf8_lossy(&outcome.stderr).lines() {
+            println!("  ! {line}");
+        }
+        println!("guard {name}: {}", ending(&outcome.status));
+    }
+}
+
+/// How a child ended, in the form the entry quotes: the signal where the host has one, the exit code where it
+/// has one.
+fn ending(status: &std::process::ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        match (ExitStatusExt::signal(status), status.code()) {
+            (Some(signal), None) => format!("child exit: signal {signal}, no exit code"),
+            (None, Some(code)) => format!("child exit: exit code {code}, no signal"),
+            (signal, code) => format!("child exit: signal {signal:?}, exit code {code:?}"),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        match status.code() {
+            Some(code) => format!("child exit: exit code {code}, no signal"),
+            None => "child exit: no exit code, no signal".to_string(),
+        }
+    }
+}
+
+/// Run this binary again as the child for one function, and collect what it printed.
+fn observe(name: &str, object: &str) -> std::process::Output {
+    let exe = std::env::current_exe().expect("this binary's own path");
+    Command::new(exe)
+        .arg(MARKER)
+        .arg(name)
+        .arg(object)
+        .output()
+        .expect("spawn the child")
+}
+
+/// The child: load the object, build the block, and call the one function it was started for.
+fn child(name: &str, object: &str) {
+    let data = std::fs::read(object).expect("read the object");
+    println!("object: {object}, {} bytes", data.len());
+    println!(
+        "fault handler: {}",
+        if fsguest::install_handler() {
+            "installed in this child, first in the chain, for access violations only"
+        } else {
+            "not installed on this host, where the instrument is a Windows vectored exception handler"
+        }
+    );
+    let host = shim::table();
+    let image = match Image::load_with(object, data, &host) {
+        Ok(image) => image,
+        Err(e) => {
+            println!("load refused: {e}");
+            std::process::exit(3);
+        }
+    };
+    println!(
+        "load: {} bytes mapped, {} symbols resolved, started: {}",
+        image.size,
+        image.resolutions.len(),
+        image.started
+    );
+    match image.tls {
+        Some(t) => println!(
+            "pt_tls: vaddr 0x{:x}, filesz {}, memsz {}, align {}; the loader's tls block 0x{:x}, thread pointer 0x{:x}",
+            t.vaddr, t.filesz, t.memsz, t.align, image.tls_block, image.tls_tp
+        ),
+        None => println!("pt_tls: none, so the loader's tls path did not run for this object"),
+    }
+    let block = fsguest::build_block().unwrap_or(0);
+    if block == 0 {
+        println!(
+            "the guest's thread control block: none, so this row does not write %fs and the call runs on the register the host runtime set"
+        );
+    }
+    #[cfg(windows)]
+    println!(
+        "%fs base before the call: 0x{:x}, this row's own code at 0x{:x}",
+        fsguest::fs_base(),
+        fsguest::module_base()
+    );
+    #[cfg(not(windows))]
+    println!(
+        "%fs base before the call: not read on this host, where the register belongs to the host runtime and this row does not write it"
+    );
+    let at = match image.symbol(name) {
+        Ok(s) => s.0,
+        Err(e) => {
+            println!("the object does not export {name}: {e}");
+            std::process::exit(4);
+        }
+    };
+    match name {
+        "guard_host_io" => {
+            let path = std::ffi::CString::new(object).expect("a path with no zero byte in it");
+            let f: SysV2 = unsafe { std::mem::transmute::<usize, SysV2>(at) };
+            let out = fsguest::with_guest_fs(block, "the guard_host_io call", || unsafe {
+                f(path.as_ptr() as i64, HOST_IO_ROUNDS as i64)
+            });
+            println!("guard_host_io returned 0x{out:x}");
+        }
+        "guard_spin" => {
+            let f: SysV1 = unsafe { std::mem::transmute::<usize, SysV1>(at) };
+            let mut elapsed_ms = 0.0f64;
+            let out = fsguest::with_guest_fs(block, "the guard_spin call", || {
+                let started = std::time::Instant::now();
+                let value = unsafe { f(SPIN_ITERATIONS as i64) };
+                elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+                value
+            });
+            println!(
+                "guard_spin returned 0x{out:x} after {elapsed_ms:.0} ms of spinning, {SPIN_ITERATIONS} iterations, no host call in the loop"
+            );
+        }
+        "guard_null" => {
+            let f: SysV0 = unsafe { std::mem::transmute::<usize, SysV0>(at) };
+            let out = fsguest::with_guest_fs(block, "the guard_null call", || unsafe { f() });
+            println!("guard_null returned 0x{out:x}");
+        }
+        "guard_tls" => {
+            let f: SysV1 = unsafe { std::mem::transmute::<usize, SysV1>(at) };
+            let out = fsguest::with_guest_fs(block, "the guard_tls call", || unsafe {
+                f(TLS_VALUE as i64)
+            });
+            println!(
+                "guard_tls: passed 0x{:x}, returned 0x{:x}, so the value the function read before its store was 0x{:x}",
+                TLS_VALUE,
+                out as u64,
+                TLS_VALUE ^ out as u64
+            );
+        }
+        "guard_smash" => {
+            let f: SysV1 = unsafe { std::mem::transmute::<usize, SysV1>(at) };
+            let out = fsguest::with_guest_fs(block, "the guard_smash call", || unsafe {
+                f(SMASH_BYTES as i64)
+            });
+            println!("guard_smash returned 0x{out:x}, so the guard did not fire");
+        }
+        other => {
+            println!("this row has no function called {other}");
+            std::process::exit(5);
+        }
+    }
+}
