@@ -272,7 +272,10 @@ are its own, and fails the moment the unwind has to cross a thunk.
 
 One real, publicly released APK whose `lib/x86_64/*.so` does something the Java side cannot fake: a
 checksum computed natively, a codec, a physics step. Acceptance is that value reaching Java, printed
-in the log with the APK's sha256 pinned the way M5 pins its APK.
+in the log with the APK's sha256 pinned the way M5 pins its APK. That run happens under a single-thread
+model, where `Thread.start` runs its Runnable inline on the calling thread (docs/DECISIONS.md entry 143):
+the value still reaches Java, and the log names the class that ran inline, so the acceptance does not
+rest on a thread this tree does not have.
 
 This is the gate that makes 6a worth having. It is also the gate that must not be oversold: 6a makes
 apps whose native code is x86_64 runnable. Most games ship ARM64 only, so 6a is not "games". It is the

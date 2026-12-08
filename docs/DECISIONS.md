@@ -8194,7 +8194,10 @@ provably no, it is prose, with the value and the host that produced it named.
 **A `record` fence is checked against history and never against a machine, which is the same lesson one level
 down.** `scripts/entry-blocks.py` picks a block by its fence's info string, so a `record` block is compared with
 the repository's history and a `log` block with the fixture job's log; nothing compares a `record` block with a
-machine. Five lines of the form `child finished in 0.05 seconds` sat in `record` blocks, in entries 94 (one for
+machine. That is a measurement of the row and not a reading of its script: on `3883da9`'s own run the record row
+checked all fourteen of this file's record quotes, reported none with a line not in the record and none it could
+not check, which is what the row prints when it can resolve every quote against the history it fetches with
+`fetch-depth: 0`. Five lines of the form `child finished in 0.05 seconds` sat in `record` blocks, in entries 94 (one for
 each child), 95, 96 and 97 — and those four entries are in the record guard list of `scripts/gate.sh` and of the
 workflow, so the coverage was there and the comparison was against the wrong thing. A host value can never
 contradict a history it was written into. That is why none of the five was ever red or could be. They are prose
@@ -8254,3 +8257,75 @@ entry 130's made case would lose the check that makes them worth quoting. Nothin
 
 **The boundary.** `docs/DECISIONS.md`. No source, no row, no guard script, no workflow: every change here is a
 block becoming prose, and the same facts are stated with the host that produced each value named beside it.
+## 143. `java.lang.Thread` was absent, and the class that replaces it runs its Runnable inline (bundle A2o)
+
+**The finding, on its own line.** This tree had no `java.lang.Thread`. Not a Thread that did nothing and not a
+thread model unimplemented behind a class that was there: the class itself was not there. `tests/java-lib/src/java/lang/`
+held `CharSequence`, `Comparable`, `Enum`, `Iterable` and `Runnable`, and `crates/vm` registers no `java/lang/Thread`
+builtin, so the VM has no threads at all and no class for an app to name. An app that writes `new Thread(r).start()`
+therefore failed where the class is first resolved, which is a different failure from a thread that starts and does
+nothing, and it is the failure Dolphin's start-up path meets before its first native call: `DirectoryInitialization.start`
+starts a Thread, and only that Runnable reaches `NativeLibrary.SetUserDirectory`.
+
+**The choice, and it is a choice.** `start()` runs the Runnable on the calling thread and prints one line saying so,
+naming the Runnable's class: `thread: <class> ran inline on the calling thread, not on a thread of its own
+(single-thread model, docs/DECISIONS.md entry 143)`. The alternative was to leave the class absent and let the start-up
+row report the resolution failure, which measures nothing beyond the absence. This way the row measures how far the
+app's own start-up code gets under a model the tree can actually run, and every use of the class says in the log what
+ran inline, so a later reader is not left to infer it from the absence of a thread.
+
+**A Runnable that throws, which is the decision this entry exists to make.** The throwable goes up the caller's stack,
+out of `start()`. On a device it would go to the thread's uncaught-exception handler and the caller would carry on, so
+this is a real difference in shape, and it is forced rather than chosen: this VM has no exception handling at all, no
+`athrow` and no exception table, so a `try`/`catch` in this class would not run, and neither would a `finally` to reset
+a flag. Capturing the throwable and printing it with the Runnable's class named would be the closer analogue of the
+device's shape, and it is not available. What the row has to do about it, and does: a throw cannot be mistaken for the
+outcome that says the start-up code reached `SetUserDirectory` and returned, because that call does not return; the
+row prints the throw as the outcome that says the run ended at a name it can print, which is what the run did. The
+four outcomes hold because the one a throw could impersonate is the one it cannot reach.
+
+**The limit, not just the choice.** A Runnable that blocks waiting for another thread to make progress deadlocks:
+`start()` does not return until the work it started has returned, and there is no other thread to make that progress.
+The class of code this rules out is specific: a producer and a consumer handing work to each other through a queue, a
+Runnable that waits on a latch a second Runnable counts down, a worker that waits for the main `Looper` to post to it.
+None of those can run under this model, and a row that hangs on one is measuring the model, not the app.
+`Looper#getThread` continues to throw `UnsupportedOperationException`, so code that asks which thread it is on is told
+that threads are not implemented, rather than handed the caller's thread and quietly given a wrong answer.
+
+**What the class is not.** It is not a Thread, and this entry does not describe it as one: `isAlive()` answers false
+always, because a flag would be left stuck at true by a throw with no `finally` to reset it and false is the only answer
+that cannot mislead; `join()` returns immediately, which is true, since the work it would wait for has already returned;
+a second `start()` runs the work again rather than throwing, because `IllegalThreadStateException` is not in the tree;
+and `getName()` defaults to `main` rather than to a thread number that would imply a sequence of threads.
+`currentThread()`, `sleep`, `interrupt` and the monitor surface are not in the class at all: a name that is absent
+fails where it is resolved, which is a finding a row can print, while a name that is present and wrong is not.
+
+**`Executors.newFixedThreadPool` gets the same disclosure.** androidx's `ArchTaskExecutor` reaches it through
+`LiveData#postValue`, so an app posting from a Runnable it thinks is a worker would otherwise look like it had a pool.
+It returns the same inline executor entry 35 chose for `newSingleThreadExecutor` and prints
+`executors: newFixedThreadPool(<n>) returned an inline executor: each task runs on the calling thread (single-thread
+model, docs/DECISIONS.md entry 143)`, whatever count it was asked for: the count is not honoured, and the line says so.
+
+**Where the claim it supports is written down.** The A5 acceptance sentence in `docs/PLAN-M6.md` now says the run
+happens under a single-thread model, where `Thread.start` runs its Runnable inline. The value still reaches Java, which
+is what A5 asks for; what the sentence no longer implies is a thread.
+
+**What it does not do.** It does not make threading work and it does not measure a thread model. A real
+`java.lang.Thread` on top of host threads, with `Looper` bound to one of them, is a separate decision with its own row,
+and nothing here shortens it.
+
+**Why the boot dex's size and digest can be quoted at all.** They are reproducible under the toolchain the build
+pins, and that is a narrower claim than it sounds. `scripts/build-boot-dex.sh` fixes R8 at 8.3.37 and checks the
+jar against a sha256 before it uses it, reads the JDK's major version and refuses `--check` under anything but 11,
+and `--check` rebuilds into a temporary directory and compares the result with the committed hex byte for byte,
+`cmp -s`, not by size. That check is a row in `scripts/gate.sh` and a step in `ci.yml` on Temurin 11, and it has
+been green on the runner for every bundle since the dex was last rebuilt, so the bytes this host produced are the
+bytes the runner produces: a byte comparison on two hosts, which is more than most of the fences in this file have
+behind them. What it is not is a function of the tree alone. A different javac moves the bytes, which the script
+says in as many words, so a digest here is a statement about the tree plus JDK 11 and R8 8.3.37. A reader who is
+about to fence one should know that first, because the first JDK bump would turn the fence red and the diagnosis
+would read like a host value when it is a toolchain value.
+
+**The boundary.** `tests/java-lib/src/java/lang/Thread.java`, `tests/java-lib/src/java/util/concurrent/Executors.java`,
+the rebuilt `crates/vm/boot/classes.dex.hex` (a class added to the boot dex changes it), the A5 sentence in
+`docs/PLAN-M6.md`, and this entry. No change to the loader, the shim's tables, `Looper`, `Handler` or any row.
