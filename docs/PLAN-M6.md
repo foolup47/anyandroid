@@ -1,6 +1,10 @@
 # M6 plan: native code and the translation layer
 
-Status: proposal for Ayman to decide. No M6 code exists. M6 is not approved.
+Status: approved by Ayman on 2026-12-08, in his word "ابدا", after the TLS gate closed green. A0 is closed,
+and its record is docs/DECISIONS.md entries 114 to 117 with the spike itself, `spike/fsgate`, as the evidence;
+A1 is the open stage; 6b is not started. The body below is the plan as it was written for that decision,
+unchanged except where it stated this document's own status, which read "proposal for Ayman to decide. No M6
+code exists. M6 is not approved." and is now this paragraph.
 
 This is a decision document, not a schedule. It contains no dates and no effort promises. Each stage
 below says what it would deliver, what evidence would prove it passed, what evidence would prove it
@@ -612,8 +616,10 @@ pinned framework-res oracle used by a graphics gate.
 
 ## 10. Decisions for Ayman
 
-Each one is his to take, with my recommendation and what the other choice costs. Nothing in M6 should
-start before the first two are answered.
+Each one is his to take, with my recommendation and what the other choice costs. Nothing in M6 should start
+before the first two are answered. Note added 2026-12-08: Ayman approved M6 and A1 has started, with D1 and D2
+not yet answered in the record, so this sentence describes the order the plan argued for rather than the order
+things happened in; D1 to D6 remain his to take.
 
 **D1. Does the project accept reading translator source (FEX, and any other) at all, under a
 provenance rule?**
@@ -705,8 +711,9 @@ it should be a recorded event, so it would be a poor start to read it while writ
 
 ## 12. What is decided, and what is not
 
-Decided by Ayman and carried here: the five constraints in section 1, the 6a/6b split, the TLS spike
-as the gate before 6a, and that M6 is not approved.
+Decided by Ayman and carried here: the five constraints in section 1, the 6a/6b split, the TLS spike as the
+gate before 6a, and, on 2026-12-08 and after that gate closed green, that M6 is approved and 6a is the stage
+in progress.
 
 Decided in this document, and reversible: the order of gates within each stage, the evidence shape
 for each gate, the recommendation to write the interpreter rather than adopt one, the recommendation

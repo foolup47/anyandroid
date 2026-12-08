@@ -6521,3 +6521,31 @@ was cut. No change to the gate, the loader, the guest, the census or any row.
 `.github/workflows/native-loader.yml`, which now checks entries 104, 109, 116 and 117 against the probe job's
 log.
 
+## 118. M6 is approved, and the plan it was decided on is committed (bundle A1a)
+**The approval.** Ayman approved M6 on 2026-12-08, in his word "ابدا", after the TLS gate closed green and the
+next step was put to him as his. A0, the gate before any 6a investment, is closed on that basis, and A1 is the
+open stage. 6b is not started and stays a separate decision.
+**A0 is closed by pointing at its record, not by re-describing it.** The measurement is docs/DECISIONS.md
+entries 114 to 117: the first Windows run, its fault and the mislabel it exposed (114), the control cases
+asserted rather than printed (115), the green run with three threads reading back three planted values and the
+three bases separated (116), and the assertion's own run with what it rests on stated plainly (117). The
+evidence is `spike/fsgate`, which stays where it is: it is what those entries measure, not scaffolding to be
+cleaned up, and it is not the 6a loader.
+**The plan is committed as `docs/PLAN-M6.md`.** The repository has never tracked it, and two scripts already
+cite it by that path (`scripts/tls-census.py` and `scripts/tls-census.sh`, both naming its A0), so the
+reference was to a file that was not there. The committed file is the document that was decided on: source md5
+`cef80e6455e8dd1cf8f1a51533308b89`, 48310 bytes, committed as md5 `1560301926ebc1282a1a89e3ebdf47a8`, sha256 `6f4cf3a5a3b50eac6391a8f253fe9b3bdb24fab9ee695b38efa78b0a322b53b2`, `49044`
+bytes. Three passages differ from the source, each because the document's own statement of its status was no
+longer true, and each is quoted in the committed file so the change is auditable rather than silent: the
+status line, which read "proposal for Ayman to decide. No M6 code exists. M6 is not approved."; the sentence
+in section 10 that nothing in M6 should start before D1 and D2 are answered, which now carries a note that the
+approval came first and those decisions are still his; and section 12's list of what is decided, which ended
+"and that M6 is not approved." Nothing else in the document was touched, including its base commit, its
+numbers and its unverified list.
+**What this bundle does not do.** No 6a code. The loader A1 asks for is new code with the plan's acceptance
+proofs, and it does not grow out of the spike: the spike's shape is dictated by what the gate had to print,
+which is not the shape a loader needs. D1 to D6 in section 10 are still Ayman's, and the acceptance gates for
+A5 cannot run until the target app is named.
+**The boundary.** `docs/PLAN-M6.md` and this entry. No change to the spike, the gate, the rows, the workflows
+or any code.
+
