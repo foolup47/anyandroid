@@ -54,8 +54,10 @@ fn any_other_number_prints_itself_and_ends_the_process_without_returning() {
             "syscall({number}) returned a value: {stdout}"
         );
         assert!(
-            stderr.contains(&format!("number {number} is not implemented")),
-            "the refusal did not name {number}: {stderr}"
+            stderr.contains(&format!(
+                "shim: syscall: number {number} is not implemented"
+            )),
+            "the refusal did not name syscall and {number}: {stderr}"
         );
     }
 }
