@@ -145,6 +145,10 @@ step cargo run -p anyandroid-native --example objectinit -- target/android-objec
 # library's own export list, or to nothing, so every count in the entries is printed by a row in this log. The row
 # fetches the eight version scripts first, at the tag pinned by sha256.
 step bash scripts/bionic-census.sh
+# The retry rule behind that row (docs/DECISIONS.md entry 130): a host that answers 503, resets or times out gets
+# three attempts and a message about the host, while a 404, a 403 or bytes that are not the pinned ones fail on
+# their first answer with a message about the pin. No network: the cases are made by a fake opener.
+step python3 scripts/bionic-maps-retry-test.py
 # The relocation census behind the TLS gate (docs/DECISIONS.md entry 110): the counter is proved on three
 # control objects, one per TLS access model, and each has to land in the bucket its model predicts before the
 # app is measured. Then every x86_64 library in the measured app, with the %fs: accesses a relocation count
@@ -157,5 +161,5 @@ step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
 # carries the same list so the two cannot drift apart in silence.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131
 echo "gate: all rows passed"

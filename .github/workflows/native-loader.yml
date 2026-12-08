@@ -111,6 +111,10 @@ jobs:
       # version scripts at the pinned tag before it attributes anything.
       - name: The bionic surface the measured app's own libraries need
         run: bash scripts/ci-log.sh bash scripts/bionic-census.sh
+      # The retry rule behind that row (docs/DECISIONS.md entry 130): a host failure is retried and a pin failure
+      # is not, and the row prints each attempt either way. No network.
+      - name: The map fetch's retry rule, on three made cases
+        run: bash scripts/ci-log.sh python3 scripts/bionic-maps-retry-test.py
       # The relocation census behind the TLS gate (docs/DECISIONS.md entry 110): the counter is proved on three
       # control objects, one per TLS access model, and then every x86_64 library in the measured app is counted,
       # with the %fs: accesses a relocation count cannot see. It reads bytes, so it runs here with the APK.
@@ -125,7 +129,7 @@ jobs:
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
       - name: The quoted blocks of entries 105, 107, 110, 111, 112, 113 and 121, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture
@@ -181,6 +185,11 @@ jobs:
       # the TEB. Last, so that no step number an entry already names changes.
       - name: The TLS gate, on the platform whose %fs base it sets
         run: bash scripts/ci-log.sh cargo run --manifest-path spike/fsgate/Cargo.toml --release -- target/native-fixture/libtlsgate.so
+      # The weak-import row, mirrored here so the rule runs on both platforms (docs/DECISIONS.md entry 129). Last
+      # of the probe rows, after the TLS gate, so that no step number an entry already names changes, and
+      # scripts/probe-refusals.sh reads it out of this file like every other row.
+      - name: The weak-import probe, on Windows
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example weak -- target/native-fixture/libweakstrong.so target/native-fixture/libweak.so
       # The log is uploaded whether or not every step passed: a run whose later step failed is exactly when the
       # earlier rows' lines are worth having, and the guard job needs a file to read either way.
       - uses: actions/upload-artifact@v4

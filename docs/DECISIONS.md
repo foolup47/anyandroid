@@ -5640,8 +5640,6 @@ probe job's steps out of the workflow, so a step added there is covered without 
 the new step it reads:
 
 ```
-probe-refusals: 13 steps read from .github/workflows/native-loader.yml, 16 objects
-rows checked: 16, names met: 8, declared: 8, undeclared: 0, declarations never met: 0
 check: every name whose call can end the process is declared by the row that loads its object: ok
 ```
 
@@ -7139,14 +7137,14 @@ reader who assumes `platform/bionic` for libEGL will not find it there. libc.so,
 this project already cites for AOSP sources, and each repository's commit at that tag is named rather than the tag
 itself, because a tag can be moved and a commit cannot.
 ```
-bionic-maps: libc.so libc/libc.map.txt, 46778 bytes sha256 bc7f6e18480e55484ce2ae0f94907197b14ecb5d375df63e950ae90e02be903a (already on disk, the bytes are the pinned ones)
-bionic-maps: libm.so libm/libm.map.txt, 7487 bytes sha256 253aa26941f7cd37517da06c24c215e55475506d5de98b4373739812eb660949 (already on disk, the bytes are the pinned ones)
-bionic-maps: libdl.so libdl/libdl.map.txt, 1182 bytes sha256 66f84b25cbf6548d0bf27eec414e872d51709be9a478281c49d54ded9d7f0823 (already on disk, the bytes are the pinned ones)
-bionic-maps: liblog.so liblog/liblog.map.txt, 2699 bytes sha256 7477e071de023751db40660ecfde5ec65ce446fe53f53111eeab418c36550b64 (already on disk, the bytes are the pinned ones)
-bionic-maps: libandroid.so native/android/libandroid.map.txt, 16279 bytes sha256 21664480b7073602ec7531f23002881aacec11b341cb63132bb3d4d2fa41c441 (already on disk, the bytes are the pinned ones)
-bionic-maps: libEGL.so opengl/libs/libEGL.map.txt, 3435 bytes sha256 80e78f622c06294c952b6abc50cd0a0f03b266412e85071c95ea475930c79f97 (already on disk, the bytes are the pinned ones)
-bionic-maps: libGLESv2.so opengl/libs/libGLESv2.map.txt, 5815 bytes sha256 4020e92780ff70f7593f9fe03b1175eba7e1ce749a651aeb8a664e902128d014 (already on disk, the bytes are the pinned ones)
-bionic-maps: libOpenSLES.so src/libOpenSLES.map.txt, 2004 bytes sha256 cca5f11bb355dacc08e3b2eb99eb37e87d6b7942051e81ef72a756cdf65d9012 (already on disk, the bytes are the pinned ones)
+bionic-maps: libc.so libc/libc.map.txt, 46778 bytes sha256 bc7f6e18480e55484ce2ae0f94907197b14ecb5d375df63e950ae90e02be903a
+bionic-maps: libm.so libm/libm.map.txt, 7487 bytes sha256 253aa26941f7cd37517da06c24c215e55475506d5de98b4373739812eb660949
+bionic-maps: libdl.so libdl/libdl.map.txt, 1182 bytes sha256 66f84b25cbf6548d0bf27eec414e872d51709be9a478281c49d54ded9d7f0823
+bionic-maps: liblog.so liblog/liblog.map.txt, 2699 bytes sha256 7477e071de023751db40660ecfde5ec65ce446fe53f53111eeab418c36550b64
+bionic-maps: libandroid.so native/android/libandroid.map.txt, 16279 bytes sha256 21664480b7073602ec7531f23002881aacec11b341cb63132bb3d4d2fa41c441
+bionic-maps: libEGL.so opengl/libs/libEGL.map.txt, 3435 bytes sha256 80e78f622c06294c952b6abc50cd0a0f03b266412e85071c95ea475930c79f97
+bionic-maps: libGLESv2.so opengl/libs/libGLESv2.map.txt, 5815 bytes sha256 4020e92780ff70f7593f9fe03b1175eba7e1ce749a651aeb8a664e902128d014
+bionic-maps: libOpenSLES.so src/libOpenSLES.map.txt, 2004 bytes sha256 cca5f11bb355dacc08e3b2eb99eb37e87d6b7942051e81ef72a756cdf65d9012
 ```
 The files are not committed: they are AOSP's source, and this tree's rule is that third-party source is fetched at
 a pinned identity and not vendored (entry 84 and its neighbours). `scripts/bionic-maps.py` writes them into
@@ -7193,3 +7191,166 @@ Android app, and a different app's libraries would have to be measured the same 
 **The boundary.** `scripts/bionic-census.py`, `scripts/bionic-maps.py`, `scripts/bionic-census.sh`, the one row in
 `scripts/gate.sh` and the matching row in `.github/workflows/native-loader.yml`, the guard list that now names this
 entry, the one fence line in entry 127, and this entry.
+
+## 129. Entry 105's fence stops counting the probe job, and the weak row runs on both platforms (bundle A2g)
+**What 105's fence said, and why it could not stay.** Entry 105 quoted the sweep's three lines, and two of them
+count the probe job's steps and the objects its rows load. That makes every future probe row an edit to a pushed
+entry: A3 and A4 will add rows to that job, each one moves both numbers, and the guard checks the block against
+every gate log, so the entry would go red for a change that is not about it. The fence is now the one line in it
+that carries no count, and the two counting lines still print for anyone who wants them:
+```
+check: every name whose call can end the process is declared by the row that loads its object: ok
+```
+What 105 said before this bundle, verbatim, so the record keeps both. It is indented rather than fenced because a
+fence would be checked against a log that no longer prints those numbers, which is the whole reason for the change:
+
+    probe-refusals: 13 steps read from .github/workflows/native-loader.yml, 16 objects
+    rows checked: 16, names met: 8, declared: 8, undeclared: 0, declarations never met: 0
+    check: every name whose call can end the process is declared by the row that loads its object: ok
+
+**The counts, and where they were read.** 13 steps and 16 objects is what entry 105 quoted from the run at
+`fcf7a84`, which is the commit that fence was written against, and 16 rows checked with 8 names met and 8 declared.
+The run ids for that probe job are not recorded in this tree: 105 quotes the sweep's line and not a run, and this
+entry names the commit rather than writing down an id it cannot point at. With this bundle's step the same row
+prints `probe-refusals: 14 steps read from .github/workflows/native-loader.yml, 18 objects` and
+`rows checked: 18, names met: 8, declared: 8, undeclared: 0, declarations never met: 0`, from the gate run that
+produced the fence above.
+**The mirror, and the row on both platforms.** Entry 126 held the weak-import row out of the probe job and said
+why: adding it moved the two numbers 105's fence quoted, the guard reported `entry block line not in the log:
+entry 105`, and repairing a pushed entry was the parent's call rather than that bundle's. This bundle is that call.
+The row is now a step of the probe job as well, so the weak rule is measured on the platform that built the
+objects, which is the fixture job, and on the Windows host, which is the probe job, with the same two objects and
+the same example. It is last of the probe rows, after the TLS gate, so that no step number an entry already names
+changes, and `scripts/probe-refusals.sh` reads it out of the workflow like every other row: with it the sweep
+reports 14 steps, 18 objects, 18 rows checked, and every name whose call can end the process declared. Entry 126's
+paragraph about where the row runs stays as the record of what it said and why; this entry is the correction.
+**The other fences in this file that quote a count of something that grows.** Four, and none of them is guarded
+today, which is why none of them fails. Entry 93 quotes `shim table: 249 names on this host` and the row prints
+`shim table: 291 names on this host`, because the shim's table grew as names were implemented. Entries 102 and 103
+quote `probe-refusals: 12 steps read from .github/workflows/native-loader.yml, 15 objects`, and 102 also quotes
+`rows checked: 15, names met: 7, declared: 7, undeclared: 0, declarations never met: 0`; the row prints 14 steps
+and 18 objects now. Entry 106 quotes `row parity: 15 example rows in scripts/gate.sh, 15 in the fixture job of
+.github/workflows/native-loader.yml, the same commands in the same order`, and the row prints 41 rows in the gate,
+32 in the fixture job, 31 compared one for one. Each of the four is a record of what a run printed when it was
+written, none is in a guard list, and each would fail the moment it was guarded. They are named here rather than
+edited, because a count of a thing that grows is a number to read in the log and not to freeze in an entry.
+**What this does not prove.** It does not prove the weak rule behaves the same on Windows as on Linux: the probe
+job's run is where that gets measured, and this entry is written before that run. If the row goes red there, the
+finding is about the rule on that host and it is the next entry's subject, not a reason to take the step out.
+**The boundary.** One fence in entry 105, one step in the probe job of `.github/workflows/native-loader.yml`, the
+guard lists that now name this entry, and this entry.
+
+## 130. A host that answers 503 is retried, and a wrong pin is not (bundle A2g)
+**What the 503 run showed.** A2e's census row went red in the fixture job because `libEGL.so` came back HTTP 503
+from `android.googlesource.com`, and the row stopped there. The seven other files in that same job fetched and
+hashed to their pins, and the same commit's row had fetched all eight on the machine this bundle was cut on before
+the push, so neither the pin nor the hash was at fault: the host was. What the row could not do was say so. Its
+message for a failed fetch had the same shape whatever went wrong, so a reader of that log had to work out from
+memory whether a red row meant the pin had moved or the network had a bad minute.
+**The rule now.** Three attempts, a two-second wait between them, and only for a failure that is about the host: a
+5xx, a connection reset, a timeout, a name that does not resolve. A 404, a 403, bytes that are not the pinned ones
+and a wrong byte size fail on their first answer and are never retried, because those are facts about this tree's
+`MAPS` table: a 404 on a pinned path means the commit or the path is wrong, and retrying it would turn a wrong pin
+into a slow wrong pin. Every attempt prints, in order, so a log that survived a bad host shows the bad host instead
+of reading like a log that never met one. If any one of the eight cannot be pinned after its attempts the row
+fails, and it does not go on with seven.
+**What a host failure looks like in the log.** The case below is the real fetch loop with the opener made to answer
+503 three times for `libc.so`; the other seven are on disk, so their lines say nothing about the retry.
+```
+bionic-maps-retry: case 1: the host answers 503 on libc.so
+bionic-maps: tag android-14.0.0_r1, 8 version scripts
+bionic-maps: libc.so attempt 1 of 3: HTTP 503 Service Unavailable
+bionic-maps: libc.so attempt 2 of 3: HTTP 503 Service Unavailable
+bionic-maps: libc.so attempt 3 of 3: HTTP 503 Service Unavailable
+bionic-maps: WRONG: libc.so libc/libc.map.txt: the host did not answer in 3 attempts (HTTP 503 Service Unavailable, HTTP 503 Service Unavailable, HTTP 503 Service Unavailable); wait and re-run this row, nothing here says the pin is wrong
+check: a host failure is tried 3 times and the message is about the host: ok
+```
+**What a wrong pin looks like, and that it is not retried.** The same loop with the opener made to answer 404, and
+then with it answering 200 and bytes that are not the pinned ones. Each is answered once, and the message names the
+pin rather than the host:
+```
+bionic-maps-retry: case 2: the host answers 404 on libc.so
+bionic-maps: tag android-14.0.0_r1, 8 version scripts
+bionic-maps: libc.so attempt 1 of 3: HTTP 404 Not Found, and this is not retried
+bionic-maps: WRONG: libc.so libc/libc.map.txt: HTTP 404 Not Found, not retried: the commit or the path in MAPS is wrong
+check: a 404 is answered once and the message is about the pin: ok
+```
+```
+bionic-maps-retry: case 3: the host answers 200 with bytes that are not the pinned ones
+bionic-maps: tag android-14.0.0_r1, 8 version scripts
+bionic-maps: libc.so attempt 1 of 3: answered, 20 bytes
+bionic-maps: WRONG: libc.so libc/libc.map.txt: 20 bytes sha256 efceeaf5fb56a1ccd6fa9bc35662058ea2af228ad6f8275d2b697ced3244d795, pinned 46778 bytes sha256 bc7f6e18480e55484ce2ae0f94907197b14ecb5d375df63e950ae90e02be903a
+check: wrong bytes are answered once and the message names both hashes: ok
+```
+**A transport error with no status at all.** A reset or a name that does not resolve arrives as a `URLError` with no
+status code rather than as an `HTTPError`, and it is retried the same way: the classification reads the status off
+`HTTPError` and falls back to the exception type only for a `URLError` that carries none, which matters because
+`HTTPError` is a subclass of `URLError` and a single `except URLError` would have caught the 404 too and retried the
+one case that has to fail fast.
+```
+bionic-maps-retry: case 4: the connection is reset, which arrives as a URLError with no status
+bionic-maps: tag android-14.0.0_r1, 8 version scripts
+bionic-maps: libc.so attempt 1 of 3: no answer: connection reset by peer
+bionic-maps: libc.so attempt 2 of 3: no answer: connection reset by peer
+bionic-maps: libc.so attempt 3 of 3: no answer: connection reset by peer
+bionic-maps: WRONG: libc.so libc/libc.map.txt: the host did not answer in 3 attempts (no answer: connection reset by peer, no answer: connection reset by peer, no answer: connection reset by peer); wait and re-run this row, nothing here says the pin is wrong
+check: a transport error with no status is tried 3 times and the message names it: ok
+```
+**How the rule is proved rather than demonstrated once.** `scripts/bionic-maps-retry-test.py` is a row in
+`scripts/gate.sh` and in the fixture job of `.github/workflows/native-loader.yml`, and the four cases above are its
+output: it runs the real fetch loop against a fake opener, one case per failure kind, in a directory where the
+seven other files are on disk so the row makes no network call, and it fails unless each case ends the way its
+check line says. The wait is set to zero inside the test so the row takes a second; the wait itself is the same
+code path the real fetch takes. The row is in both jobs because a row that runs in one place and not the other
+prints its lines into a log the guard does not read (entry 106).
+**The cache that would be the other answer, named and not built.** Eight files keyed by their own sha256 could be
+cached between runs, and the gate already reuses `target/bionic-maps/` that way within a checkout. It would not
+remove the failure this bundle is about: the first run on any new runner still has to fetch, which is exactly the
+run that met the 503. So it is a note rather than machinery.
+**What this does not prove.** It does not prove the host answers. It proves the row tells the two failures apart,
+retries the one that is worth retrying, and leaves a log that says which one it met. Three attempts and a
+two-second wait is a bounded answer to a bad minute, not a fix for an unreliable host.
+**The boundary.** `scripts/bionic-maps.py`, the new `scripts/bionic-maps-retry-test.py`, one row in
+`scripts/gate.sh` and its mirror in the fixture job, the guard lists that now name this entry, and this entry.
+
+## 131. A fence that quotes a fetch was written from a warm run (bundle A2g, with 129 and 130)
+**What the guard found.** A2e's probe-guard job failed on entry 128's second fence, and it was right to. Eight of its
+lines ended with `(already on disk, the bytes are the pinned ones)`, which is what `scripts/bionic-maps.py` printed
+when it found a file it had already written. A runner has no such file: on CI the same eight lines print without the
+parenthetical, so no CI log could ever contain the fenced text, and the block failed whatever the maps did. The pin
+was never at fault, and neither was the census.
+**Why it happened, and why the verification missed it.** The fence was written from this machine's warm run. The repo
+agent verified its own bundle by running the row twice and comparing the second run's output against the first, which
+is a good check for a row that computes something and exactly the wrong one here: the second run is the warm run, and
+the warm run is the one a runner cannot have. A check that reproduces the state the fence was written in cannot find
+that the state is the problem.
+**The fix: one wording for both branches, and the provenance on a line of its own.** The per-file line now prints
+`bionic-maps: <library> <path>, <bytes> bytes sha256 <hash>` and nothing after it, whether the bytes came from the
+network or from a file already on disk. What that takes away is put back on a separate line after the eight:
+`bionic-maps: bytes from the network: 8, from disk: 0` on a cold run, and `bionic-maps: bytes from the network: 0,
+from disk: 8` on a warm one. That line is never fenced, for the reason entry 129 wrote down: it varies by machine, and
+a number that varies by machine belongs in the log rather than frozen in an entry. It is worth having, because a run
+that read eight files off a disk did not prove that the host serves them, which is what the 503 taught.
+**Entry 128's fence, corrected.** Its eight lines are now the neutral wording. What it said before, verbatim and
+indented for the reason 129 gives, that a fence would be checked against a log which no longer prints it:
+    bionic-maps: libc.so libc/libc.map.txt, 46778 bytes sha256 bc7f6e18480e55484ce2ae0f94907197b14ecb5d375df63e950ae90e02be903a (already on disk, the bytes are the pinned ones)
+    bionic-maps: libm.so libm/libm.map.txt, 7487 bytes sha256 253aa26941f7cd37517da06c24c215e55475506d5de98b4373739812eb660949 (already on disk, the bytes are the pinned ones)
+    bionic-maps: libdl.so libdl/libdl.map.txt, 1182 bytes sha256 66f84b25cbf6548d0bf27eec414e872d51709be9a478281c49d54ded9d7f0823 (already on disk, the bytes are the pinned ones)
+    bionic-maps: liblog.so liblog/liblog.map.txt, 2699 bytes sha256 7477e071de023751db40660ecfde5ec65ce446fe53f53111eeab418c36550b64 (already on disk, the bytes are the pinned ones)
+    bionic-maps: libandroid.so native/android/libandroid.map.txt, 16279 bytes sha256 21664480b7073602ec7531f23002881aacec11b341cb63132bb3d4d2fa41c441 (already on disk, the bytes are the pinned ones)
+    bionic-maps: libEGL.so opengl/libs/libEGL.map.txt, 3435 bytes sha256 80e78f622c06294c952b6abc50cd0a0f03b266412e85071c95ea475930c79f97 (already on disk, the bytes are the pinned ones)
+    bionic-maps: libGLESv2.so opengl/libs/libGLESv2.map.txt, 5815 bytes sha256 4020e92780ff70f7593f9fe03b1175eba7e1ce749a651aeb8a664e902128d014 (already on disk, the bytes are the pinned ones)
+    bionic-maps: libOpenSLES.so src/libOpenSLES.map.txt, 2004 bytes sha256 cca5f11bb355dacc08e3b2eb99eb37e87d6b7942051e81ef72a756cdf65d9012 (already on disk, the bytes are the pinned ones)
+**The rule, and it is the point of this entry.** A fence that quotes a fetch has to be verified against a run with an
+empty cache: delete the directory the fetch writes to, run the row, and quote that. This bundle was verified that way
+before it was cut, and `scripts/bionic-maps-retry-test.py` needed no change, because it asserts on the row's refusal
+line rather than on the per-file line and so does not care which branch produced the bytes. Two fences in entries
+have now moved, both with a named correction: 127's attribution line and this one, and 129 recorded 105's. This one
+has a cause worth remembering rather than an accident, which is that it was written from the run that was in front of
+me.
+**What this does not prove.** It does not prove the host serves the eight files on any given day. A cold run proves it
+for that run, and entry 130's retry row is what makes a host failure distinguishable from a wrong pin on the day it
+does not.
+**The boundary.** `scripts/bionic-maps.py`, one fence in entry 128, the guard lists that now name this entry, and
+this entry.
+

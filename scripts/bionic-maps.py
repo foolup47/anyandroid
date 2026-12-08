@@ -17,9 +17,12 @@ for all of them will not find half of these files.
 
 import argparse
 import base64
+import binascii
 import hashlib
 import os
 import sys
+import time
+import urllib.error
 import urllib.request
 
 TAG = "android-14.0.0_r1"
@@ -49,11 +52,27 @@ MAPS = [
 ]
 
 
-def fetch(repository: str, commit: str, path: str) -> bytes:
+# A host that answers 503, resets the connection or times out is not a statement about this tree's pins, so it
+# gets three attempts and a wait. A 404, a 403, a hash mismatch and a wrong byte size are statements about the
+# pins, and they fail on the first answer: retrying a 404 would turn a wrong pin into a slow wrong pin.
+ATTEMPTS = 3
+WAIT_SECONDS = 2
+
+
+def fetch_once(repository: str, commit: str, path: str):
+    """One attempt. Returns (bytes, None) on success, or (None, message, retryable) on failure."""
     url = "https://android.googlesource.com/%s/+/%s/%s?format=TEXT" % (repository, commit, path)
-    with urllib.request.urlopen(url, timeout=60) as response:
-        encoded = response.read()
-    return base64.b64decode(encoded)
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            encoded = response.read()
+    except urllib.error.HTTPError as error:
+        return None, "HTTP %d %s" % (error.code, error.reason), error.code >= 500
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+        return None, "no answer: %s" % getattr(error, "reason", error), True
+    try:
+        return base64.b64decode(encoded), None, False
+    except (binascii.Error, ValueError) as error:
+        return None, "the body is not base64: %s" % error, False
 
 
 def main() -> int:
@@ -64,19 +83,39 @@ def main() -> int:
     print("bionic-maps: tag %s, %d version scripts" % (TAG, len(MAPS)))
     commits = {}
     wrong = []
+    from_network = 0
+    from_disk = 0
     for library, repository, commit, path, digest, size in MAPS:
         commits.setdefault(repository, commit)
         target = os.path.join(arguments.dir, library + ".map.txt")
         if os.path.exists(target):
             text = open(target, "rb").read()
             if hashlib.sha256(text).hexdigest() == digest:
-                print("bionic-maps: %s %s, %d bytes sha256 %s (already on disk, the bytes are the pinned ones)"
-                      % (library, path, len(text), digest))
+                print("bionic-maps: %s %s, %d bytes sha256 %s" % (library, path, len(text), digest))
+                from_disk += 1
                 continue
-        try:
-            text = fetch(repository, commit, path)
-        except Exception as error:  # noqa: BLE001 - the message is the report
-            wrong.append("%s: %s" % (library, error))
+        text = None
+        said = []
+        for number in range(1, ATTEMPTS + 1):
+            text, note, retry = fetch_once(repository, commit, path)
+            if note is None:
+                print("bionic-maps: %s attempt %d of %d: answered, %d bytes"
+                      % (library, number, ATTEMPTS, len(text)))
+                break
+            print("bionic-maps: %s attempt %d of %d: %s%s"
+                  % (library, number, ATTEMPTS, note, "" if retry else ", and this is not retried"))
+            said.append(note)
+            if not retry:
+                break
+            if number < ATTEMPTS:
+                time.sleep(WAIT_SECONDS)
+        if text is None:
+            if len(said) == ATTEMPTS:
+                wrong.append("%s %s: the host did not answer in %d attempts (%s); wait and re-run this row, "
+                             "nothing here says the pin is wrong" % (library, path, ATTEMPTS, ", ".join(said)))
+            else:
+                wrong.append("%s %s: %s, not retried: the commit or the path in MAPS is wrong"
+                             % (library, path, said[-1] if said else "no answer"))
             continue
         got = hashlib.sha256(text).hexdigest()
         if got != digest or len(text) != size:
@@ -85,7 +124,11 @@ def main() -> int:
             continue
         with open(target, "wb") as handle:
             handle.write(text)
-        print("bionic-maps: %s %s %d bytes sha256 %s" % (library, path, len(text), got))
+        print("bionic-maps: %s %s, %d bytes sha256 %s" % (library, path, len(text), got))
+        from_network += 1
+    # Where the bytes came from, on its own line and never quoted in an entry: a run that read eight files off a
+    # disk did not prove the host serves them, and this line is how a reader tells the two runs apart (entry 131).
+    print("bionic-maps: bytes from the network: %d, from disk: %d" % (from_network, from_disk))
     for repository, commit in commits.items():
         print("bionic-maps: %s at %s" % (repository, commit))
     if wrong:
