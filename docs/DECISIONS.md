@@ -6549,3 +6549,38 @@ A5 cannot run until the target app is named.
 **The boundary.** `docs/PLAN-M6.md` and this entry. No change to the spike, the gate, the rows, the workflows
 or any code.
 
+## 119. A1's first piece: the per-page protection Windows forces on an ELF loader (bundle A1b)
+**Why this is first.** A1's acceptance names a page whose protection is not what the loader believes it is as
+a failure, and the plan names the trap in the same paragraph: Windows commits and protects at 64 KB allocation
+granularity while an ELF's segments, its `PT_GNU_RELRO` range and its W^X rule are all expressed at 4 KB. A
+loader that calls `VirtualProtect` on a 4 KB range either fails or changes pages it never named, so the
+bookkeeping has to exist before anything is mapped, and it is the one piece of A1 that can be tested with no
+platform under it.
+**What it is.** `crates/loader`, a new workspace member, and `crates/loader/src/protect.rs` inside it: a
+`Tracker` that records the protection each 4 KB page was asked for and the protection each 64 KB region was
+told. `want(address, size, protect)` records the intent for the pages the range touches and returns the
+regions whose hardware protection has to change, so the caller does not decide when to call the platform and
+the tracker cannot drift from it.
+**The union, and what it costs.** A region is given the union of its pages' intents, which is the least it can
+allow and still allow every page. A read-only page beside a writable one in the same region is therefore
+readable and writable at the hardware, and the tracker keeps the intent per page so the loader's own answer to
+"what should this page be" stays right and a probe can print both. W^X is preserved where it can be: the union
+never adds write to a page that asked for execute or execute to one that asked for write, because a region
+whose pages disagree that far is refused with the two protections named instead of being widened. A refused
+call leaves the tracker exactly as it was, so a caller that handles the error is not left with half a policy
+applied.
+**The tests, and what each one is for.** Seven, all in `cargo test -p anyandroid-loader`, which the root's
+`cargo test --all` row already runs, so this bundle adds no row and no workflow step: the union of two pages
+in one region with both intents kept; a RELRO page keeping `ReadOnly` while its region holds `ReadWrite`; a
+second call over the same region reporting no change when the union does not move, because a loader that calls
+the platform anyway is a loader that can be caught calling it with the wrong size; a range that crosses a
+region boundary yielding one change per region and leaving the page past the range untouched; write against
+execute in one region refused with the tracker unchanged; a `NoAccess` page not widening its neighbour; and an
+empty range changing nothing.
+**What this bundle does not do.** It maps nothing. There is no `PT_LOAD` copy, no relocation, no
+`PT_GNU_RELRO` call and no platform call at all in this crate yet: the tracker is the policy, and the next
+bundle is the mapping that asks it. A1's acceptance lines are not claimed and no row was added.
+**The boundary.** `crates/loader/Cargo.toml`, `crates/loader/src/lib.rs`, `crates/loader/src/protect.rs`, the
+workspace member list in `Cargo.toml`, `Cargo.lock`, and this entry. No change to `spike/fsgate`, the gate,
+the workflows or the plan.
+
