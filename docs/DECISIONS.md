@@ -8922,3 +8922,42 @@ The readings are ordered so that the first answers whether a plain sleep with no
 **What this entry does not establish.** No run has been made with the sleep test or the re-write, so nothing here says when the base goes, whether a sleep alone loses it, or whether re-writing it before the call saves the canary read. It does not establish that the base was the block's at the moment the object's first instruction ran, only at the last reading taken before the load. It does not establish what clears the register, only that no code of ours, no instruction in the object and no import of the object can be the writer. And it does not establish that this canary read is the only place the object touches `%fs` on a path A5 needs, only that it is the first.
 
 **The boundary.** `crates/native/examples/jni.rs` and this entry. The 187, the row's checks and the gate's verdict are untouched, the Linux row is unchanged and still passes its 5 of 5 and its 3 of 3, and no fence is added, so no guard list changes.
+
+## 153. A yield takes the guest's `%fs` base away: the sleep test settles it, and a re-write before the call gets the object's own value on Windows (bundle A2x)
+
+**What A2w's run printed.** Quoted from the report of that run, the seven readings in the order they were taken:
+
+- `%fs written with wrfsbase: asked for 0x14dad250000, read back immediately after the write 0x14dad250000`
+- `%fs base after a 100 ms sleep, the reading before the sleep being 0x14dad250000: 0x0`
+- `%fs base before the object is loaded: 0x0`
+- `%fs base immediately after the load returned: 0x0`
+- `%fs base immediately before the first entry-point call: 0x0`
+- `%fs re-written with wrfsbase immediately before the first entry-point call: asked for 0x14dad250000, read back 0x14dad250000`
+- `%fs base immediately before the GetGitRevision call: 0x0`
+
+and the rest of the same run, in order:
+
+- `property value: obtained`
+- `GetVersionString: "Dolphin 2603a-dirty" (19 bytes) via the exported entry point, called directly`
+- `occurrences of that value in the object: 1`
+- `occurrences of that value in target/android-object/classes.dex: 0 (4864340 bytes read)`
+- `occurrences of that value in target/android-object/classes2.dex: 0 (493040 bytes read)`
+- `jni: fault: code 0xc0000005, instruction at 0x14dae7d965c, read of address 0x28, %fs base read inside the handler 0x0`
+
+Exit `Some(-1073741819)`, the same object offset 0x4b965c, `checks: 1 of 3`.
+
+**The sleep test is the decisive measurement.** The write took, and a 100 ms sleep with no object loaded, nothing loaded and nothing else in the window took the base back to 0. That is one number doing the work entry 152's four readings were built to place: the loss is not in the object, not in our loader and not in anything the row does, because at that point the row had done nothing but sleep.
+
+**The object's own code does not lose it.** After the re-write immediately before the first entry-point call, `GetVersionString` returned `"Dolphin 2603a-dirty"` in 19 bytes, with the value occurring once in the object and in neither dex. So every canary read inside that function's body succeeded, and so did its epilogue's compare against the value it stored on entry. The base was 0 again at the reading before the `GetGitRevision` call, which is after five printed lines and after reading 4864340 bytes of `classes.dex` and 493040 bytes of `classes2.dex`.
+
+**Measured, and inferred, kept apart.** Measured on that run: a yield loses the base; a re-write immediately before a call restores it; executing the object's own code does not lose it; and the loss appears after operations that yield, which in this run were the sleep and the file reads. Inferred and not read out of any source: that the kernel restores the `%fs` base from its own per-thread state when it switches the thread, so a base written with `wrfsbase` is not a property of the thread that survives a switch. Nothing in this bundle read that out of a specification or a source file, and it is written here as the explanation the measurements are consistent with, not as a finding.
+
+**What A2x changes.** One helper takes the call as its argument: write `%fs`, read the base back into a variable, make the call, and only then print the read-back on a line that names which call it was for. There is no I/O between the write and the call any more, which is the point, since a printed line is a yield and a yield is what takes the base. All four calls into the object go through it, the first `GetVersionString` call, `JNI_OnLoad`, the entry call that follows `JNI_OnLoad` and `GetGitRevision`, and each keeps its own reading taken before the write, because that reading is what separates a base that was already gone from one the write restored. On a host that is not Windows the helper is the call and nothing else, so the Linux row's output does not change.
+
+**The transitions the shim already makes into the object.** A source read of the tree this bundle cuts: five names the object imports and the shim provides can call guest code. `qsort` and `bsearch` (`crates/native/src/shim/own.rs`) each call the object's comparator from inside a host function, synchronously, through a transmuted pointer. `__cxa_atexit`, `__cxa_thread_atexit_impl` and `__cxa_finalize` (`crates/native/src/shim/atexit.rs`) register and run guest handlers. A re-write before a call the row itself makes therefore does not cover a guest path that reaches any of those, and this row does not exercise them.
+
+**The fragility, named as a defect rather than worked around.** A one-time re-write before a call is sound only if the guest does not yield inside that call. Any guest code that blocks, allocates from the host, does file I/O, prints or waits will lose the base part way through and fault at 0x28 with a base that was live when the call was made. Candidates, written as candidates and not as decisions, and belonging to their own entry: re-assert the base at every host-to-guest transition, including the shim's comparator and atexit paths; a vectored handler that recognises a read of `fs:0x28` at a low address, supplies the guard and skips the instruction; and the possibility that this host simply does not preserve the register across a yield, so that it has to be treated as dead on the far side of one.
+
+**What this entry does not establish.** The row is not green: that run exited `0xc0000005` with `checks: 1 of 3`, so a value arriving is not a passing row. It does not establish that the property holds for any other function in the object, since `GetVersionString` is one exported entry point called directly. It does not establish how a long guest call behaves, or whether a call that yields inside itself survives. It does not establish the mechanism, which is inferred. And it does not establish that a re-write before each call is the right fix, which is a design decision this entry does not make.
+
+**The boundary.** `crates/native/examples/jni.rs` and this entry. The 187, the row's checks, the four weak names and the gate's verdict are untouched, the value lines and the three occurrence counts are unchanged, the Linux row still passes its 5 of 5 and its 3 of 3, and no fence is added, so no guard list changes.

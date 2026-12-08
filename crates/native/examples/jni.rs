@@ -402,6 +402,28 @@ mod guest_tcb {
     }
 }
 
+/// A call into the object with `%fs` written as late as the instruction sequence allows: the write, the read-back
+/// into a variable, the call, and only then the line naming it. No I/O between the write and the call, because a
+/// call that yields the thread is what takes the base away (docs/DECISIONS.md entry 153).
+#[cfg(windows)]
+fn with_guest_fs<T>(block: usize, what: &str, call: impl FnOnce() -> T) -> T {
+    if block != 0 {
+        guest_tcb::rewrite(block);
+    }
+    let read_back = fault_handler::fs_base();
+    let out = call();
+    println!(
+        "%fs re-written with wrfsbase immediately before {what}: asked for 0x{block:x}, read back 0x{read_back:x}"
+    );
+    out
+}
+
+/// The same call on a host whose `%fs` the C library owns and the loader does not write.
+#[cfg(not(windows))]
+fn with_guest_fs<T>(_block: usize, _what: &str, call: impl FnOnce() -> T) -> T {
+    call()
+}
+
 /// The child: bind the names nothing provides to traps, load the object, call the two entry points, and print
 /// one `check:` line per property. It exits 0 only when every check passed.
 fn child(args: &[String]) -> ! {
@@ -471,6 +493,8 @@ fn child(args: &[String]) -> ! {
     // readings say it has gone (docs/DECISIONS.md entry 152).
     #[cfg(windows)]
     let mut guest_block: usize = 0;
+    #[cfg(not(windows))]
+    let guest_block: usize = 0;
     // The instrument and the addresses a fault line has to be read against, printed before the object is loaded
     // and so before any of its code runs (docs/DECISIONS.md entry 150).
     #[cfg(windows)]
@@ -602,18 +626,13 @@ fn child(args: &[String]) -> ! {
     // The reading, a fresh write and its own read-back, all immediately before the first call into the object
     // (docs/DECISIONS.md entry 152).
     #[cfg(windows)]
-    {
-        println!(
-            "%fs base immediately before the first entry-point call: 0x{:x}",
-            fault_handler::fs_base()
-        );
-        guest_tcb::rewrite(guest_block);
-        println!(
-            "%fs re-written with wrfsbase immediately before the first entry-point call: asked for 0x{guest_block:x}, read back 0x{:x}",
-            fault_handler::fs_base()
-        );
-    }
-    let mut value = call_string(&image, env, GET_VERSION_STRING);
+    println!(
+        "%fs base immediately before the first entry-point call: 0x{:x}",
+        fault_handler::fs_base()
+    );
+    let mut value = with_guest_fs(guest_block, "the first entry-point call", || {
+        call_string(&image, env, GET_VERSION_STRING)
+    });
     let mut via = "the exported entry point, called directly";
     if value.as_deref().map(str::is_empty).unwrap_or(true) && image.symbol("JNI_OnLoad").is_ok() {
         let on_load: SysV3 = unsafe {
@@ -624,14 +643,20 @@ fn child(args: &[String]) -> ! {
             "%fs base immediately before the JNI_OnLoad call: 0x{:x}",
             fault_handler::fs_base()
         );
-        let got = unsafe { on_load(env as i64, 0, 0) };
+        let got = with_guest_fs(guest_block, "the JNI_OnLoad call", || unsafe {
+            on_load(env as i64, 0, 0)
+        });
         println!("JNI_OnLoad returned {got}");
         #[cfg(windows)]
         println!(
             "%fs base immediately before the entry-point call that follows JNI_OnLoad: 0x{:x}",
             fault_handler::fs_base()
         );
-        value = call_string(&image, env, GET_VERSION_STRING);
+        value = with_guest_fs(
+            guest_block,
+            "the entry-point call that follows JNI_OnLoad",
+            || call_string(&image, env, GET_VERSION_STRING),
+        );
         via = "the exported entry point, after JNI_OnLoad";
     }
     let dexes: Vec<(String, Vec<u8>)> = dex_paths
@@ -702,7 +727,9 @@ fn child(args: &[String]) -> ! {
         "%fs base immediately before the GetGitRevision call: 0x{:x}",
         fault_handler::fs_base()
     );
-    let git = call_string(&image, env, GET_GIT_REVISION);
+    let git = with_guest_fs(guest_block, "the GetGitRevision call", || {
+        call_string(&image, env, GET_GIT_REVISION)
+    });
     match &git {
         Some(g) => {
             println!("second value: GetGitRevision: {g:?} ({} bytes)", g.len());
