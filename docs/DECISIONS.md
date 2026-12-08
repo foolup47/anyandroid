@@ -4378,12 +4378,15 @@ fixture). Everything else in the block is the same on both hosts:
 ```
 resolved: eglGetDisplay <- the host table
 resolved: slCreateEngine <- the host table
-child exit status: ExitStatus(unix_wait_status(6)), child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
 checks: 6 of 6 passed
 ```
 
-The child was killed by signal 6, SIGABRT, which is the shim's own abort path and not a segfault, and its
-first stderr line is the one above, compared word for word against a copy of the text written into the probe
+The child's wait status is prose because the kernel produces it: 6 on the host this entry was cut on and 134 on
+the runner. Those are one ending and not two statuses. `134 & 0x7f` is 6, SIGABRT, and `134 & 0x80` is the
+WCOREDUMP bit, which the runner's kernel sets because it wrote a core for the child and this host's did not, an
+rlimit and `core_pattern` difference and not the tree's (entry 142). The child was killed by signal 6, SIGABRT,
+which is the shim's own abort path and not a segfault, and its first stderr line is the one above, compared word
+for word against a copy of the text written into the probe
 rather than read from the shim, so a change to the shim's wording fails the row instead of agreeing with
 itself. The two fixture objects are prose rather than a block, because both their size and the compiler that
 built them are this host's: `/usr/bin/cc cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0` built
@@ -4486,9 +4489,11 @@ still running, and prints the child's status, its stdout, its stderr and the las
 children, because one outcome is not a report: the measured object, and the start-up fixture whose
 initializers entry 88 measured. From the gate, verbatim:
 
+The row also prints how long each child took, which is a wall-clock measurement and therefore prose: 0.05
+seconds on the host this entry was cut on, and a number the runner decides for itself (entry 142).
+
 ```record
 ---- child: object: target/android-object/libmain.so
-child finished in 0.05 seconds
 child exit status: ExitStatus(unix_wait_status(0))
 child exit code: Some(0), signal: None
 child stdout, 1 lines:
@@ -4496,7 +4501,6 @@ child stdout, 1 lines:
 child stderr, 0 lines:
 the last line the child printed: "load refused: symbol: __cxa_thread_atexit_impl is undefined in the object and neither libandroid.so, liblog.so, libOpenSLES.so, libEGL.so, libm.so, libdl.so, libc.so nor the host's table provides it"
 ---- child: fixture: target/native-fixture/libinit.so
-child finished in 0.05 seconds
 child exit status: ExitStatus(unix_wait_status(0))
 child exit code: Some(0), signal: None
 child stdout, 5 lines:
@@ -4506,6 +4510,12 @@ child stdout, 5 lines:
   | load accepted: 20480 bytes mapped, 4 symbols resolved
   | started: true: DT_INIT and every DT_INIT_ARRAY entry returned
 ```
+
+Two values in that quote are the machine's and not the tree's, and they are named here so the quote cannot be
+read as a claim about the next run: the two `DT_INIT_ARRAY` addresses are the loader's choice under ASLR and
+differ on every run of the same binary on the same machine, and the mapping span beside them is the host's, the
+same span that moves between the two compilers in entry 93. The quote is a verbatim record of one run and says
+so; entry 142 writes the rule that lets a `record` block hold a one-run value and why a `log` block may not.
 
 The row then prints its four check lines and `checks: 4 of 4 passed`; they are left out of the block above so
 that every line in it is a line a child wrote. That is the honest result of this stage: the object's own code still does not run. Its load refuses at
@@ -4628,9 +4638,11 @@ C++ ABI's atexit list, and every other group and reason is unchanged.
 
 **The wall moved again, and the object's start-up code still does not run.** From the start-up row:
 
+The row also prints how long the child took, which is a wall-clock measurement and therefore prose: 0.05
+seconds on the host this entry was cut on, and a number the runner decides for itself (entry 142).
+
 ```record
 ---- child: object: target/android-object/libmain.so
-child finished in 0.05 seconds
 child exit status: ExitStatus(unix_wait_status(0))
 child exit code: Some(0), signal: None
 child stdout, 1 lines:
@@ -4768,9 +4780,11 @@ the other.
 
 **The wall moved again, and the object's start-up code still does not run.** From the start-up row:
 
+The row also prints how long the child took, which is a wall-clock measurement and therefore prose: 0.05
+seconds on the host this entry was cut on, and a number the runner decides for itself (entry 142).
+
 ```record
 ---- child: object: target/android-object/libmain.so
-child finished in 0.05 seconds
 child exit status: ExitStatus(unix_wait_status(0))
 child exit code: Some(0), signal: None
 child stdout, 1 lines:
@@ -4953,9 +4967,11 @@ read from the same file.
 
 **The wall moved again, and the object's start-up code still does not run.** From the start-up row:
 
+The row also prints how long the child took, which is a wall-clock measurement and therefore prose: 0.05
+seconds on the host this entry was cut on, and a number the runner decides for itself (entry 142).
+
 ```record
 ---- child: object: target/android-object/libmain.so
-child finished in 0.05 seconds
 child exit status: ExitStatus(unix_wait_status(0))
 child exit code: Some(0), signal: None
 child stdout, 1 lines:
@@ -5863,16 +5879,21 @@ drifted counts.
 
 **The Windows pair, printed for the first time.** Run #23 at BE4 (`3ac8f7e`; ci #99, run 47753287072;
 native-loader #23, run 47753286938, its fixture job 146410820649, its probe job 146411309515, its `probe-guard`
-146411685266) had the refusal-status row as the probe job's step 17, and it printed the pair:
+146411685266) had the refusal-status row as the probe job's step 17, and it printed the pair. That rendering is prose and not
+a fence, because the row's wording changed after run #23: entry 108 split the ending from the platform's raw
+value, so the row prints the ending and the raw value on separate lines now, and a line run #23 printed cannot be
+checked against any later run's log. What run #23 printed, both children and the comparison alike, was
+`status ExitStatus(ExitStatus(3221226505)), exit code -1073740791, raw 0xC0000409 = 3221226505`. What the same
+row prints now, on the platform that builds the objects:
 
 ```probe-log
 refusal status probe (docs/DECISIONS.md entry 105)
 host: windows x86_64
 object: target/native-fixture/libplatformcall.so
-(a) the shim's refusal, through the object's eglGetDisplay call, in a child: status ExitStatus(ExitStatus(3221226505)), exit code -1073740791, raw 0xC0000409 = 3221226505, child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
-(b) std::process::abort(), in a child of this same binary: status ExitStatus(ExitStatus(3221226505)), exit code -1073740791, raw 0xC0000409 = 3221226505, child stderr, first line: ""
+(a) the shim's refusal, through the object's eglGetDisplay call, in a child: exit code -1073740791, no signal, child stderr, first line: "shim: platform call: eglGetDisplay is from the platform's graphics stack (EGL), which is not implemented: the name is bound at load as a stand-in, so the first platform call the object reaches is a measurement rather than a wall"
+(b) std::process::abort(), in a child of this same binary: exit code -1073740791, no signal, child stderr, first line: ""
 the refusal child reached the call (its first stderr line is the stand-in's refusal): true
-the two statuses are the same value: status ExitStatus(ExitStatus(3221226505)), exit code -1073740791, raw 0xC0000409 = 3221226505
+the two endings are the same: exit code -1073740791, no signal
 ```
 
 **What that answers.** Entry 102 left `0xc0000409` open between two readings, that the status is the abort's or
@@ -8153,3 +8174,83 @@ reader does not have to notice it from the per-entry counts.
 **The boundary.** `docs/DECISIONS.md` and `.github/workflows/native-loader.yml`. No source, no row, no guard
 script, and no change to what any row measures: the four blocks now say the same things in prose, naming the
 host each value came from.
+
+## 142. A fenced value is safe only when the tree determines it, and a `record` fence is never checked against a machine (bundle A2n3)
+
+**What A2n2's run caught, and what it could not.** The fixture job came back red on entry 93's child wait status,
+`unix_wait_status(6)` on the host that cut it and 134 on the runner. That is not a second status: `134 & 0x7f` is
+6, SIGABRT, and `134 & 0x80` is the WCOREDUMP bit, set because the runner's kernel wrote a core for the child and
+this host's did not, an rlimit and `core_pattern` difference and not the tree's. The child died the same way on
+both machines. It is also the fourth shape in a row that the first rule's list did not have, which is the reason
+the rule below is written as a question.
+
+**The rule, as the question and not the list.** A fenced value is safe only when the tree or the input determines
+it. Anything the host's kernel, C runtime or toolchain produces while the row runs cannot be fenced, and the ways
+that happens are open-ended: A2n2 caught the compiler, the object sizes and the mapping span, and the first run
+after it caught the kernel's wait status. A list of categories would have missed that one too, and did. So the rule
+is the question: could this line differ on a different machine running the same tree? If the answer is not
+provably no, it is prose, with the value and the host that produced it named.
+
+**A `record` fence is checked against history and never against a machine, which is the same lesson one level
+down.** `scripts/entry-blocks.py` picks a block by its fence's info string, so a `record` block is compared with
+the repository's history and a `log` block with the fixture job's log; nothing compares a `record` block with a
+machine. Five lines of the form `child finished in 0.05 seconds` sat in `record` blocks, in entries 94 (one for
+each child), 95, 96 and 97 — and those four entries are in the record guard list of `scripts/gate.sh` and of the
+workflow, so the coverage was there and the comparison was against the wrong thing. A host value can never
+contradict a history it was written into. That is why none of the five was ever red or could be. They are prose
+now because the entry asserts a number a machine decided, not because a guard caught them. The one line in that
+class that could go red, entry 93's wait status, sat in a bare fence, which is `log`, and it did.
+
+**The timing lines move between runs on one machine, which is the measurement behind the rule.** The chain row
+printed `child finished in 0.10 seconds` at A2i (run `48003781845`, job `147264968970`, line 2078), `0.05` at A2m
+(run `48009667867`, job `147284272668`, line 2127) and `0.10` again at A2n2 (run `48011897563`, job `147291572530`,
+line 2133), with no change to that row between them: A2n and A2n2 touch the docs and the workflow. Same row, same
+image, no code change, two different values, so a duration is not merely at risk of differing across machines, it
+differs across runs on one.
+
+The five start-up children's lines have printed `0.05` in every log so far, and that is not evidence they cannot
+move. Their case is analytic and needs no sample: the line is a wall-clock duration formatted to two decimals, so a
+slower or a faster machine prints something else, and identical runs on one image say nothing about the next. A
+reader who notices that 0.05 has never moved in those rows and proposes fencing it back is making the mistake this
+rule exists to stop: repetition on one machine is not determination by the tree or the input, and a duration fails
+the question on the first ask.
+
+**What the two guard failures were, and only one of them was a host value.** Entry 93's wait status was the
+host's, above. Entry 107's block quoted the refusal-status row's Windows pair in a rendering the row no longer
+prints: run #23 at `3ac8f7e` printed `status ExitStatus(ExitStatus(3221226505)), exit code -1073740791, raw
+0xC0000409 = 3221226505`, and entry 108's split of the ending from the platform's raw value changed the row's
+wording afterwards, so the block was a stale quote and not a host measurement. The fence now carries what the row
+prints now, the run #23 rendering is prose with the run named, and the paragraph after the block that explains
+the doubled `ExitStatus(...)` still explains it, because that rendering is now the prose above the fence. A
+coverage repair found a stale quote; the guard is not only a detector of host values, and a bundle that fixes
+only the values it can see would leave this one red forever.
+
+**A `record` block may hold a one-run value, and this is the whole of the exception.** The distinction is what a
+block claims. A `log` fence says this line is what the run prints now, so a host value in it is a false claim. A
+`record` fence says this is what the stored record held, and an ASLR address inside a faithful quote is a true
+statement about one run. So: a `record` block may hold a one-run value only when the block is a verbatim quote of
+a stored artifact and the prose beside it names, specifically, which values in it are the machine's and says
+they are not reproducible. Entry 94's quote is the case: its two `DT_INIT_ARRAY` addresses are the loader's under
+ASLR and differ on every run, its mapping span is the host's, and the prose beside it now says so. A block being
+used to say what the tree does is the wrong kind and is prose, which is what happened to the five timing lines
+and to entry 93's wait status.
+
+**Entry 136's audit paragraph names the wrong entry, and its guard-list claim is false the other way.** Entry 136
+says the only time-dependent lines in any block are five occurrences of `child finished in 0.05 seconds`, all in
+entry 4, which is in no guard list. Entry 134 carries no such sentence; I checked both. Both halves of 136's are
+wrong: entry 4 holds none of them, the five were in entries 94, 95, 96 and 97, and those entries are in the record
+guard list of `scripts/gate.sh` and of the workflow. The log row never looks at them, and reading that row's silence
+as absence is how the entry came to name an entry it had not read. The paragraph is left as it stands and this is
+its correction: after this bundle the count it names is zero, so its conclusion holds for the first time even
+though its evidence never did.
+
+**Entry 141's rule paragraph, corrected in place, and why.** At the parent's order, the rule in entry 141 no
+longer states a list of shapes. It read that a line carrying `a version, a byte count, a host-resolved path, or a
+value this host measures` cannot be fenced; it now states the test the list was a proxy for, a number being safe
+when it is a function of the tree and the input and unsafe when the host measures it, because the checking run is
+a different machine from the one that produced it. The literal list would un-fence a digest the row itself
+compares and the byte count of an object the tree pins, which is how entry 110's APK, entry 128's map files and
+entry 130's made case would lose the check that makes them worth quoting. Nothing else in entry 141 changed.
+
+**The boundary.** `docs/DECISIONS.md`. No source, no row, no guard script, no workflow: every change here is a
+block becoming prose, and the same facts are stated with the host that produced each value named beside it.
