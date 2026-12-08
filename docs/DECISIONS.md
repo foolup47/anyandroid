@@ -6735,3 +6735,86 @@ the number worth recording and the line is not.
 **The boundary.** `crates/loader/src/platform.rs`, `crates/loader/src/lib.rs`, `crates/loader/src/map.rs`,
 `crates/loader/examples/a1.rs`, `crates/loader/fixture/a1_fixture.c`, `scripts/loader-fixture.sh`,
 `scripts/gate.sh`, `.github/workflows/native-loader.yml` and this entry.
+
+## 122. The TLS gate failed once at a commit that passed on a re-run, and what that does to A0 (bundle A1e)
+**What happened.** The push of A1c at `e0fb3c3` came back red: native-loader run #37, probe job `147226359925`,
+the TLS gate step failed. The same commit, same job, re-run: green, fixture `147228011930`, probe `147228009290`,
+guard `147228485864`, and the guard checked the probe-log blocks of entries 104, 109, 116 and 117 with zero
+missing lines. Nothing in the repository changed between the two attempts. `spike/fsgate` declares its own
+workspace and has no dependencies at all, so the binary was the same bytes both times. The step is intermittent.
+**What the failing attempt printed, and where it stopped.** The `main` child died with 0xc0000005 after it printed
+`main thread: fs base 0x0 -> 0x147f4760008, block ...` and before the line that reads `%fs:0x28`, so
+`JNI_OnLoad` never ran in that child. The `teb` child died with 0xc0000005 after `value: teb-fs-0x28 0x0` and
+before `result: teb ok`. Every other child matched the green attempt line for line, including the three worker
+threads and the three control cases. The gate's own closing line was the one it prints when the harness is
+broken rather than when the guest is wrong: `fs-gate: gate: JNI_OnLoad did not report JNI_VERSION_1_6, so the
+harness is broken and the readings above are not a measurement of the guest`.
+**Three identicals, and one observation that narrows it.** The repository agent read the two fixture jobs'
+logs and both attempts print the same guest object line, at step 8 of each: fixture job `147225798239` and
+fixture job `147228011930` each carry `target/native-fixture/libtlsgate.so 14464 bytes sha256
+c4b33f06e443e31ff00572d5f12d4e7ae221db3eb8ca552a83b2e6fb6668b5a0`, and each attempt's census line repeats that
+hash. So three things are identical between the red and the green: the commit `e0fb3c3`, the fs-gate binary
+(`spike/fsgate` is its own workspace and declares no dependencies, so nothing in the root workspace can change
+it), and the guest object by hash. What differed is the machine the probe job ran on, which is why the flush in
+entry 123 is worth more than a theory. The local gate builds the same source with this machine's `cc`, so the
+object in this tree is a different size and hash; the two CI attempts are the ones compared here. One
+observation that narrows it and is not a cause: the failing attempt printed `main thread: fs base 0x0 ->
+0x147f4760008` and the green attempt `0x142937b0000` plus 8, so both blocks are page-aligned and the canary read
+at block plus 0x30 lands inside the same page in both. The obvious story, that the block sat at a page end and
+the read walked off it, does not survive the numbers we actually have.
+**What the missing line means, and what the platform guarantees.** Rust's `Stdout` is a `LineWriter`
+unconditionally, not a C-style buffer that flushes only on a terminal: `println!` writes the formatted line and
+its newline through a line-buffered writer, so each completed line has already reached the pipe when the call
+returns. The `main` child's last complete line was the base line and the next statement is the canary read, so the
+absence of the canary line means the fault is in that read or in printing that line, not somewhere later with the
+output lost. That narrows it further than the absence alone would, because the base line's second number is the
+value *read back* after the write: it is a fresh `rdfsbase` evaluated as an argument after `write_fs_base`, so
+`0x0 -> 0x147f4760008` is a read-back and the `WRFSBASE` write took. Of the two candidates that leaves one, stated
+as the shape of the next red rather than as a cause: the write was in effect and the read of `%fs:0x28` faulted,
+or the fault is in printing the line that would have reported it. A run with entry 123's instrument and a repeat
+count is what tells those apart.
+**Why these are quoted as prose and not as a fenced block.** A fenced block is checked against a log this run
+produced, by `scripts/entry-blocks.py`; the log of a failing CI attempt is not in this tree and never will be, so
+a fence here would either fail the guard or be a block the guard skips. The lines above are quoted inside the
+prose, which the guard does not read, and that is stated here so a later reader does not take the absence of a
+fence as an oversight.
+**Why the commit is not implicated.** `spike/fsgate/Cargo.toml` is its own workspace with an empty dependency
+list, so the gate binary that ran in both attempts was built from the same source by the same toolchain and is
+the same bytes; the guest object is built by `scripts/tls-gate-guest.sh` from the same source with the same
+pinned flags. A red on that step at a fixed commit, followed by a green on a re-run of the same commit, is a
+property of the run and not of the code that ran.
+**What A0's green now means, stated the same way A0 was.** The values the gate reports reproduce on a green run:
+the same planted values come back through the guest's own reads, and the controls separate the three bases. The
+gate has an observed intermittent failure at the same commit, in the main-thread path and the TEB path, and the
+rate is unknown, because two attempts are not a rate. A red on that step is not evidence of a regression until
+the mechanism is known, and a green is not evidence that the mechanism is gone. Nothing in A0's conclusions is
+reopened: they rest on green runs whose values are unchanged, and this entry adds a condition on how a red is
+read rather than a new claim about the guest.
+**What is not claimed.** No cause. The two deaths are consistent with a fault in the harness's own mapping or in
+the guest's `JNI_OnLoad`, and this bundle does not distinguish them: the instrument that would have said which
+frame the child reached is the thing entry 123 repairs. No rate, and no attempt to estimate one from two runs.
+
+## 123. The gate's children now flush every line, and the gate can be run N times (bundle A1e)
+**What the old code did, and what the macro changes.** Rust's `Stdout` is a `LineWriter` unconditionally, so
+`println!` had already put each completed line into the pipe before it returned, and nothing in entry 122's
+failing attempt was lost to buffering. The macro does not repair lost output, because there was none to lose; the
+first version of this entry said it did, and that was wrong. What the macro changes is the guarantee: every line
+in `spike/fsgate/src/gate.rs` now flushes explicitly instead of inheriting that behaviour from a choice the
+standard library could make differently, and it flushes the partial line a fault can still swallow, which
+`println!` cannot do because it returns only once a line is complete. The guest object, the TLS measurement, the
+planted values and every line an entry already quotes are unchanged: this is the instrument, not the
+measurement.
+**The repeat count is the part that buys something new.** `--repeat N` runs the whole gate N times, prints `fs-gate: run i of N` before each run, and
+prints `fs-gate: repeat: N runs, M green` at the end. One run is the default, and with one run nothing new is
+printed, so every row that exists keeps the shape it had. The point is that a rate can now be measured rather
+than guessed: `cargo run --release -- <guest.so> --repeat 20` says how many of twenty runs were green, and the
+count is printed rather than inferred. It is deliberately not wired into an acceptance row: a repeat count is a
+measurement a person asks for, and a row that ran twenty times would make every other row's log twenty times
+longer.
+**What is verified here and what is not.** The Windows half of `spike/fsgate` is type-checked for
+`x86_64-pc-windows-msvc` by the row that already did that, and its three Linux tests pass; the gate itself sets a
+thread's `%fs` base and runs only on Windows, so the new lines have not been printed on this machine and no
+entry quotes them. What is claimed is that the repair type-checks and that the lines it prints are the lines the
+code writes.
+**The boundary.** `spike/fsgate/src/gate.rs` and this entry. No change to the guest object, the TLS measurement,
+`scripts/tls-gate-guest.sh`, the gate's rows, the workflows, or A0's recorded numbers.

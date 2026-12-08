@@ -14,6 +14,25 @@
 //! Everything handed to the guest is `sysv64`, because the guest is a Linux object and calls with the Linux ABI.
 //! Everything the platform hands us is `system`. Getting that backwards is not a compile error.
 
+/// Print one line and flush it before the next instruction runs.
+///
+/// The old code used `println!`, and Rust's `Stdout` is a `LineWriter` unconditionally, so every completed line
+/// had already reached the pipe before the call returned: `last line` in the parent's per-child report was
+/// already the last complete line the child reached, and that is what entry 122's narrowing rests on. What this
+/// macro adds is the guarantee rather than the effect: it flushes explicitly instead of inheriting the behaviour
+/// from a choice the standard library could make differently, and it flushes the partial line a fault can still
+/// swallow, which `println!` cannot do because it returns only once a line is complete (docs/DECISIONS.md
+/// entries 122 and 123).
+macro_rules! say {
+    ($($argument:tt)*) => {{
+        use std::io::Write as _;
+        let mut out = std::io::stdout();
+        let _ = writeln!(out, $($argument)*);
+        let _ = out.flush();
+    }};
+}
+
+
 use crate::elf::{Object, Relocation, PF_W, PF_X};
 use crate::tls::Layout;
 use std::cell::Cell;
@@ -69,7 +88,7 @@ pub struct TlsIndex {
 pub unsafe extern "sysv64" fn __tls_get_addr(index: *const TlsIndex) -> *mut u8 {
     let index = &*index;
     if index.module != crate::elf::MODULE {
-        println!(
+        say!(
             "fs-gate: __tls_get_addr: module {} was asked for and this loader registered module {}",
             index.module,
             crate::elf::MODULE
@@ -87,7 +106,7 @@ pub unsafe extern "sysv64" fn __tls_get_addr(index: *const TlsIndex) -> *mut u8 
 /// a harness failure and not a measurement.
 #[no_mangle]
 pub unsafe extern "sysv64" fn __stack_chk_fail() -> ! {
-    println!("fs-gate: __stack_chk_fail was called: the guest's canary check failed");
+    say!("fs-gate: __stack_chk_fail was called: the guest's canary check failed");
     std::process::exit(1)
 }
 
@@ -145,11 +164,11 @@ unsafe fn read_teb() -> u64 {
 }
 
 fn result(name: &str, ok: bool) {
-    println!("fs-gate: result: {} {}", name, if ok { "ok" } else { "WRONG" });
+    say!("fs-gate: result: {} {}", name, if ok { "ok" } else { "WRONG" });
 }
 
 fn fail(message: &str) -> ! {
-    println!("fs-gate: {}", message);
+    say!("fs-gate: {}", message);
     std::process::exit(1)
 }
 
@@ -293,25 +312,57 @@ fn validate(object: &Object) {
 }
 
 pub fn run(path: &str, arguments: &[String]) -> ! {
-    match arguments.iter().position(|argument| argument == "--measure") {
-        Some(at) => {
-            let name = arguments.get(at + 1).map(String::as_str).unwrap_or_else(|| fail("--measure needs a name"));
-            measure(path, name)
-        }
-        None => parent(path),
+    if let Some(at) = arguments.iter().position(|argument| argument == "--measure") {
+        let name = arguments
+            .get(at + 1)
+            .map(String::as_str)
+            .unwrap_or_else(|| fail("--measure needs a name"));
+        measure(path, name);
+    }
+    parent(path, repeat_count(arguments))
+}
+
+/// How many times to run the whole gate, so a rate can be measured instead of guessed. One unless `--repeat`
+/// says otherwise, and the count is printed whenever it is more than one, because a number a row does not print
+/// is a number no entry may quote (docs/DECISIONS.md entries 122 and 123).
+fn repeat_count(arguments: &[String]) -> u32 {
+    match arguments.iter().position(|argument| argument == "--repeat") {
+        Some(at) => arguments
+            .get(at + 1)
+            .and_then(|count| count.parse::<u32>().ok())
+            .filter(|count| *count > 0)
+            .unwrap_or_else(|| fail("--repeat needs a count of at least one")),
+        None => 1,
     }
 }
 
-fn parent(path: &str) -> ! {
+fn parent(path: &str, repeat: u32) -> ! {
+    let mut green = 0;
+    for run in 1..=repeat {
+        if repeat > 1 {
+            say!("fs-gate: run {} of {}", run, repeat);
+        }
+        if one_pass(path) {
+            green += 1;
+        }
+    }
+    if repeat > 1 {
+        say!("fs-gate: repeat: {} runs, {} green", repeat, green);
+    }
+    std::process::exit(if green == repeat { 0 } else { 1 })
+}
+
+/// One run of the whole gate: every measurement in its own child, then the readings and the controls.
+fn one_pass(path: &str) -> bool {
     let object = crate::read_object(path);
     validate(&object);
     let platform = unsafe { read_fs_base() };
     let teb = unsafe { read_teb() };
-    println!(
+    say!(
         "fs-gate: parent: the platform's own %fs base is 0x{:x}, and the TEB is at %gs:0x30 = 0x{:x}",
         platform, teb
     );
-    println!(
+    say!(
         "fs-gate: parent: on x64 Windows the TEB is reached through %gs, so %fs is 0x0 until something sets it, and a canary read with %fs left alone is a read of address 0x28 rather than a comparison of a foreign value: the first measurement below is that read, in a child of its own"
     );
     let exe = std::env::current_exe().unwrap_or_else(|error| fail(&format!("current_exe: {}", error)));
@@ -323,11 +374,13 @@ fn parent(path: &str) -> ! {
             Ok(output) => {
                 let text = String::from_utf8_lossy(&output.stdout);
                 print!("{}", text);
+                let _ = std::io::Write::flush(&mut std::io::stdout());
                 if !output.stderr.is_empty() {
                     print!("{}", String::from_utf8_lossy(&output.stderr));
+                    let _ = std::io::Write::flush(&mut std::io::stdout());
                 }
                 let last = text.lines().filter(|line| !line.trim().is_empty()).last().unwrap_or("(no lines)");
-                println!(
+                say!(
                     "fs-gate: child {}: status {}, last line: {}",
                     name, output.status, last
                 );
@@ -348,7 +401,7 @@ fn parent(path: &str) -> ! {
                     }
                 }
             }
-            Err(error) => println!("fs-gate: child {}: could not be started: {}", name, error),
+            Err(error) => say!("fs-gate: child {}: could not be started: {}", name, error),
         }
     }
     let count = |prefix: &str| results.iter().filter(|(what, ok)| what.starts_with(prefix) && *ok).count();
@@ -356,19 +409,19 @@ fn parent(path: &str) -> ! {
     let global_dynamic = count("general-dynamic");
     let canary = count("canary");
     let jni = results.iter().any(|(what, ok)| what == "jni" && *ok);
-    println!(
+    say!(
         "fs-gate: initial-exec: {} of {} threads read back the value the loader planted",
         initial_exec, THREADS
     );
-    println!(
+    say!(
         "fs-gate: general-dynamic: {} of {} threads read back the value the loader planted",
         global_dynamic, THREADS
     );
-    println!(
+    say!(
         "fs-gate: canary: {} of {} threads read back the value the loader planted at %fs:0x28",
         canary, THREADS
     );
-    println!(
+    say!(
         "fs-gate: dtv: there is no DTV array here. __tls_get_addr is this loader's own function and it resolves module {} from the block base the thread keeps, so a general-dynamic read fails here only through the DTPMOD64/DTPOFF64 values or the call, never through a DTV slot shaped differently from a guest's expectation: a bionic guest's DTV is the question entry 112 handed forward, and this harness cannot answer it",
         crate::elf::MODULE
     );
@@ -383,7 +436,7 @@ fn parent(path: &str) -> ! {
         (Some(fs), Some(gs)) => fs == gs && fs != CANARY,
         _ => false,
     };
-    println!(
+    say!(
         "fs-gate: control: the platform's own base {}, the TEB case read 0x{:x} at %fs:0x28 against the TEB's own word 0x{:x} at %gs:0x28, this process's own %gs:0x28 is 0x{:x}, and the planted canary is 0x{:x}: the three cases are separated: {}",
         match platform_value {
             Some(read) => format!("read 0x{:x} at %fs:0x28, which is not the planted canary", read),
@@ -396,13 +449,13 @@ fn parent(path: &str) -> ! {
         if platform_ok && teb_ok { "ok" } else { "WRONG" }
     );
     if !platform_ok {
-        println!(
+        say!(
             "fs-gate: control: WRONG: the platform-base child reported 0x{:x} at %fs:0x28, the planted canary, so a base was set on a thread that should have had none",
             CANARY
         );
     }
     if !teb_ok {
-        println!(
+        say!(
             "fs-gate: control: WRONG: the TEB case's %fs:0x28 and the TEB's own word at %gs:0x28 disagree, or one of them is missing or is the planted canary, so the base was not pointed where the child says it was"
         );
     }
@@ -411,7 +464,7 @@ fn parent(path: &str) -> ! {
         && canary == THREADS
         && platform_ok
         && teb_ok;
-    println!(
+    say!(
         "fs-gate: gate: {} threads, {} initial-exec reads and {} general-dynamic reads, each returning the value the loader planted: {}",
         THREADS,
         initial_exec,
@@ -419,9 +472,9 @@ fn parent(path: &str) -> ! {
         if pass { "ok" } else { "WRONG" }
     );
     if !jni {
-        println!("fs-gate: gate: JNI_OnLoad did not report JNI_VERSION_1_6, so the harness is broken and the readings above are not a measurement of the guest");
+        say!("fs-gate: gate: JNI_OnLoad did not report JNI_VERSION_1_6, so the harness is broken and the readings above are not a measurement of the guest");
     }
-    std::process::exit(if pass && jni { 0 } else { 1 })
+    pass && jni
 }
 
 /// One measurement, in its own process.
@@ -430,14 +483,14 @@ fn measure(path: &str, name: &str) -> ! {
     match name {
         "platform-base" => {
             let base = unsafe { read_fs_base() };
-            println!(
+            say!(
                 "fs-gate: control: the platform's own %fs base is 0x{:x}; the next line reads %fs:0x28 with nothing set, which is address 0x{:x}",
                 base,
                 base + CANARY_AT as u64
             );
             let canary = unsafe { read_fs_canary() };
-            println!("fs-gate: control: %fs:0x28 at the platform's own base = 0x{:x}", canary);
-            println!("fs-gate: value: platform-fs-0x28 0x{:x}", canary);
+            say!("fs-gate: control: %fs:0x28 at the platform's own base = 0x{:x}", canary);
+            say!("fs-gate: value: platform-fs-0x28 0x{:x}", canary);
             result("platform-base", true);
         }
         "main" => {
@@ -445,14 +498,14 @@ fn measure(path: &str, name: &str) -> ! {
             let before = unsafe { read_fs_base() };
             unsafe { write_fs_base(thread_pointer as u64) };
             BLOCK.with(|cell| cell.set(block));
-            println!(
+            say!(
                 "fs-gate: main thread: fs base 0x{:x} -> 0x{:x}, block 0x{:x} of {} bytes, thread pointer at the block's end",
                 before,
                 unsafe { read_fs_base() },
                 block,
                 image.layout.block_size()
             );
-            println!(
+            say!(
                 "fs-gate: main thread: %fs:0x28 = 0x{:x} (the canary the loader planted at the thread pointer + 0x28)",
                 unsafe { read_fs_canary() }
             );
@@ -460,9 +513,9 @@ fn measure(path: &str, name: &str) -> ! {
                 Some(at) => {
                     let initialiser: extern "sysv64" fn() = unsafe { std::mem::transmute(image.region + at as usize) };
                     initialiser();
-                    println!("fs-gate: DT_INIT at 0x{:x} was run", at);
+                    say!("fs-gate: DT_INIT at 0x{:x} was run", at);
                 }
-                None => println!("fs-gate: DT_INIT: none in the guest, so there was nothing to run"),
+                None => say!("fs-gate: DT_INIT: none in the guest, so there was nothing to run"),
             }
             match image.object.init_array() {
                 Some((at, size)) => {
@@ -475,9 +528,9 @@ fn measure(path: &str, name: &str) -> ! {
                         let initialiser: extern "sysv64" fn() = unsafe { std::mem::transmute(image.region + slot as usize) };
                         initialiser();
                     }
-                    println!("fs-gate: DT_INIT_ARRAY at 0x{:x}: {} entries run in order", at, count);
+                    say!("fs-gate: DT_INIT_ARRAY at 0x{:x}: {} entries run in order", at, count);
                 }
-                None => println!("fs-gate: DT_INIT_ARRAY: none in the guest, so there was nothing to run"),
+                None => say!("fs-gate: DT_INIT_ARRAY: none in the guest, so there was nothing to run"),
             }
             let native: Vec<usize> = vec![0, 0, 0, 0, get_version as *const () as usize];
             let invoke: Vec<usize> = vec![
@@ -496,14 +549,14 @@ fn measure(path: &str, name: &str) -> ! {
             let table = invoke.as_ptr() as usize;
             let vm: usize = table;
             let vm_slot = &vm as *const usize as *mut c_void;
-            println!(
+            say!(
                 "fs-gate: JNI_OnLoad: the JavaVM handed over is the address of a word holding the table's address at 0x{:x} (the guest dereferences it once, then indexes slot 6), the JNIEnv is the table's address 0x{:x} (indexed directly, slot 4)",
                 vm, table
             );
             let on_load: extern "sysv64" fn(*mut c_void, *mut c_void) -> i32 =
                 unsafe { std::mem::transmute(image.jni_on_load) };
             let returned = on_load(vm_slot, std::ptr::null_mut());
-            println!(
+            say!(
                 "fs-gate: JNI_OnLoad: entered and returned 0x{:x} ({})",
                 returned,
                 if returned == JNI_VERSION_1_6 {
@@ -527,29 +580,29 @@ fn measure(path: &str, name: &str) -> ! {
         "teb" => {
             let teb = unsafe { read_teb() };
             let teb_word = unsafe { read_teb_word() };
-            println!(
+            say!(
                 "fs-gate: control: the TEB's own word at %gs:0x28 = 0x{:x}, before anything is set",
                 teb_word
             );
-            println!("fs-gate: value: teb-gs-0x28 0x{:x}", teb_word);
+            say!("fs-gate: value: teb-gs-0x28 0x{:x}", teb_word);
             let before = unsafe { read_fs_base() };
             unsafe { write_fs_base(teb) };
             BLOCK.with(|cell| cell.set(0));
             let teb_fs_word = unsafe { read_fs_canary() };
-            println!(
+            say!(
                 "fs-gate: control: fs base 0x{:x} set deliberately to the TEB 0x{:x}, %fs:0x28 = 0x{:x} (the TEB's ArbitraryUserPointer)",
                 before, teb, teb_fs_word
             );
-            println!("fs-gate: value: teb-fs-0x28 0x{:x}", teb_fs_word);
+            say!("fs-gate: value: teb-fs-0x28 0x{:x}", teb_fs_word);
             let read_initial_exec: extern "sysv64" fn() -> i32 =
                 unsafe { std::mem::transmute(image.read_initial_exec) };
             let read_global_dynamic: extern "sysv64" fn() -> i32 =
                 unsafe { std::mem::transmute(image.read_global_dynamic) };
-            println!(
+            say!(
                 "fs-gate: control: with the TEB as the thread pointer, the guest's initial-exec read returned 0x{:x}",
                 read_initial_exec()
             );
-            println!(
+            say!(
                 "fs-gate: control: with no block on this thread, __tls_get_addr returned the loader's zero page and the guest's general-dynamic read returned 0x{:x}",
                 read_global_dynamic()
             );
@@ -564,7 +617,7 @@ fn measure(path: &str, name: &str) -> ! {
 fn thread_measurement(index: usize, image: &Image) {
     let available = unsafe { IsProcessorFeaturePresent(PF_RDWRFSGSBASE_AVAILABLE) };
     if available == 0 {
-        println!(
+        say!(
             "fs-gate: thread {}: WRFSBASE is not available on this runner (PF_RDWRFSGSBASE_AVAILABLE is 0), so nothing was set",
             index
         );
@@ -589,7 +642,7 @@ fn thread_measurement(index: usize, image: &Image) {
     let global_dynamic = read_global_dynamic();
     let canary = unsafe { read_fs_canary() };
     let canary_returned = canary_function();
-    println!(
+    say!(
         "fs-gate: thread {}: WRFSBASE available, fs base 0x{:x} -> 0x{:x}, block 0x{:x} of {} bytes, thread pointer at the block's end",
         index,
         before,
@@ -597,21 +650,21 @@ fn thread_measurement(index: usize, image: &Image) {
         block,
         image.layout.block_size()
     );
-    println!(
+    say!(
         "fs-gate: thread {}: initial-exec: planted 0x{:x} at block+{}, the guest's own %fs-relative read returned 0x{:x}",
         index, PLANTED_INITIAL_EXEC, image.initial_exec_offset, initial_exec
     );
-    println!(
+    say!(
         "fs-gate: thread {}: general-dynamic: planted 0x{:x} at block+{}, the guest's read through __tls_get_addr returned 0x{:x}",
         index, PLANTED_GLOBAL_DYNAMIC, image.global_dynamic_offset, global_dynamic
     );
-    println!(
+    say!(
         "fs-gate: thread {}: %fs:0x28 = 0x{:x} (the planted canary), the guest's canary check returned {}",
         index, canary, canary_returned
     );
     unsafe { write_fs_base(before) };
     BLOCK.with(|cell| cell.set(0));
-    println!("fs-gate: thread {}: fs base restored to 0x{:x}", index, unsafe { read_fs_base() });
+    say!("fs-gate: thread {}: fs base restored to 0x{:x}", index, unsafe { read_fs_base() });
     result(
         &format!("initial-exec thread{}", index),
         initial_exec == PLANTED_INITIAL_EXEC && after == thread_pointer as u64,
