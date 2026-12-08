@@ -8382,3 +8382,52 @@ x86_64 code ran on this host and returned a value that exists only inside it.
 
 **The boundary.** `docs/DECISIONS.md`. No source, no row, no guard list, no workflow, and nothing about entry 143,
 whose evidence is its own row outcomes and does not depend on Dolphin.
+
+## 145. Entry 144 assigned the property to the wrong method: `GetGitRevision` returns a git hash, and `GetVersionString` returns `Dolphin 2603a-dirty` (bundle A2p2)
+
+**What entry 144 got wrong, and where.** The paragraph headed "What A5 measures instead" in entry 144 says "The primary
+value is `GetGitRevision()Ljava/lang/String;`, and the assertion is on `2603a-dirty`". That sentence is wrong. The
+method name was taken from its symbol name, an inference that was labelled as one when it was made and was then written
+into the entry as a fact. Entry 144 stays as it is in the record, and this entry is the correction. Everything else in
+144 stands: the 734 and 622 figures, the rejection of the Activity as A5's instrument, the sentence that says what a
+green A5 does not establish, and the three strings the object carries.
+
+**The measurement that shows it.** A working-tree harness, run on linux x86_64 against the pinned `libmain.so`, called
+both entry points through a JNI environment the harness owns, with the one name the first call reached (`syscall`,
+number 186) answered by a harness-local stub. `GetVersionString` returned `Dolphin 2603a-dirty`. `GetGitRevision`
+returned `5e7cc91d8c9a43ca189b288937f65c9763af9c22`, a 40-character git hash. Both strings are functions of the pinned
+object and the entry point, so they are stated here as values; they are not printed by any row in this tree yet.
+
+**The counts, which anyone can reproduce.** Each is the number of occurrences of the string, counted with
+`grep -a -o -F STRING FILE | wc -l`, in `libmain.so` extracted by `scripts/android-object.sh`, and in `classes.dex` and
+`classes2.dex` extracted from the pinned APK with `unzip -p`. `Dolphin 2603a-dirty`: 1 in `libmain.so`, 0 in
+`classes.dex`, 0 in `classes2.dex`. `2603a-dirty`: 3 in `libmain.so`, 0 and 0. The hash `5e7cc91d...9af22` (the 40
+characters above): 1 in `libmain.so`, **1 in `classes.dex`**, 0 in `classes2.dex`.
+
+**The corrected assignment.** The property "a value Java cannot produce" belongs to `GetVersionString`, whose result
+occurs in the object and in neither dex. `GetGitRevision` cannot carry it: its value occurs once in `classes.dex`, so
+the Java side already holds it, and a row asserting it would be asserting something Java can produce. The harness will
+assert on `GetVersionString` and will print `GetGitRevision`'s value and its three counts as a second line of
+evidence, not as the property. The row will not contain either string as a constant: the value is whatever the object
+returns, and the check is that it is non-empty, occurs in the object and occurs in neither dex.
+
+**The second value comes out of A5.** Entry 144 names the `SetUserDirectory` then `GetUserDirectory` round trip as
+A5's second value. It is removed, because `SetUserDirectory` is not a setter: it creates the directory. In the same
+harness run, with every other name nothing provides answered by returning zero, the call reached `syscall` 186 again,
+then `stat` from module offset `0xdaa449`, which `readelf --dyn-syms` places inside
+`std::__ndk1::__fs::filesystem::__create_directories`, then `stat` again from `0xdac207`, inside
+`std::__ndk1::__fs::filesystem::__status`. That is libc++'s `std::filesystem` and the filesystem surface with Windows
+semantics that follows it. It is not free, and A5 does not need it. The round trip stays a named probe that is not
+started, with those two offsets as the evidence that it is not small. The offsets are positions in the pinned object
+and `objdump -d` shows the call to `stat@plt` at each; the order in which names were reached is a fact about that one
+Linux run and about the stubs it used.
+
+**What the first value costs, and what this entry does not do.** Both entry points reached one name, `syscall` with
+number 186, once, from `__cxa_guard_acquire`. A static scan of the whole object finds eight direct calls to
+`syscall@plt`: two in `__cxa_guard_acquire`, both with 186 loaded into `edi` immediately before the call, and six in
+libc++'s atomic wait and notify functions, each with 202 loaded within 64 bytes before the call. Only 186 ran. The scan
+reads direct calls and immediates in a 64-byte window, so a call through a pointer would not appear in it. This entry
+changes no source, no row, no guard list and no workflow, and implements nothing: providing `syscall` for 186 is its
+own bundle, and the harness change is a third.
+
+**The boundary.** `docs/DECISIONS.md`.
