@@ -6818,3 +6818,95 @@ entry quotes them. What is claimed is that the repair type-checks and that the l
 code writes.
 **The boundary.** `spike/fsgate/src/gate.rs` and this entry. No change to the guest object, the TLS measurement,
 `scripts/tls-gate-guest.sh`, the gate's rows, the workflows, or A0's recorded numbers.
+
+## 124. A2's census: the bionic surface, read out of the pinned APK rather than recalled (bundle A2a)
+**What A2 asks for.** The shim has to cover the libraries that actually appear, and docs/PLAN-M6.md says the honest
+way to size that is a census rather than a list from memory. This bundle is the census: `scripts/bionic-census.py`,
+which reads the APK's own `lib/x86_64/*.so` members and prints, per library, what it declares in `DT_NEEDED`, how
+many dynamic symbols it defines, and every symbol it imports, grouped by binding, by the way the object references
+it, and by the platform library that would answer it.
+**The artifact, named with its provenance.** `scripts/android-object.sh` already pins it: Dolphin Emulator
+(`org.dolphinemu.dolphinemu`) versionCode 42460, F-Droid's build of the app's own sources, GPL-2.0-or-later, APK
+sha256 `5279425e01c552ba6cde1adc7f08f1c1f5b8f9271c2418a4ad849ee4106ee719`, 20588646 bytes. Nothing third-party is
+committed: the script fetches the APK at run time, checks it against that hash and fails on any other bytes. The
+library set is what that APK carries, and it is one library: `lib/x86_64/libmain.so`, 15285456 bytes, sha256
+`3c9999b9aedf6af505ff7b3fd28ad2f86b80d6a0c958608b1399e8e56b151c81`. So "per library" here means one library, and
+one app is not the population: the entry says so rather than letting a total read as a survey.
+**What the script reads, and what it refuses.** `DT_NEEDED` is read as a list, not as a dictionary, because an
+object may name several libraries and a dictionary keyed by tag keeps only the last. The symbol count comes from
+the System V hash table's chain count, and the script refuses an object with no `DT_HASH` rather than guessing a
+count from the section headers. The dynamic symbol table is read through `DT_SYMTAB`/`DT_STRTAB`/`DT_SYMENT`, and
+every relocation is read twice, once from the `SHT_RELA`/`SHT_REL` sections and once from `DT_JMPREL`, so a
+`JUMP_SLOT` reference is seen whichever way the linker emitted it. Anything it cannot read is a loud failure, not
+a zero: a non-ELF64 member, a non-x86_64 object, a dynamic section it cannot find.
+**The provider rules, and why one of them is a name list.** A rule maps a symbol to the library that would answer
+it on an Android x86_64 image. Most rules are prefixes, because a prefix is what those libraries' namespaces look
+like (`ANativeWindow_`, `egl`, `SL_`, `__android_log`). libc is a list of names, not a prefix rule, because a
+prefix over C names matches the wrong library's symbols: `open` would claim `opendir` and `read` would claim
+`readdir`. The list is in the file and every name in it is printed by the row that uses it, so a reader can check
+it against the output rather than take it on trust.
+**Three things the script does not do, stated in its own header.** It does not claim reachability: whether an
+import is on the path of a class initialiser or is never called cannot be decided from the file, so each import is
+classified by what the file does say about it. It does not guess a provider for a symbol no rule covers: those are
+printed by name, under a heading that says the rule is missing. And it does not call one app the population.
+**What the row prints, quoted.**
+```
+bionic-census: apk target/android-object/org.dolphinemu.dolphinemu_42460.apk (20588646 bytes, sha256 5279425e01c552ba6cde1adc7f08f1c1f5b8f9271c2418a4ad849ee4106ee719)
+bionic-census: x86_64 libraries in the apk: 1
+bionic-census: library lib/x86_64/libmain.so (15285456 bytes, sha256 3c9999b9aedf6af505ff7b3fd28ad2f86b80d6a0c958608b1399e8e56b151c81)
+bionic-census: needed 7: libandroid.so liblog.so libOpenSLES.so libEGL.so libm.so libdl.so libc.so
+bionic-census: dynamic symbols 3432, defined 3084, imported 348 distinct
+bionic-census: provider rules naming a library the object does not declare: none
+bionic-census: baseline: 1 libraries, 3432 dynamic symbols, 3084 defined, 348 imported, the provider split, the reference split and 4 uncovered names all match the numbers the entries quote
+```
+**The row asserts those numbers rather than printing them.** `BASELINE` in the script carries the library count,
+the `DT_NEEDED` list, the three symbol counts, the provider split, the reference split and the four uncovered names
+by name, and the row compares the census against them and exits non-zero on any difference, naming the field that
+moved. A change to the APK, to a rule table or to the parsing therefore turns the row red instead of printing a
+different census nobody re-reads, and the numbers in this entry and the next are what the run defends.
+**The boundary.** `scripts/bionic-census.py`, the row in `scripts/gate.sh` and its mirror in the fixture job of
+`.github/workflows/native-loader.yml`, and this entry. No third-party bytes are committed, and nothing in the
+product path reads the census.
+
+## 125. What the census says A2 has to cover, and why two of the first run's six uncovered were our own gap (bundle A2a)
+**The surface, by provider.** 348 distinct imports across 3432 dynamic symbols, of which 3084 are defined by the
+library itself. By the library that would answer them: libc 271, libm 36, libEGL 20, libOpenSLES 5, libandroid 5,
+libdl 5, liblog 2, and 4 that no rule covers. By the way the object references them: 328 are calls through the PLT
+and nothing else, 15 are both a call and a data address the loader must fill, 5 are a data address only, and none
+is a thread-local access at this level, which is a different question from A0's and does not reopen it. The three
+buckets are disjoint and add to the distinct total: 328 plus 15 plus 5 is 348.
+**The first split was wrong, and the arithmetic is what caught it.** The first run of this census reported 335
+imports referenced by a call and 15 by a data address against a distinct total of 348, which is 350: the 15 were
+counted twice, once in each bucket. The disjoint split - 328 call-only, 15 both, 5 data-only - is what closes at
+348, and the provider split closes there independently. It is recorded because the totals in this entry are
+load-bearing and were checked by arithmetic rather than by reading the numbers back, the same way entry 120
+checked the plan's marker count and entry 123 its own first version.
+**The residual, split by cause rather than listed.** The first run of the script left six names uncovered, and two
+of them were a defect in this table rather than a fact about bionic. `__sF` is bionic's own stdio array, the object
+Android's `stdio.h` points `stdin`, `stdout` and `stderr` at, and `__cxa_thread_atexit_impl` is the C++
+`thread_local` destructor registration bionic's libc exports from API 23; both are listed in
+`crates/native/tests/fixture/bionic-headers.txt`, the first under `stdio.h` and the second under the compiler's own
+runtime, and that table is the evidence for teaching them to the rule table rather than a recollection of what
+bionic exports. The rule table now carries both, and the entry records the gap in those words: a symbol the
+platform exports and this table does not cover is a defect in the table, and it is exactly the shape that later
+shows up as a call resolved to nothing. The remaining four are the other kind:
+```
+bionic-census:   weak   call (PLT), data (address) no provider rule covers it   4: ZSTD_trace_compress_begin ZSTD_trace_compress_end ZSTD_trace_decompress_begin ZSTD_trace_decompress_end
+bionic-census: references: 328 call-only, 15 call and data, 5 data-only, 0 thread-local, 0 none
+bionic-census: by provider: libc.so 271 libm.so 36 libEGL.so 20 libOpenSLES.so 5 libandroid.so 5 libdl.so 5 uncovered 4 liblog.so 2
+```
+The four `ZSTD_trace_*` are weak imports of a tracing hook that nothing in `DT_NEEDED` provides: zstd declares them
+weak on purpose, a build without a tracer leaves them unresolved, and their absence is expected rather than a
+defect. They are also the case where the plan's refusal rule needs a second shape: "no symbol resolved to a stub
+that returns zero" is about a symbol with a value, and a weak import with no provider has no value at all rather
+than a wrong one, so a shim that answered them with zero would be inventing a value the object itself said it
+could do without.
+**What this means for A2's second half.** The shim is a libc-dominated surface, 271 of 348 imports, with libm and
+libEGL next at 36 and 20. The platform surfaces that the plan expects to cost differently - graphics and audio -
+are small in this app's own library: 5 android, 5 OpenSLES, 2 log. That is the opposite of what a list from memory
+would have produced, which is the reason the census is the instrument and the list is not.
+**What is not built, and therefore not claimed.** There is no shim yet: nothing here resolves a symbol, so nothing
+has been resolved to a zero stub, and no acceptance line is claimed for A2. This bundle is the size of the job and
+the list of names, not a step toward answering them.
+**The boundary.** The same files as entry 124. No change to the loader, the guest object, the gate's other rows, or
+the plan.

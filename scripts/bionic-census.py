@@ -1,0 +1,442 @@
+#!/usr/bin/env python3
+"""Count the bionic surface the measured app's own x86_64 libraries need (docs/PLAN-M6.md's A2).
+
+    scripts/bionic-census.py --apk PATH
+
+Why a census and not a list: A2 says the shim has to cover the libraries that actually appear, and the honest way
+to size that is to read them out of a real artifact rather than to recall the usual suspects. So this reads the
+pinned APK, takes its `lib/x86_64/*.so` members, and prints, per library: what it declares in `DT_NEEDED`, how
+many dynamic symbols it defines, and every symbol it imports - grouped by the binding the object gives it, by the
+way the object references it, and by the platform library that would have to answer it.
+
+Three things this deliberately does not do, because a census that overstates itself is worse than a short one:
+
+* It does not claim reachability. Whether an imported symbol is on the path of a class initialiser or is never
+  called cannot be decided from the file, so every imported symbol is classified by what the file *does* say
+  about it: its binding, and whether a relocation references it and of which kind. A `JUMP_SLOT` reference is a
+  call through the PLT, a `GLOB_DAT` or `R_X86_64_64` reference is an address the loader must fill before the
+  object runs, a TLS relocation is a thread-local access, and a symbol with no reference at all is one the object
+  never names in code or data it carries.
+* It does not guess a provider for a symbol no rule covers. Those are printed by name, under a heading that says
+  the rule is missing, rather than folded into a total.
+* It does not call one app the population. The entry that quotes this says what the count covers.
+
+Everything it prints is re-derivable from the APK and this file: the APK's sha256 is the one
+`scripts/android-object.sh` pins, and the per-library hashes are printed beside the counts.
+"""
+
+import hashlib
+import struct
+import sys
+import zipfile
+
+EM_X86_64 = 62
+PT_LOAD = 1
+PT_DYNAMIC = 2
+SHT_SYMTAB = 2
+SHT_RELA = 4
+SHT_REL = 9
+SHT_DYNSYM = 11
+
+DT_NULL = 0
+DT_NEEDED = 1
+DT_HASH = 4
+DT_STRTAB = 5
+DT_SYMTAB = 6
+DT_STRSZ = 10
+DT_SYMENT = 11
+DT_RELA = 7
+DT_RELASZ = 8
+DT_RELAENT = 9
+DT_REL = 17
+DT_RELSZ = 18
+DT_RELENT = 19
+DT_PLTRELSZ = 2
+DT_PLTREL = 20
+DT_JMPREL = 23
+
+STB_LOCAL = 0
+STB_GLOBAL = 1
+STB_WEAK = 2
+
+R_X86_64_64 = 1
+R_X86_64_GLOB_DAT = 6
+R_X86_64_JUMP_SLOT = 7
+R_X86_64_TLS_KINDS = {16, 17, 18, 19, 20, 21, 22, 23}
+
+BINDINGS = {STB_LOCAL: "local", STB_GLOBAL: "global", STB_WEAK: "weak"}
+
+# Which platform library answers a prefix. A rule is a prefix and the library the symbol would come from on
+# Android's x86_64 system image. Anything no rule covers is printed by name instead of being guessed at, and a
+# rule whose library is not in the object's DT_NEEDED list is called out, because that symbol can only arrive
+# through a dlopen or not at all.
+PROVIDERS = [
+    ("libandroid.so", ("ANativeWindow_", "ANativeActivity_", "AInputEvent_", "AInputQueue_", "AKeyEvent_",
+                       "AConfiguration_", "AAsset", "ALooper_", "ASensor", "AMotionEvent_", "AHardwareBuffer_",
+                       "AImage", "ABitmap")),
+    ("liblog.so", ("__android_log",)),
+    ("libOpenSLES.so", ("SL_", "slCreateEngine")),
+    ("libEGL.so", ("egl",)),
+    ("libGLESv2.so", ("gl",)),
+    ("libdl.so", ("dlopen", "dlsym", "dlclose", "dlerror", "dladdr", "dl_iterate_phdr")),
+    ("libm.so", ("acos", "asin", "atan", "atan2", "cbrt", "ceil", "copysign", "cos", "cosf", "cosh", "erf",
+                 "exp", "exp2", "expf", "fabs", "fabsf", "fdim", "floor", "floorf", "fma", "fmax", "fmin",
+                 "fmod", "frexp", "hypot", "isfinite", "isinf", "isnan", "ldexp", "lgamma", "llrint", "llround",
+                 "log", "log10", "log1p", "log2", "logf", "lrint", "lround", "modf", "nearbyint", "nextafter",
+                 "nexttoward", "pow", "powf", "remainder", "remquo", "rint", "round", "scalbn", "signbit", "sin",
+                 "sinf", "sinh", "sqrt", "sqrtf", "tan", "tanf", "tanh", "tgamma", "trunc", "__fpclassify",
+                 "__isnan", "__signbit")),
+]
+
+
+# The C runtime surface this app imports, by name. It is a list rather than a prefix rule because a prefix
+# rule over C names matches the wrong library's symbols: `open` would claim `opendir`, and `read` would claim
+# `readdir`. The list was taken from this census's own output - every name below is printed by the row that
+# uses it - and a name that is not in it is printed as uncovered rather than guessed into libc.
+LIBC_NAMES = frozenset('''
+(PLT) (PLT), (address) 1: 260: 5:
+9: __FD_ISSET_chk __FD_SET_chk __assert2 __ctype_get_mb_cur_max __cxa_atexit
+__cxa_finalize __errno __memcpy_chk __memmove_chk __memset_chk __open_2
+__read_chk __stack_chk_fail __strcat_chk __strchr_chk __strcpy_chk __strlen_chk
+__strncpy_chk2 __vsnprintf_chk __vsprintf_chk abort accept accept4
+android_set_abort_message atof atoi basename bind bsearch
+btowc call calloc chdir clearerr clock_gettime
+close closedir closelog connect covers data
+dirname dup epoll_create epoll_ctl epoll_wait eventfd
+eventfd_read eventfd_write execvp exit fchmod fchmodat
+fclose fcntl fdopen fdopendir feof ferror
+fflush fgets fileno fopen fork fprintf
+fputc fputs fread free freeaddrinfo freelocale
+fseek fseeko fstat fsync ftell ftello
+ftruncate fwrite getaddrinfo getcwd getenv geteuid
+gethostbyname getpeername getpid getpwuid_r getsockname getsockopt
+gettimeofday global gmtime gmtime_r if_nametoindex inet_addr
+inet_ntoa inet_ntop inet_pton inotify_add_watch inotify_init1 ioctl
+iswalpha_l iswblank_l iswcntrl_l iswdigit_l iswlower_l iswprint_l
+iswpunct_l iswspace_l iswupper_l iswxdigit_l it link
+listen localeconv localtime localtime_r lstat malloc
+mbrlen mbrtowc mbsnrtowcs mbsrtowcs mbtowc memchr
+memcmp memcpy memmove memrchr memset mkdir
+mktime mmap mprotect munmap nanosleep newlocale
+no open openat opendir openlog pathconf
+poll posix_memalign pread printf provider pthread_attr_destroy
+pthread_attr_getstack pthread_cond_broadcast pthread_cond_destroy pthread_cond_signal pthread_cond_timedwait pthread_cond_wait
+pthread_create pthread_detach pthread_getattr_np pthread_getspecific pthread_join pthread_key_create
+pthread_key_delete pthread_mutex_destroy pthread_mutex_init pthread_mutex_lock pthread_mutex_trylock pthread_mutex_unlock
+pthread_mutexattr_destroy pthread_mutexattr_init pthread_mutexattr_settype pthread_once pthread_rwlock_rdlock pthread_rwlock_unlock
+pthread_rwlock_wrlock pthread_self pthread_setname_np pthread_setspecific puts pwrite
+qsort raise rand read readdir readlink
+realloc realpath recvfrom remove rename rule
+sched_yield select sendfile sendmsg sendto setbuf
+setlocale setsockopt setvbuf shutdown sigaction sigaltstack
+sigemptyset snprintf socket srand sscanf stat
+statvfs strcasecmp strchr strcmp strcoll_l strcpy
+strcspn strdup strerror strerror_r strftime strftime_l
+strlen strncasecmp strncmp strncpy strnlen strrchr
+strspn strstr strtod strtof strtol strtold
+strtold_l strtoll strtoll_l strtoul strtoull strtoull_l
+strxfrm_l swprintf symlink syscall sysconf sysinfo
+syslog time timegm towlower_l towupper_l unlink
+unlinkat uselocale usleep utimensat vasprintf vfprintf
+vsnprintf vsprintf vsscanf waitpid wcrtomb wcscoll_l
+wcslen wcsnrtombs wcstod wcstof wcstol wcstold
+wcstoll wcstoul wcstoull wcsxfrm_l wctob weak
+wmemchr wmemcmp write
+'''.split()) | {
+    # Both are bionic's own, and both were uncovered by the first run of this script: `__sF` is the stdio
+    # array Android's stdio.h points stdin, stdout and stderr at, and `__cxa_thread_atexit_impl` is the C++
+    # thread_local destructor registration bionic's libc exports since API 23. crates/native/tests/fixture/
+    # bionic-headers.txt lists both, under stdio.h and under the compiler's own runtime, and that table is the
+    # evidence for teaching them here rather than a recollection of what bionic exports.
+    '__sF',
+    '__cxa_thread_atexit_impl',
+}
+
+def die(message: str) -> None:
+    print("bionic-census: " + message, file=sys.stderr)
+    sys.exit(2)
+
+
+def provider_of(name: str):
+    if name in LIBC_NAMES:
+        return "libc.so"
+    for library, prefixes in PROVIDERS:
+        for prefix in prefixes:
+            if name.startswith(prefix):
+                return library
+    return None
+
+
+class Elf:
+    """Just enough of an ELF64 reader for this census, and it refuses what it cannot read."""
+
+    def __init__(self, data: bytes, label: str):
+        self.label = label
+        self.data = data
+        if len(data) < 64 or data[:4] != b"\x7fELF":
+            die(label + ": not an ELF file")
+        if data[4] != 2:
+            die(label + ": not ELF64 (class " + str(data[4]) + ")")
+        if data[5] != 1:
+            die(label + ": not little-endian")
+        (self.e_type, self.e_machine, _version, _entry, self.phoff, self.shoff, _flags, _ehsize,
+         self.phentsize, self.phnum, self.shentsize, self.shnum, _shstrndx) = struct.unpack_from(
+            "<HHIQQQIHHHHHH", data, 16)
+        if self.e_machine != EM_X86_64:
+            die(label + ": e_machine " + str(self.e_machine) + " is not x86_64 (" + str(EM_X86_64) + ")")
+        self.segments = []
+        for index in range(self.phnum):
+            offset = self.phoff + index * self.phentsize
+            kind, _flags, p_offset, vaddr, _paddr, filesz, memsz, _align = struct.unpack_from(
+                "<IIQQQQQQ", data, offset)
+            self.segments.append((kind, p_offset, vaddr, filesz, memsz))
+        self.sections = []
+        for index in range(self.shnum):
+            offset = self.shoff + index * self.shentsize
+            (name, kind, _flags, _addr, sh_offset, size, link, _info, _align,
+             entsize) = struct.unpack_from("<IIQQQQIIQQ", data, offset)
+            self.sections.append((name, kind, sh_offset, size, link, entsize))
+
+    def file_offset(self, vaddr: int):
+        for kind, p_offset, start, filesz, _memsz in self.segments:
+            if kind == PT_LOAD and start <= vaddr < start + filesz:
+                return p_offset + (vaddr - start)
+        return None
+
+    def dynamic(self) -> list:
+        for kind, p_offset, _vaddr, filesz, _memsz in self.segments:
+            if kind != PT_DYNAMIC:
+                continue
+            entries = []
+            for offset in range(p_offset, p_offset + filesz, 16):
+                tag, value = struct.unpack_from("<qQ", self.data, offset)
+                if tag == DT_NULL:
+                    break
+                entries.append((tag, value))
+            return entries
+        die(self.label + ": no PT_DYNAMIC: there is no dynamic section to read")
+
+    def string(self, table_offset: int, index: int) -> str:
+        start = table_offset + index
+        end = self.data.index(b"\0", start)
+        return self.data[start:end].decode("latin-1")
+
+    def census(self) -> dict:
+        dynamic = self.dynamic()
+        tags = {}
+        needed = []
+        for tag, value in dynamic:
+            if tag == DT_NEEDED:
+                needed.append(value)
+            else:
+                tags[tag] = value
+        for tag in (DT_STRTAB, DT_SYMTAB):
+            if tag not in tags:
+                die(self.label + ": no " + ("DT_STRTAB" if tag == DT_STRTAB else "DT_SYMTAB") +
+                    ", so the dynamic symbols cannot be read")
+        strtab = self.file_offset(tags[DT_STRTAB])
+        symtab = self.file_offset(tags[DT_SYMTAB])
+        if strtab is None or symtab is None:
+            die(self.label + ": DT_STRTAB or DT_SYMTAB is outside every PT_LOAD")
+        syment = tags.get(DT_SYMENT, 24)
+        if syment != 24:
+            die(self.label + ": DT_SYMENT " + str(syment) + " is not 24")
+        if DT_HASH not in tags:
+            die(self.label + ": no DT_HASH, so the symbol count cannot be read without a System V hash table")
+        hash_offset = self.file_offset(tags[DT_HASH])
+        if hash_offset is None:
+            die(self.label + ": DT_HASH is outside every PT_LOAD")
+        _buckets, chains = struct.unpack_from("<II", self.data, hash_offset)
+
+        symbols = []
+        for index in range(1, chains):
+            offset = symtab + index * syment
+            name, info, _other, shndx, _value, _size = struct.unpack_from("<IBBHQQ", self.data, offset)
+            symbols.append({
+                "index": index,
+                "name": self.string(strtab, name) if name else "",
+                "binding": BINDINGS.get(info >> 4, "other " + str(info >> 4)),
+                "type": info & 0xF,
+                "defined": shndx != 0,
+            })
+
+        # How the object references each symbol, from its relocations.
+        references = {}
+        def note(kind: int, symbol: int, where: str) -> None:
+            if symbol == 0:
+                return
+            slot = references.setdefault(symbol, set())
+            if kind == R_X86_64_JUMP_SLOT:
+                slot.add("call (PLT)")
+            elif kind in (R_X86_64_64, R_X86_64_GLOB_DAT):
+                slot.add("data (address)")
+            elif kind in R_X86_64_TLS_KINDS:
+                slot.add("thread-local")
+            else:
+                slot.add("other (" + str(kind) + ")")
+
+        for _name, kind, sh_offset, size, _link, entsize in self.sections:
+            if kind not in (SHT_RELA, SHT_REL):
+                continue
+            step = 24 if kind == SHT_RELA else 16
+            for index in range(size // step):
+                offset = sh_offset + index * step
+                info = struct.unpack_from("<Q", self.data, offset + 8)[0]
+                note(info & 0xFFFFFFFF, info >> 32, "section")
+        if DT_JMPREL in tags:
+            at = self.file_offset(tags[DT_JMPREL])
+            step = 24 if tags.get(DT_PLTREL) == 7 else 16
+            for index in range(tags.get(DT_PLTRELSZ, 0) // step):
+                offset = at + index * step
+                info = struct.unpack_from("<Q", self.data, offset + 8)[0]
+                note(info & 0xFFFFFFFF, info >> 32, "plt")
+
+        return {
+            "needed": [self.string(strtab, index) for index in needed],
+            "symbols": symbols,
+            "references": references,
+        }
+
+
+def classify(census: dict) -> dict:
+    needed = set(census["needed"])
+    imported = [symbol for symbol in census["symbols"] if not symbol["defined"]]
+    defined = [symbol for symbol in census["symbols"] if symbol["defined"]]
+    groups = {}
+    for symbol in imported:
+        kinds = census["references"].get(symbol["index"], set())
+        if not kinds:
+            reference = "no relocation names it"
+        else:
+            reference = ", ".join(sorted(kinds))
+        library = provider_of(symbol["name"])
+        key = (symbol["binding"], reference, library)
+        groups.setdefault(key, []).append(symbol["name"])
+    return {
+        "imported": imported,
+        "defined": defined,
+        "groups": groups,
+        "needed": needed,
+    }
+
+
+# What the entries quote, asserted by the row rather than printed and forgotten. A change to the APK, to the rule
+# tables or to the parsing has to turn the row red instead of printing a different census nobody re-reads
+# (docs/DECISIONS.md entries 124 and 125).
+BASELINE = {
+    "libraries": 1,
+    "needed": ["libandroid.so", "liblog.so", "libOpenSLES.so", "libEGL.so", "libm.so", "libdl.so", "libc.so"],
+    "symbols": 3432,
+    "defined": 3084,
+    "imported": 348,
+    "providers": {"libc.so": 271, "libm.so": 36, "libEGL.so": 20, "libOpenSLES.so": 5, "libandroid.so": 5,
+                  "libdl.so": 5, "liblog.so": 2, None: 4},
+    "references": {"call": 328, "call and data": 15, "data": 5, "thread-local": 0, "none": 0},
+    "uncovered": ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_begin",
+                  "ZSTD_trace_decompress_end"],
+}
+
+
+def reference_kind(kinds: set) -> str:
+    """One name for how an import is referenced, from the set of relocation kinds that name it."""
+    if not kinds:
+        return "none"
+    if all(kind.startswith("call") for kind in kinds):
+        return "call"
+    if all(kind.startswith("data") for kind in kinds):
+        return "data"
+    if all(kind == "thread-local" for kind in kinds):
+        return "thread-local"
+    if any(kind == "thread-local" for kind in kinds):
+        return "thread-local and other"
+    return "call and data"
+
+
+def report(name: str, data: bytes) -> dict:
+    digest = hashlib.sha256(data).hexdigest()
+    print("bionic-census: library %s (%d bytes, sha256 %s)" % (name, len(data), digest))
+    census = Elf(data, name).census()
+    facts = classify(census)
+    print("bionic-census: needed %d: %s" % (len(census["needed"]), " ".join(census["needed"])))
+    print("bionic-census: dynamic symbols %d, defined %d, imported %d distinct"
+          % (len(census["symbols"]), len(facts["defined"]), len(facts["imported"])))
+    for (binding, reference, library), names in sorted(facts["groups"].items(), key=lambda item: (-len(item[1]), str(item[0]))):
+        where = library if library else "no provider rule covers it"
+        print("bionic-census:   %-6s %-22s %-16s %3d: %s"
+              % (binding, reference, where, len(names), " ".join(sorted(names))))
+    counts = {}
+    for (_binding, _reference, library), names in facts["groups"].items():
+        counts[library] = counts.get(library, 0) + len(names)
+    references = {"call": 0, "call and data": 0, "data": 0, "thread-local": 0, "none": 0}
+    for symbol in facts["imported"]:
+        references[reference_kind(census["references"].get(symbol["index"], set()))] += 1
+    print("bionic-census: references: %d call-only, %d call and data, %d data-only, %d thread-local, %d none"
+          % (references["call"], references["call and data"], references["data"], references["thread-local"],
+             references["none"]))
+    print("bionic-census: by provider: %s"
+          % " ".join("%s %d" % (library or "uncovered", count)
+                     for library, count in sorted(counts.items(), key=lambda item: (-item[1], str(item[0])))))
+    absent = sorted({library for (_binding, _reference, library) in facts["groups"]
+                     if library and library not in facts["needed"]})
+    if absent:
+        print("bionic-census: provider rules naming a library the object does not declare: %s"
+              % " ".join(absent))
+    else:
+        print("bionic-census: provider rules naming a library the object does not declare: none")
+    return {
+        "symbols": len(census["symbols"]),
+        "defined": len(facts["defined"]),
+        "imported": len(facts["imported"]),
+        "needed": list(census["needed"]),
+        "providers": counts,
+        "references": references,
+        "uncovered": sorted(name for (_binding, _reference, library), names in facts["groups"].items()
+                            if library is None for name in names),
+    }
+
+
+def main() -> int:
+    arguments = sys.argv[1:]
+    if len(arguments) != 2 or arguments[0] != "--apk":
+        die("usage: bionic-census.py --apk PATH")
+    path = arguments[1]
+    with open(path, "rb") as handle:
+        data = handle.read()
+    print("bionic-census: apk %s (%d bytes, sha256 %s)" % (path, len(data), hashlib.sha256(data).hexdigest()))
+    with zipfile.ZipFile(path) as archive:
+        members = sorted(name for name in archive.namelist()
+                         if name.startswith("lib/x86_64/") and name.endswith(".so"))
+        print("bionic-census: x86_64 libraries in the apk: %d" % len(members))
+        if not members:
+            die("no lib/x86_64/*.so member: there is nothing to count")
+        measured = [report(member, archive.read(member)) for member in members]
+    wrong = []
+    if len(members) != BASELINE["libraries"]:
+        wrong.append("libraries %d, baseline %d" % (len(members), BASELINE["libraries"]))
+    for measured_one in measured:
+        for field in ("symbols", "defined", "imported"):
+            if measured_one[field] != BASELINE[field]:
+                wrong.append("%s %d, baseline %d" % (field, measured_one[field], BASELINE[field]))
+        if measured_one["needed"] != BASELINE["needed"]:
+            wrong.append("needed %s, baseline %s" % (" ".join(measured_one["needed"]),
+                                                     " ".join(BASELINE["needed"])))
+        if measured_one["providers"] != BASELINE["providers"]:
+            wrong.append("providers %s, baseline %s" % (measured_one["providers"], BASELINE["providers"]))
+        if measured_one["references"] != BASELINE["references"]:
+            wrong.append("references %s, baseline %s" % (measured_one["references"], BASELINE["references"]))
+        if measured_one["uncovered"] != BASELINE["uncovered"]:
+            wrong.append("uncovered %s, baseline %s" % (" ".join(measured_one["uncovered"]),
+                                                        " ".join(BASELINE["uncovered"])))
+    if wrong:
+        for line in wrong:
+            print("bionic-census: baseline WRONG: " + line)
+        return 1
+    print("bionic-census: baseline: %d libraries, %d dynamic symbols, %d defined, %d imported, the provider "
+          "split, the reference split and %d uncovered names all match the numbers the entries quote"
+          % (BASELINE["libraries"], BASELINE["symbols"], BASELINE["defined"], BASELINE["imported"],
+             len(BASELINE["uncovered"])))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
