@@ -257,6 +257,9 @@ jobs:
       # on the platform whose %fs base it sets. Last of the probe rows, so that no step number an entry already
       # names changes.
       - name: The guard fixture, on the platform whose %fs base it sets
+        # An instrument that runs only when the row before it passed is not an instrument: a red jni row is
+        # exactly when the guard row is worth reading (docs/DECISIONS.md entry 156).
+        if: always()
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example guard -- target/native-fixture/libguardfixture.so
       # The log is uploaded whether or not every step passed: a run whose later step failed is exactly when the
       # earlier rows' lines are worth having, and the guard job needs a file to read either way.
