@@ -25,6 +25,13 @@ on:
 env:
   CARGO_TERM_COLOR: never
 
+# Two pushes cannot race this workflow, and a second push to the same ref cancels the run the first one started
+# (docs/DECISIONS.md entry 136). "The run" then means one attempt at a time per ref, which is what the artifact
+# names below assume.
+concurrency:
+  group: native-loader-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   fixture:
     runs-on: ubuntu-latest
@@ -137,8 +144,16 @@ jobs:
         run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134
       - uses: actions/upload-artifact@v4
         with:
-          name: tls-fixture
+          name: tls-fixture-${{ github.run_attempt }}
           path: target/native-fixture/
+          if-no-files-found: error
+      # The object the chain probe measures, carried to the Windows job rather than fetched there: the APK is
+      # unpacked by scripts/android-object.sh, which needs a python3 this tree cannot show the Windows image has.
+      # Named by the attempt that wrote it, like every artifact this workflow passes between jobs.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: measured-object-${{ github.run_attempt }}
+          path: target/android-object/libmain.so
           if-no-files-found: error
 
   probe:
@@ -154,8 +169,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/download-artifact@v4
         with:
-          name: tls-fixture
+          name: tls-fixture-${{ github.run_attempt }}
           path: target/native-fixture
+      - uses: actions/download-artifact@v4
+        with:
+          name: measured-object-${{ github.run_attempt }}
+          path: target/android-object
+      # What this attempt's artifacts actually contain, before anything measures them: the fixture objects this
+      # job did not build, and the object the chain probe reads (docs/DECISIONS.md entry 136).
+      - name: What this attempt's artifacts contain
+        run: |
+          echo "probe: run ${{ github.run_id }}, attempt ${{ github.run_attempt }}"
+          bash scripts/artifact-digest.sh target/native-fixture
+          bash scripts/artifact-digest.sh target/android-object
       - name: The probe, on Windows
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
       - name: The undefined-symbol probe, on Windows
@@ -195,12 +221,17 @@ jobs:
       # scripts/probe-refusals.sh reads it out of this file like every other row.
       - name: The weak-import probe, on Windows
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example weak -- target/native-fixture/libweakstrong.so target/native-fixture/libweak.so
+      # The start-up chain probe, mirrored here because the answer has to hold on Windows too: the loader is not
+      # the same code path on both hosts (docs/DECISIONS.md entry 133). Last of the probe rows, so that no step
+      # number an entry already names changes, and scripts/probe-refusals.sh reads it out of this file.
+      - name: Which names nothing provides the measured object's start-up code reaches, on Windows
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example chain -- target/android-object/libmain.so
       # The log is uploaded whether or not every step passed: a run whose later step failed is exactly when the
       # earlier rows' lines are worth having, and the guard job needs a file to read either way.
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: native-loader-probe-log
+          name: native-loader-probe-log-${{ github.run_attempt }}
           path: native-loader-probe.log
           if-no-files-found: error
 
@@ -215,7 +246,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: native-loader-probe-log
+          name: native-loader-probe-log-${{ github.run_attempt }}
           path: probe-log
+      # Which run, which attempt and which bytes the guard is reading (docs/DECISIONS.md entry 136). A guard that
+      # can read the wrong attempt's artifact silently is worse than one that fails: on the A2h run it reported a
+      # docs failure in entry 116 that did not exist, because the name it resolved had two artifacts behind it.
+      - name: Which run, attempt and artifact this guard reads
+        run: |
+          echo "guard: run ${{ github.run_id }}, attempt ${{ github.run_attempt }}"
+          bash scripts/artifact-digest.sh probe-log
       - name: The probe-log blocks of entries 104, 109, 116 and 117, against the probe job's log
-        run: python3 scripts/entry-blocks.py docs/DECISIONS.md probe-log/native-loader-probe.log --kind probe-log --entry 104 --entry 109 --entry 116 --entry 117
+        run: python3 scripts/entry-blocks.py docs/DECISIONS.md probe-log/native-loader-probe.log --kind probe-log --entry 104 --entry 109 --entry 116 --entry 117 --entry 135

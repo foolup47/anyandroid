@@ -33,7 +33,12 @@ while read -r line; do
         case "$example" in
           platform) if [ "$found" -eq 0 ]; then name=platform-imports; else name=platform-call; fi ;;
         esac
-        rows+=("$name=$DIR/$(basename "$arg")")
+        # The fixture directory is the default and not the rule: a row that reads an object unpacked somewhere
+        # else names it where it is, and then the step's own path is what this guard reads (entry 133). A path
+        # that exists in neither place still fails, on the row's own line.
+        object=$DIR/$(basename "$arg")
+        [ -f "$object" ] || object=$arg
+        rows+=("$name=$object")
         found=$((found + 1))
         ;;
     esac
@@ -63,6 +68,11 @@ declared=(
   "variadic:snprintf=not-called"
   "variadic:printf=not-called"
   "variadic:__android_log_print=not-called"
+  # The chain probe loads the measured APK's object in a child of its own for every run it makes, and binds the
+  # names nothing provides to a trap there, so every call the object can reach ends a child and not the row
+  # (docs/DECISIONS.md entry 136). One declaration for the row, because the object's import table is 348 names
+  # and the names that can end the process in it are whatever the shim stands in for today.
+  "chain:*=child"
 )
 
 args=()

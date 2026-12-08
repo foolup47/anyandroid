@@ -6446,7 +6446,7 @@ is gone: the line now reads `fs base 0x0 -> ...` because 0 is what the platform 
 is printed separately from `%gs:0x30`.
 **The blocks.** The guest's `JNI_OnLoad`, and the child that ran it:
 ```probe-log
-fs-gate: JNI_OnLoad: entered and returned 0x10006 (JNI_VERSION_1_6)
+fs-gate: JNI_OnLoad: entered and returned 65542 (0x10006) against JNI_VERSION_1_6 = 0x10006: the constant, so every step the guest checks passed
 fs-gate: result: jni ok
 fs-gate: child main: status exit code: 0, last line: fs-gate: result: jni ok
 ```
@@ -7605,10 +7605,185 @@ to the thread pointer and run `DT_INIT` and `DT_INIT_ARRAY`, and the base is res
 So a thread-local read inside the guest's start-up entry point reads the block the loader allocated. The new line
 prints that base immediately before the call, so the log says it rather than leaving it to the code.
 
+**What the Windows run printed, written after this entry.** The run happened after this entry was written, so the
+paragraph above describes what was true at the time and this one records what came back. Probe job `147265673540` of
+native-loader run `48003781845` printed, immediately before the call, `fs-gate: JNI_OnLoad: about to call it with %fs
+base 0x20d03100008 set on this thread, so a thread-local read inside it reads the block the loader allocated`, and
+then the value and the comparison. The base line is quoted in prose and not fenced: `0x20d03100008` is that thread's
+`%fs` base and it changes on every run, so a fence around it would go red on the next attempt for a reason that has
+nothing to do with any entry. What it proves is not the number but that the base was non-zero immediately before the
+call, so a thread-local read inside the guest read the block the loader allocated.
+
+The four lines below are stable: every character of them is a function of the tree and the input.
+```probe-log
+fs-gate: value: jni-returned 0x10006
+fs-gate: JNI_OnLoad: entered and returned 65542 (0x10006) against JNI_VERSION_1_6 = 0x10006: the constant, so every step the guest checks passed
+fs-gate: gate: 3 threads, 3 initial-exec reads and 3 general-dynamic reads, each returning the value the loader planted: ok
+fs-gate: gate: JNI_OnLoad returned 0x10006, which is JNI_VERSION_1_6 0x10006: the harness reached the guest's own start-up entry point and the guest reported the version it supports
+```
+
+**The rule this run made explicit.** A fence may quote a line whose every character is a function of the tree and the
+input, and may not quote one whose characters include an address, a duration, a count of a growing thing, or anything
+else the machine supplies. This entry's `%fs` base is the address case, the count-in-a-fence problem is the count
+case, and both fail the same way: the block goes red later for a reason that has nothing to do with the entry. A fence
+on an instrument's own output is legitimate churn in the other direction: when the instrument's wording changes, the
+fence is re-cut with a named correction, which is what entry 136 does for entry 116.
+
+**What is not measured.** No Windows run of this row had happened when this entry was written: it compiled for
+`x86_64-pc-windows-msvc` in the gate, the block arithmetic tests passed, and the guest was unchanged, but the first
+execution was still ahead. That run has since happened and its output is quoted above. What is still not measured is
+what entry 134 names: a guest thread other than the main one, and a call reached through a thunk rather than
+directly.
+
+**The boundary.** `spike/fsgate/src/gate.rs` and this entry. No change to the guest, the loader, the TLS
+measurement or any other row.
+
+## 136. A run's inputs and its record are named by the attempt, and the guard says which one it read (bundle A2j)
+
+**The stale read that started this.** A2h's probe job failed once at the TLS gate, the repository agent re-ran that
+one job, the probe job then went green, and `probe-guard` failed with a docs failure in entry 116 that does not
+exist. The run had two artifacts called `native-loader-probe-log`, one per attempt, and `download-artifact@v4`
+resolved the older one: the first attempt's upload, 14848 bytes, sha256 `2df587fc...`, against the re-run's 15696
+bytes, sha256 `091035a5...`, as the run's own artifact list shows. Run over the re-run's log, entry 116's three blocks
+are all present, so the guard was right about the bytes it held and wrong about which attempt's bytes they were. A red
+that accuses an entry of a defect it does not have is worse than a red with no detail: it sends the next person to a
+document that is correct.
+
+**What this bundle does about it.** Every artifact this workflow passes between jobs now carries the attempt that
+wrote it in its name (`tls-fixture-${{ github.run_attempt }}`, `measured-object-${{ github.run_attempt }}`,
+`native-loader-probe-log-${{ github.run_attempt }}`), every job that reads one asks for that exact name, and every
+such job prints the run id, the attempt and the digest of what it loaded through the new
+`scripts/artifact-digest.sh`: one line per file and one digest over the sorted list, which is the number to compare
+with the writing job's copy. A guard that reads the wrong attempt's artifact now either finds nothing under the name
+it asked for, which fails loudly, or prints a digest that does not match the attempt it claims to be reading. Both
+workflows also get a `concurrency` group on the ref with `cancel-in-progress`, so two pushes to one ref cannot race
+and "the run" means one attempt at a time per ref.
+
+**`tls-fixture`, and why it is masked today and not tomorrow.** The probe job measures objects the fixture job built,
+so a stale read there is the worse of the two: every line the probe rows print would be about bytes this attempt did
+not build. It is masked today only because the fixture objects are byte-stable, the same compiler and the same source
+producing the same bytes, so a stale copy agrees with the fresh one and nothing shows. It stops being masked the first
+time the fixture build changes between two attempts of one run, which is exactly what a re-run after a fixture change
+does. With the attempt in the name and the digest printed, the probe job says which bytes it measured instead of
+leaving that to be assumed from a name that was never unique.
+
+**The audit of the other fences, and its answer.** A re-run is a warm run, and `Swatinem/rust-cache` survives
+attempts, so a fence that quotes cargo's own output could move between attempts of one run. I read all 73 fenced
+blocks in this file and searched every line for the shapes cargo prints while it builds: a line starting with
+`Compiling`, `Finished`, `Running`, `Blocking`, `Downloaded`, `Downloading` or `Updating crates`, and any line
+carrying `test result:`. None contains any of them, so no fence in this tree
+depends on a cold compile and a warm re-run cannot change a quoted line through cargo. The only time-dependent lines
+in any block are five occurrences of `child finished in 0.05 seconds`, all in entry 4, which is in no guard list and
+is a runtime rather than a compile artifact. The answer is "none", and it is recorded as an answer rather than as an
+absence.
+
+**The rest of the single-attempt inventory.** `ci.yml` uploads three artifacts (`boot-dex-rebuilt`,
+`linux-ui-sample`, `windows-evidence`) and downloads none: they are evidence for a person, nothing resolves them by
+name, so a re-run cannot feed one into a job. `tls-spike.yml` has no artifact and no concurrency group, and it stays
+as it is. The whole attempt-resolution surface was `native-loader.yml`'s three names, none of which carried the
+attempt, and no workflow had a `concurrency` block or used `github.run_attempt` or `github.run_id` anywhere.
+
+**The chain row now runs on Windows too, with its object named by the attempt.** Entry 133 ran the row in the fixture
+job only and said why: a cross-job artifact has to be named by the attempt before it can be trusted. It is, so the
+fixture job uploads `measured-object-${{ github.run_attempt }}` and the probe job downloads that exact name, prints
+both artifacts' digests before it measures anything, and runs the row last of the probe rows so no step number an
+entry already names changes.
+
+**The wildcard declaration, and what it can no longer catch.** With the row in the probe job,
+`scripts/probe-refusals.sh` asks about 36 of the object's imports, every name whose call can end the process in the
+shim's hands. Declaring them one by one would be 36 lines that go stale as the shim grows, so the guard learned one
+bulk form: `<example>:*=child`. It is a statement about the row rather than about a name, because the fact it encodes
+is the row's, that every load it makes is in a child, and a per-object form would be worse: a second row that loaded
+the same object inline would inherit `child` and hide exactly the failure the guard exists to catch. An exact
+declaration still wins over the wildcard, so it cannot hide a name a row treats differently. What it can no longer
+catch is a row that declares `*` and then calls one name inline: the guard reads declarations, not code, so that
+failure is visible only in the row's own line, which prints the name, the host and the fact that the wildcard covered
+it, and in the count it prints: `wildcard declaration chain:* covered 36 names`. That number is in this paragraph
+rather than in a block, because it moves as the shim and the object do.
+
+**What to do when that count moves on its own.** The wildcard covers whatever the object imports and the shim does not
+provide, so the count changing between two runs in which no row changed means the import table or the shim moved, not
+the row: read the two runs' `348 imports, 272 provided by the shim, 76 provided by nothing` lines first, since a
+change there is the explanation, and if those are identical while the wildcard's count is not, then a name changed
+which side of the line it sits on and the shim's own table is where to look. Either way the count is a pointer to a
+question and not a pass or a fail, and no entry should be written that quotes it as a stable number. The guard also stopped assuming every row's
+object sits in the fixture directory: a row that names an object unpacked elsewhere is read where it says it is, and a
+path that exists in neither place still fails on the row's own line.
+
+**A wording rule for citations.** A job URL points at the attempt that produced it, so an entry that quotes a run says
+which attempt when the run has more than one. This entry's own numbers are from the artifact list of the run named
+above, and it says so rather than citing a job id that would resolve to whichever attempt a reader happened to open.
+
+**What this does not prove.** It does not prove the chain row passes on Windows: the next probe job is where that
+gets measured, and if it goes red the finding is about the object or the host and is the next entry's subject. It
+does not change what any row measures, and it does not touch the loader, the shim or the guest.
+
+**The boundary.** `.github/workflows/native-loader.yml`, `.github/workflows/ci.yml`, `scripts/artifact-digest.sh`,
+`scripts/probe-refusals.sh`, `crates/native/examples/probe_refusals.rs`, this entry, and the guard lists that name it.
+
+**Entry 116's fence, re-cut, and which red this is.** `probe-guard` was red at the commit before this bundle because
+entry 116's first block line no longer appears in any probe log: the line the run prints today is longer than the one
+the entry quoted. The old line, verbatim:
+
+```
+fs-gate: JNI_OnLoad: entered and returned 0x10006 (JNI_VERSION_1_6)
+```
+
+and the line the run prints, which the entry now carries:
+
+```
+fs-gate: JNI_OnLoad: entered and returned 65542 (0x10006) against JNI_VERSION_1_6 = 0x10006: the constant, so every step the guest checks passed
+```
+
+The reason is entry 135's change to the instrument, not a change in what the guest did: `spike/fsgate/src/gate.rs`
+now prints the returned value in decimal and in hex, the constant it was compared against, and the guest's own name
+for the value, because a check that fails without naming what it saw sends the next person to a reproduction. The
+old line was correct when it was written and is not a lie about the guest; it is a quote of an instrument that has
+since learned to say more.
+
+**This red is not the stale-artifact red, though the two print the same line.** The A2h run's `probe-guard` failed
+with a docs failure in entry 116 that did not exist, because it read the first attempt's `native-loader-probe-log`
+after a re-run; this one failed because the entry's quote is of an older wording. The stale read is what this bundle
+fixes; the wording is what this bundle re-cuts. Both produce "a line in entry 116 is missing from the log" and they
+have nothing else in common, which is why the attempt is in the artifact name now: the next reader can tell which
+attempt's bytes a guard read before asking which cause it was.
+
+**The sweep's count line, and why a number moved without a name moving.** At `aabfdc5` the row printed `names whose
+call ends the process: 75 in this table, over 18 rows of the probe job`; at the commit before this bundle it printed
+67, with the row count unchanged. The table is `platform_names()` + `appdep_names()` + five variadic forwards +
+`pthread_exit` + `__read_chk`, and the two name groups push every name twice, once bare and once as
+`name@<bionic version>`. A2h dropped four application-dependency stand-ins (`ZSTD_trace_compress_begin`,
+`ZSTD_trace_compress_end`, `ZSTD_trace_decompress_end`, `ZSTD_trace_decompress_begin`), so eight entries went with
+them: 75 - 8 = 67, and nothing was missing. The defect was the wording, which called entries names. The row now prints
+`67 entries for 37 names in this table, over 19 rows of the probe job` and, under it, `platform stand-ins 60 entries,
+application-dependency stand-ins 0, variadic forwards 5, singletons 2`. Both numbers are counted in the code rather
+than written down: the names are a set of base names with the version suffix stripped, and the split counts by the
+reason each entry already carries. The 19 is not a second move: the chain row is the probe job's nineteenth step and
+this bundle is what adds it.
+
+**Entry 135's closing paragraph, corrected in place at your order.** Its last paragraph said no Windows run had
+happened and that the entry claimed nothing about what one would print. Both sentences stopped being true when the
+run above executed the change, so the paragraph now reads in the past tense, points at the record above it, and
+keeps the heading with what is still unmeasured: the two items entry 134 names, a guest thread other than the main
+one and a call reached through a thunk rather than directly. The old text, verbatim:
+
+```
 **What is not measured.** No Windows run of this row has happened since the change. It compiles for
 `x86_64-pc-windows-msvc` in the gate, the block arithmetic tests pass, and the guest is unchanged, but the first
 execution is the next probe job, and this entry claims nothing about what that run will print beyond the fact that
 it will carry the value either way.
+```
 
-**The boundary.** `spike/fsgate/src/gate.rs` and this entry. No change to the guest, the loader, the TLS
-measurement or any other row.
+and the new text:
+
+```
+**What is not measured.** No Windows run of this row had happened when this entry was written: it compiled for
+`x86_64-pc-windows-msvc` in the gate, the block arithmetic tests passed, and the guest was unchanged, but the first
+execution was still ahead. That run has since happened and its output is quoted above. What is still not measured is
+what entry 134 names: a guest thread other than the main one, and a call reached through a thunk rather than
+directly.
+```
+
+**Entry 135's fence, and where it is guarded.** The four lines it now fences are the probe job's, so 135 joins the
+probe-log guard list in `.github/workflows/native-loader.yml` beside 104, 109, 116 and 117 rather than the gate's own
+log list, which never produces them.

@@ -24,6 +24,14 @@ env:
   CARGO_TERM_COLOR: never
   RUST_BACKTRACE: 1
 
+
+# Two pushes cannot race this workflow, and a second push to the same ref cancels the run the first one started
+# (docs/DECISIONS.md entry 136). A re-run is a new attempt of the same run, which is why nothing here resolves an
+# artifact by a name that does not carry the attempt.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   linux:
     runs-on: ubuntu-latest
