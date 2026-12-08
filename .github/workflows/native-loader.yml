@@ -59,6 +59,13 @@ jobs:
         run: bash scripts/ci-log.sh cargo run --manifest-path spike/fsgate/Cargo.toml -- --inspect target/native-fixture/libtlsgate.so
       - name: The TLS gate's Windows half, compiled on the platform that builds the objects
         run: bash scripts/ci-log.sh cargo check --manifest-path spike/fsgate/Cargo.toml --target x86_64-pc-windows-msvc
+      # A1's acceptance rows (docs/DECISIONS.md entry 121), in the position scripts/gate.sh gives them: the
+      # fixture is built on the platform whose compiler emits ELF, and the probe beside it loads that object and
+      # prints the four acceptance lines and the widening row into this job's log.
+      - name: The A1 fixture object
+        run: bash scripts/ci-log.sh bash scripts/loader-fixture.sh
+      - name: The A1 acceptance rows, on the platform that built the object
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-loader --example a1 -- target/loader-fixture/liba1fixture.so
       - name: The probe, on the platform that built the objects
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
       - name: The undefined-symbol probe, on the platform that built the objects
@@ -110,8 +117,8 @@ jobs:
       # Every fenced block in the newest entry of docs/DECISIONS.md has to appear in this job's own log. Four
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
-      - name: The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113
+      - name: The quoted blocks of entries 105, 107, 110, 111, 112, 113 and 121, against this job's log
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture

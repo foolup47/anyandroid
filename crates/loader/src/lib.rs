@@ -11,4 +11,5 @@
 
 pub mod elf;
 pub mod map;
+pub mod platform;
 pub mod protect;

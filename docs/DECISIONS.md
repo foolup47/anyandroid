@@ -6668,3 +6668,70 @@ widening separately, arrive in A1d with the fixture object and the probe.
 **The boundary.** `crates/loader/src/elf.rs`, `crates/loader/src/map.rs`, `crates/loader/src/protect.rs`,
 `crates/loader/src/lib.rs` and this entry. No change to `Cargo.toml`, `Cargo.lock`, `crates/loader/Cargo.toml`,
 `spike/fsgate`, `spike/fsgsbase`, the gate, the workflows or the plan.
+
+## 121. A1's acceptance rows, and the two faults the first real load produced (bundle A1d)
+**What this bundle adds.** A1 asks for a `.so` we build ourselves with a known data layout, its constructors
+running in order, a function returning a value only it could produce, and a RELRO page reporting the protection
+we intended (docs/PLAN-M6.md's A1). Until now the crate had no platform under it at all: `Memory` was a trait and
+the only implementation was a test's fake. This bundle puts three things beside it: `crates/loader/src/platform.rs`,
+a real `Memory` over `mmap`/`mprotect` on unix and `VirtualAlloc`/`VirtualProtect` on Windows, declared in the file
+rather than pulled in as a dependency; `crates/loader/fixture/a1_fixture.c` and `scripts/loader-fixture.sh`, the
+object, built at gate time and never committed; and `crates/loader/examples/a1.rs`, the probe that loads it and
+prints the rows.
+**The first real load segfaulted, and that is the finding.** The loader asked the tracker for each segment as it
+placed it and applied the platform call immediately, which is right for the bookkeeping and wrong for the
+platform: an ordinary object's first `PT_LOAD` is read-only, the next segment is writable, and the two share one
+64 KB region, so the region was made read-only before the second segment was copied into it. The probe died with
+a segfault inside `load`, at the second segment's `memory.write`, and the addresses in its output are the ones
+that proved it: the region was protected read-only and the copy was refused by the hardware. The fix is the one
+the shape already implied: the tracker is still asked as each segment is placed, so intent and widening are
+recorded in the order they happen, but every platform call waits until the copy, the relocations and the RELRO
+pass are done, and then each region is protected once, with the protection it ended at. A test with the fake
+asserts the shape of that: no protection is applied before a write that needed it, and one call per region.
+**The second fault was the reservation's alignment.** `mmap` returns page alignment and the tracker names 64 KB
+regions, so a region's base could fall below the reservation and the loader's own bookkeeping refused its own
+protection change (`NotReserved`). `Pages` now asks for one allocation unit more than it needs and moves the base
+up to the unit a protection change has to name.
+**The rows, and what each one is reporting.** The probe prints, in this order: the load bias; every widening the
+load returned; the known data read back out of the reservation; the constructors' order as the object recorded
+it; the value the object's function returned; and then the RELRO row as three separate statements - what the
+loader intended for the page, what the region holds as the union of its pages, and what the hardware holds, read
+back from `/proc/self/maps` on unix and `VirtualQuery` on Windows - followed by whether the hardware agrees with
+the union. Every address after the first line is printed as an offset from the bias, because the reservation is
+the provider's choice and a row that quoted it would differ on every run.
+**The lines this entry quotes.**
+```
+a1 widening: region +0x0 widened to read-write-execute: page +0x1000 asked for read-execute and page +0x3000 asked for read-write
+a1: known data reads 5aa1c0de 11223344 55667788 99aabbcc
+a1: 2 constructors ran in order: 1 2
+a1: a1_value returned 0xa1d00102
+a1 relro: the loader intended read-only for page +0x3000
+a1 relro: the region +0x0 holds read-write-execute as the union of its pages
+a1 relro: the hardware holds the union
+```
+The RELRO row does not say the hardware holds read-only, because it does not: the page the loader intended to be
+read-only sits in a region whose union is read-write-execute, and the row says which of the three it is reporting
+on each line. The quoted widening names page +0x3000 as having asked for read-write while the next line says the
+loader intended read-only for that same page, and both are true because of the order they happened in: the
+widening was recorded in the segment pass, when that page's segment asked for read-write, and the RELRO pass then
+set that page's intent to read-only without moving the region's union, which is why that one widening is printed
+and not a second. The widening row is printed by the probe from `Loaded::widenings`, with every address made
+relative to the load bias so the line is the same on every run; `Widening`'s own `Display` prints absolute
+addresses, and that string is not what the log carries. The gate's guard is what checks the quoted line against
+the log, rather than the entry taking the probe's word for it.
+**The fixture.** Two constructors write their order into a known array instead of printing, because a
+`-nostdlib` object has no stdio; `a1_value` is positional, so the declared order gives 0xa1d00102, the other
+order 0xa1d00201, and a skipped constructor leaves a zero. The object takes no imports, so the probe's resolver
+answers nothing: a fixture that needed one would be measuring A2's surface, which does not exist yet.
+**What this bundle does not do.** It adds no Windows row for the probe. The Windows half of `platform.rs` is
+type-checked by the existing `windows-build.sh` row, which runs `cargo check` and never assembles, so what is
+claimed for it is that it type-checks for `x86_64-pc-windows-msvc`: not assembled, not linked and never run. I
+cannot run it here, and a row I cannot run is a row whose lines I cannot quote. The RELRO row's Windows text (`VirtualQuery`'s name for
+the protection) has therefore never been printed. It also does not touch A2: no bionic symbol is answered, and
+nothing in the product path calls the loader.
+**One number this bundle moves.** `docs/PLAN-M6.md` is the 256th of this bundle's 463 markers. Entry 120 named
+the line it sat on in A1c's cut, and that line moves whenever an entry is appended, which is why the ordinal is
+the number worth recording and the line is not.
+**The boundary.** `crates/loader/src/platform.rs`, `crates/loader/src/lib.rs`, `crates/loader/src/map.rs`,
+`crates/loader/examples/a1.rs`, `crates/loader/fixture/a1_fixture.c`, `scripts/loader-fixture.sh`,
+`scripts/gate.sh`, `.github/workflows/native-loader.yml` and this entry.

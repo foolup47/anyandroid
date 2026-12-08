@@ -68,6 +68,11 @@ step cargo run --manifest-path spike/fsgate/Cargo.toml -- --inspect target/nativ
 # in the loader would be found, and a red row for a reason that is not the gate is the thing this row set
 # exists to prevent (docs/DECISIONS.md entry 113).
 step cargo check --manifest-path spike/fsgate/Cargo.toml --target x86_64-pc-windows-msvc
+# A1's acceptance rows (docs/DECISIONS.md entry 121): the object the plan asks for is built here and loaded by
+# the probe beside it, so the four acceptance lines and the widening row are printed into this log rather than
+# asserted somewhere the guard cannot read.
+step bash scripts/loader-fixture.sh
+step cargo run -p anyandroid-loader --example a1 -- target/loader-fixture/liba1fixture.so
 step cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
 step cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
 # The object with the shape a real one has: a DT_NEEDED dependency, the GNU hash table as its only
@@ -142,5 +147,5 @@ step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
 # carries the same list so the two cannot drift apart in silence.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121
 echo "gate: all rows passed"

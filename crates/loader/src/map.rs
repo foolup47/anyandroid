@@ -52,6 +52,16 @@ pub enum Error {
         vaddr: u64,
         size: u64,
     },
+    /// The platform refused a call the load needed.
+    Platform {
+        call: &'static str,
+        code: i64,
+    },
+    /// A read, a write or a protection change named memory this load did not reserve.
+    NotReserved {
+        at: u64,
+        size: u64,
+    },
 }
 
 impl std::fmt::Display for Error {
@@ -93,6 +103,14 @@ impl std::fmt::Display for Error {
                     vaddr, size
                 )
             }
+            Error::Platform { call, code } => {
+                write!(formatter, "the platform's {} failed with code {}", call, code)
+            }
+            Error::NotReserved { at, size } => write!(
+                formatter,
+                "0x{:x} plus {} bytes is outside the reservation",
+                at, size
+            ),
         }
     }
 }
@@ -187,6 +205,12 @@ pub fn load(
 
     let mut protections = Tracker::new();
     let mut widenings: Vec<protect::Widening> = Vec::new();
+    // The protections are applied after the copy and the relocations, not as each segment is placed: the first
+    // `PT_LOAD` of an ordinary object is read-only, its neighbour in the same 64 KB region is writable, and a
+    // platform call taken in segment order would make the region read-only before the next segment was copied
+    // into it. The tracker is asked as each segment is placed, so the intent and the widening are recorded in
+    // the order they happen; only the platform calls wait.
+    let mut changes: Vec<(u64, Protect)> = Vec::new();
     for segment in &loads {
         let from = segment.offset as usize;
         let to = segment
@@ -205,7 +229,7 @@ pub fn load(
         let outcome = protections.want(at, segment.memsz, segment.protect())?;
         collect(&mut widenings, outcome.widenings);
         for change in outcome.changes {
-            memory.protect(change.region, protect::GRANULARITY, change.protect)?;
+            changes.push((change.region, change.protect));
         }
     }
 
@@ -244,8 +268,20 @@ pub fn load(
         let outcome = protections.want(bias(base, relro.vaddr)?, relro.memsz, Protect::ReadOnly)?;
         collect(&mut widenings, outcome.widenings);
         for change in outcome.changes {
-            memory.protect(change.region, protect::GRANULARITY, change.protect)?;
+            changes.push((change.region, change.protect));
         }
+    }
+
+    // One call per region, with the protection that region ended at: the last change the tracker reported for it.
+    let mut final_changes: Vec<(u64, Protect)> = Vec::new();
+    for (region, protect) in changes {
+        match final_changes.iter_mut().find(|(seen, _)| *seen == region) {
+            Some(slot) => slot.1 = protect,
+            None => final_changes.push((region, protect)),
+        }
+    }
+    for (region, protect) in final_changes {
+        memory.protect(region, protect::GRANULARITY, protect)?;
     }
 
     let init = object.init().map(|at| base + at);
@@ -301,6 +337,9 @@ mod tests {
     struct Fake {
         bytes: Vec<u8>,
         protects: Vec<(u64, u64, Protect)>,
+        /// Every call the loader made, in order, so a test can ask whether a protection was applied before a
+        /// write that needed it.
+        ops: Vec<String>,
     }
 
     impl Fake {
@@ -308,6 +347,7 @@ mod tests {
             Fake {
                 bytes: Vec::new(),
                 protects: Vec::new(),
+                ops: Vec::new(),
             }
         }
 
@@ -326,6 +366,7 @@ mod tests {
         }
 
         fn write(&mut self, at: u64, bytes: &[u8]) -> Result<(), Error> {
+            self.ops.push(format!("write 0x{:x} {}", at, bytes.len()));
             let start = (at - BASE) as usize;
             self.bytes[start..start + bytes.len()].copy_from_slice(bytes);
             Ok(())
@@ -338,6 +379,7 @@ mod tests {
         }
 
         fn protect(&mut self, at: u64, size: u64, protect: Protect) -> Result<(), Error> {
+            self.ops.push(format!("protect 0x{:x} {}", at, protect));
             self.protects.push((at, size, protect));
             Ok(())
         }
@@ -526,5 +568,37 @@ mod tests {
             Err(other) => panic!("expected a refused relocation, got {}", other),
             Ok(_) => panic!("expected a refused relocation, and the file parsed instead"),
         }
+    }
+
+    #[test]
+    fn every_segment_is_copied_before_any_protection_is_applied() {
+        let object = Object::parse(sample()).expect("the sample parses");
+        let mut memory = Fake::new();
+        let loaded = load(&object, &mut memory, &resolve_external).expect("the sample loads");
+        let first_protect = memory
+            .ops
+            .iter()
+            .position(|op| op.starts_with("protect"))
+            .expect("the load protects the region it wrote into");
+        assert!(
+            memory.ops[..first_protect]
+                .iter()
+                .all(|op| op.starts_with("write")),
+            "a protection applied before the copy makes a region read-only before the segment beside it is \
+             written, which is the fault the first real load produced: {:?}",
+            memory.ops
+        );
+        assert_eq!(
+            memory.protects.len(),
+            1,
+            "one call per region, with the protection that region ended at"
+        );
+        assert_eq!(
+            memory.protects[0].2,
+            loaded
+                .protections
+                .hardware(BASE)
+                .expect("the region was protected")
+        );
     }
 }
