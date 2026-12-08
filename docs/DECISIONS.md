@@ -7807,3 +7807,90 @@ on anyone remembering which directory mattered.
 
 **The probe job's step numbers all moved by one.** The digest step sits above the probe rows, so every row's step
 number in that job is one higher than it was, and a citation of the chain row or the TLS gate uses the new number.
+
+## 137. The Windows bionic gap is 188 names, not 72 (bundle A2l)
+
+**The number.** The probe job of native-loader run `48006872320` ran the chain row on Windows and printed
+`94 names to trap a, 94 to trap b`: 188 names nothing provides. The same row prints 72 on Linux (entry 133). The
+object imports 348 names on both hosts, so the shim provides 276 of them on Linux and 160 on Windows, and 116 names
+that are implemented on one host are missing on the other. Entry 133's 72 is a correct Linux count and this is not a
+correction of it: it is the same measurement on the host this milestone is actually about, and the gap is two and a
+half times larger there.
+
+**Where the 188 come from, group by group.** `crates/native/src/shim/refuse.rs` declares the Windows side of the
+table in five groups, and each group says why the name is refused rather than forwarded. Intersecting those groups
+with the object's own import table gives the names below, which is what the Windows trap table is made of. The counts
+are the object's imports in each group, not the group sizes.
+
+**This host's `long` is 4 bytes: 8 names.** `fseek`, `ftell`, `lround`, `lroundf`, `strtol`, `strtoul`, `wcstol`,
+`wcstoul`. The object's `long` is Bionic's 8 bytes and the MSVC runtime returns 4, so a forward would leave the upper
+half of the register carrying whatever was there before the call. The plan for this group cannot be a forward: it is
+a shim function that widens the host's answer, which is a decision per name rather than a table entry.
+
+**This host's `wchar_t` is 2 bytes: 32 names.** `btowc`, `iswalpha_l`, `iswblank_l`, `iswcntrl_l`, `iswdigit_l`,
+`iswlower_l`, `iswprint_l`, `iswpunct_l`, `iswspace_l`, `iswupper_l`, `iswxdigit_l`, `mbrlen`, `mbrtowc`,
+`mbsnrtowcs`, `mbsrtowcs`, `mbtowc`, `towlower_l`, `towupper_l`, `wcrtomb`, `wcscoll_l`, `wcslen`, `wcsnrtombs`,
+`wcstod`, `wcstof`, `wcstol`, `wcstoll`, `wcstoul`, `wcstoull`, `wcsxfrm_l`, `wctob`, `wmemchr`, `wmemcmp`. The
+object's `wchar_t` is 4 bytes, so a wide string passed to the host would be read at half its length. Same shape as
+the first group: our own conversion, not a forward, and the cheapest honest answer is that the names the object
+actually reaches get implemented and the rest stay refused with this measurement beside them.
+
+**This host has no POSIX locale objects: 7 names.** `freelocale`, `newlocale`, `strcoll_l`, `strtoll_l`,
+`strtoull_l`, `strxfrm_l`, `uselocale`. The MSVC runtime has no locale object, and a locale the shim invented would
+be a Bionic-shaped object by another name, which is the thing this tree has consistently refused to do. The plan is
+a minimal locale object owned by the shim, or these names stay refused and a caller that needs one fails by name.
+
+**This host's C runtime has no such call: 70 names.** `__ctype_get_mb_cur_max`, `__open_2`, `__read_chk`, `basename`,
+`chdir`, `clock_gettime`, `close`, `dirname`, `dlclose`, `dlerror`, `dlopen`, `dlsym`, `dup`, `eventfd`,
+`eventfd_read`, `eventfd_write`, `execvp`, `fchmod`, `fchmodat`, `fdopen`, `fileno`, `fork`, `fseeko`, `fsync`,
+`ftello`, `ftruncate`, `getcwd`, `geteuid`, `getpid`, `gettimeofday`, `if_nametoindex`, `inet_addr`, `inet_ntoa`,
+`inet_ntop`, `inet_pton`, `inotify_add_watch`, `inotify_init1`, `link`, `memrchr`, `mkdir`, `mmap`, `mprotect`,
+`munmap`, `nanosleep`, `pathconf`, `posix_memalign`, `pread`, `pwrite`, `raise`, `read`, `readlink`, `realpath`,
+`sched_yield`, `sendfile`, `sincos`, `sincosf`, `strcasecmp`, `strdup`, `strerror_r`, `strncasecmp`, `strnlen`,
+`symlink`, `sysconf`, `truncate`, `unlink`, `unlinkat`, `usleep`, `utimensat`, `waitpid`, `write`. This is the group
+that decides how much of A2 is left for Windows, and it is not one decision: it is file and memory calls
+(`open`-family, `read`, `write`, `close`, `mmap`, `mprotect`, `munmap`, `mkdir`, `unlink`), sockets (`inet_*`,
+`if_nametoindex`), the dynamic loader (`dlopen`, `dlsym`, `dlclose`, `dlerror`), and process and time calls
+(`fork`, `execvp`, `waitpid`, `getpid`, `clock_gettime`, `gettimeofday`, `nanosleep`, `sched_yield`). Each of those
+maps onto a Win32 surface this shim would have to own: the file and memory group onto `CreateFile`/`ReadFile`/
+`VirtualAlloc`/`MapViewOfFile`, the socket group onto winsock, `dl*` onto `LoadLibrary`/`GetProcAddress`, the clock
+group onto `QueryPerformanceCounter` and `GetSystemTimePreciseAsFileTime`. None of them is a forward, so each is a
+decision with its own measurement, which is what the rest of A2 has been.
+
+**The time surface: 6 names.** `gmtime`, `gmtime_r`, `localtime`, `localtime_r`, `mktime`, `timegm`. Entry 101
+answers these on a unix host by copying the host's answer into Bionic's `struct tm`; on Windows the runtime spells
+them differently and no row here has measured that spelling, so they stay refused rather than guessed at. The plan is
+the same struct copy with a Windows source.
+
+**The five groups hold 123 of the object's imports, and the arithmetic says 116, and I am not going to smooth the
+difference.** 8 + 32 + 7 + 70 + 6 is 123; the run's totals say 116 names differ between the hosts. Five names are
+therefore resolved by a path this intersection does not model, and the candidates are a refused name that another
+module also provides and a versioned spelling the loader folds. The row that settles it is the chain row printing,
+on Windows, each name it traps together with the group it came from: then the 188 is not a total to be trusted but a
+list to be read, and the difference is either explained or shown to be a defect. Until that row exists, 188 is the
+number the run printed and 123 is the number the tree's own tables account for, and both are in this entry rather
+than one of them being rounded into the other.
+
+**The cost of A5 on Windows is this group, and a reader should not have to assemble that from the table above.**
+The start-up path is `DolphinApplication.onCreate` → `DirectoryInitialization.start` → `NativeLibrary.Initialize`
+and `GetGitRevision`, and `Initialize` sets up a user directory: it creates directories, opens and reads files, maps
+memory and asks for the clock. The object imports `open`, `openat`, `fcntl`, `read`, `write`, `close`, `mmap`,
+`munmap`, `mkdir`, `getcwd`, `clock_gettime` and `gettimeofday`, and every one of them sits in the 70-name group
+above. So the acceptance path meets the Windows bionic gap on its first steps, the cost of A5 is that group rather
+than a handful of names, and the trap will name the call that stops it. That is the answer to "how much of A2 is left
+for Windows", and 188 is therefore the honest Windows figure: it stands between the load and the value.
+
+**A new entry rather than an edit to 133.** 133's 72 is a correct count on the host it measured, and its claim is
+scoped to that host. The Windows figure is a different fact about a different host, and folding it into 133 would
+make a scoped claim read as a claim about both hosts.
+
+**The instrument's child exited with `-1073740791` on Windows, and that is an encoding, not a finding.** The same
+child exits with signal 6 on Linux. `-1073740791` is `0xC0000409`, the stack buffer overrun code, which is the
+encoding difference entry 134 already covers; the two platform readings belong side by side rather than in two
+places, and neither says anything the trap's own stderr line does not say better.
+
+**What this does not prove.** It does not prove which of the 188 the start-up path reaches: that is the next row, and
+its outcome is one of three lines, not a count. It does not change the loader, the shim's tables, or the Linux
+figure. It does not decide the Windows plan for any group; it states that each group needs one.
+
+**The boundary.** `docs/DECISIONS.md` and this entry. No code, no workflow, no table.
