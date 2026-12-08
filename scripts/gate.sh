@@ -75,6 +75,11 @@ step bash scripts/loader-fixture.sh
 step cargo run -p anyandroid-loader --example a1 -- target/loader-fixture/liba1fixture.so
 step cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
 step cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
+# The resolver's two answers to a name nothing provides (docs/DECISIONS.md entry 126): the object whose imports
+# are global is refused five times, each time naming the name the host table left out, and the object whose
+# imports are weak loads with its three slots at zero, one call through a zero slot in a child, and one of the
+# three provided so the weak rule is shown to apply only when nothing defines the name.
+step cargo run -p anyandroid-native --example weak -- target/native-fixture/libweakstrong.so target/native-fixture/libweak.so
 # The object with the shape a real one has: a DT_NEEDED dependency, the GNU hash table as its only
 # symbol table, and versioned references, one of which the host first offers at the wrong version
 # (docs/DECISIONS.md entry 87). It takes two paths because the dependency is loaded first.
@@ -150,5 +155,5 @@ step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
 # carries the same list so the two cannot drift apart in silence.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126
 echo "gate: all rows passed"

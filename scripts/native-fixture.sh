@@ -2,7 +2,7 @@
 # Build the ELF shared objects the loader tests load. Not committed: this script and CI build them.
 #   scripts/native-fixture.sh [DIR]     builds the objects into DIR (default target/native-fixture)
 #
-# Sixteen objects, in eleven groups, because the loader is asked eleven different things: one object that
+# Eighteen objects, in twelve groups, because the loader is asked twelve different things: one object that
 # defines everything it calls and reaches its thread-local through %fs, one that calls the host and
 # reaches its thread-local through __tls_get_addr (docs/DECISIONS.md entry 85), one that names a
 # dependency in DT_NEEDED, imports versioned symbols and carries only the GNU hash table (entry 87), and
@@ -13,7 +13,8 @@
 # its own dso handle and on a second one, which is the C++ ABI's atexit list (entry 95), and one that
 # declares Bionic's pthread layouts by hand and puts a canary after its mutex (entry 96), and one that calls
 # snprintf with more arguments than registers and with nine doubles (entry 97), and one that declares Bionic's
-# struct tm by hand and reads the fields the shim filled at the offsets that header gives them (entry 101).
+# struct tm by hand and reads the fields the shim filled at the offsets that header gives them (entry 101), and
+# two objects from one source that ask for names nothing provides, one global and one weak (entry 126).
 #
 # The compiler and each object's size and sha256 are printed, so an object quoted in a report can be
 # attributed to the compiler that produced it (docs/DECISIONS.md entry 84): the local gate and the CI
@@ -124,3 +125,12 @@ build crates/native/tests/fixture/variadic_fixture.c "$DIR/libvariadicfixture.so
 # compiled with. Same two flags as above.
 build crates/native/tests/fixture/time_fixture.c "$DIR/libtimefixture.so" gnu \
   -Wl,-soname,libtimefixture.so -fno-builtin -fno-stack-protector
+
+# The weak-import pair (docs/DECISIONS.md entry 126): one source, two objects, so the only difference
+# between the load that has to be refused and the load that has to succeed is the binding of the names
+# they ask for. The first imports five global names nothing defines; the second imports two functions and
+# one pointer weak, and loads with all three at zero.
+build crates/native/tests/fixture/weak_fixture.c "$DIR/libweakstrong.so" gnu \
+  -Wl,-soname,libweakstrong.so -fno-builtin -fno-stack-protector -DWEAK_STRONG
+build crates/native/tests/fixture/weak_fixture.c "$DIR/libweak.so" gnu \
+  -Wl,-soname,libweak.so -fno-builtin -fno-stack-protector

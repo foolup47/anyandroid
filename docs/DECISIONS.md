@@ -6910,3 +6910,90 @@ has been resolved to a zero stub, and no acceptance line is claimed for A2. This
 the list of names, not a step toward answering them.
 **The boundary.** The same files as entry 124. No change to the loader, the guest object, the gate's other rows, or
 the plan.
+
+## 126. The two answers to a name nothing provides: a global reference fails the load, a weak one gets zero (bundle A2b)
+**The rule, and where it comes from.** The resolver looks in three places, in this order: the object's own
+definitions, the modules its `DT_NEEDED` names, and the host's table. When none of the three has the name, what
+happens next is decided by the reference rather than by a list in this repository: `st_info`'s high four bits say
+whether the object asked for the name as a global or as a weak import. `crates/native/src/syms.rs` now reads that
+binding into `Sym::bind`, and `Image::resolve` takes it as an argument. A global reference keeps the answer entries
+85 and 87 gave it: the load fails and the message carries the name and its version. A weak reference resolves to
+zero, the name is recorded in the new `Image::weak_unresolved`, and the load goes on.
+**Why zero is the right answer and a stub is not.** A weak undefined symbol is the object saying it can do without
+the name, and ELF gives such a symbol the value zero. Zero is an address: a call through it faults at the call
+site, inside the object's own code, which is where the object's own guard would have been. A stub that returns zero
+is the failure the plan refuses, because the object's guard sees a name that is present, takes the call, and gets a
+number nothing computed. The row keeps those two apart by running the unguarded call in a child: the child ends
+with signal 11 and prints no return value, and a resolver that had invented a stub would have printed a number
+there.
+**What the row measures.** `scripts/native-fixture.sh` builds two objects from one source,
+`crates/native/tests/fixture/weak_fixture.c`, so the only difference between them is the binding of the names they
+import: `libweakstrong.so` imports five global names nothing defines, and `libweak.so` imports two functions and
+one array weak. `crates/native/examples/weak.rs` loads the global object five times, leaving a different name out
+of the host table each time, and checks that each refusal names the name it left out, names no other one, and
+leaves no module registered; then loads it once with all five provided, where the object's own `strong_sum`
+computes 365 through the five call sites, which is what makes the five refusals a measurement of the absence rather
+than of a broken object; then loads the weak object with nothing provided, where the loader records all three
+names, the object's three questions about them answer 0 and its guarded call takes its own absent branch; then
+runs the unguarded call in a child; then loads the weak object with one of the three provided, where the other two
+stay unresolved and the provided one answers 22. The row makes 35 checks and exits non-zero when one fails, and
+the block below is what it printed.
+```
+the three weak imports, nothing provided
+check: the weak object loads with nothing provided: ok
+unresolved weak names, recorded by the loader: ["weak_probe_data", "weak_probe_one", "weak_probe_two"]
+resolution: weak_probe_data <- unresolved: the object imports it weak and nothing provides it
+resolution: weak_probe_two <- unresolved: the object imports it weak and nothing provides it
+resolution: weak_probe_one <- unresolved: the object imports it weak and nothing provides it
+check: the loader records all three names as unresolved: ok
+weak_one_present() = 0
+check: weak_one_present() answers 0 when nothing provides the name: ok
+weak_two_present() = 0
+check: weak_two_present() answers 0 when nothing provides the name: ok
+weak_data_present() = 0
+check: weak_data_present() answers 0 when nothing provides the name: ok
+weak_call_one_guarded(7) = -1
+check: the guarded call takes its own absent branch: ok
+the unguarded call through the zero slot, in a child
+child: signal 11, no exit code
+check: the child did not return a number from the call: ok
+check: the child ended abnormally: ok
+one weak name provided: unresolved ["weak_probe_data", "weak_probe_two"]
+check: a provided weak name is resolved, not left at zero: ok
+check: the two names still absent are the two that stay unresolved: ok
+check: the object sees the provided weak name: ok
+weak_call_one_guarded(7) with the name provided = 22
+check: the provided weak name answers 22: ok
+weak: 35 checks, 0 failed
+```
+**The fixture's first version was wrong, and the row caught it.** That version declared the weak data import as a
+pointer and asked whether it was non-null. The compiler answered that question by loading through the pointer, so
+the presence check itself read address zero and the row died with a segmentation fault inside `weak_data_present`,
+after printing the two checks before it and before it reached the child. The fix is to declare the import as an
+array of unknown length, which makes the test the address test it was meant to be, and the three questions in the
+block above are the check that it is: 0 with nothing provided, 1 once the name is. It is recorded because the
+row's later fault is itself a passing check ("the child ended abnormally"), so a fixture that faults for its own
+reasons would satisfy that check while proving nothing about the resolver; which function faulted is the whole
+difference, and the row's one line per check is what made it visible.
+**What this does not prove.** It does not implement any of the 271 libc names. It also does not claim that the
+measured app's own weak imports now behave as weak imports: the four `ZSTD_trace_*` names the census found with no
+provider rule are answered today by the application-dependency stand-ins in `crates/native/src/shim/appdep.rs`
+(entry 94), which bind and end the process on a call, and the resolver consults the host's table before it consults
+the binding, so the weak rule does not fire for those four. Whether they should leave the table now that a weak
+import can be left unresolved is a change to entry 94's decision and a bundle of its own, and it is put to the
+parent rather than made here.
+**Where the row runs, and the guarded line that kept it off the second host.** The row is in `scripts/gate.sh` and
+mirrored in the fixture job of `.github/workflows/native-loader.yml`, which is the job that builds the objects, so
+it runs where the objects are built. It is not among the `probe:` job's Windows steps, which is where every other
+probe row is mirrored, and the reason is a quote rather than a judgment about the host: `scripts/probe-refusals.sh`
+prints `probe-refusals: 13 steps read from .github/workflows/native-loader.yml, 16 objects`, entry 105 quotes that
+line inside a fenced block, and the guard checks that block against every gate log. Adding a step to the probe job
+moves both numbers. This bundle did mirror the row there first, and the guard reported it: `entry block line not in
+the log: entry 105`, its line 1 being the count line, because the run printed 14 steps and 18 objects. Repairing
+that line is an edit to an entry in the record, which is the parent's call and not this bundle's, so the row runs on
+one host here and the choice goes to the parent: repair entry 105's line and mirror the row in the probe job, or
+leave the row where it is.
+**The boundary.** `crates/native/src/syms.rs`, `crates/native/src/lib.rs`, the new fixture source, the two build
+lines in `scripts/native-fixture.sh`, the new example, one row in `scripts/gate.sh` and its mirror in the fixture
+job of `.github/workflows/native-loader.yml`, and this entry. No change to the shim's table, to the guest object, to
+the TLS measurement, or to any other row's object.

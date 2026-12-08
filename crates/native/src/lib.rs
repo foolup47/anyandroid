@@ -19,7 +19,7 @@ pub mod sys;
 
 use std::fmt;
 use std::sync::Mutex;
-use syms::{Hash, Module, STT_FUNC, STT_TLS};
+use syms::{Hash, Module, STB_WEAK, STT_FUNC, STT_TLS};
 
 const PT_LOAD: u32 = 1;
 const PT_DYNAMIC: u32 = 2;
@@ -339,6 +339,11 @@ pub struct Image {
     pub needed: Vec<String>,
     /// One line per symbol that was resolved, saying where it came from.
     pub resolutions: Vec<String>,
+    /// The names a relocation asked for, the object imported weak, and nothing in the process defines.
+    /// Each of them got zero, which is what ELF says a weak undefined symbol resolves to, and the load
+    /// went on: the object itself said it can do without the name (docs/DECISIONS.md entry 126). Kept
+    /// apart from `resolutions` so a row can count and name them without reading prose.
+    pub weak_unresolved: Vec<String>,
     /// `PT_GNU_RELRO`, as the file declares it: the part of the data segment that has to be read-only
     /// once the relocations are written (entry 88).
     pub relro: Option<(u64, u64)>,
@@ -483,6 +488,7 @@ impl Image {
             relocations: Vec::new(),
             needed: Vec::new(),
             resolutions: Vec::new(),
+            weak_unresolved: Vec::new(),
             relro: None,
             relro_applied: None,
             relro_note: String::new(),
@@ -728,7 +734,7 @@ impl Image {
                     // object's data segment is full of (entry 89 counts 3728 of them in one library).
                     let s = self.info.sym(sym);
                     let version = self.info.needed_version(sym);
-                    let addr = self.resolve(host, &s.name, version.as_deref(), r_offset)?;
+                    let addr = self.resolve(host, &s.name, version.as_deref(), s.bind, r_offset)?;
                     unsafe {
                         std::ptr::write_unaligned(
                             where_,
@@ -739,7 +745,7 @@ impl Image {
                 R_X86_64_GLOB_DAT | R_X86_64_JUMP_SLOT => {
                     let s = self.info.sym(sym);
                     let version = self.info.needed_version(sym);
-                    let addr = self.resolve(host, &s.name, version.as_deref(), r_offset)?;
+                    let addr = self.resolve(host, &s.name, version.as_deref(), s.bind, r_offset)?;
                     unsafe { std::ptr::write_unaligned(where_, addr as u64) };
                 }
                 R_X86_64_DTPMOD64 => {
@@ -785,14 +791,20 @@ impl Image {
     /// version.
     ///
     /// Three places, in this order: the modules this object names in `DT_NEEDED`, the host's table, and
-    /// nothing else. The loader's own `__tls_get_addr` is the one name it answers itself. A name in
-    /// neither is not guessed, not left as a null and not skipped: the load fails and the message
-    /// carries the name and, when there is one, the version (docs/DECISIONS.md entries 85 and 87).
+    /// nothing else. The loader's own `__tls_get_addr` is the one name it answers itself.
+    ///
+    /// A name in neither place gets one of two answers, and the reference's binding picks which
+    /// (docs/DECISIONS.md entry 126). A global reference is not guessed, not left as a null and not
+    /// skipped: the load fails and the message carries the name and, when there is one, the version
+    /// (entries 85 and 87). A weak reference resolves to zero, because the object itself said it can
+    /// do without the name: the slot gets zero, the name is recorded in `weak_unresolved`, and a call
+    /// through that slot faults at the call site instead of returning a number nothing computed.
     fn resolve(
         &mut self,
         host: &Host,
         name: &str,
         version: Option<&str>,
+        bind: u8,
         offset: u64,
     ) -> Result<usize, LoadError> {
         let asked = match version {
@@ -843,6 +855,13 @@ impl Image {
         if let Some(addr) = host.lookup(name, version) {
             self.resolutions.push(format!("{asked} <- the host table"));
             return Ok(addr);
+        }
+        if bind == STB_WEAK {
+            self.resolutions.push(format!(
+                "{asked} <- unresolved: the object imports it weak and nothing provides it"
+            ));
+            self.weak_unresolved.push(asked);
+            return Ok(0);
         }
         let mut hint = String::new();
         let known_in_module = self

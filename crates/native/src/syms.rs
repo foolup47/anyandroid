@@ -24,6 +24,19 @@ pub const STT_OBJECT: u8 = 1;
 pub const STT_FUNC: u8 = 2;
 pub const STT_TLS: u8 = 6;
 
+/// Symbol bindings, the high four bits of `st_info`. The resolver distinguishes the global and weak
+/// ones because ELF gives them different answers when nothing defines the name (docs/DECISIONS.md
+/// entry 126): a global reference the process cannot satisfy fails the load, and a weak one resolves to
+/// zero because the object itself said it can do without it.
+pub const STB_LOCAL: u8 = 0;
+pub const STB_GLOBAL: u8 = 1;
+pub const STB_WEAK: u8 = 2;
+
+/// The binding of a symbol, from `st_info`'s high four bits.
+pub fn binding_of(st_info: u8) -> u8 {
+    st_info >> 4
+}
+
 /// Which hash table the module carries, and the numbers it was read with. A module has one or the other
 /// in practice; when it has both, the loader reads `DT_GNU_HASH`, which is what a real object is built
 /// with, and says so.
@@ -74,6 +87,9 @@ impl Hash {
 pub struct Sym {
     pub name: String,
     pub ty: u8,
+    /// `st_info`'s high four bits: `STB_GLOBAL`, `STB_WEAK` or something else. A weak reference and a
+    /// global one are the same name with different consequences when nothing defines it.
+    pub bind: u8,
     pub value: u64,
     /// `st_shndx`: 0 means the symbol is undefined in this object and only names something it imports,
     /// which is the difference between a definition and a reference.
@@ -150,6 +166,7 @@ impl Module {
                 self.string(st_name)
             },
             ty: st_info & 0xf,
+            bind: binding_of(st_info),
             value: st_value,
             shndx: st_shndx,
         }
