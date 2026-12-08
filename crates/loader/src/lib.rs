@@ -9,4 +9,6 @@
 //! because the platform changes protection at 64 KB allocation granularity while an ELF's segments,
 //! `PT_GNU_RELRO` range and W^X policy are all expressed at 4 KB.
 
+pub mod elf;
+pub mod map;
 pub mod protect;

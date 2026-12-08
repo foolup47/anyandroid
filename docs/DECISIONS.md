@@ -6584,3 +6584,87 @@ bundle is the mapping that asks it. A1's acceptance lines are not claimed and no
 workspace member list in `Cargo.toml`, `Cargo.lock`, and this entry. No change to `spike/fsgate`, the gate,
 the workflows or the plan.
 
+
+## 120. Entry 119's refusal was ours, not the plan's, and this bundle was never a tree (bundle A1c)
+**The finding.** Entry 119 refused a region whose pages asked for write and for execute, on the reading that
+W^X forbids a region from holding both. Then a real object was handed to it: `libtlsgate.so`, the guest object
+the TLS gate already builds, 14496 bytes, built in the session that wrote this entry by
+`bash scripts/tls-gate-guest.sh`, which prints the compiler and the size beside it and does not commit the
+object. Its text lands in the same 64 KB region as its data, so the union is read-write-execute, and the
+tracker refused it with `region 0x10000000 cannot hold write and execute at once: page 0x10001000 asked for
+read-execute and page 0x10002000 asked for read-write`. That line is the whole finding: the object is not
+malformed, the policy was. A loader that cannot load an ordinary `.so` is not a loader, and the rule that
+produced the refusal was our addition in A1b, entry 119, not something the plan asked for. So this bundle
+corrects toward the plan, not away from it.
+**What the policy does now.** `Tracker::want` no longer refuses when one region's pages ask for write and for
+execute. It widens the region to the union of its pages' intents, records the widening, and returns it with
+the changes: `Outcome { changes, widenings }`, one value, so a caller cannot apply the changes and forget the
+widenings. The intent is still kept per page and a region is still handed to the platform as a whole.
+**The widening is printed on every load.** `load()` collects the widenings into `Loaded::widenings`, one line
+per widened region rather than one per segment that lands in it: `region 0x10000000 widened to
+read-write-execute: page 0x10001000 asked for read-execute and page 0x10002000 asked for read-write`. The
+region, both protections and both pages that produced them, on every load, whether or not anything failed.
+Not a count, not a flag, not a line only on failure.
+**What the review found in the first cut of this bundle, and what each one is now.** Five things, all fixed
+here rather than in a correction entry about this one. The widening line named the running union rather than
+the page: `Region::union` carried the merged value forward as the left-hand page, so a region widened by a
+third page printed a middle page as having asked for a protection it never asked for. It now names the
+lowest-addressed executable page and the lowest-addressed writable page out of the page array, each with its
+own intent, and a test makes the three-call case that exposed it print the line rather than assert the fields.
+A `TPOFF64` relocation was returned through `Error::Unresolved`, whose sentence is about an import that was
+not resolved, so the refusal read as "the object imports a TPOFF64 relocation needs a thread pointer...". It
+has its own variant, `Error::ThreadLocalRelocation`, with its own sentence, and `Unresolved` is left to mean
+what it says. The additions in `elf.rs` and `map.rs` were unchecked in exactly the way the tracker's `want`
+had just stopped being: the program header walk's `phoff + index * phentsize`, `read_dynamic`'s
+`segment.offset + segment.filesz` and its `at + 16 <= end`, `read_relocations`' `table + size` and
+`at + 24 <= end`, and `map.rs`'s segment slice, its `base + segment.vaddr`, its `base + addend`, its
+RELRO containment test, and the signed addends in `Relocation::Absolute` and `Relocation::ModuleOffset`.
+Each now has a named refusal, `elf::Error::RangeOverflow`, `map::Error::BiasOverflow` or
+`map::Error::AddendOverflow`, and the two loops compare `end.saturating_sub(at)` against the entry size so the
+in-loop `at + 16` and `at + 24` cannot wrap either. This entry's own first draft counted a refusal the code
+did not have ("a request that cannot be represented at all") and listed `Cargo.toml`, `Cargo.lock` and
+`crates/loader/Cargo.toml` in its boundary when this bundle does not touch them; both sentences are gone.
+**What the refusal still means.** In the tracker, one thing: a range whose end would wrap the address space,
+checked before the arithmetic rather than after it, leaving the tracker exactly as it was. The write-against-
+execute refusal is gone from the code and stays in history in entry 119, where it belongs. The loader's own
+refusals are unchanged and still named: an unresolved import, a relocation kind it does not apply, a `DT_REL`
+table, a GNU-hash-only object, and now the three this bundle added.
+**The mapping.** `crates/loader/src/elf.rs` parses the ELF64 header, the program headers and the dynamic
+section, and refuses by name what it does not understand. `crates/loader/src/map.rs` is the load: a `Memory`
+trait with `reserve`, `write`, `read` and `protect`, so the mapping is testable with no platform under it;
+the `PT_LOAD` copy at the load bias; the `RELATIVE` and `JUMP_SLOT` relocations; `DT_INIT`, `DT_INIT_ARRAY`
+and `DT_RELRO`; and the protection calls through the tracker, region by region, the RELRO page last.
+**The tests: three failing ones became three passing ones.** The refusal test in A1b asserted that the
+ordinary object was refused. It is gone from the code, and the same object now loads and three tests assert
+the widening: the region's hardware union is read-write-execute while the RELRO page's own intent stays
+read-only; `Loaded::widenings` holds exactly one entry whose line is the one printed above; and the relro
+page is never handed to the platform on its own. The sample object was grown to the shape that measured the
+refusal: a writable segment of two pages with RELRO over the first, so the second keeps its write. With the test for the three-call case,
+`cargo test -p anyandroid-loader` prints 13 passed in the gate log.
+**This bundle is a patch, not a tree, and the header now says so.** Its first line states the shape: a patch
+of the paths it lists, written over the pushed base, where a path it does not list is left as it is and not
+deleted. That matters because entry 118 says "The repository has never tracked it" of `docs/PLAN-M6.md`, and
+that sentence is false. Main checked a fresh clone: the path is tracked since `c41f805` on 6 December, 48310
+bytes, md5 `cef80e6455e8dd1cf8f1a51533308b89`, blob `72c92562` at `65f488a`, never deleted, so the scripts
+that cited it were right and the correction is recorded here rather than edited into entry 118. Why this tree
+did not carry it, as an observation rather than a mechanism:
+the tree I work in holds exactly the paths a bundle lists, because that is what unpacking a bundle into an
+empty directory gives, and no bundle before A1a listed `docs/PLAN-M6.md` - the 453-path lists behind BE11b to
+BE11f have no such entry and the tree unpacked from BE11f has no such file. The repository is not built that
+way. The repository agent's method, in its own words: clone `origin/main`, extract the bundle beside it, copy over only
+the paths that are new or differ, commit, push - additive, never a tree built from a bundle and never a delete of a path
+it does not list. Diffed in both directions, the tree at `65f488a` and BE11f's 453 markers
+differ by exactly one path, `docs/PLAN-M6.md`, on the tree side only, and nothing in that bundle is absent
+from the tree; so nothing was deleted and nothing else was left out. The copy corrected at A1a was fetched
+from the repository (48310 bytes, the md5 above), which is the tracked content, so the correction started
+from the file that was there. From A1a the path is in the bundle, and this one carries it at line
+45190, the 253rd of its 459 markers, with the corrected 49044 bytes, md5 `1560301926ebc1282a1a89e3ebdf47a8`. No push could have
+deleted it, because a patch leaves unlisted paths alone; the omission was invisible instead, and a set-diff
+between two bundles cannot see a path both of them leave out.
+**What this bundle does not do.** It makes no platform call: `Memory` is a trait and the only implementation
+in the tree is the test's `Fake`. A1's acceptance rows are not added and no line is claimed for them; the row
+that checks the widening reaches the gate log, and the RELRO row that reports intent, hardware union and
+widening separately, arrive in A1d with the fixture object and the probe.
+**The boundary.** `crates/loader/src/elf.rs`, `crates/loader/src/map.rs`, `crates/loader/src/protect.rs`,
+`crates/loader/src/lib.rs` and this entry. No change to `Cargo.toml`, `Cargo.lock`, `crates/loader/Cargo.toml`,
+`spike/fsgate`, `spike/fsgsbase`, the gate, the workflows or the plan.
