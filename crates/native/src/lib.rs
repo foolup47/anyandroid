@@ -13,6 +13,7 @@
 //! for a second module. It is the first increments of 6a and it is additive: nothing in the product
 //! path calls it.
 
+pub mod canary;
 pub mod fault;
 pub mod shim;
 pub mod syms;
@@ -329,6 +330,8 @@ pub struct Image {
     /// The allocated thread-local block for this module, and the thread pointer it implies.
     pub tls_block: usize,
     pub tls_tp: usize,
+    /// What the canary patch did to this image's text, where it was asked for (entry 163).
+    pub canary: Option<canary::PatchReport>,
     /// The id this load wrote into every `DTPMOD64` slot, which is what `__tls_get_addr` is asked for.
     pub module: u64,
     /// This object as the resolver sees it: its symbol table, hash table and version tables.
@@ -471,6 +474,7 @@ impl Image {
             tls,
             tls_block: 0,
             tls_tp: 0,
+            canary: None,
             module: 0,
             info: Module {
                 id: 0,
@@ -565,6 +569,11 @@ impl Image {
             let end = sys::align_up((s.vaddr + s.memsz) as usize, page);
             sys::protect(image.base + start, end - start, s.prot).map_err(LoadError::System)?;
         }
+
+        // The canary patch, before anything of the object's runs: every guard read in the text becomes a
+        // `%rip`-relative read of one process-wide value, because a host that does not keep `%fs` for a guest
+        // faults at that read (entries 153, 159, 161 and 163).
+        image.canary = Some(canary::patch(&image));
 
         // The read-only part of the data segment, and then the object's own start-up code. A real
         // loader does these in this order: every slot is written, the page the GOT lives in is made

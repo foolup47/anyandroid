@@ -605,6 +605,19 @@ fn child(args: &[String]) -> ! {
             std::process::exit(1);
         }
     };
+    // What the canary patch did to this object's text, printed here because this row is the only place where the
+    // exhaustiveness of the scan can be checked against a real object rather than assumed from a pattern
+    // (docs/DECISIONS.md entry 163).
+    if let Some(report) = &image.canary {
+        println!("{}", report.line());
+        // A row that exits 0 with nothing patched certifies work that did not happen, so this is a hard failure
+        // and not a line in the log (docs/DECISIONS.md entry 163).
+        if report.sites > 0 && report.patched == 0 {
+            println!("check: the canary patch reached the sites it found: FAILED");
+            let _ = std::io::stdout().flush();
+            std::process::exit(1);
+        }
+    }
     // The reading that splits the window in two: zero here means the loss is inside the load, the block's base
     // here means it is between the load returning and the first call into the object.
     #[cfg(windows)]

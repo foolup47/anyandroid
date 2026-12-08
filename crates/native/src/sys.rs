@@ -291,3 +291,100 @@ pub fn align_up(v: usize, a: usize) -> usize {
     let a = a.max(1);
     v.div_ceil(a) * a
 }
+
+/// Readable and writable memory at exactly `addr`, for a page that has to sit beside something else. The canary
+/// patch places its guard this way, so that a 32-bit `%rip` displacement reaches it (docs/DECISIONS.md entry 163).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn alloc_at(addr: usize, size: usize) -> Result<usize, String> {
+    // MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE: a page that has to sit beside something else, and a
+    // refusal rather than a clobber if something is already there.
+    let p = unsafe { syscall6(9, addr, size, 3, 0x100022, usize::MAX, 0) };
+    if p < 0 || p as usize != addr {
+        return Err(format!(
+            "mmap(MAP_FIXED_NOREPLACE, {size} at {addr:#x}) refused: {}",
+            if p < 0 {
+                format!("errno {}", -p)
+            } else {
+                format!("the kernel chose {p:#x}")
+            }
+        ));
+    }
+    Ok(addr)
+}
+
+/// Eight bytes from the platform's random source. `None` where the call fails, and the caller then refuses to
+/// patch rather than using a value that is not random.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn random_u64() -> Option<u64> {
+    let mut value = 0u64;
+    // getrandom(2) is 318 on x86-64.
+    let n = unsafe { syscall6(318, &mut value as *mut u64 as usize, 8, 0, 0, 0, 0) };
+    if n == 8 {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+/// Make the instruction cache agree with bytes just written into the text. x86-64 hosts are coherent, so this is
+/// the call that does nothing rather than a missing one.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn flush_instructions(_addr: usize, _size: usize) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+pub fn alloc_at(addr: usize, size: usize) -> Result<usize, String> {
+    let p = unsafe {
+        win::VirtualAlloc(
+            addr,
+            size,
+            win::MEM_COMMIT | win::MEM_RESERVE,
+            win::PAGE_READWRITE,
+        )
+    };
+    if p == 0 {
+        return Err(format!(
+            "VirtualAlloc({addr:#x}, {size}) failed: {}",
+            unsafe { win::GetLastError() }
+        ));
+    }
+    Ok(p)
+}
+
+#[cfg(target_os = "windows")]
+pub fn random_u64() -> Option<u64> {
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn SystemFunction036(buffer: *mut u8, length: u32) -> u8;
+    }
+    let mut value = 0u64;
+    let ok = unsafe { SystemFunction036(&mut value as *mut u64 as *mut u8, 8) };
+    if ok != 0 {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn flush_instructions(addr: usize, size: usize) -> Result<(), String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut core::ffi::c_void;
+        fn FlushInstructionCache(
+            process: *mut core::ffi::c_void,
+            base: *const core::ffi::c_void,
+            size: usize,
+        ) -> i32;
+    }
+    let ok = unsafe {
+        FlushInstructionCache(GetCurrentProcess(), addr as *const core::ffi::c_void, size)
+    };
+    if ok == 0 {
+        return Err(format!("FlushInstructionCache failed: {}", unsafe {
+            win::GetLastError()
+        }));
+    }
+    Ok(())
+}

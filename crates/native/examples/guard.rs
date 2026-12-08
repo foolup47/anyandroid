@@ -111,7 +111,10 @@ impl Class {
 #[cfg(windows)]
 fn expected(name: &str) -> Class {
     match name {
-        "guard_host_io" | "guard_spin" => Class::FaultedBaseLost,
+        // The canary patch of entry 163 rewrites the guard read to stop touching `%fs`, so the two functions that
+        // only ever faulted at that read now return. The controls stay where they were, which is what says the
+        // patch did not paper over the null dereference or the TLS layout.
+        "guard_host_io" | "guard_spin" => Class::Returned,
         "guard_null" | "guard_tls" => Class::FaultedBaseLive,
         "guard_smash" => Class::CanaryReported,
         _ => Class::Other,
@@ -343,6 +346,9 @@ fn child(name: &str, object: &str) {
             t.vaddr, t.filesz, t.memsz, t.align, image.tls_block, image.tls_tp
         ),
         None => println!("pt_tls: none, so the loader's tls path did not run for this object"),
+    }
+    if let Some(report) = &image.canary {
+        println!("{}", report.line());
     }
     // Where the fixture's phase word lives, so the handler can say how far the function had got when it faulted.
     let phase_at = image.symbol("guard_phase").map(|(at, _)| at).unwrap_or(0);
