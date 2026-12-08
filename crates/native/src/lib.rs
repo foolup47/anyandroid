@@ -13,6 +13,7 @@
 //! for a second module. It is the first increments of 6a and it is additive: nothing in the product
 //! path calls it.
 
+pub mod fault;
 pub mod shim;
 pub mod syms;
 pub mod sys;

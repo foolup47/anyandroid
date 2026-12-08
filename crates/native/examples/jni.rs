@@ -271,6 +271,108 @@ unsafe extern "sysv64" fn trap_common(arg0: u64, caller: usize, index: usize) ->
 /// The name bound to each trap.
 static GROUPS: Mutex<Vec<Vec<String>>> = Mutex::new(Vec::new());
 
+/// The instrument for a child that dies without a line of its own: a vectored exception handler that prints
+/// where the fault went. The shape is the one `spike/fsgate` measured on a real Windows run, in entries 148 and
+/// 149. It is installed first in the chain, before the object is loaded and so before any of its code runs, and
+/// it writes through `WriteFile` from a fixed buffer rather than through `println!`, because the thread may have
+/// faulted while holding the standard library's stdout lock. It returns "continue search", so the process ends
+/// exactly as it would have without it.
+#[cfg(windows)]
+mod fault_handler {
+    use anyandroid_native::fault::{self, Buffer, ACCESS_VIOLATION};
+    use core::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn WriteFile(
+            file: *mut c_void,
+            bytes: *const u8,
+            count: u32,
+            written: *mut u32,
+            overlapped: *mut c_void,
+        ) -> i32;
+        fn AddVectoredExceptionHandler(
+            first: u32,
+            handler: unsafe extern "system" fn(*mut ExceptionPointers) -> i32,
+        ) -> *mut c_void;
+        fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+    }
+
+    /// `STD_OUTPUT_HANDLE`, which is -11 as the unsigned argument `GetStdHandle` takes.
+    const STD_OUTPUT_HANDLE: u32 = 0xffff_fff5;
+    const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
+
+    /// `EXCEPTION_RECORD` on x64. `repr(C)` supplies the padding after `number_parameters`.
+    #[repr(C)]
+    pub struct ExceptionRecord {
+        code: u32,
+        flags: u32,
+        record: *mut ExceptionRecord,
+        address: *mut c_void,
+        number_parameters: u32,
+        information: [usize; 15],
+    }
+
+    /// `EXCEPTION_POINTERS`: the record, and a context this handler does not read.
+    #[repr(C)]
+    pub struct ExceptionPointers {
+        record: *mut ExceptionRecord,
+        context: *mut c_void,
+    }
+
+    /// On an access violation, one line naming the faulting instruction, the kind of access, the address it
+    /// touched and the `%fs` base as the handler sees it. Any other exception is passed on without a line.
+    unsafe extern "system" fn on_fault(pointers: *mut ExceptionPointers) -> i32 {
+        if pointers.is_null() || (*pointers).record.is_null() {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+        let record = &*(*pointers).record;
+        if record.code != ACCESS_VIOLATION {
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+        let mut buffer = Buffer::new();
+        fault::fault_line(
+            &mut buffer,
+            record.code,
+            record.address as usize,
+            record.number_parameters,
+            &record.information,
+            fs_base(),
+        );
+        let bytes = buffer.as_bytes();
+        let mut written = 0u32;
+        WriteFile(
+            GetStdHandle(STD_OUTPUT_HANDLE),
+            bytes.as_ptr(),
+            bytes.len() as u32,
+            &mut written,
+            std::ptr::null_mut(),
+        );
+        EXCEPTION_CONTINUE_SEARCH
+    }
+
+    /// Install the handler first in the chain, before the object is loaded. Says whether it took.
+    pub fn install() -> bool {
+        !unsafe { AddVectoredExceptionHandler(1, on_fault) }.is_null()
+    }
+
+    /// The `%fs` base, read with `rdfsbase` so the read does not depend on the base being valid.
+    pub fn fs_base() -> u64 {
+        let base: u64;
+        unsafe {
+            core::arch::asm!("rdfsbase {}", out(reg) base, options(nostack, nomem));
+        }
+        base
+    }
+
+    /// This module's base, so a faulting instruction can be placed inside the example rather than inside the
+    /// object.
+    pub fn module_base() -> usize {
+        unsafe { GetModuleHandleW(std::ptr::null()) as usize }
+    }
+}
+
 /// The child: bind the names nothing provides to traps, load the object, call the two entry points, and print
 /// one `check:` line per property. It exits 0 only when every check passed.
 fn child(args: &[String]) -> ! {
@@ -330,6 +432,41 @@ fn child(args: &[String]) -> ! {
         weak_count
     );
 
+    let weak_unprovided: Vec<&str> = facts
+        .weak_imports
+        .iter()
+        .filter(|i| !offered.iter().any(|o| o == *i))
+        .map(String::as_str)
+        .collect();
+    // The instrument and the addresses a fault line has to be read against, printed before the object is loaded
+    // and so before any of its code runs (docs/DECISIONS.md entry 150).
+    #[cfg(windows)]
+    {
+        println!(
+            "fault handler: {}",
+            if fault_handler::install() {
+                "installed in this child, first in the chain, for access violations only"
+            } else {
+                "could not be installed in this child, so a fault here prints no line of its own"
+            }
+        );
+        println!(
+            "this process's own code: the example's child at 0x{:x}, Image::load_with at 0x{:x}, this module's base 0x{:x}",
+            child as *const () as usize,
+            Image::load_with as *const () as usize,
+            fault_handler::module_base()
+        );
+        println!(
+            "%fs base before the object is loaded: 0x{:x}",
+            fault_handler::fs_base()
+        );
+    }
+    #[cfg(not(windows))]
+    println!(
+        "fault handler: not installed on this host, where the instrument is a Windows vectored exception handler"
+    );
+    println!("weak imports nothing provides, which the loader leaves at zero: {weak_unprovided:?}");
+
     let image = match Image::load_with(&object, data, &host) {
         Ok(image) => image,
         Err(e) => {
@@ -354,6 +491,18 @@ fn child(args: &[String]) -> ! {
         bytes.len(),
         sha256_hex(&bytes)
     );
+    println!(
+        "the object's addresses: base 0x{:x}, {} bytes, so 0x{:x} to 0x{:x}",
+        image.base,
+        image.size,
+        image.base,
+        image.base + image.size
+    );
+    println!(
+        "weak left at zero, as the loader recorded them: {:?}",
+        image.weak_unresolved
+    );
+    let _ = std::io::stdout().flush();
 
     // The environment. One table of 233 slots, the ones these two calls need implemented, and a stub at every
     // other slot that names what this environment does implement before it stops the child.

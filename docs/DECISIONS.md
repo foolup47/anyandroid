@@ -8774,3 +8774,60 @@ does not establish that the TLS intermittency is gone. It does not measure the f
 on.
 
 **The boundary.** `crates/native/examples/jni.rs` and this entry.
+
+## 150. The Windows child binds 187 names, loads the object, and then dies with no trap: the fault line is what A2u measures (bundle A2u)
+
+**What A2t did on Windows.** With the table at 256 the guard passed. The child printed
+`imports: 348, the shim provides 157, this row binds 187 to a trap each, 4 weak left at zero`, then
+`the load was accepted: 29421568 bytes mapped, 4902 symbols resolved, started: true`, then the object's own line with
+its sha256, and then it died: `child exit: exit code Some(-1073741819)`, which is `0xc0000005`, after 1.43 seconds, with
+nothing printed after the object line and no trap line at all.
+
+**What that rules out, and what it leaves.** No trap printed a name, so the object did not call any of the 187 names
+bound to traps: the death is not a call to an unprovided name, and it is not the table, which A2t's object check
+covered before the run (entry 149). What is left is a fault in the object's own code or in the environment this row
+hands it. Which of those it is cannot be read off an exit code, and this bundle does not guess.
+
+**The instrument.** `crates/native/src/fault.rs` builds the fault line and is the same shape entry 148 measured on a
+real Windows run: the exception code, the instruction address, the kind of access, the address from
+`ExceptionInformation[1]` and the `%fs` base read with `rdfsbase`. The text is built with no allocation and no host
+call, because the code that prints it runs in a vectored exception handler and the thread may have faulted holding
+the standard library's stdout lock; the handler writes it through `WriteFile` from a fixed 512-byte buffer. It is
+installed first in the chain at the top of the child, before the object is loaded and so before any of its code runs,
+and it returns "continue search", so the process still ends exactly as it would have. The module compiles on every
+host, so its format, its kinds and its buffer are covered by four unit tests that run where the bundle is cut.
+
+**What the child prints, and why each line is there.** On a Windows host the child prints six lines of evidence, four before the load and two after it, in five pieces because the weak names are printed on both sides of the load:
+
+- `fault handler: installed in this child, first in the chain, for access violations only`, or a line saying it could
+  not be installed, so a run with no fault line can be attributed. On a host that is not Windows the row prints that
+  the instrument is a Windows vectored exception handler and is not installed there.
+- `this process's own code: the example's child at 0x...`, `Image::load_with at 0x...`, and this module's base, so a
+  faulting instruction can be placed inside our own code as well as inside the object.
+- `%fs base before the object is loaded: 0x...`, read with `rdfsbase`. The A0 record left the bionic object's own
+  thread pointer and DTV unsettled, and if this base is 0 when the object's first `%fs` read happens, that question
+  has arrived in a real object. This is the line that would show it before the fault rather than after.
+- `weak imports nothing provides, which the loader leaves at zero: [...]`, printed before the load, and after it the
+  loader's own record of what it left at zero. For this object the four are `ZSTD_trace_compress_begin`,
+  `ZSTD_trace_compress_end`, `ZSTD_trace_decompress_begin` and `ZSTD_trace_decompress_end`, and the loader's record
+  lists each twice, once per relocation. If the faulting instruction is at or near zero, these are the names a null
+  call would have gone through.
+- `the object's addresses: base 0x..., N bytes, so 0x... to 0x...`, printed after the load, so the fault line's
+  instruction address can be placed inside the object or outside it.
+
+**Three outcomes this distinguishes, written here as a prediction and not as a finding.** An access address of `0x28`
+with a `%fs` base of 0 is the guest's thread pointer never having been set, which is the A0 question in a real object.
+An instruction address at or near zero is a call through a pointer that was left at zero, which the four weak names
+would explain. An instruction address inside the object's own range with any other access address is a fault in the
+object's code and a different problem. No run has been read, so none of the three is a conclusion.
+
+**What did not move.** The row's checks, the 187, the 116 and the table are untouched. On Linux the row prints the
+four new lines, still binds 71 names to a trap each, and still passes its five checks and its three.
+
+**What this entry does not establish.** It does not establish where the Windows fault is: no fault line has been
+printed by this row yet, and the first one is the first measurement, exactly as entry 148 said of the gate's. It does
+not establish that the instrument works on this host, only that the same shape did on the gate's control. And it does
+not establish anything about the object's behaviour on Linux, where the child runs to the end and returns the value.
+
+**The boundary.** `crates/native/src/fault.rs` (new), `crates/native/src/lib.rs` (one line, the module), 
+`crates/native/examples/jni.rs`, and this entry. No fence, so no guard list changes.
