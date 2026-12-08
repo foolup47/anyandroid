@@ -140,9 +140,11 @@ step cargo run -p anyandroid-native --example android -- target/android-object/l
 # DT_INIT_ARRAY, so this is the first time a real third-party object's code runs under the loader. The row
 # runs it in a child with a hard timeout and reports what happened, including a hang.
 step cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
-# A2's census (docs/DECISIONS.md entry 124): the surface the measured app's own x86_64 libraries need, read out
-# of the pinned APK rather than recalled, so every count in the entry is printed by a row in this log.
-step python3 scripts/bionic-census.py --apk target/android-object/org.dolphinemu.dolphinemu_42460.apk
+# A2's census (docs/DECISIONS.md entries 124, 127 and 128): the surface the measured app's own x86_64 libraries
+# need, read out of the pinned APK rather than recalled, and attributed to the object's version need, to a platform
+# library's own export list, or to nothing, so every count in the entries is printed by a row in this log. The row
+# fetches the eight version scripts first, at the tag pinned by sha256.
+step bash scripts/bionic-census.sh
 # The relocation census behind the TLS gate (docs/DECISIONS.md entry 110): the counter is proved on three
 # control objects, one per TLS access model, and each has to land in the bucket its model predicts before the
 # app is measured. Then every x86_64 library in the measured app, with the %fs: accesses a relocation count
@@ -155,5 +157,5 @@ step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
 # carries the same list so the two cannot drift apart in silence.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128
 echo "gate: all rows passed"

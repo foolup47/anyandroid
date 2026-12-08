@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Count the bionic surface the measured app's own x86_64 libraries need (docs/PLAN-M6.md's A2).
 
-    scripts/bionic-census.py --apk PATH
+    scripts/bionic-census.py --apk PATH --maps DIR
 
 Why a census and not a list: A2 says the shim has to cover the libraries that actually appear, and the honest way
 to size that is to read them out of a real artifact rather than to recall the usual suspects. So this reads the
@@ -18,8 +18,10 @@ Three things this deliberately does not do, because a census that overstates its
   object runs, a TLS relocation is a thread-local access, and a symbol with no reference at all is one the object
   never names in code or data it carries.
 * It does not guess a provider for a symbol nothing names. A versioned reference names the file its version
-  belongs to in `DT_VERNEED`, and that file is the answer; the family rules below answer only for the unversioned
-  rest, and a name neither answers is printed as uncovered.
+  belongs to in `DT_VERNEED`, and that file is the answer; a name with no version need is decided by the platform
+  library whose own version script exports it (`scripts/bionic-maps.py` writes those out), and a name no version
+  script exports is printed as uncovered. The family rules are kept as a printed cross-check over the same names,
+  never as the verdict.
 * It does not guess a provider for a symbol no rule covers. Those are printed by name, under a heading that says
   the rule is missing, rather than folded into a total.
 * It does not call one app the population. The entry that quotes this says what the count covers.
@@ -30,6 +32,7 @@ Everything it prints is re-derivable from the APK and this file: the APK's sha25
 
 import hashlib
 import os
+import re
 import struct
 import sys
 import zipfile
@@ -445,13 +448,48 @@ class Elf:
         }
 
 
-def classify(census: dict) -> dict:
+MAP_LIBRARIES = ("libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libEGL.so", "libGLESv2.so",
+                 "libOpenSLES.so")
+
+
+def maps_exporters(directory: str) -> dict:
+    """Which names each platform library exports, read out of the version scripts `scripts/bionic-maps.py` pins.
+
+    A version script is not a symbol table: it lists what a library exports and hides the rest behind `local: *;`.
+    That is exactly the question here, which library answers a name, and it is the strongest source this tree can
+    hold for a name the object has no version need for, because it is the platform's own declaration rather than a
+    rule of ours (docs/DECISIONS.md entry 128)."""
+    out = {}
+    for library in MAP_LIBRARIES:
+        path = os.path.join(directory, library + ".map.txt")
+        if not os.path.exists(path):
+            die("no %s: run scripts/bionic-maps.py --dir %s first" % (path, directory))
+        names = set()
+        with open(path, "r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.split("#", 1)[0]
+                for chunk in line.split(";"):
+                    name = chunk.strip()
+                    if name not in ("global", "local") and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+                        names.add(name)
+        out[library] = names
+    return out
+
+
+def classify(census: dict, exporters: dict) -> dict:
     needed = set(census["needed"])
     imported = [symbol for symbol in census["symbols"] if not symbol["defined"]]
     defined = [symbol for symbol in census["symbols"] if symbol["defined"]]
     groups = {}
-    sources = {"object": 0, "rules": 0, "none": 0}
+    sources = {"object": 0, "maps": 0, "none": 0}
     disagreements = []
+    maps_attributed = {}
+    shared = {}
+    absent = []
+    unneeded = []
+    map_disagreements = []
+    rule_agreements = []
+    rule_disagreements = []
     for symbol in imported:
         kinds = census["references"].get(symbol["index"], set())
         if not kinds:
@@ -462,18 +500,45 @@ def classify(census: dict) -> dict:
         # file is the library that has to provide the name. A name with no version need has nothing to say for
         # itself, and the family rules answer for those (docs/DECISIONS.md entry 127).
         named = symbol.get("version_file")
-        library = named or provider_of(symbol["name"])
+        ruled = provider_of(symbol["name"])
         if named:
+            library = named
             sources["object"] += 1
             if library not in needed:
                 disagreements.append((symbol["name"], named, "the object names a file the object does not declare"))
-            ruled = provider_of(symbol["name"])
             if ruled and ruled != named:
                 disagreements.append((symbol["name"], named, "the family rules said " + ruled))
-        elif library:
-            sources["rules"] += 1
+            if symbol["name"] not in exporters.get(named, set()):
+                map_disagreements.append((symbol["name"], named,
+                                          sorted(library for library in exporters
+                                                 if symbol["name"] in exporters[library])))
         else:
-            sources["none"] += 1
+            exporting = sorted(library for library in exporters if symbol["name"] in exporters[library])
+            if not exporting:
+                library = None
+                sources["none"] += 1
+                absent.append(symbol["name"])
+            elif len(exporting) == 1:
+                library = exporting[0]
+                sources["maps"] += 1
+                maps_attributed[symbol["name"]] = library
+            else:
+                shared[symbol["name"]] = exporting
+                declared = [one for one in exporting if one in needed]
+                if len(declared) == 1:
+                    library = declared[0]
+                    sources["maps"] += 1
+                    maps_attributed[symbol["name"]] = library
+                else:
+                    library = None
+                    sources["none"] += 1
+            if library is not None:
+                if library not in needed:
+                    unneeded.append(symbol["name"])
+                if ruled == library:
+                    rule_agreements.append(symbol["name"])
+                elif ruled:
+                    rule_disagreements.append((symbol["name"], ruled, library))
         key = (symbol["binding"], reference, library)
         groups.setdefault(key, []).append(symbol["name"])
     return {
@@ -483,6 +548,13 @@ def classify(census: dict) -> dict:
         "needed": needed,
         "sources": sources,
         "disagreements": disagreements,
+        "maps_attributed": maps_attributed,
+        "shared": shared,
+        "absent": absent,
+        "unneeded": unneeded,
+        "map_disagreements": map_disagreements,
+        "rule_agreements": rule_agreements,
+        "rule_disagreements": rule_disagreements,
         "version_needs": census["version_needs"],
     }
 
@@ -499,7 +571,7 @@ BASELINE = {
     "providers": {"libc.so": 273, "libm.so": 34, "libEGL.so": 20, "libOpenSLES.so": 5, "libandroid.so": 5,
                   "libdl.so": 5, "liblog.so": 2, None: 4},
     "references": {"call": 328, "call and data": 15, "data": 5, "thread-local": 0, "none": 0},
-    "attribution": {"object": 311, "rules": 33, "none": 4},
+    "attribution": {"object": 311, "maps": 33, "none": 4},
     "uncovered": ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_begin",
                   "ZSTD_trace_decompress_end"],
 }
@@ -520,11 +592,11 @@ def reference_kind(kinds: set) -> str:
     return "call and data"
 
 
-def report(name: str, data: bytes) -> dict:
+def report(name: str, data: bytes, exporters: dict) -> dict:
     digest = hashlib.sha256(data).hexdigest()
     print("bionic-census: library %s (%d bytes, sha256 %s)" % (name, len(data), digest))
     census = Elf(data, name).census()
-    facts = classify(census)
+    facts = classify(census, exporters)
     print("bionic-census: needed %d: %s" % (len(census["needed"]), " ".join(census["needed"])))
     print("bionic-census: dynamic symbols %d, defined %d, imported %d distinct"
           % (len(census["symbols"]), len(facts["defined"]), len(facts["imported"])))
@@ -551,8 +623,39 @@ def report(name: str, data: bytes) -> dict:
           % (len(facts["version_needs"]), len(facts["imported"]), len(files),
              ", ".join("%s (%s)" % (name, " ".join(sorted(versions)))
                        for name, versions in sorted(files.items()))))
-    print("bionic-census: attribution: %d from the object's version need, %d from the family rules, %d from nothing"
-          % (facts["sources"]["object"], facts["sources"]["rules"], facts["sources"]["none"]))
+    print("bionic-census: attribution: %d from the object's version need, %d from the platform's export lists, "
+          "%d from nothing" % (facts["sources"]["object"], facts["sources"]["maps"], facts["sources"]["none"]))
+    versioned = facts["sources"]["object"]
+    print("bionic-census: maps: %d version scripts, every import checked against all of them: %s"
+          % (len(exporters), " ".join(sorted(exporters))))
+    print("bionic-census: maps: the object and the maps agree on %d of %d versioned names"
+          % (versioned - len(facts["map_disagreements"]), versioned))
+    for name, named, exporting in sorted(facts["map_disagreements"]):
+        print("bionic-census: maps: the object and the maps disagree: %s: DT_VERNEED names %s, the maps that "
+              "export it: %s, and the object wins" % (name, named, " ".join(exporting) or "none"))
+    print("bionic-census: maps: %d names with no version need, %d the maps decide, %d nothing exports"
+          % (len(facts["imported"]) - versioned, facts["sources"]["maps"], facts["sources"]["none"]))
+    by_library = {}
+    for name, library in facts["maps_attributed"].items():
+        by_library.setdefault(library, []).append(name)
+    for library in sorted(by_library):
+        print("bionic-census: maps: %s %d: %s"
+              % (library, len(by_library[library]), " ".join(sorted(by_library[library]))))
+    if facts["shared"]:
+        for name in sorted(facts["shared"]):
+            print("bionic-census: maps: %s is exported by %d maps: %s, and the object declares %s"
+                  % (name, len(facts["shared"][name]), " ".join(facts["shared"][name]),
+                     facts["maps_attributed"].get(name) or "none of them"))
+    else:
+        print("bionic-census: maps: names exported by more than one map: none")
+    print("bionic-census: maps: names whose map library the object does not declare: %s"
+          % (" ".join(sorted(facts["unneeded"])) or "none"))
+    print("bionic-census: maps: nothing exports: %d names in none of the %d: %s"
+          % (len(facts["absent"]), len(exporters), " ".join(sorted(facts["absent"]))))
+    print("bionic-census: family rules: %d of %d names the maps decide agree with the rule table, %d disagree"
+          % (len(facts["rule_agreements"]), len(facts["maps_attributed"]), len(facts["rule_disagreements"])))
+    for name, ruled, mapped in sorted(facts["rule_disagreements"]):
+        print("bionic-census: family rules: %s is %s by the rule table and %s by the maps" % (name, ruled, mapped))
     index_of = {symbol["name"]: symbol["index"] for symbol in facts["imported"]}
     for name, named, why in sorted(facts["disagreements"]):
         print("bionic-census: the object and our tables disagree: %s: DT_VERNEED names %s, %s"
@@ -579,15 +682,18 @@ def report(name: str, data: bytes) -> dict:
                             if library is None for name in names),
         "imports": sorted(symbol["name"] for symbol in facts["imported"]),
         "attribution": dict(facts["sources"]),
+        "maps_agreement": {"object": versioned - len(facts["map_disagreements"]),
+                           "rules": len(facts["rule_agreements"])},
         "version_files": sorted(files),
     }
 
 
 def main() -> int:
     arguments = sys.argv[1:]
-    if len(arguments) != 2 or arguments[0] != "--apk":
-        die("usage: bionic-census.py --apk PATH")
-    path = arguments[1]
+    if len(arguments) != 4 or arguments[0] != "--apk" or arguments[2] != "--maps":
+        die("usage: bionic-census.py --apk PATH --maps DIR")
+    path, maps = arguments[1], arguments[3]
+    exporters = maps_exporters(maps)
     with open(path, "rb") as handle:
         data = handle.read()
     print("bionic-census: apk %s (%d bytes, sha256 %s)" % (path, len(data), hashlib.sha256(data).hexdigest()))
@@ -597,7 +703,7 @@ def main() -> int:
         print("bionic-census: x86_64 libraries in the apk: %d" % len(members))
         if not members:
             die("no lib/x86_64/*.so member: there is nothing to count")
-        measured = [report(member, archive.read(member)) for member in members]
+        measured = [report(member, archive.read(member), exporters) for member in members]
     imported = sorted({name for measured_one in measured for name in measured_one["imports"]})
     # Printed, never fatal: the object's version needs and the maps decide, and this table is the weaker source
     # (docs/DECISIONS.md entry 127).

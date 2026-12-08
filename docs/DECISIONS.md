@@ -7029,7 +7029,7 @@ of a rule.
 ```
 bionic-census: by provider: libc.so 273 libm.so 34 libEGL.so 20 libOpenSLES.so 5 libandroid.so 5 libdl.so 5 uncovered 4 liblog.so 2
 bionic-census: version needs: 311 of 348 imports carry one, in 3 files: libc.so (LIBC), libdl.so (LIBC), libm.so (LIBC)
-bionic-census: attribution: 311 from the object's version need, 33 from the family rules, 4 from nothing
+bionic-census: attribution: 311 from the object's version need, 33 from the platform's export lists, 4 from nothing
 bionic-census: the object and our tables disagree: ldexp: DT_VERNEED names libc.so, the family rules said libm.so
 bionic-census:   ldexp: symbol 166, DT_VERSYM[166] gives version index 2, DT_VERNEED[2] names libc.so, version LIBC
 bionic-census: provider rules naming a library the object does not declare: none
@@ -7103,3 +7103,93 @@ one object imports, so it is a check over this app's surface and not over the wh
 **The boundary.** `scripts/bionic-census.py`, the one fence line in entry 125, the guard list that now names this
 entry, and this entry.
 
+## 128. The maps decide the 33 names the object has no version need for, and the four nothing exports (bundle A2e)
+**What this bundle does.** Entry 127 left the census with 311 imports answered by the object's own version need and
+33 answered by a rule of ours, and said what the next bundle was for: settle that residual from the platform's own
+export lists, and prove the negative the bundle after it leans on. Both are here. The row now fetches the eight
+version scripts that declare what each platform library exports, pins each by sha256 at a tag resolved to a commit
+per repository, and attributes every one of the 348 imports to a source it names: 311 from the object's version
+need, 33 from the platform's export lists, 4 from nothing.
+```
+bionic-census: by provider: libc.so 273 libm.so 34 libEGL.so 20 libOpenSLES.so 5 libandroid.so 5 libdl.so 5 uncovered 4 liblog.so 2
+bionic-census: version needs: 311 of 348 imports carry one, in 3 files: libc.so (LIBC), libdl.so (LIBC), libm.so (LIBC)
+bionic-census: attribution: 311 from the object's version need, 33 from the platform's export lists, 4 from nothing
+bionic-census: maps: 8 version scripts, every import checked against all of them: libEGL.so libGLESv2.so libOpenSLES.so libandroid.so libc.so libdl.so liblog.so libm.so
+bionic-census: maps: the object and the maps agree on 311 of 311 versioned names
+bionic-census: maps: 37 names with no version need, 33 the maps decide, 4 nothing exports
+bionic-census: maps: libEGL.so 20: eglBindAPI eglChooseConfig eglCreateContext eglCreatePbufferSurface eglCreateWindowSurface eglDestroyContext eglDestroySurface eglGetConfigAttrib eglGetCurrentContext eglGetCurrentSurface eglGetDisplay eglGetError eglGetProcAddress eglInitialize eglMakeCurrent eglQueryString eglQuerySurface eglSwapBuffers eglSwapInterval eglTerminate
+bionic-census: maps: libOpenSLES.so 5: SL_IID_BUFFERQUEUE SL_IID_ENGINE SL_IID_PLAY SL_IID_VOLUME slCreateEngine
+bionic-census: maps: libandroid.so 5: ANativeWindow_fromSurface ANativeWindow_getHeight ANativeWindow_getWidth ANativeWindow_release ANativeWindow_setBuffersGeometry
+bionic-census: maps: libc.so 1: __cxa_thread_atexit_impl
+bionic-census: maps: liblog.so 2: __android_log_print __android_log_write
+bionic-census: maps: names exported by more than one map: none
+bionic-census: maps: names whose map library the object does not declare: none
+bionic-census: maps: nothing exports: 4 names in none of the 8: ZSTD_trace_compress_begin ZSTD_trace_compress_end ZSTD_trace_decompress_begin ZSTD_trace_decompress_end
+bionic-census: family rules: 33 of 33 names the maps decide agree with the rule table, 0 disagree
+```
+**Where the eight come from, and why five repositories.** The version scripts are not all in one repository, and a
+reader who assumes `platform/bionic` for libEGL will not find it there. libc.so, libm.so and libdl.so are
+`platform/bionic`'s at `e4df46f213d8d363017dce7ded5d1f2159614425`, at `libc/libc.map.txt`, `libm/libm.map.txt` and
+`libdl/libdl.map.txt`. liblog.so is `platform/system/logging`'s at `0d18f57987b1dbf3494ca7d2b13645eac002d3cd`, at
+`liblog/liblog.map.txt`. libandroid.so is `platform/frameworks/base`'s at
+`299fe6f5d6fc6f1af7c3411dcf4e5efdf7217368`, at `native/android/libandroid.map.txt`. libEGL.so and libGLESv2.so are
+`platform/frameworks/native`'s at `bfcf75076e562945bae131a4929f29a90d0d2481`, at `opengl/libs/libEGL.map.txt` and
+`opengl/libs/libGLESv2.map.txt`. libOpenSLES.so is `platform/frameworks/wilhelm`'s at
+`3da03263a5ab1faa896e3cfa28b36f94046c1f09`, at `src/libOpenSLES.map.txt`. The tag is `android-14.0.0_r1`, the tag
+this project already cites for AOSP sources, and each repository's commit at that tag is named rather than the tag
+itself, because a tag can be moved and a commit cannot.
+```
+bionic-maps: libc.so libc/libc.map.txt, 46778 bytes sha256 bc7f6e18480e55484ce2ae0f94907197b14ecb5d375df63e950ae90e02be903a (already on disk, the bytes are the pinned ones)
+bionic-maps: libm.so libm/libm.map.txt, 7487 bytes sha256 253aa26941f7cd37517da06c24c215e55475506d5de98b4373739812eb660949 (already on disk, the bytes are the pinned ones)
+bionic-maps: libdl.so libdl/libdl.map.txt, 1182 bytes sha256 66f84b25cbf6548d0bf27eec414e872d51709be9a478281c49d54ded9d7f0823 (already on disk, the bytes are the pinned ones)
+bionic-maps: liblog.so liblog/liblog.map.txt, 2699 bytes sha256 7477e071de023751db40660ecfde5ec65ce446fe53f53111eeab418c36550b64 (already on disk, the bytes are the pinned ones)
+bionic-maps: libandroid.so native/android/libandroid.map.txt, 16279 bytes sha256 21664480b7073602ec7531f23002881aacec11b341cb63132bb3d4d2fa41c441 (already on disk, the bytes are the pinned ones)
+bionic-maps: libEGL.so opengl/libs/libEGL.map.txt, 3435 bytes sha256 80e78f622c06294c952b6abc50cd0a0f03b266412e85071c95ea475930c79f97 (already on disk, the bytes are the pinned ones)
+bionic-maps: libGLESv2.so opengl/libs/libGLESv2.map.txt, 5815 bytes sha256 4020e92780ff70f7593f9fe03b1175eba7e1ce749a651aeb8a664e902128d014 (already on disk, the bytes are the pinned ones)
+bionic-maps: libOpenSLES.so src/libOpenSLES.map.txt, 2004 bytes sha256 cca5f11bb355dacc08e3b2eb99eb37e87d6b7942051e81ef72a756cdf65d9012 (already on disk, the bytes are the pinned ones)
+```
+The files are not committed: they are AOSP's source, and this tree's rule is that third-party source is fetched at
+a pinned identity and not vendored (entry 84 and its neighbours). `scripts/bionic-maps.py` writes them into
+`target/`, checks every one against the sha256 and the byte size in its own `MAPS` table, and exits non-zero on any
+other bytes, which is how `scripts/android-object.sh` treats the APK. `scripts/bionic-census.sh` is the row: it
+fetches the maps and then runs the census over them, in that order, in one row, because a row that fetched them on
+the side would hide which bytes the numbers came from. `scripts/gate.sh` and the fixture job run the same row, in
+the same position, so the lines an entry quotes are in the log the guard reads.
+**The residual by name.** The row prints the 33 with the library that answers each, grouped by library, so a reader
+can see the seam rather than a total: libEGL.so 20, libOpenSLES.so 5, libandroid.so 5, liblog.so 2 and libc.so 1
+(`__cxa_thread_atexit_impl`). "The maps agreed" and "the maps decided" are different claims, and this is the second
+one: each of those names is answered by the export list of the library printed beside it, not by a rule of ours.
+**The negative, and its denominator.** The four `ZSTD_trace_*` names are exported by none of the eight version
+scripts, and the row says so in a line that names all eight before it says it, so the claim has a denominator
+rather than a silence: `ZSTD_trace_compress_begin`, `ZSTD_trace_compress_end`, `ZSTD_trace_decompress_begin` and
+`ZSTD_trace_decompress_end`. That is what the next bundle leans on when it drops their stand-ins: they are not
+provided by libc, libm, libdl, liblog, libandroid, libEGL, libGLESv2 or libOpenSLES, at this API level, in this
+object. It is read out of every export list rather than inferred from the absence of a rule.
+**Three shapes, printed even when they are empty.** A name exported by more than one map would be resolved by what
+the object declares in `DT_NEEDED`, and the row prints the map list and the library the object declares; there are
+none here. A name whose map library the object does not declare in `DT_NEEDED` is a finding about the object,
+because on a device it would not resolve, and the row prints `none`. A name in no map is the measured form of
+today's four, printed by name. Each of the three prints whether or not it has members, so an empty one is a
+measurement and not a missing line.
+**Agreement is recorded, not passed over.** The maps confirm the object on 311 of 311 versioned names and the
+family rules on 33 of 33 of the names the maps decide, so the split does not move: libc 273, libm 34, libEGL 20,
+libOpenSLES 5, libandroid 5, libdl 5, liblog 2, uncovered 4. A measurement that agrees with a mapping is worth
+recording as agreement, and both agreements are printed lines, not an absence of complaint. The older tables stay
+where they were: the family rules and the header table are still printed cross-checks that report agreement and
+never fail the row, for the reason `ldexp` taught, that a weaker source disagreeing with a stronger one is
+information and not a verdict. Where a map and the object disagree on a versioned name the object wins and the row
+prints it as a finding; it printed none.
+**The correction to entry 127's fence.** One line of that fence changed with this bundle. It read
+`bionic-census: attribution: 311 from the object's version need, 33 from the family rules, 4 from nothing` and it
+now reads `bionic-census: attribution: 311 from the object's version need, 33 from the platform's export lists, 4
+from nothing`. The reason is the subject of this bundle: the 33 are decided by the maps now, and the family rules
+are a printed cross-check rather than the answer, so the old line would have claimed a source the row no longer
+uses. Nothing else in 127 changed: its prose still says 33 from the family rules, which is what the row printed
+when it was written, and `BASELINE` still carries 33, now under `maps` rather than `rules`.
+**What this does not prove.** It is the provider of each imported name, not that the name's behaviour is
+implemented: the census says which library has to answer `eglSwapBuffers`, not that this project's shim does what
+`eglSwapBuffers` does. The four that nothing provides are a property of this object at this API level, not of every
+Android app, and a different app's libraries would have to be measured the same way.
+**The boundary.** `scripts/bionic-census.py`, `scripts/bionic-maps.py`, `scripts/bionic-census.sh`, the one row in
+`scripts/gate.sh` and the matching row in `.github/workflows/native-loader.yml`, the guard list that now names this
+entry, the one fence line in entry 127, and this entry.

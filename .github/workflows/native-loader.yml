@@ -106,10 +106,11 @@ jobs:
       # APK and runs no measurement. The row gives the child a hard timeout, so a hang fails it.
       - name: The measured object's own start-up code, on the platform that built the objects
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
-      # A2's census (docs/DECISIONS.md entries 124 and 125), in the position scripts/gate.sh gives it: it reads
-      # the pinned APK, so it runs where the APK is, which is this job.
+      # A2's census (docs/DECISIONS.md entries 124, 125, 127 and 128), in the position scripts/gate.sh gives it:
+      # it reads the pinned APK, so it runs where the APK is, which is this job, and it fetches the eight platform
+      # version scripts at the pinned tag before it attributes anything.
       - name: The bionic surface the measured app's own libraries need
-        run: bash scripts/ci-log.sh python3 scripts/bionic-census.py --apk target/android-object/org.dolphinemu.dolphinemu_42460.apk
+        run: bash scripts/ci-log.sh bash scripts/bionic-census.sh
       # The relocation census behind the TLS gate (docs/DECISIONS.md entry 110): the counter is proved on three
       # control objects, one per TLS access model, and then every x86_64 library in the measured app is counted,
       # with the %fs: accesses a relocation count cannot see. It reads bytes, so it runs here with the APK.
@@ -124,7 +125,7 @@ jobs:
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
       - name: The quoted blocks of entries 105, 107, 110, 111, 112, 113 and 121, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 105 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture
