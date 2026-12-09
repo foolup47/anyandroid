@@ -1,0 +1,12 @@
+[package]
+name = "anyandroid-arm64"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# No dependencies on purpose, like the native crate: this is a decoder and an interpreter, and the
+# oracle it is measured against is a program, not a library (docs/PLAN-M6.md section 4, rung B1).
+
+[[example]]
+name = "run"
+path = "examples/run.rs"

@@ -140,6 +140,8 @@ jobs:
       # The relocation census behind the TLS gate (docs/DECISIONS.md entry 110): the counter is proved on three
       # control objects, one per TLS access model, and then every x86_64 library in the measured app is counted,
       # with the %fs: accesses a relocation count cannot see. It reads bytes, so it runs here with the APK.
+      - name: The ARM64 rung B1 groups, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b1a.sh
       - name: The TLS relocation census, on the measured app's x86_64 libraries
         run: bash scripts/ci-log.sh bash scripts/tls-census.sh
       # The rows this job runs and the rows scripts/gate.sh runs have to be the same rows in the same order. A row

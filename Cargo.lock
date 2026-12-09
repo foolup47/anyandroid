@@ -27,6 +27,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "anyandroid-arm64"
+version = "0.1.0"
+
+[[package]]
 name = "anyandroid-cli"
 version = "0.1.0"
 dependencies = [

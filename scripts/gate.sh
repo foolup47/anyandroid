@@ -35,7 +35,7 @@ step() {
 # run deciding what the run says. The list below is every directory or file a row downloads rather than builds,
 # and it is a property of this script so that nobody has to remember it.
 if [ "${1:-}" = "--cold" ]; then
-  rm -rf target/bionic-maps target/android-object target/tools
+  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a
   rm -f target/editor-198.apk
   rm -f assets/fonts/Roboto.ttf assets/fonts/NotoSansArabic.ttf assets/fonts/NotoEmoji.ttf assets/fonts/RobotoMono.ttf
   echo "gate: cold run, fetched inputs deleted"
@@ -184,6 +184,10 @@ step python3 scripts/bionic-maps-retry-test.py
 # control objects, one per TLS access model, and each has to land in the bucket its model predicts before the
 # app is measured. Then every x86_64 library in the measured app, with the %fs: accesses a relocation count
 # cannot see, because the stack guard reads %fs with no relocation at all.
+# Rung B1 of the ARM64 execution layer, bundle B1a (docs/DECISIONS.md entry 164): the integer data-processing and
+# branch groups, assembled once by clang and run twice, by the interpreter in crates/arm64 and by the oracle, at
+# the same addresses, with every register and the condition flags compared case by case.
+step bash scripts/row-arm64-b1a.sh
 step bash scripts/tls-census.sh
 # The rows this script runs and the rows the fixture job runs have to be the same rows in the same order: a row
 # that runs only here prints its lines into a log the guard never reads, so a block quoted from it fails in CI
