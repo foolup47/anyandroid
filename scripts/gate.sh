@@ -35,7 +35,7 @@ step() {
 # run deciding what the run says. The list below is every directory or file a row downloads rather than builds,
 # and it is a property of this script so that nobody has to remember it.
 if [ "${1:-}" = "--cold" ]; then
-  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi
+  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b5i target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi
   rm -f target/editor-198.apk
   rm -f assets/fonts/Roboto.ttf assets/fonts/NotoSansArabic.ttf assets/fonts/NotoEmoji.ttf assets/fonts/RobotoMono.ttf
   echo "gate: cold run, fetched inputs deleted"
@@ -227,6 +227,9 @@ step bash scripts/row-arm64-b5g.sh
 # Rung B5's eighth slice (docs/DECISIONS.md entry 179): the saturating and insert shifts, and the lane widths
 # the earlier slices left untested.
 step bash scripts/row-arm64-b5h.sh
+# Rung B5's ninth slice (docs/DECISIONS.md entry 265): the saturating subtracts, and the 64-bit lane the
+# saturating adds left out.
+step bash scripts/row-arm64-b5i.sh
 # Rung B6's first slice (docs/DECISIONS.md entry 180): the thread pointer, and two guest threads over one
 # shared memory image. The stack, varargs and __tls_get_addr are not in this slice.
 step bash scripts/row-arm64-b6a.sh
@@ -273,7 +276,7 @@ step python3 scripts/row-parity.py
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
 # carries the same list so the two cannot drift apart in silence.
 step python3 scripts/entry-fence-coverage.py --strict
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265
 # The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
 # (docs/DECISIONS.md entry 140). This tree is not a repository, so the row prints how many it did not check and why;

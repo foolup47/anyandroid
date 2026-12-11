@@ -269,6 +269,49 @@ impl Machine {
         (out, saturated)
     }
 
+    /// A saturating lane-by-lane subtract, the mirror of `simd_saturating_add`: the signed form clamps at
+    /// both ends of the lane's range and the unsigned form clamps at zero, and the caller sets the cumulative
+    /// saturation bit (docs/DECISIONS.md entry 265).
+    fn simd_saturating_sub(a: u128, b: u128, size: u32, q: bool, signed: bool) -> (u128, bool) {
+        let esize = 8u32 << size;
+        let lanes = if q { 128 / esize } else { 64 / esize };
+        let mask = if esize == 64 {
+            u64::MAX
+        } else {
+            (1u64 << esize) - 1
+        };
+        let mut out = 0u128;
+        let mut saturated = false;
+        for i in 0..lanes {
+            let at = i * esize;
+            let x = ((a >> at) as u64) & mask;
+            let y = ((b >> at) as u64) & mask;
+            let lane = if signed {
+                let sx = ((x << (64 - esize)) as i64) >> (64 - esize);
+                let sy = ((y << (64 - esize)) as i64) >> (64 - esize);
+                let difference = sx as i128 - sy as i128;
+                let hi = (1i128 << (esize - 1)) - 1;
+                let lo = -(1i128 << (esize - 1));
+                if difference > hi {
+                    saturated = true;
+                    hi as u64
+                } else if difference < lo {
+                    saturated = true;
+                    lo as u64
+                } else {
+                    difference as u64
+                }
+            } else if y > x {
+                saturated = true;
+                0
+            } else {
+                x - y
+            };
+            out |= ((lane & mask) as u128) << at;
+        }
+        (out, saturated)
+    }
+
     /// Copy the low `width` bits of a value into every lane of a vector.
     fn simd_broadcast(value: u128, width: u32, q: bool) -> u128 {
         let mask = if width == 128 {
@@ -2661,6 +2704,22 @@ impl Machine {
                     }
                     (0b00001, false, _) => {
                         let (value, saturated) = Self::simd_saturating_add(a, b, size, q, true);
+                        if saturated {
+                            self.fpsr |= 0x0800_0000;
+                        }
+                        value
+                    }
+                    // The saturating subtracts, the same two forms and the same cumulative saturation bit
+                    // (docs/DECISIONS.md entry 265).
+                    (0b00101, true, _) => {
+                        let (value, saturated) = Self::simd_saturating_sub(a, b, size, q, false);
+                        if saturated {
+                            self.fpsr |= 0x0800_0000;
+                        }
+                        value
+                    }
+                    (0b00101, false, _) => {
+                        let (value, saturated) = Self::simd_saturating_sub(a, b, size, q, true);
                         if saturated {
                             self.fpsr |= 0x0800_0000;
                         }

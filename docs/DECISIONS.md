@@ -15231,3 +15231,33 @@ The rule for a reader is in `docs/WORKING_RULES.md`: a new entry's fence must be
 - That the 78 declared fences are correct. None of them is checked, by construction, and this entry makes no claim about any of them.
 - Which run produced any individual fence. The declaration names a source class, not a run id: the per-window logs are on the build host and were not kept per entry.
 - That CI would be green. The two lists are edited by hand and no CI job has run from this host.
+
+## 265. B5's saturating subtracts, and the 64-bit lane the saturating adds left out
+
+The parent's order for B5's remainder put saturating add and subtract first. The adds were already there: entries 227 and 229's slices implemented `SQADD` and `UQADD` at 8, 16 and 32-bit lanes, and `b1a` compares seven cases of them. What was missing is the whole subtract half of the family, and the 64-bit lane of the adds.
+
+### Measured before it was built
+
+`fixtures/arm64/b5i/cases.s` was written first and run against both engines before any implementation. The oracle ran all twelve cases; the interpreter trapped ten of them, at the encodings the fixture assembled to:
+
+Ten of the twelve trapped, and the two that did not were the `v.2d` adds, because the add path already handled any width. The word the first trap reported is `0x4e212c02`, which is opcode `0b00101` with U clear and Q set: `SQSUB` at sixteen byte lanes. The other seven are the same opcode at the other widths and with U set for the unsigned form. Those trap lines are described rather than quoted because no run of this tree reproduces them now that the instructions are implemented, and a fence nothing reproduces is a fence that drifts (entry 264).
+
+### What was added
+
+`Machine::simd_saturating_sub`, the mirror of `simd_saturating_add`: the signed form clamps at both ends of the lane's range, the unsigned form clamps at zero, and both report whether any lane clamped so the caller can set the cumulative saturation bit in `FPSR` the way the add path does. Two dispatch arms in the three-same integer family, on opcode `0b00101` with U choosing the unsigned form. The fixture's data sits on both bounds at every width: a lane at the bottom of its signed range minus one, zero minus one in the unsigned form, and a lane at the top of its range plus one.
+
+The row, from the gate run that shipped it:
+
+```
+arm64 b5i: fixture 632 bytes of .text, assembled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b5i: 12 cases, groups covered: sqadd sqsub uqadd uqsub (4 of 4)
+arm64 b5i: every register and the flags equal to the oracle's, bit for bit
+```
+
+Twelve cases across four groups: `sqsub` and `uqsub` at 8, 16, 32 and 64-bit lanes, the two 64-bit-vector forms where Q is clear, and `sqadd`/`uqadd` at `v.2d`. Every register and the condition flags are compared against the oracle, not against a constant.
+
+### What this entry does not establish
+
+- The cumulative saturation bit. `FPSR.QC` is set in the model when a lane clamps, but the harness compares the registers and `NZCV` only, so this row does not check it.
+- The scalar forms of these four instructions, or the saturating doubling and saturating rounding variants: none of them is implemented and no fixture names them.
+- Anything about hardware or a Windows host. The comparison is against the oracle, on this host, at the addresses the fixture was assembled for.
