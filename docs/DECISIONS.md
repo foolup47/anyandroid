@@ -9139,3 +9139,6095 @@ The guard reads on this host are `%fs:0x28` against the C library's own canary, 
 **What this entry does not establish.** That loads and stores work: they are not in this bundle and trap. That the extended-register forms, `BFM`, floating point or Advanced SIMD work: none is decoded, and each arrives with its own fixture and its own oracle comparison. That the interpreter is correct beyond these eight cases: eight cases cover the groups listed above and not every operand form of them, and the rungs after B1 are where the operand-form coverage becomes the pass condition. That the oracle is an independent hardware run: it is the same CPU core the emulator uses, so an error in that core would be invisible here; what it is independent of is this crate. And that any of this runs on Windows: no row of it exists there, and this crate is not built for Windows yet.
 
 **The boundary.** `crates/arm64` (the crate, the decoder and interpreter, and the `run` example), `fixtures/arm64/b1a/cases.s`, `scripts/arm64-obj.py`, `scripts/arm64-oracle.py`, `scripts/row-arm64-b1a.sh`, the row in `scripts/gate.sh` and in `.github/workflows/native-loader.yml`, the cold-run list in `scripts/gate.sh` (`target/arm64-b1a`, the oracle's install directory), and this entry. No fence, so no guard-list change.
+
+## 165. Loads and stores, bitfield and the address forms join the interpreter, and coverage becomes a list of groups rather than a case count (bundle B1b)
+
+**What this bundle adds.** The load/store groups (unsigned immediate, unscaled, pre-index, post-index, register offset, pair, and the literal load), the bitfield group (the immediate shift aliases, `ubfx`, `sbfx`, `ubfiz`, `sbfiz`, `uxtb`, `sxtb`, `sxth`), and `ADR`/`ADRP`, which the fixture needs to reach its own scratch area and its literal pool. With it the rung's coverage is eight top-level groups: `dpimm`, `bitfield`, `dpreg`, `branch`, `ldstimm`, `ldstreg`, `ldstpair`, `ldstlit`.
+
+**Coverage is now a list of groups, printed by the row.** A case is named `case_<group>_<what>`, the row collects the group of every case it ran, prints `groups covered: … (8 of 8)`, and fails when a group in this class has no case. A case count says nothing about coverage: fifteen cases could sit inside two groups and read as progress. The row prints both, so a reader sees which groups the cases actually reach.
+
+**The oracle's own identity is printed, because the oracle is fetched at run time.** Unicorn comes from PyPI, so which bytes judged the tests is not a function of this tree. The row downloads the wheel, installs from that file, and prints its digest beside the version: on this host `oracle unicorn 2.0.1 from unicorn-2.0.1.post1-py2.py3-none-manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl sha256 45be711d2bc8b82d07f2e0bdde128f3e9408c42978a3ed5edf709bce5350fcdf`. It is a print and not a check: a run that fetches different bytes shows up in the log rather than failing the row, which is the order these two steps belong in. Unicorn is GPL-2.0 and stays a test dependency that CI installs; nothing in the product links it and the repository's licence and NOTICE do not change. If it ever looked like it would have to ship, that is a licence change and stops for the user.
+
+**Why the oracle is not the `qemu-aarch64` binary, measured rather than assumed.** The plan names `qemu-aarch64`; what measures this rung is Unicorn, which is QEMU's CPU core as a library. The binary was tried first and refused the fixture's ELF with exit 1 and no message on stderr under both `qemu-aarch64-static` 5.2 and 7.2, while the same binary ran a linked static `busybox` normally, so the refusal is about the file and not about the host. Two measurements narrow it: `busybox`'s own ELF with `e_shnum` set to zero is refused as well, so this qemu requires a section header table; and a hand-written ELF carrying a valid three-entry section table that `readelf` parses is still refused, so at least one further property of a linked binary is required and this host has no AArch64 linker to produce one. What that means for the plan: the oracle is not shown to be broken, a real linked object is what B7 will hand it, and B7 is where that is tested. Until then the comparison is against QEMU's own instruction implementation driven directly, which is the same code the binary would run.
+
+**Two more wrong answers the oracle caught.** The bitfield wrap case: `lsl w4, w0, #3` came out as `0x4d5e6f7c` where the architecture gives `0x4d5e6f78`, because the first version rotated the source through the top of the register instead of shifting and dropping the bits that fall off; the 64-bit forms hid it, because their wrapped bits happened to be zero. And the pre-index arm's mask excluded the two bits that say which addressing mode it is, so `str x0, [x9, #8]!` trapped as unimplemented while the post-index form beside it worked. `ADR` was simply missing, which the fixture found at its first scratch address.
+
+**What this entry does not establish.** That `BFM` works: it is refused rather than approximated, and no case uses it. That the extended-register add/sub forms work: they are not decoded. That the fixture's fifteen cases cover every operand form of the eight groups: they cover each group at least once, which is what the row now proves, and the rungs after B1 are where operand-form coverage becomes the pass condition. That loads and stores are correct under threads, unaligned addresses or `mprotect`: that is B2's fixture, not this one. And that any of it runs on Windows: nothing here is built for Windows yet.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the load/store, bitfield and address groups), `fixtures/arm64/b1a/cases.s` (the cases and their group names), `scripts/row-arm64-b1a.sh` (the group list, the wheel digest, and a trap that reports instead of dying), and this entry. No fence, so no guard-list change.
+
+## 166. Missing: the entry text for this number does not exist, and nothing is claimed about what it recorded
+
+The entry was written on the build host between entries 165 and 167 and no copy of it survives: not in a snapshot, not in this file, not in the change log. It is left as a hole rather than reconstructed.
+
+## 167. The exclusives, the atomics and the barriers join the interpreter, and the oracle has to be told which CPU it is being (bundle B2)
+
+**What this bundle adds.** The load and store exclusives with their monitor (`ldxr`, `stxr`, `ldaxr`, `stlxr`, in every width), the LSE read-modify-write family (`ldadd`, `ldclr`, `ldeor`, `ldset`, `ldsmax`, `ldsmin`, `ldumax`, `ldumin`, `swp`), compare-and-swap (`cas`), the load-acquire and store-release pair (`ldar`, `stlr`), and `dmb`/`dsb`/`isb`, which are accepted and do nothing because this machine runs one thread over a flat buffer. The fixture is `fixtures/arm64/b2/cases.s`: eight cases, six groups, `1640` bytes of `.text`, assembled for armv8.2-a because the LSE words are not encodable for an older architecture. The row prints `8 cases, groups covered: barrier cas excl rmw swp unaligned (6 of 6)` and then `every register and the flags equal to the oracle's`.
+
+**The exclusives' monitor is on the machine, and a plain store clears it.** A load-exclusive claims an address and a width; the store-exclusive that follows succeeds only while that claim stands, and any store whose bytes overlap the claim clears it. The first version kept the claim in a pair of process statics and never cleared it on a plain store, so the fixture's `str x0, [x9]` between two `stxr`s left the second one succeeding: the interpreter reported `w5 = 0` and wrote `x6`, where the oracle reported `w5 = 1` and left the plain store's value in memory. A claim in a static is also wrong for a second machine in the same process, and a unit test that runs beside another would clear it; it now lives on `Machine`.
+
+**Compare-and-swap reports through the compare register, not through a status word.** The first version wrote `0` on a match and `1` on a mismatch, which is the shape of the C++ helper of the same name. The architecture leaves the compare register alone when the compare succeeds and writes what memory held when it fails, and the oracle said so: for the matching `cas` it showed `x1` still holding the value it compared, and for the mismatching one `x5` holding the old memory value rather than `1`.
+
+**Three words the exclusive arm was quietly claiming.** The load/store exclusive arm matched every word in the `001000` space, so `stlr` (bit 23 set) ran as a store-exclusive with `Rt2` = 31 and wrote nothing, which showed up as `x1` reading back `0` where the oracle had the stored value; `cas` did the same through a mask that required bit 21 clear when the encoding has it set. The arms are now ordered specific to general, the acquire/release pair and `cas` come before the exclusive arm, and the exclusive arm requires bit 21 clear, so the pair forms (`ldxp` and its relatives) trap instead of running as a single access.
+
+**An edit that deleted an arm, caught by the row rather than by review.** While reordering those arms the LSE block was cut out by a replacement that spanned past it, and the row reported `case_rmw TRAP unimplemented pc=0x210 word=0xf8210122` for the `ldadd` case, the min/max case and the `swp` case. The row's trap line is what made it a five-minute repair instead of a wrong answer.
+
+**The oracle has to be told which CPU it is being.** Unicorn's default CPU model predates LSE and raises an undefined-instruction exception on those words, at the first one in the fixture. The oracle script now takes `--cpu=max`, which selects the widest model the library has; without the flag it runs exactly the model the B1 fixtures ran, and those rows print the same numbers they printed before. The flag is opt-in rather than the default so that the oracle's behaviour does not change under a rung that was already verified.
+
+**What this entry does not establish, about the CPU first.** That any particular device executes LSE: the oracle ran the widest CPU model the library has (`--cpu=max`), which is a superset of every real core, so a green row says the interpreter agrees with a model that implements everything, not that a phone running this loader implements the atomics. And the fixture's CPU target is whatever the host's clang chose, armv8.2-a here, which is a separate statement about what bytes the assembler was allowed to emit and not a statement about the model the oracle ran or the device the loader will sit on. That the pair exclusives work: `ldxp`/`stxp`/`ldaxp`/`stlxp` trap, and no case uses them. That the LSE forms outside the nine read-modify-write operations work: an `opc` outside that set traps. That `casa` and the ordered compare-and-swap forms work: only the unordered `cas` is decoded. That acquire/release or the barriers order anything: the interpreter runs one thread over a flat buffer, so both are accepted and do nothing, and a fixture cannot show an ordering it does not have. That the monitor matches hardware under contention or across threads: it is one claim per machine. That unaligned accesses are correct across a page boundary or into unmapped memory: the case covers the widths, not the boundaries. And that any of it runs on Windows: nothing here is built for Windows yet.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the exclusive, atomic, acquire/release and barrier arms, the monitor field, and the header that now names what is covered), `fixtures/arm64/b2/cases.s` (the eight cases and their group names), `scripts/row-arm64-b2.sh` (the row, its group list and its `--cpu=max`), `scripts/arm64-oracle.py` (the `--cpu=max` option, default unchanged), `scripts/gate.sh` and `.github/workflows/native-loader.yml` (the row and its mirror, and `target/arm64-b2` in the cold list), and this entry. No fence, so no guard-list change.
+
+## 168. What the layer refuses, measured on a real object; the pair arm was claiming the SIMD forms (bundle B3a)
+
+**What this bundle adds.** A second example in `crates/arm64`, `census`, which runs one instruction word at a time through the interpreter and says whether it executed, was refused or faulted; `fixtures/arm64/b3/`, a C++ shared object's source, its provenance and the census taken of it; `scripts/row-arm64-refusals.sh`, the row that reads that census; and one mask in the load/store pair arm.
+
+**Why a real object.** The rung table asks B3 to be proved by `a C++ .so that throws and catches across guest frames`. That object is the thing the rung has to run, so the first question is not how to write a fixture for it but what it contains. It is built here with `zig c++ -target aarch64-linux-gnu -shared -fPIC -O2`: `1620416` bytes, sha256 `6bba59bf471fbdfb03e2e7a39306bde7ab51d1084160169fe5c0f9da10e2e89e` in `fixtures/arm64/b3/PROVENANCE.txt`, `.text` `0x1d0cc`, `.eh_frame` `0x4f4c`, `.gcc_except_table` `0x47c`, and 29 undefined names from glibc 2.17 (`memcpy`, `malloc`, `syscall`, `pthread_mutex_lock`, `dl_iterate_phdr`, among them). Disassembled, it is `29957` instructions and `8905` distinct words, and those words are the census this bundle checks in.
+
+**The defect the census found.** Run through the interpreter before this bundle, those `8905` words came back `8716` executed and `189` refused. Forty-six of the executed ones were SIMD&FP pair loads and stores (`ldp q0, q1, [sp]` and its relatives). The pair arm's mask was `insn & 0x3a00_0000 == 0x2800_0000`, which carries bits 29, 28, 27 and 25 and does not carry V, bit 26. The arm's own comment said `V=0`; the mask never tested it. So a word that asks for 128-bit vector registers matched the general pair arm, read `opc` `0b10` as a 64-bit pair, and moved `x` registers the guest never named. That is a wrong answer where a refusal was owed, which is the one failure shape this layer exists to avoid.
+
+**The fix and its two directions.** The mask is now `0x3e00_0000`, which carries V. After it, the same census prints `8670` executed, `235` refused, `0` faulted: the `219` words in the SIMD&FP encoding space are all refused, and all `461` general-register pair words still execute. The row checks both directions, so a mask tightened past V, which would refuse `stp x29, x30, [sp, #16]` as well, fails it too.
+
+**The row has teeth, proved by putting the defect back.** With `0x3a00_0000` restored the row prints `46 of 219 SIMD&FP words executed instead of being refused`, names the words, and exits 1. With the fix it exits 0.
+
+**What the census says about the rung order, which is the larger finding.** Of the `189` words this layer refuses, `173` are in the SIMD&FP space and `16` are scalar: `mrs` of `TPIDR_EL0` and of `S3_3_C13_C0_5`, two `msr` forms, three `hint` immediates, `ror` by immediate, `rbit`, `clz`, `umulh`, `umaddl`, and four words the disassembler prints as `<unknown>` because they are literal-pool bytes rather than instructions. A C++ object that throws therefore needs the two rungs the table puts after B3, scalar floating point (B4) and Advanced SIMD (B5), before it can run a single case, and it needs a harness that maps and relocates an ARM64 ELF and supplies the 28 glibc names, which no rung describes. B3's acceptance criterion as written cannot be met in the order the table states it.
+
+**What this entry does not establish.** That the object runs: nothing here executes it, and no ARM64 ELF harness exists to. That the SIMD&FP space is handled: the row proves refusal, not correctness, and refusal is the weaker claim. That the `173` SIMD&FP words are the whole gap: they are the words this object happens to contain, and a different build, another compiler version or another libc++ will contain others. That the census is reproducible in CI: `zig` is not installed there and `fixtures/arm64/b3/words.txt` is checked in as evidence rather than regenerated. That the four `<unknown>` words are data: that is what the disassembler printed, not something this bundle decoded. And that any of it runs on Windows: nothing in this bundle is built for Windows.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the pair arm's mask and its comment), `crates/arm64/Cargo.toml` and `crates/arm64/examples/census.rs` (the new example), `fixtures/arm64/b3/` (`b3.cpp`, `words.txt`, `PROVENANCE.txt`), `scripts/row-arm64-refusals.sh` (the row), `scripts/gate.sh` and `.github/workflows/native-loader.yml` (the row and its mirror), and this entry. No fence, so no guard-list change.
+
+## 169. Scalar floating point in both widths, and the oracle overrules the NaN rule this entry first wrote (bundle B4a)
+
+**What this bundle adds.** The `Machine` gains `v`, `fpcr` and `fpsr`: thirty-two 128-bit lanes, of which this rung reads the low 32 bits as an `s` register and the low 64 as a `d`. The interpreter gains the two-source scalar floating point group (`fadd`, `fsub`, `fmul`, `fdiv`, `fmax`, `fmin`, `fmaxnm`, `fminnm`, in single and double) and the five `fmov` forms that carry a value between the general and floating point register files and between two lanes of the same width. `fixtures/arm64/b4/cases.s` is 320 bytes of `.text` and eleven cases over seven groups, and `scripts/row-arm64-b4.sh` runs them the way B1 and B2 run theirs: assembled once, run by the interpreter and by the oracle at the same addresses, compared line for line.
+
+**Why these eleven values.** Every case carries its result out with `fmov x0, d2` or `fmov w0, s2`, so the comparison is on the bits the operation produced and not on a decimal rendering of them. The inputs are the ones a host's own arithmetic would get wrong: a quiet NaN with payload 1 against a signaling NaN with payload 2, the smallest denormal, negative zero, a division by zero, and a quotient whose last bit is the whole point. The row prints `11 cases, groups covered: add div max min mul single sub (7 of 7)` and then `every register and the flags equal to the oracle's, bit for bit`.
+
+**The oracle overruled this entry's first version of FMAX and FMIN.** The first version gave `fmax(qNaN, 3.0)` the value 3.0, which is the rule of `fmaxnm`, not of `fmax`. The oracle answered `7ff8000000000001`, the quiet NaN, and it is right: `FMAX` and `FMIN` propagate a NaN operand, and the `*NM` forms are the ones that return the number. The two families are now separate functions, and the propagating one quiets a signaling NaN first and then takes the first quiet one, which is the same rule the arithmetic arms already used. Had the case not been in the fixture, the interpreter would have carried a wrong answer into every guest that uses `fmax` to clamp a NaN.
+
+**A rounding mode this rung does not round in, refused rather than guessed.** Every operation above rounds to nearest even, which is FPCR.RMode `00`. The arm reads `fpcr` and refuses the word when RMode is anything else, so a guest that asks for toward-zero gets a trap instead of a result in the wrong direction. That check is not exercised by any case here, because nothing in this bundle can write `fpcr` yet: `msr fpcr, x` arrives with the conversions and the mode cases in the next slice, and until then the guard is a guard with no test behind it. The entry says so rather than letting the green row imply otherwise.
+
+**The refusals row had to give up part of its claim, and that is the honest direction.** Entry 168's row said every word in the SIMD&FP encoding space is refused. Eleven words of the B3 object now execute, because they are the scalar floating point forms this bundle implements. The row now separates them by the same six masks the interpreter uses, prints `11 words in the scalar floating point arms, 11 of them executed`, and keeps the original claim for the remaining `208` words of the space. The duplication of those masks between the row and the interpreter is the weakness: a mask that drifts in one place and not the other leaves the row checking the wrong words, and what would catch that is rung B4's own comparison against the oracle, which covers the eleven and only the eleven.
+
+**What this entry does not establish.** That any rounding mode other than nearest even is implemented: it is refused, not done. That the FP status register is maintained: `fpsr` exists and nothing writes it, so the inexact, invalid and divide-by-zero flags a real guest reads are all zero here. That conversions work: `fcvt`, `fcvtzs`, `fcvtzu`, `scvtf` and `ucvtf` are not in this bundle, so no case converts between widths, to an integer, or from one. That `fcmp`, `fcsel`, `fsqrt` and `frint*` work: none of them is decoded. That a denormal is computed with rather than flushed: the case multiplies one by 1.0, which any implementation gets right, and the FPCR.FZ bit that would flush it is neither read nor honoured. That the vector lanes beyond the low 64 bits are right: nothing here writes them. And that any of it runs on Windows: nothing in this bundle is built for Windows.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the `v`, `fpcr` and `fpsr` fields, the two-source arm, the five `fmov` arms, and the NaN helpers), `fixtures/arm64/b4/cases.s`, `scripts/row-arm64-b4.sh`, `scripts/row-arm64-refusals.sh` (the scalar floating point exception and the count it prints), `scripts/gate.sh` and `.github/workflows/native-loader.yml` (the row, its mirror, and `target/arm64-b4` in the cold list), and this entry. No fence, so no guard-list change.
+
+## 170. The conversions, the compare, and four rounding modes the guest can ask for (bundle B4b)
+
+**What this bundle adds.** `msr`/`mrs` for FPCR, FPSR and NZCV, so a fixture can set a rounding mode and read it back; `fcvt` in both directions, with the narrowing step rounded in the mode FPCR asks for; `fcvtzs` and `fcvtzu` to 32 and 64 bits with saturation; `scvtf` and `ucvtf` from both widths; `fcmp` and `fcmpe` against a register and against zero; `fcsel`; `fsqrt`; and the seven `frint` forms. `fixtures/arm64/b4b/cases.s` is 568 bytes of `.text` and twenty cases over nine groups, and `scripts/row-arm64-b4b.sh` runs them the way the other rungs do: the same blob, the interpreter and the oracle, every register and the flags diffed line for line. The oracle now resets FPCR and FPSR before each case, because the interpreter builds a fresh machine per case and a case that sets a mode must not hand it to the next one.
+
+**Four defects, three of them silent wrong answers.** The first version of the one-source `fmov` arm carried the mask `0x5fb0_7c00`, which does not carry bit 22 or bits 20-16. `fcvt s2, d0` matched it and copied the double's lane into the single's, so the case returned `0x55555555`, the low half of the source, with no trap anywhere. The arm is gone; the one-source group arm carries the lane copy with a mask that pins the opcode field. `fcsel` wrote only its false branch, so a select that should have taken the true operand left the destination at whatever it held. `fcmp` matched the compare-with-zero form for every register comparison, because the mask did not carry the bit that says which form it is, so `fcmp d0, d0` compared `d0` against zero and reported the wrong flags. And the rounding-mode step in the narrowing path was inverted: for round-toward-plus-infinity the oracle answered `3eaaaaab`, the nearest single, where the interpreter had stepped one past it to `3eaaaaac`.
+
+**The rounding modes are exercised, not asserted.** Four cases narrow 1/3 to a single under each of the four modes and return both the result and what FPCR reads back: `3eaaaaab` for nearest-even and for toward-plus-infinity, `3eaaaaaa` for toward-minus-infinity and for toward-zero. Those four lines are the difference between a mode that is implemented and a mode that is claimed. The cases also cover the saturation bounds of both integer conversions in both widths, a NaN converting to zero, a signaling NaN compared, `frintn` on 2.5 giving 2.0, `frintz` on -1.5 giving -1.0, and `frinti` on -1.5 under round-toward-minus-infinity giving -2.0. The row prints `20 cases, groups covered: cmp cvtz cvtzu fcvt frint scvtf sel sqrt ucvtf (9 of 9)` and then `every register and the flags equal to the oracle's, bit for bit`.
+
+**The refusals row moved with it, and its weakness is now larger.** Twelve words of the B3 object execute, up from eleven: the scalar floating point masks it mirrors grew from six to twelve. The row prints `12 words in the scalar floating point arms, 12 of them executed` and `207 words in the rest of the SIMD&FP encoding space` still refused. The duplication between that row and the interpreter is now the largest it has been, and it is worth saying plainly: a mask that drifts in one place and not the other makes the row check the wrong words, and only rung B4's own comparison against the oracle covers the twelve.
+
+**What this entry does not establish.** That the floating point status register is maintained: `fpsr` can be written and read, and nothing sets IOC, DZ, OF, UF or IX, so a guest that reads the inexact flag after a conversion reads zero. That `fccmp` works: it is not decoded. That a rounding mode applies to addition, subtraction, multiplication or division: those arms still refuse a non-zero RMode rather than round in it, so the four modes are honoured by `fcvt` and by the `frint` forms that take their direction from FPCR, and by nothing else. That denormals are flushed when FPCR.FZ is set: the bit is neither read nor honoured. That the vector lanes above the low 64 bits are right: nothing here writes them. That any of it runs on Windows: nothing in this bundle is built for Windows.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the system-register arms, the conversion arms, the one-source group, `fcsel`, `fcmp`, and the rounding helpers), `fixtures/arm64/b4b/cases.s`, `scripts/row-arm64-b4b.sh`, `scripts/arm64-oracle.py` (the per-case FPCR and FPSR reset), `scripts/row-arm64-refusals.sh` (the widened scalar floating point exception), `scripts/gate.sh` and `.github/workflows/native-loader.yml` (the row, its mirror, and `target/arm64-b4b` in the cold list), and this entry. No fence, so no guard-list change.
+
+## 171. The vector lanes become addressable, and four load/store masks were claiming the SIMD forms (bundle B5a)
+
+**What this bundle adds.** `ldr q` and `str q` with an immediate offset, `umov` at every lane width, and `mov` from a general register into a lane. The `Machine` already had `v: [u128; 32]` from entry 169; this bundle is what finally writes above the low 64 bits. `fixtures/arm64/b5a/cases.s` is 336 bytes of `.text` and eight cases over three groups, and `scripts/row-arm64-b5a.sh` compares them against the oracle bit for bit: `8 cases, groups covered: ldst movins umov (3 of 3)`, then `every register and the flags equal to the oracle's, bit for bit`.
+
+**The defect this slice found is the same shape as entry 168's, four times over.** The general load and store arms tested `insn & 0x3b00_0000`, `0x3b20_0000`, `0x3b20_0c00` and `0x3b00_0000` for the literal form. None of those masks carries bit 26, which is V, so every SIMD&FP load and store in the space matched a general arm: `ldr q0, [x9]` ran as a general load of the size field it found there, wrote an `x` register, and left the vector at zero. The census says how many words that was: with the four masks tightened to `0x3f00_0000`, `0x3f20_0000`, `0x3f20_0c00` and `0x3f00_0000`, the refusals row went from `8682` executed and `223` refused to `8616` executed and `289` refused. Sixty-six words had been executing as something they were not, and none of them was a wrong answer the rows could see, because no fixture here loads a vector.
+
+**A second collision, caught by the refusals row rather than by the fixture.** The `mov` into a lane uses bits 20-16 as `imm5`, and the vector `orr` uses the same bits as `Rm`. The mask for the insert arm did not carry bit 21, which is what separates them, so `orr v0.16b, v1.16b, v2.16b` executed as an insert of one lane. The row printed `0x4e211c00 and was EXECUTED` and named it. The mask now carries bit 21.
+
+**The refusals row's exception list grew again and its wording changed.** It now covers the vector load and store, `umov` and the insert, and it prints `13 words in the arms this layer implements` rather than naming the floating point arms, because the list is no longer only floating point. That hand-written list is now the row's largest weakness: it mirrors thirteen masks in Python and every slice makes it longer. Replacing it with a census derived from the fixtures themselves is its own piece of work and is not in this bundle.
+
+**What this entry does not establish.** That the lanes do arithmetic: no three-same family is decoded, so `add v0.4s, v1.4s, v2.4s` still traps. That the vector pair loads and stores work: `ldp q` and `stp q` are still refused, which is why the forty-six pair words entry 168 made the refusals row refuse are still refused. That a lane insert into a vector whose upper bits are not zero is right: every case loads its vector from memory first. That the vector register file is right beyond the lanes these cases read. That any of it runs on Windows: nothing in this bundle is built for Windows.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the four general load/store masks, the vector load and store, `umov`, and the lane insert), `fixtures/arm64/b5a/cases.s`, `scripts/row-arm64-b5a.sh`, `scripts/row-arm64-refusals.sh` (the three vector masks and the wording), `scripts/gate.sh` and `.github/workflows/native-loader.yml` (the row, its mirror, and `target/arm64-b5a` in the cold list), and this entry. No fence, so no guard-list change.
+
+## 172. The integer three-same families and the vector pairs, and a mask that had to carry one more bit (bundle B5b)
+
+**What this bundle adds.** The three-same integer families at every lane width: `add` and `sub` (opcode 10000, separated by the U bit), `and`, `orr` and `eor` (opcode 00011, separated by U and bit 23), `cmhi` (00110, U=1) and `umax` (01100, U=1). And the vector pair load and store, `ldp q` and `stp q`, at the three addressing modes the encoding has. `fixtures/arm64/b5b/cases.s` is 480 bytes of `.text` and nine cases over eight groups, and the row prints `9 cases, groups covered: add and cmhi eor ldst orr sub umax (8 of 8)`, then `every register and the flags equal to the oracle's, bit for bit`.
+
+**The masks carry what the comment says they carry, this time by construction.** The three-same group is one mask, `insn & 0x9f20_0400 == 0x0e20_0400`, which pins bit 31, the five bits of `01110`, bit 21 and bit 10, and leaves Q, U, size, Rm, the opcode, Rn and Rd to the arm. The pair group is `insn & 0xff80_0000 == 0xad00_0000`, which pins opc 10, the `101`, V and bit 24. Both were checked against the census before the fixture was written, and the refusals row moved in the same direction: the words the layer claims went from `13` to `116`, of which `104` execute, and the words it refuses fell from `289` to `198`.
+
+**Twelve claimed words still refuse, and the row prints that rather than hiding it.** Of the `116` words the masks claim, `104` execute: the other twelve are encodings the mask necessarily catches and the dispatch inside the arm declines, because they are the sibling operations this slice does not implement, `orn`, `cmgt` and `smax` among them. A mask that claims a family is not a claim that the whole family works, and the row's second number is what says so.
+
+**The forty-six pair words entry 168 opened are closed.** That entry made the pair arm refuse the SIMD forms because it had been executing them as general 64-bit pairs. This bundle implements them, and the refusals row's exception list now covers them, so `461` general pair words and the SIMD pair forms are both accounted for.
+
+**What this entry does not establish.** That the saturating and pairwise families work: `addv`, `addp`, `saddl`, the saturating forms, `smin`/`smax`/`umin` and the shift-by-immediate family are not decoded. That `movi`, `mvni` and `dup` work: they are not in this bundle, so every case loads its vectors from memory. That the vector pair store at a non-zero mode is right: the cases use the offset mode only, and the post- and pre-indexed modes are decoded but not exercised. That a lane beyond the ones these cases read is right. That any of it runs on Windows: nothing in this bundle is built for Windows.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the three-same arm, the pair arm, and the lane-wise and vector load/store helpers), `fixtures/arm64/b5b/cases.s`, `scripts/row-arm64-b5b.sh`, `scripts/row-arm64-refusals.sh` (the two new masks), `scripts/gate.sh` and `.github/workflows/native-loader.yml` (the row, its mirror, and `target/arm64-b5b` in the cold list), and this entry. No fence, so no guard-list change.
+
+## 173. A vector without memory, and the indexed pair modes that the last slice only decoded (bundle B5c)
+
+**What this bundle adds.** `movi` and `mvni` over the modified-immediate cmode table (8-bit, 16-bit with its shift, 32-bit with its shift, and the 64-bit form), `dup` from a general register and `dup` from an element, and the post- and pre-indexed modes of the vector pair load and store. `fixtures/arm64/b5c/cases.s` is 400 bytes of `.text` and nine cases over five groups; the row prints `9 cases, groups covered: dup ldp movi mvni stp (5 of 5)` and then `every register and the flags equal to the oracle's, bit for bit`.
+
+**The oracle corrected two things the first version had wrong.** `movi v0.4s, #0x5a` gave `0x5a` in one lane of a 64-bit register where the architecture gives `0x0000005a` in each of four lanes: the replication was hand-written for the 32-bit case and only ever filled half the register. `mvni v0.4s, #0x5a` gave `0x00000025` per lane where the architecture gives `0xffffffa5`, because the complement is taken inside the lane width, not inside the six bits of the immediate. Both now go through one broadcast helper and one lane-width complement.
+
+**A third error was in the lane index, and the case named it.** `dup v1.4s, v0.s[1]` broadcast lane zero instead of lane one: imm5 names the width by which bit is its lowest set bit and the index by what is above that bit, and the code was using the width in bits as the shift. The case compared `01234567` against `89abcdef` and the difference was the whole defect.
+
+**The pair modes are now exercised, not merely decoded.** B5b's entry said the post- and pre-indexed pair modes were decoded and unexercised. `case_ldp_post` moves the base past the two vectors and reads them from where it was; `case_stp_pre` moves the base first and stores above it. Both compare against the oracle. The pair arm's mask widened from `0xff80_0000 == 0xad00_0000` to `0xfe00_0000 == 0xac00_0000`, which is what carries the two indexed forms into it.
+
+**The refusals row moved again.** The words the layer claims went from `116` to `155`, of which `135` execute; refused fell from `198` to `167`, and the rest of the SIMD&FP space is down to `64` words. The twenty-word gap between claimed and executed is the sibling encodings the masks catch and the dispatch declines.
+
+**What this entry does not establish.** That the shifts work: `shl`, `sshr`, `ushr`, `ushll` and `sshll` are not decoded. That `smin`, `smax`, `umin`, `cmgt`, `cmeq` and the pairwise `addp`/`addv` work. That the 64-bit `movi v.2d` form is right: it is decoded and no case uses it, because the only immediate it can express without the byte-pattern rule is the one this slice did not implement. That a `dup` from a lane above the first is right for every width: one case covers 32-bit lane 1 only. That any of it runs on Windows: nothing in this bundle is built for Windows.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the immediate arm, the two `dup` arms, the widened pair mask, and the broadcast helper), `fixtures/arm64/b5c/cases.s`, `scripts/row-arm64-b5c.sh`, `scripts/row-arm64-refusals.sh` (the three new masks and the widened pair mask), `scripts/gate.sh` and `.github/workflows/native-loader.yml` (the row, its mirror, and `target/arm64-b5c` in the cold list), and this entry. No fence, so no guard-list change.
+
+## 174. The refusals row stops copying the decoder, and finds two families it was claiming (bundle R1)
+
+**What this bundle changes.** `scripts/row-arm64-refusals.sh` no longer carries a hand-written copy of the decoder's masks. It makes three checks, each with a different source of truth:
+
+1. **Positive, derived from the fixtures.** Every instruction word in every `fixtures/arm64/*/cases.s` disassembly must execute. The row assembles all of them, takes the distinct words, and runs them through the census. It prints `387 distinct words in the rung fixtures, 386 executed`. The one that does not is declared in the row itself: `0xd4000001`, the `svc #0` that ends a fixture's `_start`, which no case runs and which the system-call rung owns. A second refused word fails the row, and so does that one quietly starting to execute, because a declaration that goes stale is a claim nobody re-checked.
+2. **Negative, classified by the assembler.** `fixtures/arm64/refusals/unsupported.s` is a source file, one instruction per family this layer does not implement: shifts by immediate and by register, `cmgt`, `cmeq`, `smax`, `smin`, `umin`, `orn`, `addv`, `addp`, `saddl`, `ext`, `rev64`, `tbl`, and vector floating point arithmetic. Every word in it must be refused, and the row prints `21 words in the unsupported list, 21 refused`. The classification is the assembler's and the file's own comment, not the interpreter's opinion of itself.
+3. **Collisions, against the oracle.** `fixtures/arm64/refusals/collisions.s` carries the three decode collisions this layer has had, each as a case whose result differs between the right and the wrong interpretation: the narrowing conversion that the lane-copy arm swallowed (entry 169), the vector ORR that the insert arm swallowed (entry 173), and the 128-bit store that the general store arm swallowed as eight bytes (entry 171). The row prints `3 collision cases, equal to the oracle's`.
+
+The B3 census words that are in neither list are reported and not asserted: `8711 words execute and 178 are refused outside every list here`, with the families they belong to. Absence from a fixture is not evidence that a word should trap, because the same implemented operation appears with other registers and immediates; the row says so in its header rather than treating the remainder as a verdict.
+
+**The new negative check found two families the decoder was claiming.** `movi`'s mask did not carry bits 22-19, which are the `immh` field of the shift-by-immediate family, so `sshr v0.8h, v1.8h, #2`, `ushr v0.16b, v1.16b, #1`, `ushll` and `sshll` all executed as `movi` with a nonsense immediate. And the three-same logical dispatch keyed on bit 23 alone, so `orn v0.16b, v1.16b, v2.16b` executed as `orr`. Both are fixed: the immediate mask now carries bits 22-19, and the logical family splits on its two-bit size field, with 00 as AND or EOR, 10 as ORR, and 01 and 11 refused.
+
+**A third finding was in the list, not the decoder.** `dup v0.4s, v1.s[1]` was written into the unsupported file and executed, because entry 173 implements it. The row was right and the list was wrong, which is the direction the check is supposed to fail in.
+
+**What this entry does not establish.** That the layer is correct on the words it refuses: refusal is the weaker claim. That the unsupported list is complete: it is one instruction per family, chosen by hand, and a family nobody thought of is not covered. That the fixture words cover every implemented encoding: they cover the ones the fixtures happen to use, which is why the B3 census remainder is printed rather than asserted. And that any of it runs on Windows: nothing in this bundle is built for Windows.
+
+**The boundary.** `scripts/row-arm64-refusals.sh` (rewritten, and the only gate row whose name did not change), `fixtures/arm64/refusals/unsupported.s`, `fixtures/arm64/refusals/collisions.s`, `crates/arm64/src/lib.rs` (the `movi` mask and the logical dispatch), and this entry. No fence, so no guard-list change.
+
+## 175. The signed and unsigned compare, min and max, and the shifts by immediate (bundle B5d)
+
+**What this bundle adds.** The three-same families that were being declined: `cmgt` (opcode 00110 with U=0, against `cmhi` at U=1), `cmeq` (10001, U=1), `smax` (01100, U=0, against `umax` at U=1), `smin` and `umin` (01101, split by U). And the shift-by-immediate group: `shl`, `sshr` and `ushr`, where the seven-bit field at bits 22-16 names the element size by the position of its highest set bit and the amount by what is left of it. `fixtures/arm64/b5d/cases.s` is 408 bytes of `.text` and eight cases over eight groups, and the row prints `8 cases, groups covered: cmeq cmgt shl smax smin sshr umin ushr (8 of 8)`, then `every register and the flags equal to the oracle's, bit for bit`.
+
+**The negative list shrank as the fixtures landed, which is the point of having it.** `fixtures/arm64/refusals/unsupported.s` lost eight instructions, one per family this bundle implements: the refusals row now prints `13 words in the unsupported list, 13 refused` where the previous bundle printed `21`. A family leaves that file only in the bundle whose fixture proves it, so the list is never optimistic.
+
+**The positive side grew with it.** The fixture words the row checks went from `387` to `406`, of which `405` execute and one is the declared `svc` exception. The B3 census remainder moved from `8711` executed and `178` refused to `8715` and `174`, which is the eight families' worth of words in an object that uses them.
+
+**What this entry does not establish.** That the widening shifts work: `ushll` and `sshll` stay in the unsupported list, and `ushl` (shift by a register) does too. That the saturating and rounding shifts work: `sqshl`, `srshr`, `urshr`, `sli`, `sri` are not decoded. That `cmge`, `cmle` and `cmlt` work: `cmge` (opcode 00111) is not in this bundle. That `addp` and `addv` work: both stay in the unsupported list. That a shift amount at the top of a lane width is right for every size: the cases use 8, 16 and 32-bit lanes at one amount each. That any of it runs on Windows: nothing in this bundle is built for Windows.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the five three-same opcodes, the shift-by-immediate arm, and the signed-lane and shift helpers), `fixtures/arm64/b5d/cases.s`, `fixtures/arm64/refusals/unsupported.s` (eight instructions removed), `scripts/row-arm64-b5d.sh`, `scripts/gate.sh` and `.github/workflows/native-loader.yml` (the row, its mirror, and `target/arm64-b5d` in the cold list), and this entry. No fence, so no guard-list change.
+
+## 176. The shifts by a register and the widening shifts, and a family that stays out because its case failed (bundle B5e)
+
+**What this bundle adds.** `ushl` and `sshl` (three-same opcode 01000, split by U: a positive lane count shifts left, a negative one shifts right, logically for USHL and arithmetically for SSHL), and `ushll`/`sshll` including the `2` forms (the widening shifts, where the seven-bit immediate field names the source lane width, the destination is twice that, and the Q bit chooses which half of the source register the lanes come from). `fixtures/arm64/b5e/cases.s` is 272 bytes of `.text` and four cases over four groups, and the row prints `4 cases, groups covered: sshl sshll ushl ushll (4 of 4)`, then `every register and the flags equal to the oracle's, bit for bit`.
+
+**`cmge` was written, tested and taken back out, which is the rule working.** The first version of this bundle also implemented `cmge` (three-same opcode 00111 with U=0) and carried a case for it. The case failed against the oracle: the result came back with the high half of the destination unwritten and one general register clobbered, which is the signature of an arm matching a word it does not own. Rather than ship a plausible-looking `cmge`, the arm was removed and the instruction went into `fixtures/arm64/refusals/unsupported.s`, so the layer refuses it and the refusals row checks that it does. The family is named as open below. A form leaves the negative list only in a bundle whose positive case passes, and this one did not.
+
+**Two bugs the cases caught before that.** The widening forms shared the shift-by-immediate group, and the first version returned from `step` early inside that arm, which skipped the program-counter update and made the case run the same instruction ten thousand times. And the widening path computed its lane count from the destination width with the Q bit, where the count comes from the source width: `ushll v2.4s, v0.4h` wrote two lanes of the four it owed.
+
+**The lists moved in the intended direction.** The fixture words the refusals row checks went from `406` to `415`, of which `414` execute and one is the declared `svc` exception. The negative list went from `13` words to `10` as `ushl`, `ushll` and `sshll` left it, and `cmge` joined it. The B3 census remainder moved from `8715` executed and `174` refused to `8728` and `161`.
+
+**What this entry does not establish.** That `cmge`, `cmle` and `cmlt` work: `cmge` is refused, and the other two are not decoded. That `addp` and `addv` work: both stay in the unsupported list. That the saturating and rounding shifts work: `sqshl`, `srshr`, `urshr`, `sli` and `sri` are not decoded. That a shift by a count at or past the lane width is right: the cases use counts of 1, 2 and -2. That `ushll2` and `sshll2` are right: they are decoded by the same arm and no case uses the upper half of the source. That any of it runs on Windows: nothing in this bundle is built for Windows.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the register-shift and widening paths, the shift helper), `fixtures/arm64/b5e/cases.s`, `fixtures/arm64/refusals/unsupported.s` (three instructions removed, `cmge` added), `scripts/row-arm64-b5e.sh`, `scripts/gate.sh` and `.github/workflows/native-loader.yml` (the row, its mirror, and `target/arm64-b5e` in the cold list), and this entry. No fence, so no guard-list change.
+
+## 177. cmge, addp and addv, and the lane-extract mask that had been claiming three-same words (bundle B5f)
+
+**What this bundle adds.** `cmge` (three-same opcode 00111 with U=0), `addp` (10111, bit 10 set: adjacent lanes of each operand added in pairs, the first operand's pairs filling the low half of the destination and the second's the high half), and `addv` (10111 with bit 10 clear: every lane summed into lane zero). `fixtures/arm64/b5f/cases.s` is 272 bytes of `.text` and four cases over three groups, and the row prints `4 cases, groups covered: addp addv cmge (3 of 3)`, then `every register and the flags equal to the oracle's, bit for bit`.
+
+**Why cmge failed in the previous bundle, which is the finding worth reading.** `cmge` was implemented in B5e, its case failed, and the arm was taken back out. The case was reporting an unwritten high half and one clobbered general register, which reads like a three-same arithmetic bug. It was not. The `umov` arm's mask, `0xbf00_fc00`, did not carry bits 23-21, so a three-same word with a bit set there matched the lane-extract arm and executed as `umov` of a byte lane into a general register. `0x4ea13c02`, which is `cmge v2.4s, v0.4s, v1.4s`, was read as "extract byte zero of v0 into w2", which is exactly the `0xef` the case printed. The census named it: the word was on the unsupported list and came back `EXECUTED`. The masks for `umov` and for the lane insert now carry bits 23-21.
+
+**A second mask that claimed a neighbour.** The `addv` arm's first guard took any word with opcode 10111 and bit 10 clear, which includes `fcvtzs v0.4s, v1.4s`; the guard now also requires the fixed field at bits 20-16 to be 10001, which is what separates the two. The refusals row printed `EXECUTED 0x4ea1b820 fcvtzs` and named it.
+
+**And one order the oracle corrected.** `addp`'s first version interleaved the two operands' pair sums; the architecture concatenates them, the first operand's pairs in the low half of the destination. The case compared `7530eca88acf1356` against `1e1e1e1e8acf1356` and the difference was the whole defect.
+
+**The lists moved in both directions.** Three instructions left the unsupported list (`cmge`, `addp`, `addv`) and it now prints `8 words in the unsupported list, 8 refused`. The fixture words went from `415` to `419`, of which `418` execute and one is the declared `svc` exception.
+
+**What this entry does not establish.** That `cmle` and `cmlt` work: neither is decoded. That `addp` at the 8-bit and 16-bit widths, or `addv` at 16-bit and 8-bit, is right: one width each is covered. That the saturating and rounding shifts work. That `ushll2`/`sshll2` are right: still no case uses the upper half of the source. That any of it runs on Windows: nothing in this bundle is built for Windows.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the `cmge` and `addp` opcodes, the `addv` arm, and the two lane-mask fixes), `fixtures/arm64/b5f/cases.s`, `fixtures/arm64/refusals/unsupported.s` (three instructions removed), `scripts/row-arm64-b5f.sh`, `scripts/gate.sh` and `.github/workflows/native-loader.yml` (the row, its mirror, and `target/arm64-b5f` in the cold list), and this entry. No fence, so no guard-list change.
+
+## 178. The compare aliases, the rounding right shifts, and four neighbouring families added to the negative list (bundle B5g)
+
+**What this bundle adds.** `cmle` and `cmlt`, which the assembler writes as `cmge` and `cmgt` with the operands swapped, so the layer needed no new arm and gained two cases that prove the aliasing rather than assume it. And `srshr` and `urshr`, the rounding right shifts (shift-by-immediate opcode 00100, split by U), which add half of the shift before shifting arithmetically or logically. `fixtures/arm64/b5g/cases.s` is 272 bytes of `.text` and four cases over four groups; the row prints `4 cases, groups covered: cmle cmlt srshr urshr (4 of 4)` and then `every register and the flags equal to the oracle's, bit for bit`.
+
+**Four neighbouring families joined the negative list, on the evidence of the last three bundles.** `sqshl`, `sli`, `sri` and `fcvtzs v0.4s, v1.4s` are now written in `fixtures/arm64/refusals/unsupported.s` and must be refused. Three of them are the next families the shift and saturating masks will reach for; the fourth, the vector `fcvtzs`, is the exact word that the `addv` guard claimed in entry 177. Putting them there means a mask widened over any of them shows up as a word that executes, in the row, on the next run.
+
+**The opcode was wrong twice, and both times the case said so.** The first version of the rounding shifts used opcode 00010, which is not this family at all; the case trapped on `0x4f1e2402` and the disassembly's own word put the opcode field at 00100. The previous bundle's `addv` had the same shape of error, from the same cause: a hand-computed opcode field taken from a mis-transcribed word instead of from the assembler's output for the instruction actually being tested. The fixtures catch it every time, which is why the fixture is written before the arm.
+
+**The lists.** The unsupported list went from `8` words to `12` as the four neighbours joined it. The fixture words went from `419` to `423`, of which `422` execute and one is the declared `svc` exception.
+
+**What this entry does not establish.** That `sqshl`, `sli` and `sri` are refused *correctly*: the row proves refusal, not behaviour. That the rounding shifts are right at the top and bottom of a lane width: the cases use one amount each at 16-bit and 8-bit lanes. That `srshr` at 32 and 64 bits is right: no case uses those widths. That the compare aliases cover `cmle` at other widths: one width each. That any of it runs on Windows: nothing in this bundle is built for Windows.
+
+**The boundary.** `crates/arm64/src/lib.rs` (the two rounding-shift opcodes and the two rounding paths in the shift helper), `fixtures/arm64/b5g/cases.s`, `fixtures/arm64/refusals/unsupported.s` (four neighbouring families added), `scripts/row-arm64-b5g.sh`, `scripts/gate.sh` and `.github/workflows/native-loader.yml` (the row, its mirror, and `target/arm64-b5g` in the cold list), and this entry. No fence, so no guard-list change.
+
+## 179. Rung B5, eighth slice: the saturating shift left, the insert shift, and the wider lanes
+
+Entry 178 covered the compare aliases and the two rounding shifts at 16- and 8-bit lanes. This slice adds the
+saturating shift left and one of the two insert shifts, and it widens four operations that the earlier slices
+only exercised at one lane width. It is one attributable change: the shift-by-immediate decoder gains two
+`kind` values and the lanes those kinds need.
+
+### What changed
+
+`crates/arm64/src/lib.rs`, in the shift-by-immediate arm of the Advanced SIMD three-same decode:
+
+- `(0b01110, false) => 5` (SQSHL) and `(0b01010, true) => 6` (SLI), each with its own `amount` rule: SQSHL
+  and SLI shift left by `imm7 - esize`, the right shifts by `2*esize - imm7`.
+- `simd_shift` gains a `dst` parameter, because SLI keeps the destination's low `amount` bits and needs the
+  old destination value. Every earlier `kind` ignores it.
+- SQSHL clamps into the signed lane range instead of wrapping; SLI shifts the source left and re-inserts the
+  destination's low `amount` bits.
+
+SRI (`(0b01000, true)`) is **not** implemented and stays in the unsupported list. The measured encoding is
+`sri v0.4s, v1.4s, #1` = `0x6f3f4420`. Against the oracle, `sri v2.4s, v0.4s, #4` with `0x0f0f0f0f` in the
+destination lanes returned `0x089abcde`, the plain shifted source with none of the destination's low bits
+present, so that fixture could not tell an insert from a shift and this entry claims nothing about SRI.
+
+### What the run printed
+
+From `/tmp/gate213-b5h.log`, a cold gate run, exit 0 in 109.1 s:
+
+```
+arm64 b5h: oracle unicorn 2.0.1 from unicorn-2.0.1.post1-py2.py3-none-manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl sha256 45be711d2bc8b82d07f2e0bdde128f3e9408c42978a3ed5edf709bce5350fcdf
+arm64 b5h: fixture 376 bytes of .text, assembled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b5h: 7 cases, groups covered: addp addv sli sqshl srshr urshr (6 of 6)
+arm64 b5h: every register and the flags equal to the oracle's, bit for bit
+arm64 refusals: 431 distinct words in the rung fixtures, 430 executed
+arm64 refusals: 10 words in the unsupported list, 10 refused
+arm64 refusals: 3 collision cases, equal to the oracle's
+row parity: rows in scripts/gate.sh 60, in the fixture job of .github/workflows/native-loader.yml 51, compared one for one 50, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The encodings the cases use, measured with `clang --target=aarch64-linux-gnu` on `/tmp/b5/p6.s`:
+`sqshl v0.4s, v1.4s, #1` = `0x4f217420`, `sqshl v0.8h, v1.8h, #2` = `0x4f127420`,
+`sli v0.4s, v1.4s, #1` = `0x6f215420`.
+
+The seven cases are: SQSHL at 32- and 16-bit lanes, SLI at 32-bit lanes, SRSHR at 32-bit lanes, URSHR at
+64-bit lanes, ADDP at the byte width, and ADDV at 16 bits. Two of the seven reach the saturation bound from
+both signs (`case_sqshl_sat` returns `02468ace80000000 fdb975307fffffff`).
+
+### What this entry does not establish
+
+- Nothing about SRI, which is refused and tested as refused only.
+- Nothing about SQSHL's `kind` neighbour SQSHLU (`(0b01100, true)`), which stays refused.
+- Nothing about the round-to-odd and complex variants, or about `addp`/`addv` at widths other than the two
+  covered here, or about `ushll2`/`sshll2`, which stay open.
+- Nothing about B3's exceptions and unwinding, B4's FPSR flags and non-default rounding modes, B5's remaining
+  opcode coverage, or native Windows/MSVC acceptance. This slice passing is not any rung passing.
+
+## 180. Rung B6, first slice: the thread pointer, and two guest threads over one memory image
+
+Rung B6's row asks for threads, TLS placement, `TPIDR_EL0`, the stack, varargs and `__tls_get_addr`, and its
+acceptance is "a threaded fixture whose TLS values are correct per thread, and an oracle match on a program
+that uses `__thread`". This slice takes the first two of those, `TPIDR_EL0` and TLS placement, and the threaded
+fixture they need. The stack, varargs, `__tls_get_addr` and a compiled `__thread` program are not in it.
+
+### What changed
+
+`crates/arm64/src/lib.rs`:
+
+- `Machine` gains `tpidr_el0` and `tpidrro_el0`, and three system-register moves: `MRS Xt, TPIDR_EL0`
+  (`0xd53bd040`), `MSR TPIDR_EL0, Xt` (`0xd51bd040`) and `MRS Xt, TPIDRRO_EL0` (`0xd53bd060`).
+- `Machine.mem` becomes `Rc<RefCell<Vec<u8>>>`, so two machines can read and write one image while keeping
+  their own registers. `Machine::new(Vec<u8>)` is unchanged for every existing caller; `Machine::sharing`
+  takes an image another machine also holds. The nine places that touched the bytes now borrow them.
+
+`crates/arm64/examples/threads.rs` (new) runs one guest body as N threads: each thread is a machine with its
+own registers and its own thread pointer, all over one shared image, and the harness steps them round-robin
+one instruction at a time. `scripts/arm64-b6-threads.py` (new) is the oracle side: Unicorn emulates one thread
+per instance, so it runs the threads in turn over an image carried from one to the next.
+
+`fixtures/arm64/b6a/cases.s` (new) is the fixture: one body that writes its argument at `TPIDR_EL0`, reads it
+back, reads a word the harness seeded at `TPIDR_EL0+0x10` for that thread alone, and reports
+`TPIDRRO_EL0 - TPIDR_EL0`. `fixtures/arm64/refusals/unsupported.s` gains `mrs x0, tpidr_el1` and
+`msr tpidr_el1, x0`, the higher-privilege neighbours this slice must not claim.
+
+### What the run printed
+
+From `/tmp/gate215-b6a.log`, a cold gate run, exit 0 in 111.9 s:
+
+```
+arm64 b6a: oracle unicorn 2.0.1 from unicorn-2.0.1.post1-py2.py3-none-manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl sha256 45be711d2bc8b82d07f2e0bdde128f3e9408c42978a3ed5edf709bce5350fcdf
+arm64 b6a: fixture 44 bytes of .text, assembled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b6a: 2 threads ran, each with its own thread pointer and its own registers
+arm64 b6a: thread 0 at 0000000000001000 read back seeded 00000000000000a0, thread 1 at 0000000000001020 read back seeded 00000000000000a1
+arm64 b6a: the shared image holds 0000000000001000 at offset 0 and 0000000000001001 at offset 40, one per thread
+arm64 b6a: every thread's registers and the shared region equal to the oracle's, bit for bit
+arm64 refusals: 439 distinct words in the rung fixtures, 438 executed
+arm64 refusals: 11 words in the unsupported list, 11 refused
+arm64 refusals: 3 collision cases, equal to the oracle's
+row parity: rows in scripts/gate.sh 61, in the fixture job of .github/workflows/native-loader.yml 52, compared one for one 51, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The two thread lines the row compares, from the run's own `target/arm64-b6a/ours.txt`:
+
+```
+thread 0 tpidr 0000000000001000 x0 0000000000001000 x1 0000000000001000 x2 00000000000000a0 x3 fffffffffffff000
+thread 1 tpidr 0000000000001020 x0 0000000000001001 x1 0000000000001001 x2 00000000000000a1 x3 ffffffffffffefe0
+```
+
+`x3` is `TPIDRRO_EL0 - TPIDR_EL0`: the oracle starts `TPIDRRO_EL0` at zero and nothing in this fixture writes
+it, so both sides report the thread pointer negated. That is a match on the subtraction, not evidence that the
+two registers are tied together, and the interpreter models them as two separate registers for that reason.
+
+### What this entry does not establish
+
+- Nothing about concurrent execution. The two threads are interleaved by the host one instruction at a time in
+  one process, and the oracle runs them in sequence; the fixture's threads touch disjoint blocks, so the order
+  does not change the bytes either one leaves. No guest instruction is atomic because of this, and a fixture
+  where two threads update one word would be a race this slice does not model.
+- Nothing about the stack, the call frame, varargs, or `__tls_get_addr`: none of them is touched here.
+- Nothing about a compiled `__thread` program. Rung B6's acceptance asks for an oracle match on one, and this
+  slice does not produce one; the TLS block here is placed by the harness, not by a loader applying
+  `R_AARCH64_TLS_TPREL`-class relocations.
+- Nothing about B3's exceptions and unwinding, B4's FPSR flags and non-default rounding, B5's remaining
+  opcode coverage, or native Windows/MSVC acceptance. A green slice is not a green rung.
+
+## 181. Rung B6, second slice: a compiled `__thread` program, two threads, one shared image
+
+Entry 180 placed a TLS block from the harness. This slice runs the program rung B6's acceptance line names: our
+own C source using `__thread`, compiled by clang for aarch64 with the local-exec TLS model, so the variables
+are reached through `TPIDR_EL0` the way a compiler reaches them. Nothing in the interpreter changed here.
+
+### What changed
+
+`fixtures/arm64/b6b/tls.c` (new) is the fixture: three `__thread long`s, a function that writes its argument
+into all three and reads them back, and a `volatile` local array so the compiled code also uses the stack. The
+object leaves each variable's offset in the thread's block as a relocation rather than an immediate.
+
+`scripts/arm64-tprel.py` (new) applies exactly those two relocation kinds, `R_AARCH64_TLSLE_ADD_TPREL_HI12` and
+`R_AARCH64_TLSLE_ADD_TPREL_LO12_NC`, the way a static linker does, and prints every patch. Any other
+relocation kind against `.text` stops the run instead of being silently skipped: a program run with a
+relocation missing is not the program the compiler wrote.
+
+`crates/arm64/examples/tlsprobe.rs` (new) runs the compiled function as N threads, each with its own thread
+pointer, its own stack and its own argument, over one shared image, interleaved one instruction at a time.
+`scripts/arm64-b6b-tls.py` (new) is the oracle side: one Unicorn instance per thread, over an image carried
+from one to the next.
+
+### What the run printed
+
+From `/tmp/gate216-b6b.log`, a cold gate run, exit 0 in 111.6 s:
+
+```
+arm64 b6b: oracle unicorn 2.0.1 from unicorn-2.0.1.post1-py2.py3-none-manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl sha256 45be711d2bc8b82d07f2e0bdde128f3e9408c42978a3ed5edf709bce5350fcdf
+arm64 b6b: fixture compiled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b6b: 6 TLS relocations applied, 132 bytes of code
+arm64 b6b: the compiled code reaches its variables at offsets:0x0 0x10 0x8 (3 distinct)
+arm64 b6b: 2 threads ran the compiled function, each with its own thread pointer and stack
+arm64 b6b: thread 0 kept a=0000000000000005 b=000000000000000f, thread 1 kept a=000000000000000a b=000000000000001e, in blocks at 0000000000001000 and 0000000000001040
+arm64 b6b: every thread's return value and both TLS blocks equal to the oracle's, bit for bit
+arm64 refusals: 439 distinct words in the rung fixtures, 438 executed
+arm64 refusals: 11 words in the unsupported list, 11 refused
+row parity: rows in scripts/gate.sh 62, in the fixture job of .github/workflows/native-loader.yml 53, compared one for one 52, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The six patches the row printed, from the run's own `target/arm64-b6b/tprel.txt`:
+
+```
+arm64-tprel: a +0x10 hi12 tprel 0x0 field 0x0
+arm64-tprel: b +0x14 hi12 tprel 0x8 field 0x0
+arm64-tprel: a +0x18 lo12 tprel 0x0 field 0x0
+arm64-tprel: b +0x20 lo12 tprel 0x8 field 0x8
+arm64-tprel: c +0x24 hi12 tprel 0x10 field 0x0
+arm64-tprel: c +0x2c lo12 tprel 0x10 field 0x10
+```
+
+The two thread lines, from the run's own `target/arm64-b6b/ours.txt`:
+
+```
+thread 0 tpidr 0000000000001000 sp 0000000000001880 ret 0000000000005a8d
+thread 1 tpidr 0000000000001040 sp 0000000000001980 ret 0000000000005aa6
+block 0 0000000000000005 000000000000000f 0000000000000000 0000000000005a5f 0000000000000000 0000000000000000
+block 1 000000000000000a 000000000000001e 0000000000000000 0000000000000000 0000000000005a50 0000000000000000
+```
+
+Each thread's own block holds its own argument, its own triple and its own element of the array, at its own
+offset inside the block, and the second block is not the first one written twice.
+
+### What this entry does not establish
+
+- Nothing about concurrent execution. The threads are interleaved by the host in one process and the oracle
+  runs them in sequence; no guest instruction is atomic because of this, and a fixture where two threads
+  update one word would be a race this slice does not model.
+- Nothing about a TLS block placed by a real loader: the harness decides where each thread's block and stack
+  are, and `.tdata` initial values, the DTV, and `R_AARCH64_TLS_DTPMOD`/`DTPREL` relocations are not touched.
+  The variables here are zero-initialised, which is what `.tbss` gives and what this fixture reads.
+- Nothing about `__tls_get_addr`, the general-dynamic or initial-exec models, varargs, or a call that crosses
+  a thunk. Those remain open in rung B6.
+- Nothing about B3's exceptions and unwinding, B4's FPSR flags and non-default rounding, B5's remaining opcode
+  coverage, or native Windows/MSVC acceptance. Two green slices are not a green rung.
+
+## 182. Rung B6, third slice: two compiled modules' global-dynamic TLS, through a descriptor
+
+Entry 181 ran compiler-emitted local-exec TLS. This slice runs the model a shared object needs, and it is not
+the shape the plan expected: this clang, for this target, does not emit `__tls_get_addr` for
+`-ftls-model=global-dynamic`. It emits a TLS descriptor. The measurement is in the entry because it changes what
+this slice can claim.
+
+### What the compiler emits, measured
+
+Compiling one `__thread long` with `clang --target=aarch64-linux-gnu -O2 -ffreestanding -fPIC
+-ftls-model=global-dynamic` produced, in `/tmp/b6c/mod.o`:
+
+```
+R_AARCH64_TLSDESC_ADR_PAGE21 0x232   adrp x0, desc
+R_AARCH64_TLSDESC_LD64_LO12  0x233   ldr  x1, [x0]        the descriptor's first word: the resolver
+R_AARCH64_TLSDESC_ADD_LO12   0x234   add  x0, x0, #:lo12: the descriptor's address, as the resolver's argument
+R_AARCH64_TLSDESC_CALL       0x239   blr  x1              the resolver returns the offset to add to TPIDR_EL0
+```
+
+followed by `mrs x10, TPIDR_EL0; str x8, [x10, x9]`. `-mtls-dialect=trad` is rejected by this clang for
+aarch64 ("unknown argument: '-mtls-dialect=trad'"), so the classic `adrp/add :tlsgd:` plus
+`bl __tls_get_addr` pair cannot be produced here.
+
+### What changed
+
+`fixtures/arm64/b6c/mod_a.c` and `mod_b.c` (new) are two separately compiled modules, each with its own
+`__thread long` and its own probe function. `scripts/arm64-tlsdesc.py` (new) lays out one 16-byte descriptor per
+module, applies the three patching relocation kinds against it, writes the descriptor's two words (resolver
+address, module id), and stops the run on any relocation kind it does not apply.
+
+`crates/arm64/examples/tlsdesc.rs` (new) runs two threads times two modules, each task with its own thread
+pointer, its own stack and its own argument, over one shared image, interleaved one instruction at a time. When
+a task's program counter reaches a module's resolver address the harness answers: it reads the descriptor the
+guest passed in `x0`, takes the module id from the descriptor's second word, and returns the offset from this
+thread's thread pointer to that module's block. Each module has its own resolver address, so the two answers do
+not come from one shared piece of resolver code.
+`scripts/arm64-b6c-tlsdesc.py` (new) is the oracle side, servicing the same two resolver addresses the same way.
+
+The interpreter did not change in this slice: `crates/arm64/src/lib.rs` is byte-identical to entry 181's.
+
+### What the run printed
+
+From `/tmp/gate220-b6c.log`, a cold gate run, exit 0 in 117.2 s:
+
+```
+arm64 b6c: fixtures compiled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b6c: 6 descriptor relocations applied across 2 modules, 60 and 60 bytes of code
+arm64 b6c: 2 threads x 2 modules ran, and the resolver answered 4 times
+arm64 b6c: thread 0 kept module 1's value 0000000000000001 and module 2's value 0000000000000002 in separate blocks
+arm64 b6c: thread 1 kept module 1's value 000000000000000b and module 2's value 000000000000000c in separate blocks
+arm64 b6c: module 1 kept thread 0's value 0000000000000001 apart from thread 1's 000000000000000b
+arm64 b6c: module 2 kept thread 0's value 0000000000000002 apart from thread 1's 000000000000000c
+arm64 b6c: every task's return value and every block equal to the oracle's, bit for bit
+arm64 refusals: 439 distinct words in the rung fixtures, 438 executed
+row parity: rows in scripts/gate.sh 63, in the fixture job of .github/workflows/native-loader.yml 54, compared one for one 53, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The tasks the run compares, from the run's own `target/arm64-b6c/ours.txt`:
+
+```
+task 0 1 tpidr 0000000000004000 ret 0000000000000002
+task 0 2 tpidr 0000000000004040 ret 0000000000000004
+task 1 1 tpidr 0000000000004100 ret 000000000000000c
+task 1 2 tpidr 0000000000004140 ret 000000000000000e
+```
+
+Each task's return value is its own argument plus its module's constant (1 or 2), and each module's value is in
+its own block at its own thread pointer.
+
+The fixture caught one defect in its own harness before it ever ran green: two tasks of one thread were first
+given one stack between them, and because the tasks interleave, one task's saved link register landed where the
+other's was read, so module 1's task returned to module 2's stop address and looped there. Each task now has its
+own stack, and the reason is in the row's header.
+
+### What this entry does not establish
+
+- Nothing about `__tls_get_addr` or the classic TLSGD pair. This clang emits the descriptor path for aarch64 and
+  rejects `-mtls-dialect=trad`, so the pair would have to be hand-written assembly; that stays a separate open
+  check and this slice does not cover it.
+- Nothing about a real dynamic linker. The resolver is the harness's, the descriptor and module table are laid
+  out by a script, and no ELF `PT_TLS` segment, `.tdata` initial value, DTV array or relocation other than the
+  three descriptor kinds was exercised.
+- Nothing about concurrent execution: the tasks are interleaved in one process, and the oracle runs them in
+  sequence.
+- Nothing about varargs, a call crossing a thunk, B3's exceptions and unwinding, B4's FPSR flags and non-default
+  rounding, B5's remaining opcode coverage, or native Windows/MSVC acceptance. Three green slices are not a
+  green rung.
+
+## 183. Rung B6, fifth slice: the classic TLSGD pair and `__tls_get_addr`, written out by hand
+
+Entry 182 measured that this clang emits a TLS descriptor for the global-dynamic model on aarch64 and rejects
+`-mtls-dialect=trad`. The classic pair is therefore not compiler output here, and this slice does not pretend
+it is: the fixture is the ABI's sequence, written in assembly, so the pair and the resolver call can be
+exercised at all.
+
+### What changed
+
+`fixtures/arm64/b6e/tlsgd.s` (new) is the fixture: `adrp`/`add` to a two-word TLS index inside `.text`
+(module 1, offset 0x18), `bl __tls_get_addr`, then a store through the returned address and a read back plus
+one. `scripts/arm64-tlsgd.py` (new) applies the three relocations the object leaves (the page-relative pair to
+the index, and the call to `__tls_get_addr`) and stops on any other kind.
+
+`crates/arm64/examples/tlsgd.rs` (new) runs it: one thread pointer, one stack, one argument, and a resolver
+scoped to the harness. When the program counter reaches the address the call was relocated to, the harness reads
+the index the guest built in `x0`, checks that it names module 1, and answers with this thread's block plus the
+offset. `scripts/arm64-b6e-tlsgd.py` (new) is the oracle side, servicing the same address the same way.
+
+The interpreter did not change: `crates/arm64/src/lib.rs` is byte-identical to entries 181 and 182.
+
+### What the run printed
+
+From `/tmp/gate222-b6e.log`, a cold gate run, exit 0 in 119.9 s:
+
+```
+arm64 b6e: fixture assembled by Ubuntu clang version 14.0.0-1ubuntu1.1, 840 bytes of object
+arm64 b6e: 1 call to __tls_get_addr relocated, 72 bytes of code
+arm64 b6e: seed 7 returned 0000000000000008 and left 0000000000000007, which is the seed plus one and the seed
+arm64 b6e: seed 11 returned 000000000000000c and left 000000000000000b, which is the seed plus one and the seed
+arm64 b6e: seed 100 returned 0000000000000065 and left 0000000000000064, which is the seed plus one and the seed
+arm64 b6e: every seed's return value, offset and variable equal to the oracle's, bit for bit
+row parity: rows in scripts/gate.sh 64, in the fixture job of .github/workflows/native-loader.yml 55, compared one for one 54, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The expected results are the row's own arithmetic on the seed, not a value either runner produced: the row
+computes `seed + 1` and `seed`, compares them against the printed line, and fails on a mismatch before the
+oracle comparison runs. Both runners agreeing on a wrong answer would still fail this row.
+
+### What this entry does not establish
+
+- Nothing about compiler-emitted `__tls_get_addr` code, because this compiler does not emit it for this target.
+  What is covered is that the interpreter executes the ABI's sequence correctly, not that a real compiler's
+  output for a shared object would run.
+- Nothing about a dynamic linker. The resolver, the module table and the index's contents are the harness's and
+  the fixture's; there is no ELF `PT_TLS` segment, no DTV array, no `.tdata` and no loader-applied relocation.
+- Nothing about concurrency: one task runs at a time.
+- Nothing about the initial-exec model, varargs, a call crossing a thunk, B3's exceptions and unwinding, B4's
+  FPSR flags and non-default rounding, B5's remaining opcode coverage, or native Windows/MSVC acceptance.
+
+## 184. Rung B6, sixth slice: a compiled variadic call, and the `cmp` that wrote the stack pointer
+
+This slice is an ABI check that found a decoder defect, so it carries both: the fix, and the regression that
+holds it.
+
+### The defect
+
+`cmp x0, #1` is `SUBS` with `Rd = 31` and `S = 1`. With `S` set, register 31 in that instruction is the zero
+register, not the stack pointer, so the result is discarded and only the flags are written. The interpreter's
+add/subtract-immediate arm called `set_base(rd, res)` unconditionally, and `set_base` writes the stack pointer
+when `rd` is 31. So the compiled function's `cmp x0, #1` put `x0 - 1` into `sp`.
+
+What that looked like from outside, all of it measured before the fix:
+
+- the run trapped with `TRAP at 0x40: word 0x000000 is not implemented`;
+- the word at 0x40, which the fixture's own code occupies, had become zero;
+- the clobber was reported after the instruction at 0x40 with `sp 0x9`, and a per-instruction trace showed
+  `sp` going from `0x2ef0` to `0x9` across the instruction at 0x20, which is `cmp x0, #1`;
+- with `sp` at 9 the register save area was written at `sp + 32`, `sp + 64` and so on, straight through the
+  code the run was about to fetch.
+
+The fix is one condition: with `S` set and `Rd` 31, the result is not written anywhere.
+
+### What changed
+
+- `crates/arm64/src/lib.rs`: the add/subtract-immediate arm no longer writes register 31 when `S` is set.
+- `fixtures/arm64/b6f/varargs.c` (new): a compiled `sumv(10, seed+1 .. seed+10)`, so eight arguments travel in
+  x0..x7 and two on the stack and the callee has to spill the register arguments into its register save area.
+- `fixtures/arm64/b6f/cmp_sp.s` (new): the regression. It keeps `sp` in `x9`, runs `cmp`, `cmn`, `cmp x0, x0`
+  and two forms with real destinations, and returns `sp - x9`, which must be zero.
+- `crates/arm64/examples/aapcs.rs` (new): a runner that calls one compiled function with one argument.
+- `scripts/arm64-reloc.py` (new): applies the code relocations a compiled object leaves (CALL26/JUMP26,
+  ADR_PREL_PG_HI21, ADD_ABS_LO12_NC) and stops on any other kind. Without it the object's `bl sumv` is a branch
+  to itself, which loops rather than answering, and that is how this slice was first mis-diagnosed.
+- `scripts/arm64-b6f-varargs.py` (new): the oracle side.
+
+### What the run printed
+
+From `/tmp/gate225-b6f-warm.log`, a full gate run with every fetched input already present, exit 0 in 73.8 s:
+
+```
+arm64 b6f: the variadic fixture needed 1 call relocated, 272 bytes of code
+arm64 b6f: ten variadic arguments summed to 000000000000007d, which is ten times the seed plus 55
+arm64 b6f: ten variadic arguments summed to 00000000000000a5, which is ten times the seed plus 55
+arm64 b6f: ten variadic arguments summed to 000000000000041f, which is ten times the seed plus 55
+arm64 b6f: with seed 0 the stack pointer came back unchanged after cmp and cmn
+arm64 b6f: with seed 1 the stack pointer came back unchanged after cmp and cmn
+arm64 b6f: with seed 7 the stack pointer came back unchanged after cmp and cmn
+arm64 b6f: varargs equal to the oracle's, bit for bit
+arm64 b6f: cmp equal to the oracle's, bit for bit
+row parity: rows in scripts/gate.sh 65, in the fixture job of .github/workflows/native-loader.yml 56, compared one for one 55, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The expected sums are the row's own arithmetic: `10*seed + 55` for seeds 7, 11 and 100, and zero for the
+regression. Neither is taken from a runner, so both runners agreeing on a wrong answer would still fail.
+
+### What this entry does not establish
+
+- The cold gate did not complete inside one shell call for this slice. A cold run deletes every fetched input
+  and fetches it back, which took 119.9 s at entry 183 and about 127 s with this row; the harness that runs
+  these calls stops a call at 120 s, and a detached run is killed when its call returns. What ran instead: the
+  full gate warm (73.8 s, every row, row parity, exit 0), and this row alone with its own fetched inputs deleted
+  (`rm -rf target/arm64-b6f`, 3.9 s, exit 0). The next cold run should be taken as the record once the gate fits
+  a call again, either by splitting it or by a longer cap.
+- Nothing about floating-point variadic arguments, which the fixture does not use; nothing about `va_copy`,
+  `va_end` beyond the one call, or a variadic function that is not a leaf.
+- Nothing about concurrency, a real dynamic linker, B3's exceptions and unwinding, B4's FPSR flags and
+  non-default rounding, B5's remaining opcode coverage, or native Windows/MSVC acceptance.
+
+## 185. Rung B6, seventh slice: a call that crosses a thunk
+
+The plan's B6 row lists a thunk crossing among the things a threaded, TLS-correct guest needs. This slice is the
+call shape: a guest call whose answer comes back through a boundary, with guest code on both sides of it.
+
+### What changed
+
+`fixtures/arm64/b6g/thunk.s` (new) is the fixture. `probe` calls `thunk_call`, which contains no guest code: the
+harness watches for that address. The harness keeps the guest's return address, calls back into guest code
+(`callee`) with an argument of its own, waits for that nested call to return, and lets `probe` continue after
+its call. The return value is the callee's answer plus the seed `probe` kept in a callee-saved register.
+
+`crates/arm64/examples/thunk.rs` (new) is that harness, and it reports the number of crossings as well as the
+value, so a resume at the wrong address shows up as a count or a value rather than as a silent pass.
+`scripts/arm64-b6g-thunk.py` (new) is the oracle side, servicing the same boundary the same way.
+
+The interpreter did not change: `crates/arm64/src/lib.rs` is byte-identical to entry 184's.
+
+### What the run printed
+
+From `/tmp/gate227-b6g-warm.log`, a full gate run with every fetched input already present, exit 0 in 79.5 s:
+
+```
+arm64 b6g: fixture assembled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b6g: 44 bytes of code
+arm64 b6g: seed 0 crossed the boundary once and returned 0000000000000065, which is the seed plus 101
+arm64 b6g: seed 7 crossed the boundary once and returned 000000000000006c, which is the seed plus 101
+arm64 b6g: seed 100 crossed the boundary once and returned 00000000000000c9, which is the seed plus 101
+arm64 b6g: every seed's return value and crossing count equal to the oracle's, bit for bit
+row parity: rows in scripts/gate.sh 66, in the fixture job of .github/workflows/native-loader.yml 57, compared one for one 56, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The expected value is the row's own arithmetic on the seed: 100 from the boundary, one from the callee, plus the
+seed, so `seed + 101`. It is not taken from either runner.
+
+The row was also run with its own fetched inputs deleted (`rm -rf target/arm64-b6g`, 3.9 s, exit 0).
+
+### What this entry does not establish
+
+- No host code runs. The boundary is an address the harness watches for, and the host side is the harness's own
+  bookkeeping in the same process. This is the shape of a thunk and not a real one: nothing here exercises a
+  calling convention between two instruction sets, a real PLT stub, or unwinding across a boundary.
+- Nothing about unwinding: no frame is unwound and no exception crosses anything. Rung B3's acceptance, a C++
+  `.so` that throws and catches across guest frames, is untouched.
+- The full cold gate for this slice is pending: a cold run is about 130 s and a shell call here is capped at
+  120 s, and the gate has no step filter, so splitting it would change which steps execute in each call. The
+  record here is the full warm gate plus the isolated cold row, kept separate.
+- Nothing about concurrency, a real dynamic linker, B4's FPSR flags and non-default rounding, B5's remaining
+  opcode coverage, or native Windows/MSVC acceptance.
+
+## 186. The AArch64 side of our own ELF reader, checked against readelf
+
+`crates/loader/src/elf.rs` refused any `e_machine` but 62. Our own loader therefore could not read a single
+ARM64 library: not the ones inside the pinned APK, not the fixture objects the ARM64 rungs are built from. This
+slice adds the reading and nothing else.
+
+### What changed
+
+`crates/loader/src/elf.rs`:
+
+- a `Machine` enum, `X86_64` (62) and `AArch64` (183), and an `Object.machine` field;
+- `Object::parse_any`, which accepts both machines and maps each machine's own relocation kinds;
+- `Object::parse` unchanged in what it accepts: it now calls `parse_any` and then refuses anything but x86_64
+  with the same `Error::Machine(number)`. Every caller that maps or executes a file keeps using it, so the
+  wrong-architecture rejection at those callers is preserved by construction rather than by review;
+- the AArch64 relocation kinds this parser maps: `ABS64` (257), `GLOB_DAT` (1025), `JUMP_SLOT` (1026),
+  `RELATIVE` (1027), `TLS_DTPMOD` (1028), `TLS_DTPREL` (1029), `TLS_TPREL` (1030). Anything else is refused by
+  kind, as before.
+
+`crates/loader/examples/elfdump.rs` (new) prints what a file holds: machine, program headers, LOAD segments,
+symbols and how many are undefined, relocations, and the `DT_NEEDED` names resolved through `DT_STRTAB`. It is a
+reader, not a loader: it maps nothing and executes nothing. `--strict` runs the x86_64-only entry point instead,
+so its refusal can be shown on a file for another machine.
+
+`scripts/row-elf-aarch64.sh` (new) reads one real library out of the same pinned APK the TLS census reads and
+compares our parse, field by field, against `llvm-readelf` on the same bytes.
+
+### What the run printed
+
+From `/tmp/gate228-elf-warm.log`, a full gate run with every fetched input already present, exit 0 in 76.5 s:
+
+```
+elf-aarch64: lib/arm64-v8a/libmain.so from the pinned apk, 13543248 bytes sha256 6b10769d0ca6d2fa53d40feee98e74bf8b3b20305206154b5b7d25f6685bf185
+machine aarch64
+segments 9 loads 3
+symbols 3438 undefined 348
+relocations 36231
+needed 7 libandroid.so liblog.so libOpenSLES.so libEGL.so libdl.so libm.so libc.so
+elf-aarch64: readelf says 9 program headers, 3 of them LOAD, 3438 symbols, 348 undefined, 36231 AArch64 relocations
+elf-aarch64: every field equal to readelf's: machine aarch64, 9 program headers, 3 LOAD, 3438 symbols, 348 undefined, 36231 relocations
+elf-aarch64: it needs: libandroid.so liblog.so libOpenSLES.so libEGL.so libdl.so libm.so libc.so
+strict refused target/elf-aarch64/libmain.so: Machine(183)
+elf-aarch64: the strict x86_64-only entry point still refuses it by machine, Machine(183)
+row parity: rows in scripts/gate.sh 67, in the fixture job of .github/workflows/native-loader.yml 58, compared one for one 57, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The x86_64 regression checks are the ones the gate already runs, and they ran in the same pass: `cargo test
+--all` covers the loader's own tests, and the gate exits 0 only if every row before this one did too.
+
+### What this entry does not establish
+
+- Nothing about loading or executing ARM64. No segment is mapped, no relocation is applied, and no ARM64
+  instruction runs through this path: the file is read, compared, and closed.
+- Nothing about relocation kinds the library does not carry. The map is the seven kinds listed above; a library
+  using `R_AARCH64_ADR_PREL_PG_HI21` or any of the TLS descriptor kinds is still refused by kind, which is the
+  behaviour this slice leaves in place.
+- Nothing about one library beyond itself: this is `libmain.so` from one pinned APK, and the four other ARM64
+  libraries in the same APK are not read here.
+- Nothing about B3's acceptance. A C++ `.so` that throws and catches across guest frames still needs an ARM64
+  host harness, and reading its ELF is not unwinding through it.
+- The full cold gate for this slice is pending, as it is for B6f and B6g: a cold run is about 130 s and a shell
+  call is capped at 120 s, and the gate has no step filter.
+
+## 187. Mapping and relocating an AArch64 fixture of our own
+
+Entry 186 made our loader able to read an AArch64 shared object. This slice makes it able to map one and apply
+its relocations, on a fixture this repository writes itself, and it found a parser defect that the APK's library
+could not show.
+
+### Why the fixture is written rather than built
+
+There is no AArch64 linker on this host: GNU ld here reports only `elf_x86_64`, `elf32_x86_64`, `elf_i386`,
+`elf_iamcu`, `elf_l1om`, `elf_k1om`, `i386pep` and `i386pe`, and there is no `ld.lld`. A shared object for
+AArch64 therefore cannot be linked here at all. `fixtures/arm64/elf/make.py` writes one instead, small enough to
+state completely: two `PT_LOAD` segments (code at 0x0, data at 0x2000), a `PT_DYNAMIC`, a System V hash table,
+three symbols, and three relocations, one of each kind this loader applies or defers.
+
+### The defect the fixture found
+
+`Object::read_symbols` and `Object::read_relocations` used the addresses in the dynamic section as file offsets.
+That is only correct when the segment holding a table starts at the same place in the file and in memory. It
+happened to be correct for the APK's library, whose first `PT_LOAD` starts at 0 in both, which is why entry 186's
+numbers were right. The fixture's tables live in the second segment, and the reads landed in the middle of the
+file: first `TooShort { at: 9220, wanted: 4 }` on the hash table, then `TooShort { at: 8704, wanted: 8 }` on the
+relocation table. Both now go through `file_offset`, and an address outside every loadable segment is refused by
+name with the new `Error::NotMapped { at }`.
+
+### What changed
+
+- `crates/loader/src/image.rs` (new): `Image::map` copies each `PT_LOAD`'s file bytes to its virtual address
+  relative to the lowest one; `Image::apply` applies `Relative`, `Absolute` and `Symbol` relocations whose
+  symbol the object itself defines, and counts the rest as **deferred** rather than filling them with zero.
+- `crates/loader/src/elf.rs`: the two table reads above, and `Error::NotMapped`.
+- `crates/loader/examples/elfload.rs` (new): maps, relocates and prints the three slots and the fixture's code
+  words. It does not execute anything.
+- `fixtures/arm64/elf/make.py` (new), `scripts/row-elf-image.sh` (new).
+
+### What the run printed
+
+From `/tmp/gate229-elf-image-warm.log`, a full gate run with every fetched input already present, exit 0 in 77.7 s:
+
+```
+mapped 12288 bytes at base 0x0
+relocations relative 1 absolute 1 deferred 1
+slot 0x2000 = 0x0000000000001000
+slot 0x2008 = 0x0000000000000000
+slot 0x2010 = 0x0000000000000000
+word 0 at 0x0 = 0x52800540
+word 1 at 0x4 = 0xd65f03c0
+elf-image: both loadable segments mapped at their virtual addresses, 0x3000 bytes
+elf-image: one relative and one absolute applied, one deferred for a symbol this object does not define
+elf-image: the relative slot holds the base plus its addend
+elf-image: the absolute slot holds the address of answer, which is the base
+elf-image: the deferred slot was left exactly as the file had it
+elf-image: the code segment's first word is mov w0, #42
+elf-image: the code segment's second word is ret
+elf-image: the x86_64-only entry point still refuses it, Machine(183)
+elf-image: the APK's ARM64 library still parses to 3438 symbols (348 undefined) and 36231 relocations
+row parity: rows in scripts/gate.sh 68, in the fixture job of .github/workflows/native-loader.yml 59, compared one for one 58, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The x86_64 regressions are the gate's own: `cargo test --all` runs the loader's tests in the same pass, and the
+gate exits 0 only if every row before this one did.
+
+### What this entry does not establish
+
+- Nothing about executing. The fixture's code is mapped, read back and printed; no instruction from it runs, and
+  running it is the next slice.
+- Nothing about the relocation kinds this loader defers: a symbol the object does not define, and all three
+  thread-local kinds, are counted as deferred and left untouched. Resolving them needs another module and a
+  thread pointer, which this layer does not have.
+- Nothing about a real linker's output. The fixture is written by our own script because no AArch64 linker
+  exists here, so it proves our loader against a file whose every byte we chose, not against what `ld` would
+  produce for the same source.
+- Nothing about protection, paging or the Windows allocation granularity that stage A1 also covers: the image is
+  a flat byte range and no page is ever protected.
+- Nothing about B3's acceptance. Reading and mapping an ELF is not unwinding through it, and the C++ `.so` that
+  throws and catches across guest frames still needs an ARM64 host harness.
+- The full cold gate for this slice is pending, as it is for B6f, B6g and entry 186: a cold run is about 130 s
+  and a shell call is capped at 120 s, and the gate has no step filter.
+
+## 188. Executing a mapped AArch64 fixture at two bases, with an import that must not resolve
+
+Entry 187 mapped and relocated an AArch64 fixture without running it. This slice runs it, twice, at bases that
+differ, and makes the relocations load-bearing in the answer.
+
+### The fixture's second shape
+
+`fixtures/arm64/elf/make.py --shape call` writes a richer object with the same two segments:
+
+- `answer` at 0x0: `mov w0, #42; ret`;
+- `entry` at 0x8: saves its frame, loads a function pointer from the **ABS64** slot and calls it, then loads a
+  constant from the **RELATIVE** slot and adds it, so the answer is 42 plus (base + 0x1000);
+- `entry_bad` at 0x3c: calls through the **GLOB_DAT** slot, whose symbol this object does not define, so that
+  slot is deferred and left zero.
+
+Both data references are `adrp`/`add` pairs, so they are PC-relative and stay correct wherever the image is
+mapped, while the pointer and the constant are relocated and must move with the base. That difference is what
+the two runs separate.
+
+### What changed
+
+- `crates/loader/src/image.rs`: `Image::map_at(object, base)` and an `Image.lowest` field, so a virtual address
+  in the file becomes an offset in the image at any base. `read64`/`write64`/`address_of` all go through it.
+- `crates/loader/src/elf.rs`: `Object.entry`, from `e_entry`.
+- `crates/loader/examples/elfrun.rs` (new): maps at a base, applies the relocations, **refuses** to run an image
+  with a deferred relocation unless `--allow-deferred`, and otherwise hands the image to the interpreter with the
+  program counter at the file's entry and the link register at a stop address. It places the image at its base in
+  the interpreter's memory, because that memory starts at address zero.
+- `crates/loader/Cargo.toml`: a dev-dependency on `anyandroid-arm64`, so the loader's examples can run what they
+  map. Nothing in the loader's own code depends on the interpreter.
+- `scripts/row-elf-run.sh` (new).
+
+### What the run printed
+
+From `/tmp/gate230-elf-run-warm.log`, a full gate run with every fetched input already present, exit 0 in 78.7 s:
+
+```
+stopped at 0x800 after 14 steps, x0 0x102a
+stopped at 0x10800 after 14 steps, x0 0x1102a
+elf-run: at base 0 the fixture returned 0x102a, which is 42 plus 0x1000
+elf-run: at base 0x10000 it returned 0x1102a, which is 42 plus 0x11000
+elf-run: the two answers differ by 0x10000, exactly the base, so the relocated pointer moved with the image
+elf-run: both runs took 14 steps, so the same path ran at both bases
+mapped 12288 bytes at base 0x0, relative 1 absolute 1 deferred 1
+refused: 1 relocation(s) name a symbol this object does not define, so executing it would jump to whatever the slot holds
+elf-run: an image carrying a deferred relocation is refused before it runs, by name
+mapped 12288 bytes at base 0x10000, relative 1 absolute 1 deferred 1
+entry 0x1003c stop 0x10800
+TRAP at 0x0: word 0x000000 is not implemented
+elf-run: allowed past the refusal, the call through the deferred slot jumps to 0 and the run fails instead of answering
+row parity: rows in scripts/gate.sh 69, in the fixture job of .github/workflows/native-loader.yml 60, compared one for one 59, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+Three things are load-bearing and each would fail on its own: the answer depends on the ABS64 pointer (a call
+through the wrong slot returns a different number or traps), it depends on the RELATIVE constant (0x102a and
+0x1102a are 42 plus the slot's value, not 42 plus a literal), and it depends on the base (the two answers differ
+by exactly 0x10000 while the step count is the same). The deferred import is refused before the run, and when
+the refusal is overridden the run jumps to address 0 and stops with a trap rather than answering.
+
+### What this entry does not establish
+
+- Nothing about a real shared object. The fixture is our own writer's output: no linker produced it, it has no
+  PLT, no GOT indirection beyond the two slots, and no section headers at all.
+- Nothing about symbol resolution across modules: the deferred import is refused, not resolved, and no module
+  table, search order or lazy binding exists here.
+- Nothing about thread-local relocation kinds, which are still counted as deferred.
+- Nothing about protection, paging or Windows allocation granularity, and nothing about syscalls: the fixture
+  makes no system call, and the interpreter has no way to make one.
+- Nothing about B3's acceptance. There is no unwinding here: the fixture's one nested call returns through the
+  link register it saved, which is a call, not an unwind, and the C++ `.so` that throws and catches across guest
+  frames still needs an ARM64 host harness.
+- The full cold gate for this slice is pending, as for the four slices before it: a cold run is about 130 s and a
+  shell call is capped at 120 s, and the gate has no step filter.
+
+## 189. Rung B7, first slice: walking a frame chain, with the recovered addresses computed independently
+
+Rung B3's acceptance is a C++ `.so` that throws and catches across guest frames, which needs an ARM64 host and a
+real unwinder. This slice is the part of that work that can be done here and checked here: the frame chain, the
+structure every unwinder starts from, walked with nothing but the guest's own memory and the frame record.
+
+### What changed
+
+`fixtures/arm64/b7a/frames.s` (new): five nested frames, `entry` calling `f0`, `f1`, `f2`, `f3`, each with the
+standard AArch64 frame record (`stp x29, x30, [sp, #-16]!; mov x29, sp`). The innermost frame stores its own
+frame pointer in `saved_fp` and returns normally, so the walk starts from a value the guest produced rather than
+one the harness invented.
+
+`crates/arm64/examples/frames.rs` (new): runs the fixture, then walks the chain: the return address is `[fp+8]`,
+the stack pointer the frame was entered with is `fp+16`, and the previous frame pointer is `[fp]`. It prints one
+line per frame and stops at the zero frame pointer.
+
+`scripts/row-arm64-b7a.sh` (new): computes the expected values from the fixture's own symbols rather than reading
+them out of the run. Every function in the fixture is `stp, mov, bl, ldp, ret`, so a return address is that
+function's start plus `0xc`, and the frames are sixteen bytes apart, so the stack pointers descend from the
+initial one by sixteen each.
+
+### What the run printed
+
+From `/tmp/gate232-b7a-warm.log`, a full gate run with every fetched input already present, exit 0 in 76.4 s:
+
+```
+run 27 steps, saved frame pointer 0x2fb0
+frame 0 pc 0x48 sp 0x2fc0
+frame 1 pc 0x34 sp 0x2fd0
+frame 2 pc 0x20 sp 0x2fe0
+frame 3 pc 0xc sp 0x2ff0
+frame 4 pc 0x6c sp 0x3000
+frames 5 chain ends at 0x0
+arm64 b7a: the innermost frame returns into f2, sixteen bytes below f1's frame
+arm64 b7a: the next frame returns into f1
+arm64 b7a: the next returns into f0
+arm64 b7a: the next returns into entry
+arm64 b7a: the outermost frame's return address is the stop address, and its stack pointer is the one the run started with
+arm64 b7a: the walk stopped at the zero frame pointer after five frames
+row parity: rows in scripts/gate.sh 70, in the fixture job of .github/workflows/native-loader.yml 61, compared one for one 60, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+Each recovered program counter is the instruction after a `bl` in the fixture (f2 at 0x3c gives 0x48, f1 at 0x28
+gives 0x34, f0 at 0x14 gives 0x20, entry at 0x0 gives 0xc), the outermost frame's return address is the stop
+address the harness planted in the link register, and the outermost stack pointer is exactly the one the run
+started with, 0x3000. None of those values is read from the run: the row computes each one from `syms.txt`.
+
+### What this entry does not establish
+
+- Nothing about exception handling. No CFI is read: `.eh_frame` and `.ARM.exidx` are not parsed, and no
+  personality routine, landing pad, cleanup or `throw` is involved. This is the frame chain a debugger walks
+  first, and a frame compiled without a frame pointer would not appear in it at all.
+- Nothing about frames that do not follow this shape: a leaf function with no frame record, a function that
+  saves different registers, or one that adjusts the stack pointer mid-body would each break the `fp+16` rule.
+- Nothing about the C++ `.so` that throws and catches across guest frames: that stays open, and it needs an ARM64
+  host harness and a real unwinder rather than a chain walk.
+- Nothing about Windows or MSVC: no unwinding here touches SEH, and the native Windows acceptance stays pending.
+- The full cold gate for this slice is pending, as for the five before it: a cold run is about 130 s and a shell
+  call is capped at 120 s, and the gate has no step filter.
+
+## 190. B3 groundwork: unwinding a frame that has no frame pointer, out of the assembler's own `.eh_frame`
+
+Entry 189 walked a chain of frame records. That walk cannot pass through a function compiled without a frame
+pointer, which is most leaf functions in optimised code. This slice reads the CFI instead, on a fixture whose
+inner function has no frame record at all, and it is B3 groundwork rather than B7 acceptance: no throw, no
+personality routine and no landing pad is involved.
+
+### What changed
+
+`fixtures/arm64/b3cfi/cfi.s` (new): `inner` saves the link register at `sp+8` and adjusts the stack pointer, with
+no frame pointer; `outer` keeps a frame record. The `.cfi_*` directives make the assembler emit a real
+`.eh_frame`, and `inner` also stores its stack pointer, link register and the frame pointer it was entered with,
+so the walk starts from the state the guest actually had.
+
+`scripts/arm64-ehframe.py` (new): extracts `.eh_frame` and applies the two `R_AARCH64_PREL32` relocations the
+object leaves in it, the way a linker would, because there is no AArch64 linker here.
+
+`scripts/arm64-cfi.py` (new): reads the CIE and the FDEs, finds the FDE covering a program counter, runs its
+instructions up to that address, and reports the rule: which register holds the canonical frame address, how far
+from it, and where the return address was saved. Then it unwinds one frame with that rule.
+
+`crates/arm64/examples/savedstate.rs` (new): runs the fixture and prints the state it recorded plus the stack
+window those rules point into.
+
+### What the run printed
+
+From `/tmp/gate233-cfi-warm.log`, a full gate run with every fetched input already present, exit 0 in 75.6 s:
+
+```
+arm64 b3cfi: the guest recorded sp 0x2fe0 lr 0x38 fp 0x2ff0 inside a frame with no frame pointer
+cie version 1 augmentation zR code_align 1 data_align -4 return_reg 30
+fde covers 0x0..0x2c (range 44)
+rule at 0x8: cfa = sp + 16, return address at cfa -8
+recovered cfa 0x2ff0 return address at 0x2fe8 = 0x38
+cie version 1 augmentation zR code_align 1 data_align -4 return_reg 30
+fde covers 0x2c..0x40 (range 20)
+rule at 0x38: cfa = x29 + 16, return address at cfa -8
+recovered cfa 0x3000 return address at 0x2ff8 = 0x40
+arm64 b3cfi: the rule at the point inside the frame with no frame pointer is sp plus sixteen
+arm64 b3cfi: unwinding it recovers the return address into outer at 0x38, which is outer plus twelve
+arm64 b3cfi: unwinding outer recovers the stop address, and its canonical frame address is the stack pointer the run started with
+arm64-cfi: no FDE covers 0x1000
+arm64 b3cfi: a program counter outside every FDE is refused by name
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The expected values are the row's own arithmetic on the fixture's symbols and on the state the guest recorded:
+the first recovered return address is `outer` plus twelve (the instruction after its `bl`), the second is the
+stop address the harness planted in the link register, the first canonical frame address is the saved stack
+pointer plus sixteen, and the second is the saved frame pointer plus sixteen, which is exactly the stack pointer
+the run started with.
+
+### What this entry does not establish
+
+- Nothing about exception handling. There is no personality routine, no landing pad, no `throw`, and no
+  `.ARM.exidx`; a C++ throw and catch across guest frames still needs an ARM64 host harness and a real unwinder.
+- Nothing about most of CFI. What is implemented is what this fixture uses: CIE version 1 with `zR`, the FDE
+  range, and the opcodes `advance_loc`, `offset`, `restore`, `def_cfa`, `def_cfa_register`, `def_cfa_offset` and
+  `nop`. `set_loc`, `advance_loc1/2/4`, `offset_extended`, `offset_extended_sf`, `def_cfa_sf`,
+  `def_cfa_offset_sf`, `remember_state` and `restore_state` are refused by name, and an unknown opcode stops the
+  run.
+- Nothing about the FDE pointer encoding beyond what this fixture carries: the CIE's encoding byte is read but
+  not interpreted, and the code assumes the `pcrel|sdata4` form the assembler emitted. A CIE with a different
+  encoding would be misread rather than refused, which is a gap this entry records rather than hides.
+- Nothing about a program counter in the middle of a rule's range where a `remember_state` would matter, and
+  nothing about signal frames or a `.eh_frame_hdr` binary search table.
+- The full cold gate for this slice is pending, as for the six before it: a cold run is about 130 s and a shell
+  call is capped at 120 s, and the gate has no step filter.
+
+## 191. B3 groundwork: the FDE pointer encoding is read from the CIE, and an encoding this does not implement is refused by name
+
+Entry 190 recorded a gap rather than hiding it: it read the CIE's FDE pointer-encoding byte but did not interpret
+it, and the code assumed the `pcrel|sdata4` form the assembler happened to emit. A CIE using any other form would
+have been misread as if it were that one, producing a plausible wrong frame instead of an error. This slice closes
+that gap before the parser is pointed at a real compiler's metadata, and it stays B3 groundwork: still no throw,
+no personality routine and no landing pad.
+
+### What changed
+
+`scripts/arm64-cfi.py`: the CIE's augmentation byte is now decoded, and when `R` is present the following byte is
+kept as the FDE pointer encoding. Every FDE address goes through `decode_address`, which refuses, by name, an
+indirect encoding, an application (base) other than absolute or `pcrel`, and a field form other than the pointer,
+`udata4` and `sdata4` sizes it implements. An FDE that appears before any CIE, or a CIE that never states an
+encoding, is also refused rather than defaulted.
+
+`fixtures/arm64/b3cfi/synth.py` (new): writes two `.eh_frame` tables by hand, because the assembler here only
+emits one encoding and the point is the ones it does not emit. Both have the same shape: CIE version 1, `zR`, one
+byte of augmentation data holding the encoding, `def_cfa sp, 0`; one FDE at `0x100` with range `0x40` and
+instructions `def_cfa_offset 16`, `offset r30, -8`. They differ only in that byte: `0x03` (absolute `udata4`) in
+`synth_abs.bin`, `0x9B` (`pcrel|sdata4|indirect`) in `synth_indirect.bin`.
+
+`scripts/row-arm64-b3cfi.sh`: two checks. The absolute-`udata4` table must be read, and the rule it names must be
+applied at the program counter asked for. The indirect table must be refused, and the refusal must say why.
+
+### What the run printed
+
+From `/tmp/gate234-cfi-enc-warm.log`, a full gate run with every fetched input already present, exit 0 in 75.8 s,
+md5 `8e6af9778d5cedaca7237bbf2b362046`:
+
+```
+cie version 1 augmentation zR code_align 1 data_align -4 return_reg 30
+fde covers 0x0..0x2c (range 44)
+rule at 0x8: cfa = sp + 16, return address at cfa -8
+recovered cfa 0x2ff0 return address at 0x2fe8 = 0x38
+cie version 1 augmentation zR code_align 1 data_align -4 return_reg 30
+fde covers 0x2c..0x40 (range 20)
+rule at 0x38: cfa = x29 + 16, return address at cfa -8
+recovered cfa 0x3000 return address at 0x2ff8 = 0x40
+arm64 b3cfi: the rule at the point inside the frame with no frame pointer is sp plus sixteen
+arm64 b3cfi: unwinding it recovers the return address into outer at 0x38, which is outer plus twelve
+arm64 b3cfi: unwinding outer recovers the stop address, and its canonical frame address is the stack pointer the run started with
+arm64-cfi: no FDE covers 0x1000
+arm64 b3cfi: a program counter outside every FDE is refused by name
+cie version 1 augmentation zR code_align 1 data_align -4 return_reg 30
+fde covers 0x100..0x140 (range 64)
+rule at 0x110: cfa = sp + 16, return address at cfa -8
+recovered cfa 0x2ff0 return address at 0x2fe8 = 0x38
+arm64 b3cfi: an FDE whose address is an absolute udata4 is read, and its rule is applied at the right address
+arm64-cfi: FDE encoding 0x9b is indirect, which this does not implement
+arm64 b3cfi: an FDE encoding this reader does not implement is refused by name
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The fixture's own two FDEs are unchanged by the change, which is the check that reading the encoding did not move
+a correct answer: `0x0..0x2c` and `0x2c..0x40`, rules `cfa = sp + 16` at `0x8` and `cfa = x29 + 16` at `0x38`,
+recoveries `0x38` and `0x40`.
+
+The synthetic table's numbers are the table's own arithmetic on the guest state the row passes in, not on anything
+the parser chose. The FDE says the function starts at `0x100` and covers 64 bytes, so `0x110` is inside it and
+`0x100..0x140` is what it covers. Its instructions set `cfa = sp + 16` from `0x100` on, so the canonical frame
+address is the stack pointer `0x2fe0` plus sixteen, `0x2ff0`, and the return address sits at `cfa - 8`, `0x2fe8`,
+where the row's stack holds the link register it planted, `0x38`. A reader that still assumed `pcrel` would have
+computed the function start as `0x100` plus the field's own position in the table and reported a frame covering
+nothing near `0x110`; that is what the second check would have caught if the first had not.
+
+### What this entry does not establish
+
+- Nothing about exception handling. There is still no personality routine, no landing pad, no `throw`, no
+  `.ARM.exidx` and no `__gxx_personality_v0`; the real throw-and-catch across guest frames still needs an ARM64
+  host harness.
+- Nothing about the encodings it refuses: indirect (`DW_EH_PE_indirect`), `aligned`, `datarel`, `funcrel`,
+  `textrel`, `sdata2`, `udata2`, `sdata8`, `udata8` and `omit` are all refused, which is not the same as
+  implemented. A refusal is a known-unhandled form, not a supported one.
+- Nothing about a real compiler's metadata. The fixture and both synthetic tables were written here; the C++
+  object measured earlier for B3 has not yet been read with this parser, so how much of its CFI this handles is
+  unmeasured.
+- Nothing about `set_loc`, `advance_loc1/2/4`, the `_sf` opcodes, `remember_state` or `restore_state`, as in entry
+  190; and nothing about a `.eh_frame_hdr` binary search table or signal frames.
+- The full cold gate for this slice is pending, as for the seven before it: a cold run is about 130 s and a shell
+  call is capped at 120 s, and the gate has no step filter.
+- Nothing here runs on Windows. No native Windows or MSVC verification has been done for any of it.
+
+## 192. B3 groundwork: the compiled fixture's own `.eh_frame`, read whole, and the first CFI form this reader cannot run
+
+Entry 191 made the reader strict about the one thing it had assumed. This slice points it at a table a compiler
+actually emitted, and the first thing that happened is worth recording: the reader refused the table for the wrong
+reason. The fixture object's second CIE carries the `zPLR` augmentation, whose first field is the personality
+routine's encoding (`0x9c`, `indirect|pcrel|sdata4`), and the reader read that byte as the FDE pointer encoding
+and reported `arm64-cfi: FDE encoding 0x9c is indirect, which this does not implement`. The table's own FDE
+encoding is `0x1b`, and it was the last of the three fields, not the first. A strict reader reading the wrong field
+is not a safe reader; it is a reader that fails confidently in the wrong place.
+
+### What changed
+
+`scripts/arm64-cfi.py`: the walk now keeps every CIE in the table and resolves each FDE against the CIE its
+back-pointer names, instead of against whichever CIE came last. The augmentation data is read as a sequence of
+fields in the order the augmentation letters name them: `P` is an encoding byte followed by a pointer this skips
+by that encoding's field size, `L` is one byte, `R` is the FDE encoding, `S` carries nothing, and any other letter
+is refused by name. A CIE whose letters do not account for exactly the number of bytes its length field announces
+is refused. A new `--census` mode reports the table's shape and, for every FDE, runs its CFI program to the end
+and counts the refusals by opcode.
+
+`scripts/arm64-ehframe.py`: a table with no relocations is now copied out and reported, instead of failing. A
+linked shared object's `.eh_frame` is already resolved by its linker, which is why the fixture object has none;
+the old code treated that as an error because until now it had only ever seen an unlinked object.
+
+`fixtures/arm64/b3/eh_frame.bin` (new, 20300 bytes): the C++ fixture object's own `.eh_frame`, taken out of
+`libb3.so` by that script. `PROVENANCE.txt` in the same directory records how, and why the table rather than the
+1.6 MB object: the census needs the table and nothing else, so the gate does not need the compiler that built it.
+
+`fixtures/arm64/b3cfi/synth.py`: the FDE back-pointer it wrote was four bytes short, which did not matter while
+the reader paired FDEs with the last CIE it had seen and matters now that it follows the back-pointer. The new
+resolution caught it, and the fixture is corrected rather than the reader loosened.
+
+`scripts/row-arm64-b3cfi.sh`: a census block over the checked-in table, asserting the lines below.
+
+### What the run printed
+
+From `/tmp/gate235-b3meta-warm.log`, a full gate run with every fetched input already present, exit 0 in 75.2 s,
+md5 `18ec1a4a02d81fd6c1528090a656fa22`:
+
+```record
+cie at 0x0 version 1 augmentation zR code_align 1 data_align -4 return_reg 30 fde_encoding 0x1b
+cie at 0x46e0 version 1 augmentation zPLR code_align 1 data_align -4 return_reg 30 fde_encoding 0x1b
+fdes 466
+fdes this reader can run: 194 of 466
+fdes refused: 272 in 9 form(s)
+refused 145: opcode 0x0a remember_state
+refused 60: opcode 0x01 set_loc
+refused 27: opcode 0x08 same_value
+refused 22: opcode 0x02 advance_loc1
+refused 10: opcode 0x03 advance_loc2
+refused 3: opcode 0x04 advance_loc4
+refused 3: opcode 0x05 offset_extended
+refused 1: opcode 0x09 register
+refused 1: opcode 0x16 val_expression
+first refusal at fde 0x151c0: arm64-cfi: opcode 0x01 at 3 is not implemented here
+arm64 b3cfi: the compiled fixture's .eh_frame is read whole, both CIEs and all 466 FDEs, against each FDE's own CIE
+arm64 b3cfi: 194 of its 466 FDEs run in this reader and 272 are refused in 9 forms, the first being set_loc
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The first unsupported form in real metadata, in the order the table presents it, is `DW_CFA_set_loc` (`0x01`) at
+byte 3 of the FDE at `0x151c0`, which is the first instruction after that FDE's CIE part; the most common refusal
+is `DW_CFA_remember_state` (`0x0a`), in 145 of the 466 FDEs. `set_loc` needs an absolute address in the CIE's
+address size, `remember_state` and `restore_state` need a stack of rule sets, `same_value` and `register` need
+register-rule kinds this reader does not model, `advance_loc1/2/4` and `offset_extended` need operand widths and
+register numbers beyond 63, and `val_expression` needs a DWARF expression evaluator.
+
+The earlier run, before the change, printed the false refusal quoted in the first paragraph and stopped there, so
+none of the census numbers above existed before this slice.
+
+### What this entry does not establish
+
+- Nothing about execution. The census runs CFI programs, not guest code: no frame of this object was recovered,
+  no return address was read out of its stack, and nothing here calls, throws or catches anything.
+- Nothing about exception dispatch. There is no LSDA read, no personality routine called, no landing pad found and
+  no `.ARM.exidx`; the `zPLR` fields are skipped by size, which is not the same as understood. A throw across
+  guest frames still needs an ARM64 host harness.
+- Nothing about the 272 FDEs it refuses, and nothing about whether the 194 it runs would give the right rule: a
+  CFI program that runs to its end without a refusal is not a rule that has been checked against a real frame.
+- Nothing about other compilers or other objects. `eh_frame.bin` is one table, from zig 0.17.1 building one
+  source file, and every number above is a property of that table.
+- Nothing about `.eh_frame_hdr`, signal frames, or the `S` augmentation actually occurring; it is accepted but no
+  table here uses it.
+- The full cold gate for this slice is pending, as for the eight before it: a cold run is about 130 s and a shell
+  call is capped at 120 s, and the gate has no step filter.
+- Nothing here runs on Windows. No native Windows or MSVC verification has been done for any of it.
+
+## 193. B3 groundwork: the CFI state stack and every location form, checked against rules the table itself writes
+
+Entry 192 measured how much of the compiled fixture's CFI this reader could run and found 272 of 466 FDEs refused.
+This slice implements the four forms that accounted for 240 of those refusals, and it does not measure the result
+by a larger count alone: a hand-written table states four rules that are readable off its own instructions, and
+the reader has to reproduce each one at the address it holds at.
+
+### What changed
+
+`scripts/arm64-cfi.py`: `DW_CFA_remember_state` pushes the rule set and `DW_CFA_restore_state` pops it, with a
+`restore_state` that has nothing to restore refused by name. `DW_CFA_advance_loc1`, `advance_loc2` and
+`advance_loc4` advance by an operand of one, two or four bytes, scaled by the CIE's code alignment, and refuse a
+stream that ends inside their operand. `DW_CFA_set_loc` reads its operand as an eight-byte target address.
+
+`DW_CFA_set_loc`'s operand is **not** the FDE pointer encoding. The CIE's encoding byte says how an FDE's own start
+is written; using it for this operand would pick the wrong width and land the location somewhere else. The operand
+is an address in the target's address size, which is eight here, and that is what the reader uses, with the
+reason written at the code that does it.
+
+A `--rules` mode prints the rule at each program counter it is given, without recovering anything from a stack,
+which is what the check below reads.
+
+`fixtures/arm64/b3cfi/synth.py`: a third table, `synth_state.bin`, one CIE and one FDE at `0x200` covering `0x60`
+bytes. Its instructions set `cfa = sp + 16` and the return address at `cfa - 8` by `0x210`; remember that rule;
+change it to `cfa = x29 + 32` by `0x220`; restore it by `0x230`; advance with `advance_loc2` and `advance_loc4`;
+jump with `set_loc` to `0x258`; set `cfa = sp + 48` there. Every rule the row asserts is a reading of those
+instructions, not of the reader's output.
+
+`scripts/row-arm64-b3cfi.sh`: the census lines move to the new counts, and a rule block asserts the five rules.
+
+### What the run printed
+
+From `/tmp/gate236-b3state-warm.log`, a full gate run with every fetched input already present, exit 0 in 75.4 s,
+md5 `35066a12c6328fd947d3c2544b52eeb1`:
+
+```record
+fdes this reader can run: 380 of 466
+fdes refused: 86 in 5 form(s)
+refused 52: opcode 0x1d unimplemented
+refused 29: opcode 0x08 same_value
+refused 3: opcode 0x05 offset_extended
+refused 1: opcode 0x09 register
+refused 1: opcode 0x16 val_expression
+first refusal at fde 0x151c0: arm64-cfi: unknown opcode 0x1d at 12
+arm64 b3cfi: 380 of its 466 FDEs run in this reader and 86 are refused in 5 forms; the first is an opcode this reader does not know
+rule at 0x208: cfa = sp + 0, no rule for the return address yet
+rule at 0x218: cfa = sp + 16, return address at cfa -8
+rule at 0x228: cfa = x29 + 32, return address at cfa -8
+rule at 0x238: cfa = sp + 16, return address at cfa -8
+rule at 0x25c: cfa = sp + 48, return address at cfa -8
+arm64 b3cfi: remember_state, restore_state, advance_loc1/2/4 and set_loc give the four rules the table writes, and the restore brings the remembered one back
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The rule at `0x238` is the one that matters: `restore_state` has to bring back the remembered `cfa = sp + 16`, not
+the `x29 + 32` rule that replaced it, and it does. The rule at `0x25c` is the one after a `set_loc` jump and the
+three variable-width advances, so it shows the location forms landed the reader at the right instruction.
+
+### An open anomaly, recorded rather than resolved
+
+The new first refusal, `unknown opcode 0x1d at 12` in 52 FDEs, is not a form the reader lacks. It is what is left
+when `set_loc`'s operand is read as eight bytes in this table. The FDE at code address `0x151c0` has the
+instruction stream `01 00 00 00 44 0e 30 4c 0c 1d 20 93 02 94 04 9e 06 9d 08`: with an eight-byte operand the
+reader resumes at the byte `1d`, and with a four-byte operand the rest of the stream reads coherently as
+`def_cfa_offset 48`, `advance_loc 12`, `def_cfa x29, 32` and four offsets. So either this producer wrote a
+four-byte `set_loc` operand, which the DWARF specification does not allow for a 64-bit target, or something before
+it in the stream is not where this reader thinks it is. This entry does not decide which: the reader keeps the
+specification's width, the census keeps failing those 52 FDEs, and the question is named here rather than closed
+by making the reader agree with the table.
+
+### What this entry does not establish
+
+- Nothing about execution. No frame of the compiled object was recovered, no return address was read from a real
+  stack, and no guest code ran. The rules above are read off a table written for this check.
+- Nothing about exception dispatch. No LSDA, no personality routine, no landing pad, no `.ARM.exidx`; `zPLR`
+  fields are still skipped by size.
+- Nothing about the 86 FDEs still refused, and nothing about whether the 380 that run would give a right rule:
+  running a CFI program to its end is not the same as recovering a correct frame.
+- Nothing about the `set_loc` anomaly above. Whether the producer is non-conforming or the reader misaligns is
+  open, and the census numbers for those 52 FDEs will move whichever way it is settled.
+- Nothing about `same_value`, `register`, `offset_extended` or `val_expression`, which are refused by name.
+- The full cold gate for this slice is pending, as for the nine before it, and nothing here runs on Windows.
+
+## 194. B3 groundwork: the `set_loc` question was a wrong field, not a wrong opcode, and the compiled object's whole CFI now reads
+
+Entry 193 left an anomaly open rather than closing it by making the reader agree with the table: 52 FDEs refused
+at `unknown opcode 0x1d` after a `set_loc`, and the bytes there read coherently only if `set_loc`'s operand were
+four bytes, which the specification does not allow for a 64-bit target. This entry settles it against decoders
+that are not this code, and the answer is that there was no `set_loc` in the table at all.
+
+### The resolution
+
+Two independent decoders agree with each other and with the object's own symbol table. `readelf --debug-dump=frames`
+and `llvm-dwarfdump --eh-frame` both list 466 FDEs for this object and neither decodes a single `DW_CFA_set_loc`.
+For the record at table offset `0x6c` they both give `pc=0x221e0..0x222ec`, a range of `0x10c`, with the
+instructions `advance_loc 4`, `def_cfa_offset 48`, `advance_loc 12`, `def_cfa x29+32` and four offsets. The
+object's symbol table has `_ZL28demangling_terminate_handlerv` at `0x221e0` with size `0x10c`, and the next symbol
+starts at `0x222ec`. So the range is `0x10c`, and the bytes at that field are `0c 01 00 00`: a four-byte field,
+not the unsigned LEB128 the format specifies, and not anything to do with `set_loc`. Reading the field as LEB128
+takes the following `01` as the first instruction, and the four bytes after it as its operand.
+
+This is not a width chosen to make a test pass. It is checked against a source that does not come from the CFI at
+all, the object's own function symbols: with a four-byte range, 454 of the 466 FDEs have a function symbol at
+their start address whose size is exactly their range, and with the format's own field only 194 do. The 12 that do
+not match have no function symbol at all in the table. The comparison is `--match-symbols`, and the row asserts
+both numbers, so the four-byte reading has to keep being evidenced rather than assumed.
+
+The second correction is the base of a pc-relative address: it is the address the table has in the image, not its
+offset in the file. Every FDE address this reader printed before was short by the section's address (`0xd020`
+here), which is why an earlier entry could not match a table address to a symbol. The section's address is now
+passed in as an argument and is no longer assumed to be zero.
+
+### What changed
+
+`scripts/arm64-cfi.py`: `parse` takes the section address and the range field width as arguments, with the format's
+own LEB128 field as the default so that nothing changes silently for a conforming table; `DW_CFA_same_value`,
+`DW_CFA_register`, `DW_CFA_offset_extended` and `DW_CFA_restore_extended` are implemented; `--match-symbols`
+compares every FDE's start and range against a symbol list; `--census` and `--rules` take the section address and
+range width.
+
+`fixtures/arm64/b3/funcs.txt` (new, 494 lines): the object's defined function symbols, as value, size and name,
+with provenance recorded beside it. It is the independent side of the comparison above.
+
+`scripts/row-arm64-b3cfi.sh`: the census of the compiled table at the real section address and the four-byte
+range, the symbol comparison at both widths, and three rules of `__clang_call_terminate`.
+
+### What the run printed
+
+From `/tmp/gate238-b3real-warm.log`, a full gate run with every fetched input already present, exit 0 in 75.7 s,
+md5 `016859fc1f57f1385cc0d8599a3a8d34`:
+
+```
+fdes 466
+fdes this reader can run: 466 of 466
+fdes refused: 0 in 0 form(s)
+arm64 b3cfi: all 466 FDE programs of the compiled fixture's .eh_frame run in this reader
+fdes matching a function symbol's start and size: 454 of 466
+fdes matching a function symbol's start and size: 194 of 466
+arm64 b3cfi: the four-byte range field is evidenced by the object's symbols, 454 of 466 against 194 for the format's own field
+rule at 0x22138: cfa = sp + 0, no rule for the return address yet
+rule at 0x2213c: cfa = sp + 16, no rule for the return address yet
+rule at 0x22140: cfa = x29 + 16, return address at cfa -8
+arm64 b3cfi: the compiled table puts the return address of __clang_call_terminate at cfa-8, which is the slot its stp wrote
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The third rule is the check that is not a count. The object's disassembly, taken on this machine with
+`llvm-objdump-14 -d`, shows `__clang_call_terminate` at `0x22138` beginning `stp x29, x30, [sp, #-16]!` and then
+`mov x29, sp`. The store writes the link register to `sp+8`. The table's rule at the third instruction puts the
+canonical frame address at `x29+16` with the return address at `cfa-8`, which is `x29+8`, and `x29` is `sp` at
+that point: the same slot the store wrote, predicted by the disassembly before the rule was read.
+
+### What this entry does not establish
+
+- Nothing about execution. No frame of the compiled object was recovered from a real stack, no guest code ran, and
+  the rules above are read from metadata and compared against a disassembly, not against a live frame.
+- Nothing about exception dispatch. No LSDA is read, no personality routine is called, no landing pad is found and
+  there is no `.ARM.exidx`. The `zPLR` fields are still skipped by size.
+- Why this producer wrote a four-byte range in `.eh_frame`, where the format specifies an unsigned LEB128. The
+  fact is measured against two decoders and the symbol table; the cause is not established here, and a conforming
+  table still takes the LEB128 path, which is the default.
+- Nothing about the 12 FDEs with no function symbol. They parse and their programs run, but no symbol confirms
+  their ranges.
+- Nothing about `DW_CFA_offset_extended_sf`, `DW_CFA_def_cfa_sf`, `DW_CFA_def_cfa_offset_sf` or
+  `DW_CFA_val_expression`, which are still refused by name; this table does not use them, so the count of 466
+  runnable FDEs says nothing about them.
+- Nothing about whether a rule this reader computes is right for a *different* table or a different producer. One
+  object, one compiler, one source file.
+- The full cold gate for this slice is pending, as for the ten before it, and nothing here runs on Windows.
+
+## 195. B3 groundwork: the FDE range follows the encoding's own format, entry 194's "producer quirk" was our error, and a caller is recovered from `b3_catch`'s metadata on a stack written for the check
+
+Entry 194 read the compiled fixture's `.eh_frame` by treating the FDE range field as a four-byte value and called
+that the producer's doing, since the format's own field is an unsigned LEB128. That framing was wrong, and this
+entry corrects it before anything is built on it. The range field's width comes from the CIE's address encoding:
+the range is written in that encoding's **value format**, with the application bits ignored. A table whose encoding
+is `pcrel|sdata4` therefore has a four-byte range, and the producer here is conforming.
+
+### The evidence for that, and why it is not our invention
+
+Three things agree, and none of them is this reader:
+
+1. The format documentation. The `.eh_frame` description states that an FDE holds the initial location and the
+   address range "both encoded with the CIE's `R` encoding (the range uses only the value format, no pc-relative
+   bit)", and the LSB's `PC Range` field is "an absolute value that indicates the number of bytes of instructions
+   associated with this FDE", in the same record layout whose `PC Begin` is "an encoded value" (LSB 5.0, section
+   10.6.1.2). Two independent implementations read it that way: `readelf --debug-dump=frames` and
+   `llvm-dwarfdump --eh-frame` both give the record at table offset `0x6c` the range `0x10c`, and the object's own
+   symbol table has a function at that address of exactly that size.
+2. The assembler. The repository's own CFI fixture, assembled here by `clang --target=aarch64-linux-gnu`, writes
+   its FDE range as four bytes: the object's `.eh_frame` holds `2c 00 00 00` for a 44-byte function and
+   `14 00 00 00` for a 20-byte one, under a CIE whose encoding is `0x1b`. The same toolchain family produced both
+   tables, so this is not one producer's habit.
+3. The object's function symbols, which come from the symbol table and not from the CFI: 454 of the 466 FDEs have
+   a function symbol at their start address whose size is their range, and the 12 that do not have no function
+   symbol at all.
+
+So the reader no longer takes a range width as an argument and no longer defaults to a LEB128. It derives the
+width from the encoding's value format, refuses a form whose width it does not know, and the previous four-byte
+argument is gone. Entry 194's own numbers are unaffected in value; what changes is the reason they are right, and
+entry 194's claim about a non-conforming producer is withdrawn here rather than left standing.
+
+### What changed
+
+`scripts/arm64-cfi.py`: the range width comes from `field_size(encoding)`, with an encoding whose value format has
+no fixed width refused by name; `parse` takes only the section address; the width arguments are removed from
+`--census`, `--rules` and `--match-symbols`; the recovery path takes the table's address in the image so that a
+pc-relative FDE address is resolved against the image rather than the file.
+
+`fixtures/arm64/b3cfi/synth.py`: both hand-written tables now write their range in the encoding's value format,
+four bytes for `udata4`, so the fixtures are conforming tables and not tables shaped to suit the reader.
+
+`scripts/row-arm64-b3cfi.sh`: the census and the symbol comparison at the default reading, and a recovery check.
+
+### The recovery check, and what kind of evidence it is
+
+This is **synthetic-stack evidence**: the stack the recovery reads is written by the row itself, from the
+disassembly, and no guest code runs. `b3_catch` is at `0x21f6c` with size `0xf4`. Its disassembly, taken on this
+machine with `llvm-objdump-14 -d`, is `sub sp, sp, #48`; `str d8, [sp, #16]`; `stp x29, x30, [sp, #24]`;
+`str x19, [sp, #40]`; `add x29, sp, #24`. The stack pointer at `0x21f80` is `0x3000`; that is the caller's stack
+pointer `0x3030` less the 48 bytes the prologue subtracted, so the frame address is `0x3030`, the link register was
+stored at `0x3030 - 16 = 0x3020`, and `x29` is `0x3018`. The row places a sentinel `0x1a2b3c` at `0x3020` and asks
+the table what the rule is at `0x21f80`, the instruction after `add x29, sp, #24`. The prediction is the
+disassembly's, the rule and the recovery are the table's.
+
+### What the run printed
+
+From `/tmp/gate239-b3rec-warm.log`, a full gate run with every fetched input already present, exit 0 in 76.8 s,
+md5 `dd8c67dc93a243830cb80a1ce617b91e`. Entry 196 re-runs the same row after a comment-only change to it, so the
+lines above are that run's and not the later one's.
+
+```
+fdes 466
+fdes this reader can run: 466 of 466
+fdes refused: 0 in 0 form(s)
+fdes matching a function symbol's start and size: 454 of 466
+rule at 0x22138: cfa = sp + 0, no rule for the return address yet
+rule at 0x2213c: cfa = sp + 16, no rule for the return address yet
+arm64 b3cfi: the compiled table puts the return address of __clang_call_terminate at cfa-8, which is the slot its stp wrote
+fde covers 0x21f6c..0x22060 (range 244)
+rule at 0x21f80: cfa = x29 + 24, return address at cfa -16
+recovered cfa 0x3030 return address at 0x3020 = 0x1a2b3c
+arm64 b3cfi: b3_catch's own metadata recovers the caller frame address 0x3030 and the sentinel at 0x3020, on a stack this row wrote
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+`range 244` is `0xf4`, the size the symbol table gives `b3_catch`. `cfa = x29 + 24` with the return address at
+`cfa - 16` puts the slot at `x29 + 8`, which is `0x3020` because `x29` is `0x3018`; the value read there is the
+sentinel, and the recovered frame address `0x3030` is the stack pointer at that instruction plus the 48 bytes the
+prologue subtracted, which is the caller's stack pointer. Every number in that chain is either in the disassembly or in the table, and none of them came from
+the recovery itself.
+
+### What this entry does not establish
+
+- Nothing about real execution. No guest code ran for the recovery, no ARM64 host exists here, and the stack is
+  one this row wrote. A frame recovered from a live process is a different claim and is not made.
+- Nothing about exception dispatch. No LSDA is read, no personality routine is called, no landing pad is found and
+  there is no `.ARM.exidx`; `b3_catch` is the function that *catches*, but this entry only recovers the frame it
+  would unwind, never performs the throw, the search or the transfer.
+- Nothing about `b3_rethrow` or the throw path inside `b3_catch`; those are the next slice.
+- Nothing about the 12 FDEs with no function symbol, and nothing about whether a rule this reader computes is
+  right for a table from a different producer, a different compiler version or a different architecture.
+- Nothing about `.eh_frame_hdr`, signal frames, or the `S` augmentation in a real table.
+- The full cold gate for this slice is pending, as for the eleven before it, and nothing here runs on Windows.
+
+## 196. B3 groundwork: which call site a program counter is in, and whether that call site has a landing pad
+
+Entry 195 recovered a frame from compiled metadata. This slice reads the language-specific data next to it, which
+is what says whether a throwing call inside the function has a handler here at all. It is selection: the entry
+never runs a personality routine, never searches a stack and never transfers control. It also corrects two
+stack-pointer sentences in entry 195, which are restated below.
+
+### What changed
+
+`scripts/arm64-cfi.py`: `parse` keeps each FDE's augmentation data and the offset of that data, because for a CIE
+with the `L` letter the augmentation data *is* the pointer to the language-specific area. The recovery path also
+reports a program counter whose rule has no return-address entry yet instead of failing on a format string.
+
+`scripts/arm64-elfsection.py` (new): writes one named section of an ELF object out and prints the address it has in
+the image, which is what a pc-relative field in that section needs.
+
+`scripts/arm64-lsda.py` (new): finds the FDE covering a program counter, resolves its data pointer with the encoding
+the CIE names, parses the header (LPStart, type-table encoding and offset, call-site encoding and table length),
+lists every call site, and answers for a given program counter whether a call site covers it and where that call
+site lands. Call sites whose landing pad is zero are reported as having no handler in this frame, which is a
+different answer from "no call site covers this address".
+
+`fixtures/arm64/b3/gcc_except_table.bin` (new, 1148 bytes): the object's own `.gcc_except_table`, taken out by that
+script, with provenance beside it.
+
+`fixtures/arm64/b3cfi/synth.py`: both hand-written tables now carry the length-prefixed augmentation block their
+`z`-augmented CIE requires, which the earlier tables omitted and the reader had been absorbing by luck.
+
+### The two addresses, predicted before the table was read
+
+`b3_catch` at `0x21f6c` has five call sites in its own data. Two of its call instructions, from the disassembly
+taken on this machine with `llvm-objdump-14 -d`, are `bl __cxa_allocate_exception` at `0x21fd0` and
+`bl __cxa_throw` at `0x21fec`. A failure in the allocation propagates out of this function, so the call site
+covering it must have no landing pad; the throw is inside the `try` body, so the call site covering it must land
+at the handler, which the disassembly shows starting at `0x21ff0` with `ldr x9, [sp, #8]` and reaching
+`bl __cxa_begin_catch` at `0x22010`. The other landing pad the data names, `0x22040`, is the instruction
+`ldr x8, [sp, #8]` at the start of a cleanup block.
+
+### What the run printed
+
+From `/tmp/gate241-b3lsda-warm.log`, a full gate run with every fetched input already present, exit 0 in 75.6 s,
+md5 `860a898d1df475b0eed8c638256afa58`:
+
+```
+lsda at 0x9030 for the function at 0x21f6c: lpstart inherited ttype 0x9c at +0x29 call site encoding 0x01, 5 call site(s)
+call site 0x21f6c..0x21fe0 landing pad none action 0
+call site 0x21fe0..0x21ff0 landing pad 0x21ff0 action 3
+call site 0x21ff0..0x2201c landing pad none action 0
+call site 0x2201c..0x22020 landing pad 0x22040 action 0
+pc 0x21fec: call site 0x21fe0..0x21ff0 lands at 0x21ff0 with action 3
+pc 0x21fd0: call site 0x21f6c..0x21fe0 has no landing pad, so a throw there has no handler in this frame
+arm64 b3cfi: the throw call site lands at the handler the disassembly shows, and the allocation call site has no handler in this frame
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The covered call site is `0x21fe0..0x21ff0`, which is exactly the four instructions ending in `bl __cxa_throw` at
+`0x21fec`, and it lands at `0x21ff0`, the handler the disassembly shows. The allocation call at `0x21fd0` falls in
+the first call site, whose landing pad is zero. Both answers were written down before the table was parsed, and the
+table agreed with both.
+
+### Correction to entry 195's stack sentences
+
+Entry 195 said "with the entry stack pointer at `0x3000` the callee's frame address is `0x3000 + 48 = 0x3030`",
+which gets the terminology wrong in the same way the row's comment did. `0x3000` is the stack pointer at
+`0x21f80`, after the prologue's `sub sp, sp, #48`; the caller's stack pointer, which is what the canonical frame
+address recovers, is `0x3030`. Entry 195's numbers were right and its words were not, and both the entry and the
+row's comment now say: the stack pointer at that instruction is `0x3000`, which is the caller's `0x3030` less the
+48 bytes the prologue subtracted. Entry 195's quoted lines are unchanged by this, because none of them mentions the
+stack pointer.
+
+### What this entry does not establish
+
+- Nothing about dispatch. No personality routine is called, no exception object exists, no type filter is compared
+  and no control is transferred. The type table is located by its offset and never read, so which catch clause an
+  action selects is not established, and `action 3` is reported as a number, not as a clause.
+- Nothing about the exception object's type: the `ttype` encoding is `0x9c` (indirect, pc-relative), which would
+  have to be dereferenced to reach the type table, and this entry does not dereference it.
+- Nothing about real execution. No guest code ran and no stack was unwound; the frames of entry 195 were synthetic
+  and nothing here changes that.
+- Nothing about a throwing call that is *not* in the call-site table, which the format says cannot happen, and
+  nothing about a call site whose landing pad is outside the function: the two landing pads here are inside it and
+  that is all that is checked.
+- Nothing about `b3_rethrow`'s own data, or about the cleanup at `0x22040` being reachable from the right action.
+- The full cold gate for this slice is pending, as for the twelve before it, and nothing here runs on Windows.
+
+## 197. B3 groundwork: the action chain and the type filter, resolved where the answer is knowable and refused where it is not
+
+Entry 196 found the landing pad for a call site and reported the action as a number. This slice follows the action
+chain and resolves the type filter, on a table written for the purpose, and it reports what the object's own chain
+gives as unresolved rather than guessing at it. It is selection still: no personality routine runs, no exception
+object exists and no control is transferred.
+
+### What changed
+
+`scripts/arm64-lsda.py`: the action table is walked from a call site's action offset as signed pairs of
+(filter, next offset), following the chain until it ends or repeats. A filter of `0` is reported as a catch-all, a
+positive filter is resolved against the type table one-based, a negative one is refused by name as an exception
+specification entry this does not implement, a filter past the end of the table is refused, and an indirect
+reference is refused because the slot it names is in memory and a file does not hold what that slot points at. A
+new `--lsda` mode reads one bare table at a given offset, with no frame behind it.
+
+`fixtures/arm64/b3cfi/synth-lsda.py` (new): writes an LSDA whose answers are known by construction, because the
+object's own does not resolve here. It has four call sites and three actions over a two-entry type table: filter 1
+is the type `0x1111`, filter 2 is a different type, `0x2222`, and filter 5 is past the end of the table.
+
+`scripts/row-arm64-b3cfi.sh`: asserts the object's unresolved filter, and the three synthetic answers.
+
+### Which of these is the object's own data and which is synthetic
+
+The line about `filter -3` is the mapped object's own data, read through `b3_catch`'s FDE, its LSDA pointer and its
+`.gcc_except_table`. The three lines about filters 1, 2 and 5 are a table written by this repository for the check
+and nothing more: they establish that the chain walk and the index arithmetic are right, not that any compiler
+emitted those numbers.
+
+### What the run printed
+
+From `/tmp/gate242-b3act-warm.log`, a full gate run with every fetched input already present, exit 0 in 75.5 s,
+md5 `106015b6e33a39918bb3a97c864257ca`:
+
+```
+call site 0x21fe0 action 3: filter -3 is an exception specification entry, which this does not implement
+call site 0x10 action 1: filter 2 is the type at 0x2222
+call site 0x20 action 3: filter 1 is the type at 0x1111
+call site 0x30 action 5: filter 5 cannot be resolved: it indexes past the table this file holds
+arm64 b3cfi: a type filter resolves to the type its index names, a different index to a different type, and an index past the table is refused
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+### The unresolved reference in the object's own data, and what it means
+
+`b3_catch`'s only action is `3`, and the entry that offset names decodes as filter `-3`. A negative filter is an
+exception specification entry, so the chain does not lead to a catch clause here, and this entry refuses it. That
+is not the answer the source suggests: `b3.cpp` catches `const Payload &`, so a filter naming `_ZTI7Payload` was
+expected. Two things are therefore open and neither is settled by making the reader agree with the data:
+
+- the action table's start, which this reader takes to be the end of the call-site table, may not be where this
+  producer put it, or the offset may be counted from somewhere else; and
+- the type table offset `+0x29` names three bytes before the next LSDA begins, which is too few for the eight-byte
+  entry the CIE's `0x9c` encoding requires, so the header itself may be one field off.
+
+Both are recorded as unresolved. The reader refuses rather than adjusting the layout until a filter comes out
+positive, and the entry does not claim that the object has no catch clause: it claims that this reader cannot
+follow this chain, and says exactly which two assumptions would have to change.
+
+### What this entry does not establish
+
+- Nothing about dispatch or cleanup. No personality routine is called, no exception object exists, no type is
+  compared against a thrown object and no control is transferred; `action 3` is a number, not a clause.
+- Nothing about the object's own type reference: it is unresolved here, not resolved to something else.
+- Nothing about the type table's contents in any object, since the only type references this entry resolves are
+  the ones in the synthetic table.
+- Nothing about `b3_rethrow`'s data or the cleanup at `0x22040`.
+- Nothing about real execution: no guest code ran and no stack was unwound in this slice.
+- The full cold gate for this slice is pending, as for the thirteen before it, and nothing here runs on Windows.
+
+## 198. B3 groundwork: a cleanup is not a catch-all, and the object's own action chain stays unresolved with the discrepancy named
+
+Entry 197 reported a filter of zero as a catch-all and refused the object's own chain as unresolved. The first of
+those was wrong, and this slice corrects it, adds a fixture that tells the three meanings of an action apart, and
+records what the object's own data would have to be for it to resolve, without bending any offset to get there.
+
+### What a filter of zero means, from the ABI rather than from this code
+
+The Itanium C++ ABI's description of the action table says the action records are pairs of signed LEB128 values,
+the first a type filter and the second a byte offset to the next record, with zero ending the chain, and: "A type
+filter of zero indicates a cleanup, which is the same as an action record of zero in the call-site table."
+(Ian Lance Taylor's description of the ABI, airs.com, quoting the format the personality routine implements.) A
+catch-all is not a zero filter: it is a positive filter whose type-table entry is null. Entry 197 conflated the two
+and this entry separates them.
+
+### What changed
+
+`scripts/arm64-lsda.py`: a filter of zero is reported as a cleanup, which runs the landing pad without matching a
+type; a positive filter whose type-table entry reads zero is reported as a catch-all; a positive filter whose entry
+names a type is reported as that type; a filter past the end of the table and an indirect reference are still
+refused, and the refusal says which of those it is.
+
+`fixtures/arm64/b3cfi/synth-lsda.py`: the fixture now has six call sites, five actions and a three-entry type table,
+so that all three meanings appear in one table: filter 1 names the type `0x1111`, filter 2 names a different type,
+filter 5 indexes past the table, filter 0 is a cleanup, and filter 3 names a null entry, which is a catch-all.
+
+`scripts/row-arm64-b3cfi.sh`: the two new lines are asserted beside the three from entry 197.
+
+### What the run printed
+
+From `/tmp/gate243-b3clean-warm.log`, a full gate run with every fetched input already present, exit 0 in 75.2 s,
+md5 `cc5c97f9e4d4d645e769b61bbe397714`:
+
+```
+call site 0x40 action 7: filter 0 is a cleanup, which runs the landing pad without matching a type; a catch-all is a positive filter whose type table entry is null
+call site 0x50 action 9: filter 3 is a catch-all, because its type table entry is null
+arm64 b3cfi: a type filter resolves to the type its index names, a cleanup and a catch-all are told apart, and an index past the table is refused
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The three lines entry 197 asserted still print unchanged, so the correction moved nothing that was already right.
+
+### The object's own chain, still unresolved, and the measurement that shows why
+
+`b3_catch`'s LSDA is at `0x9030` in the image and its header reads `ff 9c 29 01 19`: no LPStart, type encoding
+`0x9c`, type-table offset `+0x29`, call-site encoding `0x01`, call-site table `0x19` bytes. Its only action is `3`,
+whose entry decodes as filter `-3`, an exception specification entry, so the chain does not name a catch clause.
+
+Two measurements bound the problem, both taken on this machine and neither produced by the gate:
+
+- A scan of every byte offset in that record, reading eight bytes as a pc-relative value and adding the field's
+  own address, finds exactly one value that lands inside a data section: the field at `+0x24`, whose value
+  `0x5958c` resolves to `0x625e0`, the first byte of `.data`. That is what a type-table entry pointing at an
+  indirect slot looks like, and `_ZTI7Payload` is the type a catch clause here should name.
+- The header's type-table offset is `+0x29`, not `+0x24`, and `+0x29` leaves three bytes before the next LSDA
+  begins at `+0x2c`, which is too few for the eight-byte entry the `0x9c` encoding requires.
+
+So the record contains something that looks exactly like the type reference the source predicts, and the header
+does not point at it. This entry does not move either number to make them agree: the reader keeps the header's
+offset, the object's chain stays refused, and the discrepancy is named. What would settle it is a reference decoder
+that prints the type table base for this LSDA, or a second object from the same producer whose header can be
+checked the same way; neither is available here.
+
+### What this entry does not establish
+
+- Nothing about dispatch, cleanup or rethrow: no personality routine is called, no exception object exists, no
+  type is compared against a thrown object, no landing pad is entered and no control is transferred. That a filter
+  of zero means a cleanup is a statement about the format, not a claim that any cleanup ran.
+- Nothing about the object's own catch clause. Its action chain is unresolved, and unresolved is not a match.
+- Nothing about the type reference at `0x625e0` beyond where it points: whether the slot holds `&_ZTI7Payload` at
+  run time depends on a relocation this entry does not apply.
+- Nothing about any type table's contents except the synthetic one, and nothing about a real table's null entry.
+- Nothing about `b3_rethrow`'s data or the cleanup at `0x22040`.
+- Nothing about real execution: no guest code ran and no stack was unwound.
+- The full cold gate for this slice is pending, as for the fourteen before it, and nothing here runs on Windows.
+
+## 199. B3 groundwork: a second compiled frame derived from the first, not supplied to the walk
+
+Entry 195 recovered one frame from compiled metadata with a stack this repository wrote. This slice walks a second
+frame out of the same table, and the point of it is that the second frame is **derived**: only the innermost frame's
+state is given, which is what an interrupted thread hands an unwinder, and everything after it comes from the rule
+the table gives.
+
+The evidence is **synthetic-stack evidence**. The stack is written by the row from the disassembly, and the
+innermost frame's program counter, stack pointer and frame pointer are written too. The rules, the arithmetic, the
+return address and the caller's frame pointer all come from the compiled table. No guest code ran.
+
+### The correction this entry carries
+
+As first staged, this slice listed both frames in the frame list, giving the second one a stack pointer of `0x3030`
+and a frame pointer of `0x3000`. That was wrong twice over: `b3_rethrow`'s own prologue makes its body stack
+pointer and its frame pointer the same value, so `0x3000` was not a frame pointer it could have had with that stack
+pointer, and the rule then computed `0x3030` again, which is not a nested chain at all. The walk now takes only the
+innermost frame and derives the caller, and the numbers below are the derived ones.
+
+### What changed
+
+`scripts/arm64-cfi.py`: the rule evaluation hands back the saved-register offsets as well as the frame address and
+the return-address slot, and `--unwind` walks a chain from a single starting frame. For each frame it prints the
+program counter, stack pointer and frame pointer it was given or derived, the rule, the frame address, the return
+address slot and its value, and the slot where the frame pointer was saved. Then it takes the next frame from
+those: program counter from the return address, stack pointer from the frame address, frame pointer from the saved
+slot. A frame whose program counter no FDE covers stops the walk, and so does a rule with no slot for the frame
+pointer, since without one the caller's frame pointer is unknown rather than zero.
+
+`scripts/row-arm64-b3cfi.sh`: the derived walk over two compiled frames.
+
+### Where the numbers come from
+
+Both prologues are from the object's disassembly, taken on this machine with `llvm-objdump-14 -d`:
+
+- `b3_catch` at `0x21f6c`: `sub sp, sp, #48`; `str d8, [sp, #16]`; `stp x29, x30, [sp, #24]`; `str x19, [sp, #40]`;
+  `add x29, sp, #24`. At `0x21f80` its stack pointer is `0x3000` and its `x29` is `0x3018`, and the table's rule
+  there is `cfa = x29 + 24` with the return address at `cfa - 16`, which is `0x3020`.
+- `b3_rethrow` at `0x22060`: `stp x29, x30, [sp, #-48]!`; `str x21, [sp, #16]`; `stp x20, x19, [sp, #32]`;
+  `mov x29, sp`. A caller of it that had `0x3030` at the call leaves `b3_rethrow` with its body stack pointer and
+  its `x29` both at `0x3030`, and its own frame address at `0x3030 + 48 = 0x3060`; its rule at `0x22070` is
+  `cfa = x29 + 48` with the return address at `cfa - 40`, which is `0x3038`.
+
+The row writes the caller's frame pointer `0x3030` into the slot the first frame's rule names for it, `0x3018`,
+`0x22070` into the return-address slot `0x3020`, and the sentinel `0x1a2b3c` into `0x3038`.
+
+### What the run printed
+
+From `/tmp/gate245-b3walk-warm.log`, a full gate run with every fetched input already present, exit 0 in 75.0 s,
+md5 `9518e2fc9e1d4e3672d8574ebb11ad26`:
+
+```
+frame 0: pc 0x21f80 sp 0x3000 fp 0x3018 rule cfa = x29 + 24, return address at cfa -16 -> cfa 0x3030, slot 0x3020 = 0x22070
+frame 0: the saved frame pointer is at 0x3018 = 0x3030, and the caller's stack pointer is the frame address 0x3030
+frame 1: pc 0x22070 sp 0x3030 fp 0x3030 rule cfa = x29 + 48, return address at cfa -40 -> cfa 0x3060, slot 0x3038 = 0x1a2b3c
+frame 1: the saved frame pointer is at 0x3030 = 0x0, and the caller's stack pointer is the frame address 0x3060
+frame 2: no FDE covers 0x1a2b3c, so the walk stops here
+arm64 b3cfi: the walk derives the second frame from the first frame's saved pointer and the frame address it computed, and the nesting is the disassembly's
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+The nesting is the part that matters. Frame 0's rule produces `0x3030` and frame 1 is given exactly that as its
+stack pointer, and produces `0x3060` for the frame above it, which is not the same number: `b3_rethrow` subtracts
+48 from the `0x3030` its caller had. Frame 1's frame pointer `0x3030` was not supplied by the row's frame list at
+all; it was read from the slot `0x3018` that frame 0's rule named. The walk ends where it should, at a program
+counter with no FDE, and says so instead of inventing a frame.
+
+### What this entry does not establish
+
+- Nothing about a live process or captured guest state. The stack and the innermost frame's registers are written
+  by the row; a real unwind reads them from a real stack and a real register file, and this does not.
+- Nothing about exception dispatch, cleanup or rethrow, and nothing about the object's own LSDA, which entry 198
+  left unresolved.
+- Nothing about more than two derived frames, and nothing about a frame whose rule has no frame-pointer slot, a
+  signal frame, or a frame that crosses a thunk. Those paths are refused or stop the walk; they are not proved.
+- Nothing about the sentinel frame: `0x1a2b3c` is deliberately not an address in the object, so the stop is the
+  point of it.
+- Nothing about whether the same rules would unwind a frame that a compiler built differently, or a frame in the
+  middle of its prologue rather than after it.
+- The full cold gate for this slice is pending, as for the fifteen before it, and nothing here runs on Windows.
+
+## 200. B3 groundwork: a frame captured from a running guest, unwound to the return addresses its own call sites put on the stack
+
+Entries 195 and 199 unwound frames from a stack this repository wrote. This slice captures the stack from a guest
+that is actually running, while the innermost frame is still live, and then unwinds it: the frame addresses and
+return addresses the walk produces are checked against the call sites the compiler emitted, which are known from
+the disassembly before the walk runs.
+
+The evidence here is **guest-captured**: the registers and the stack come from Unicorn executing the compiled
+fixture, not from a stack this repository made up. What is still not established is dispatch, which this entry
+does not touch.
+
+### The fixture
+
+`fixtures/arm64/b3nest/nest.c` (new): four functions, `nest_entry` calling `level1` calling `level2` calling
+`level3`, every one `noinline`, and none of them calling anything outside the translation unit and none touching a
+global, so the emulator can run the whole chain with no import to resolve and no relocation against a data section.
+It is compiled by the row itself:
+
+    clang --target=aarch64-linux-gnu -O1 -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -c nest.c
+
+The last flag is not decoration: without it `level3` is a leaf, gets no frame record, and the capture point would
+be in a frame with nothing to unwind from it.
+
+### What changed
+
+`scripts/arm64-framecap.py` (new): maps the code blob and a stack, sets the stack pointer, the frame pointer, the
+link register to a sentinel and `x0` to the fixture's argument, runs until a chosen program counter, and prints
+the registers it had there together with the stack window it read, and the bounds of the stack it mapped.
+
+`scripts/row-arm64-b3cfi.sh`: builds the fixture, captures at `level3 + 8` (the instruction after its prologue),
+and unwinds from exactly that state with `--unwind`, whose chain check now needs nothing predeclared beyond the one
+frame the capture provides.
+
+### What the run printed
+
+From `/tmp/gate246-b3nest-warm.log`, a full gate run with every fetched input already present, exit 0 in 75.9 s,
+md5 `b947bc72480070bbc8d9a129d7051c2c`:
+
+```
+stack window 0x200000..0x210000
+captured pc 0x10058 sp 0x20fbc0 fp 0x20fbc0 lr 0x10044 x0 0xc
+frame 0: pc 0x10058 sp 0x20fbc0 fp 0x20fbc0 rule cfa = x29 + 16, return address at cfa -8 -> cfa 0x20fbd0, slot 0x20fbc8 = 0x10044
+frame 1: pc 0x10044 sp 0x20fbd0 fp 0x20fbd0 rule cfa = x29 + 16, return address at cfa -8 -> cfa 0x20fbe0, slot 0x20fbd8 = 0x10028
+frame 2: pc 0x10028 sp 0x20fbe0 fp 0x20fbe0 rule cfa = x29 + 16, return address at cfa -8 -> cfa 0x20fbf0, slot 0x20fbe8 = 0x10010
+frame 3: pc 0x10010 sp 0x20fbf0 fp 0x20fbf0 rule cfa = x29 + 16, return address at cfa -8 -> cfa 0x20fc00, slot 0x20fbf8 = 0xdeadbeefdeadbeef
+frame 4: no FDE covers 0xdeadbeefdeadbeef, so the walk stops here
+arm64 b3cfi: a guest-captured frame unwinds to the three return addresses the compiled call sites put on the stack, inside the stack window the harness mapped
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+### Why those four addresses are the right ones
+
+The call sites are in the fixture's disassembly, taken on this machine with `llvm-objdump-14 -d`, and they are
+known before the walk runs: `nest_entry` calls `level1` at `+0xc`, `level1` calls `level2` at `+0x24`, `level2`
+calls `level3` at `+0x40`, so the three return addresses on the stack are `+0x10`, `+0x28` and `+0x44` from the
+code base, which is `0x10000`. The walk produced `0x10044`, `0x10028` and `0x10010`, in that order, from slots it computed rather than was
+given: the output is innermost frame first, so the highest return address comes first and the one that leads back
+into `nest_entry` last. The capture itself agrees with the innermost of them: the guest's own link register
+at the capture point is `0x10044`, which is what `level2` stored when it called `level3`.
+
+The frame addresses climb by 16 per frame, `0x20fbd0`, `0x20fbe0`, `0x20fbf0`, `0x20fc00`, which is the size each
+prologue subtracts, and every one of them is inside the window the harness mapped, `0x200000..0x210000`. The last
+frame's saved frame pointer reads `0x0`, which is the value the harness wrote into `x29` before it started, and the
+return address above it is the harness's own sentinel, which no FDE covers, so the walk ends there.
+
+### What this entry does not establish
+
+- Nothing about dispatch, cleanup or rethrow. No exception is thrown, no personality routine is called, no landing
+  pad is entered, and the LSDA question from entry 198 stays unresolved and untouched.
+- Nothing about an unwind that starts without a captured register state: the innermost frame's program counter,
+  stack pointer and frame pointer still come from the capture, which is exactly what an unwinder is handed, but it
+  is a capture this row arranges rather than one taken from a thread that faulted.
+- Nothing about frames whose rules differ from `cfa = x29 + 16`. This fixture is compiled with a frame pointer in
+  every frame; a frame compiled without one, or captured in the middle of a prologue, is not tested here.
+- Nothing about more than four frames, and nothing about a stack that has been partially overwritten.
+- Nothing about the fixture being a C++ one: it is C, with no exceptions, no destructors and no landing pads.
+- The full cold gate for this slice is pending, as for the sixteen before it, and nothing here runs on Windows.
+
+## 201. B3 groundwork: what a real throw and catch needs locally, measured from the object rather than argued
+
+Entry 200 unwound a frame captured from a running guest. The next step toward dispatch is to know what a real
+`throw` and `catch` would require here, and the answer turned out to be different from what was assumed when entry
+195 first said an ARM64 host harness would be needed: the object carries the whole exception runtime inside itself.
+
+### What the census says
+
+`fixtures/arm64/b3/exception-runtime.txt` (new) is the object's own symbol table, filtered to the runtime and to
+what the runtime needs from outside: 91 defined symbols whose names begin `__cxa_`, `_Unwind_`, `__gxx_`,
+`_ZN9libunwind` or `_ZN10__cxxabiv1`, and the 29 undefined names. The six entry points a dispatch would go through
+are all defined in the object:
+
+- `__cxa_allocate_exception` at `0x0003a654`
+- `__cxa_begin_catch` at `0x0003a69c`
+- `__cxa_throw` at `0x0003a7fc`
+- `__gxx_personality_v0` at `0x0003acb0`
+- `_Unwind_RaiseException` at `0x0003b4e0`
+- `_Unwind_Resume` at `0x0003b6dc`
+
+and so are libunwind's own pieces, `CFI_Parser<LocalAddressSpace>::parseCIE` and `decodeFDE` and
+`UnwindCursor<LocalAddressSpace, Registers_arm64>`, and libc++abi's exception classes and its fallback allocator.
+The object needs nothing from a C++ runtime outside itself: its `DT_NEEDED` entries are `libc.so.6`,
+`libpthread.so.0` and `libdl.so.2`.
+
+What it does need from outside is 29 glibc names, and they are what a dispatch harness would have to supply:
+`malloc`, `free`, `realloc`, `aligned_alloc`, the `mem*` and `str*` routines, `abort`, `syscall`, the pthread
+lock and rwlock calls, the stdio calls it would use to complain, `__errno_location`, and `dl_iterate_phdr`,
+`dladdr` and `dlsym`.
+
+### Why dispatch is still not run
+
+Three of those are not stubs one can write in a line:
+
+- `dl_iterate_phdr` is how libunwind finds the FDEs of the object that contains a program counter. A harness would
+  have to describe a loaded object with its own program headers, including the `PT_GNU_EH_FRAME` entry, or the
+  unwinder has nothing to search.
+- the exception globals are thread-local, so the harness needs a thread pointer and a TLS block before
+  `__cxa_get_globals` can work.
+- the allocator has to be real enough for `__cxa_allocate_exception` to hand out an exception object and for the
+  unwinder's fallback allocator to be exercised only if it fails.
+
+That is a harness in its own right, and it is the next stage rather than this one. What this entry establishes is
+the list and the addresses, so that stage starts from measurement instead of from a guess.
+
+### The boundary this entry keeps
+
+A harness that decided the landing pad itself, or that jumped to a catch block because the metadata said so, would
+be a lower-level check of this repository's own selection code. It would not be B3 acceptance, and it is not what
+"a C++ `.so` that throws and catches across guest frames" means. Nothing in this entry performs a throw, chooses a
+landing pad, enters one, or transfers control.
+
+### What changed
+
+`fixtures/arm64/b3/exception-runtime.txt` (new) and a paragraph in that directory's `PROVENANCE.txt`. The row reads
+that file and asserts the counts and the six addresses, so the census has to keep being true rather than being
+recalled.
+
+### What the run printed
+
+From `/tmp/gate247-b3rt-warm.log`, a full gate run with every fetched input already present, exit 0 in 74.9 s,
+md5 `01ccb09de913eff2f6ebd607d0acd422`:
+
+```
+exception runtime symbols defined in the object: 91
+defined __cxa_throw at 0x0003a7fc
+defined __cxa_begin_catch at 0x0003a69c
+defined __gxx_personality_v0 at 0x0003acb0
+defined _Unwind_RaiseException at 0x0003b4e0
+names it needs from outside: 29
+needs dl_iterate_phdr: yes
+needs pthread_mutex_lock: yes
+arm64 b3cfi: the C++ exception runtime is inside the object and needs 29 glibc names, of which dl_iterate_phdr is the one a dispatch harness cannot fake
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the same rows in the same order
+```
+
+### Correction to entry 200's ordering sentence
+
+Entry 200 said the walk produced `0x10010`, `0x10028` and `0x10044` "in that order", which is the reverse of what
+it printed. The output is innermost frame first, so it is `0x10044`, then `0x10028`, then `0x10010`. The addresses
+and the claim are unchanged; the sentence now matches the output, and entry 200's file is amended before it is
+appended.
+
+### What this entry does not establish
+
+- Nothing about dispatch. No exception object exists, no personality routine runs, no landing pad is selected or
+  entered, and no control is transferred. The LSDA question from entry 198 stays unresolved.
+- Nothing about whether the runtime inside the object would work in a harness: its behaviour under a synthetic
+  `dl_iterate_phdr` and a synthetic TLS block is unmeasured.
+- Nothing about a real throw and catch on a device, on an ARM64 host, or on Windows.
+- Nothing about the 29 names being the whole requirement: they are what the object's dynamic symbol table says it
+  needs, and a harness that supplies them badly would fail for reasons this census cannot predict.
+- The full cold gate for this slice is pending, as for the seventeen before it.
+
+## 202. B3 groundwork: the object's own runtime threw, searched, found a landing pad and caught, on an emulated core, and the two faults before it were the harness's
+
+Entry 201 said a dispatch harness would need `dl_iterate_phdr`, a TLS block and a real allocator, and stopped there.
+`scripts/arm64-ehdemo.py` (new) is that harness. It loads the object at the addresses its own linker gave it, binds
+its imports to shim slots that each hold one `ret`, and lets the object's own `__cxa_throw`, its own
+`__gxx_personality_v0` and its own libunwind do the dispatch. Nothing in the script chooses a landing pad. The
+first two runs did not reach the catch; both failures were in the harness, and they are recorded here because the
+first one looked exactly like "the unwinder cannot find the handler".
+
+### What the harness supplies, and what it refuses
+
+`29` imports are bound to shims and `8` symbols the object defines itself are bound to their own addresses. The
+relocations applied are `ABS64 2`, `GLOB_DAT 2`, `JUMP_SLOT 35`, `RELATIVE 1373` and `TLSDESC 1`; a relocation
+kind the script does not implement is refused by number rather than skipped. The shims are a bump allocator,
+`mem*`/`str*` over the guest's own memory, stdio returning zero, the pthread lock and rwlock calls, `__errno_location`,
+`dlsym`/`dladdr` returning zero, a TLSDESC resolver returning the variable's offset from the thread pointer, and
+`dl_iterate_phdr` describing this one object's own program headers and then running the guest's callback with
+`(info, size, data)`. `rt_sigprocmask` (`135`) is answered `-1`, which is what libunwind expects while naming a
+function; any other syscall number and any import without a shim stops the run and names it. The thread pointer
+points at a block as large as the object's own `PT_TLS` segment.
+
+### The two harness defects, in the order they appeared
+
+The first run faulted at `pc 0xa` with `x0 0xa`, which is `_ZSt11__terminatePFvvE` at `0x221a4` doing `blr x0`: the
+object had decided the throw could not be handled and called terminate. The cause was not the object. My
+`dl_iterate_phdr` shim passed the guest's data pointer in `x1` instead of `x2`, so the callback at `0x3e948` read its
+target address out of a stale register, matched no `PT_LOAD`, returned `0`, and libunwind concluded there was no FDE
+for the throw site. The callback's own instructions say where the argument goes: it loads `dlpi_phnum` from
+`[x0,#24]`, the target from `[x2,#16]` and the section pointer from `[x2,#8]`. With `x2` set, the same call returns
+`1` and fills `0x21f6c..0x3f380`.
+
+The second run reached `__cxa_end_catch` and faulted in `_Unwind_DeleteException` on a cleanup pointer of `0xa`. The
+exception object's address pointed 16 bytes into one of my own `dl_phdr_info` blocks. The cause: `aligned_alloc`'s
+first argument is the alignment, not the size, so the shim had handed `__cxa_allocate_exception` a 16-byte block that
+the walk then allocated over. Taking the size from `x1` fixed it, and the catch ran.
+
+A third defect was found while running an object built at `-O0`: a `JUMP_SLOT` for a symbol the object defines
+itself (`Guard::Guard`, `WEAK`, at `0x46b70` in that build) was being bound to a `ret` shim, which would have skipped
+the constructor silently. A defined symbol is now bound to its own address, and an undefined one with no shim stops
+the run.
+
+### What the run printed
+
+The census object (`sha256 6bba59bf…`), which is the object entries 168 to 201 measured, and the same source built
+with `-O0` (`sha256 67a1c1f8a683493a1fd934841ee3dfc6d61f0b2ab3f06f2c16728710f390ac87`, `zig c++ -target
+aarch64-linux-gnu -shared -fPIC -O0 -o libb3o0.so b3.cpp`):
+
+```
+arm64-ehdemo: b3_catch(1) returned 0x73 with log 321: personality entered 2 times, __cxa_begin_catch 1 times, landing pad 0x21ff0 1 times
+arm64-ehdemo: b3_catch(2) returned 0xd7 with log 321: personality entered 2 times, __cxa_begin_catch 1 times, landing pad 0x21ff0 1 times
+arm64-ehdemo: b3_catch(0) returned 0xffffffff with log 321: personality entered 0 times, __cxa_begin_catch 0 times, landing pad 0x21ff0 0 times
+arm64-ehdemo: b3_rethrow(1) returned 0x8 with log 32: personality entered 6 times, __cxa_begin_catch 2 times, landing pad 0x21ff0 0 times
+arm64-ehdemo: b3_catch(1) returned 0x73 with log 321: personality entered 8 times, __cxa_begin_catch 1 times, landing pad 0x21ff0 0 times
+arm64-ehdemo: b3_rethrow(1) returned 0x8 with log 32: personality entered 12 times, __cxa_begin_catch 2 times, landing pad 0x21ff0 0 times
+arm64-ehdemo: b3_catch(0) returned 0xffffffff with log 321: personality entered 0 times, __cxa_begin_catch 0 times, landing pad 0x21ff0 0 times
+```
+
+The first four lines are the census object, the last three the `-O0` build. These lines come from the probe's own
+run and not from a gate log: no gate row runs this script, because the object it needs is third-party and not
+committed, and a row that ran it would have to skip itself on a machine without the object. The gate's syntax row
+parses the script and nothing else in the gate exercises it. The commands are the four above, each with the object
+path, the entry symbol, the argument, and for the `-O0` build its digest as a fifth argument.
+
+### What the numbers mean, kept separate
+
+The return values are the fixture's own arithmetic: `b3_catch` returns `p.code * 100 + (int)(p.weight * 10.0)`, so
+`1` gives `0x73` and `2` gives `0xd7`, and `n = 0` returns `-1` without throwing. The `log` word is the independent
+check on cleanup, because `Guard::~Guard` does `*log = *log * 10 + tag` and `b3.cpp` gives the guards tags 3, 2 and
+1: `321` is inner's 3, then middle's 2, then `b3_catch`'s 1, and `b3_rethrow` prints `32` because that function has
+no guard of its own. Those destructors run while the stack is being unwound, not on a normal return.
+
+The personality entries are recorded as what it received: `version 1`, and `actions` as the bitmask libunwind
+passes, `0x1` for the search phase, `0x2` for cleanup without the handler frame, `0x6` for cleanup with it. The
+class is `0x434c4e47432b2b00` in every call, which is the value the object assembles itself at `0x3a760` to `0x3a77c`
+(`mov x8,#11008`, then `movk #17195,lsl#16`, `movk #20039,lsl#32`, `movk #17228,lsl#48`) and stores with its
+cleanup pointer into the unwind header, so the personality saw the object's own exception class and not one the
+harness supplied. On the `-O0` build the search phase consults three frames before the handler frame is installed;
+the cleanup phase then consults five. This entry does not explain the two-frame difference and does not treat the
+counts as a frame census.
+
+### The provenance distinction: source calls, optimized frames, measured unoptimized frames
+
+Three different things are easy to conflate here, and the entry keeps them apart:
+
+- **The source** has three functions in the call. `b3_catch` calls `middle`, `middle` calls `inner`, `inner` throws.
+  That is what `b3.cpp` says and it is what the provenance sentence in `fixtures/arm64/b3/PROVENANCE.txt` describes.
+- **The census object is `-O2` and has one frame.** Its symbol table names `b3_catch` (`0x21f6c`, 244 bytes) and
+  `b3_rethrow` (`0x22060`, 216 bytes) and no `middle` or `inner` at all, so both were inlined into the function that
+  owns the catch. The throw crosses the frame that catches it, and the personality is entered twice: once in the
+  search phase, once installing the handler.
+- **The measured unoptimized build has the frames the source writes.** The same `b3.cpp` built at `-O0` gives eight
+  personality entries for `b3_catch(1)`: three in the search phase, four in cleanup, one installing the handler at
+  the frame that owns the catch. Those three search-phase entries are the three source-level frames, measured rather
+  than assumed.
+
+So "the throw crosses three guest frames" is true of the source and of the `-O0` build and false of the census
+object. Anything that reads the census object as a multi-frame throw is reading the source. This entry does not
+change the fixture, the object or the provenance text; it records that the sentence needs the qualifier, and it
+leaves the decision about which object a B3 fixture should be to the next stage.
+
+### Reproducing this locally
+
+`fixtures/arm64/b3/EHDEMO.txt` (new) is the recipe with its inputs pinned: `b3.cpp` as it stands, zig `0.17.1` with
+its download URL and the tarball's `sha256 3581863e…`, the two build commands with the two object digests, the seven
+run commands with their expected lines, and the three-way distinction above. Neither object is committed: both are
+third-party build output and both are rebuilt by those commands.
+
+### What changed
+
+`scripts/arm64-ehdemo.py` (new, md5 `04c36535e0ef5fcb1148428d744d91ca`, sha256
+`2cfdc2a9df5b27045275e9161e590f169f9140cd6344d914cfa0e32dad695ccf`, 20222 bytes) and
+`fixtures/arm64/b3/EHDEMO.txt` (new, md5 `7aa99eabee32bddeb705f8b5b2740407`, sha256
+`506fcc86b852af632f31ca661158576d327f36c554b6c46c8b7812c48f396646`, 3715 bytes). No fixture, no object, no row, no
+workflow line, and no change to `PROVENANCE.txt`.
+
+### What the run printed for the gate
+
+From `/tmp/gate251-ehdemo-warm.log`, a full gate run of the tree this bundle cuts, with every fetched input already
+present, exit 0 in 74.9 s, md5 `121509aafb2a669a178ded15ba943941`:
+
+```
+row parity: rows in scripts/gate.sh 71, in the fixture job of .github/workflows/native-loader.yml 62, compared one for one 61, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the gate's other 10 rows are each found in another workflow, so no row runs only in the gate
+row parity: the same rows in the same order
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- Nothing about AnyAndroid. The core is Unicorn, the imports are Python standing in for glibc, and the object is
+  executed at the addresses a Linux linker gave it. This is not execution on the repository's own loader, not on a
+  device, and not on Windows. The plan's B3 sentence asks for a throw and catch across guest frames on AnyAndroid;
+  this is the runtime behaviour a future dispatch has to reproduce, not the dispatch.
+- Nothing about this repository's own unwinder or its landing-pad selection. The FDEs were found by libunwind inside
+  the object and the pad was chosen by the object's own personality. Entries 190 to 200 measured our own reader and
+  this run never touched it.
+- Nothing about the LSDA type-table question from entries 197 and 198. The object's runtime read its own table
+  during this run and the harness only observed where control went; the question of the type-table offset's origin
+  and its backward indexing is as open as it was.
+- Nothing about a throw no handler accepts. Every case here is caught; the terminate path was reached only by the
+  harness's own first defect and says nothing about the object's behaviour on an uncaught throw.
+- Nothing about a native ARM64 host, a reference throw and catch, or Windows: no AArch64 compiler other than zig, no
+  `qemu-aarch64`, and no ARM64 machine were available, so the census in entry 201 remains a census.
+- Nothing about the `-O0` object beyond what is printed: it is 5681416 bytes, it is not in the tree, and it is
+  rebuilt by the command above rather than committed.
+- Nothing about an uncaught throw. No case here leaves a throw unhandled, so the terminate path is measured only as
+  a harness defect; an uncaught control would need a third exported function in the fixture, and this entry does not
+  add one.
+- Nothing about the emulator version: the probe ran on unicorn `2.0.1`, and the other arm64 rows fetch `2.0.1.post1`;
+  no run has compared the two.
+- The full cold gate for this slice is pending, as for the eighteen before it.
+
+## 203. B3 groundwork: a compiled fixture whose nested frames are checked in the object, because entry 202 found the census object does not carry them
+
+Entry 202 measured that the census object in `fixtures/arm64/b3` is built at `-O2` and that at `-O2` its `inner` and
+`middle` are inlined into the function that catches: the object's symbol table names `b3_catch` and `b3_rethrow` and
+no `inner` or `middle`, so the throw crosses one frame and not three. A fixture for the B3 acceptance sentence has
+to hold the frames, and whether it does is a property of the object that gets built, not of its source. This entry
+adds that fixture and a gate row that checks it in the object.
+
+### The fixture
+
+`fixtures/arm64/b3frames/frames.cpp` (new) is three external functions, each marked `noinline`, calling one another,
+with the throw in the innermost and the catch in the outermost. It includes no header and its compile line names no
+library, which is what "self-contained" means here: one source file and no includes.
+
+That is a statement about the source and the compile line, not about the object. The object is not runtime-free: its
+symbol table lists six undefined names, `__cxa_allocate_exception`, `__cxa_throw`, `__cxa_begin_catch`,
+`__cxa_end_catch`, `__gxx_personality_v0` and `_ZTIi`, which are the allocator, the throw, the catch bookkeeping,
+the personality routine and the type information for `int`. Compiling succeeds because a `.o` may leave them
+undefined; executing this fixture needs all six, and a link is where they have to come from.
+
+`scripts/arm64-frames.py` (new) is the check, and it reads the object rather than the source. For each function it
+requires a `FUNC` symbol with a nonzero extent, and it requires a call from each function into the next. In an object
+file the displacement of a call is left to the linker, so the callee is named by an `R_AARCH64_CALL26` relocation
+(type `283`) and the script reads the relocation rather than decoding an immediate that is not there. A function the
+compiler inlined loses its symbol, and the script refuses by name instead of reporting a call chain it did not find.
+
+### What the row prints
+
+From `/tmp/gate252-b3frames-warm.log`, a full gate run, exit 0 in 75.7 s, md5 `3c72a14e1024b8928950e18c0c584e47`:
+
+```
+arm64 b3frames: fixture compiled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b3frames: object sha256 cbd8f58763b88897ba5802fa30ba4fb188f671dce4aa64e53ac483016c191f94
+arm64 frames: frames_outer at 0x54, 64 bytes, as frames_outer
+arm64 frames: frames_middle at 0x3c, 24 bytes, as _Z13frames_middlei
+arm64 frames: frames_inner at 0x0, 60 bytes, as _Z12frames_inneri
+arm64 frames: frames_outer calls frames_middle with a bl at 0x60
+arm64 frames: frames_middle calls frames_inner with a bl at 0x44
+arm64 frames: frames_outer, frames_middle, frames_inner, all in the object, each reached by a bl from the one before
+arm64 b3frames: three frames in the object, each with its own extent and its own call site
+arm64 b3frames: the same source without noinline is refused, so the frame check can fail: arm64 frames: frames_outer contains no call to frames_middle
+```
+
+The three extents are contiguous and ordered: `frames_inner` at `0x0` with 60 bytes, `frames_middle` at `0x3c` with
+24, `frames_outer` at `0x54` with 64, which is `0x0 + 0x3c = 0x3c` and `0x3c + 0x18 = 0x54`. The object also carries
+a `.gcc_except_table` of `0x18` bytes, which is the language-specific data the throw will need; this entry does not
+read it.
+
+### The negative control is part of the row
+
+The row builds the same source with the `noinline` attributes removed and requires its own check to refuse that
+object. Without the control the positive case would prove only that the script exits zero. The refusal names the
+first missing call, so a compiler that inlines in a new way fails the row by name rather than silently.
+
+### What this row does not do
+
+It compiles the fixture and checks the object's symbols and call sites. It does not link it and does not run it.
+The FDE census was not in this row when the row was first written: a compiler-emitted `.eh_frame` carries an
+`R_AARCH64_PREL64` (`0x104`) for the personality reference and for the language-specific table, and the reader
+applied only `PREL32` and `ABS32`. Entry 204 teaches the reader that reference and moves the census into the row,
+which is why the row now prints `fdes matching a function symbol's start and size: 3 of 3`. The runtime probe of
+entry 202 stays what it is: a reference on a third-party object, run by hand, in no row.
+
+### What changed
+
+`fixtures/arm64/b3frames/frames.cpp` (new, md5 `ee3d9d24ec56a44cc9da77cdebc26653`, sha256
+`4ccf6896bebe9c4d7ac8ac6626bad3db9f4e6fccd226c8621ab5d0df33ff131d`, 1009 bytes), `scripts/arm64-frames.py` (new,
+md5 `dc5e901eac638946a36e7481eef30ec6`, sha256 `055149f1ed32196ee31074e2f51d3be9cb033b9ccef96d8ec747d0239f70db60`,
+4857 bytes), `scripts/row-arm64-b3frames.sh` (new, md5 `c03a3af038605211305e0f584f748f04`, sha256
+`9c6746e96974364c0c40910e969edb112559cd638ab8c85fbae1e97ccfa9f8b9`, 2745 bytes), one `step` line in
+`scripts/gate.sh`, and the same step in `.github/workflows/native-loader.yml`, which the parity row requires to be the
+same rows in the same order.
+
+### What this entry does not establish
+
+- Nothing about dispatch, on any surface. The fixture is compiled and its frames are checked in the object; no
+  throw, no personality routine, no landing pad and no control transfer happen in this row.
+- Nothing about the FDEs of this object: the reader refused a relocation a compiler emits when this row was
+  written, and entry 204 is the stage that fixes that.
+- Nothing about the LSDA in its `.gcc_except_table`: the section exists and is not read here.
+- Nothing about AnyAndroid, Windows or a device. The row runs on the build host with `clang` targeting
+  `aarch64-linux-gnu` and stops at the object file, because there is no AArch64 linker here.
+- Nothing about whether this fixture is the one the B3 acceptance sentence should use: that is the next stage's
+  decision, and the acceptance itself stays open until the guest runtime on AnyAndroid selects and enters the catch.
+- The full cold gate for this slice is pending, as for the nineteen before it.
+
+## 204. B3 groundwork: the eight-byte reference in a compiler's .eh_frame, so the fixture's three FDEs are read and matched, and the linker question settled by linking
+
+Entry 203 built a fixture whose three nested frames survive compilation and checked them by symbol and by call. Its
+`.eh_frame` was not read, because the reader refused a relocation a compiler emits. This entry reads that table,
+moves the check into the row, and settles a claim entry 203 made about linking that was too broad.
+
+### What the reader was missing
+
+The object's `.eh_frame` carries five relocations in two kinds. Three are `R_AARCH64_PREL32` (`0x105`) against
+`.text`, which are the FDE addresses, and the reader already applied those. Two are `R_AARCH64_PREL64` (`0x104`),
+eight bytes each: one names `DW.ref.__gxx_personality_v0`, the personality routine's reference, and one names
+`.gcc_except_table`, the language-specific table. Entry 203 called that relocation an `ABS32`, which was wrong: the
+width is eight bytes and the value is pc-relative, not absolute. `scripts/arm64-ehframe.py` now applies it, writing
+`target - place` as a signed eight-byte value, and the run prints each one:
+
+```
+arm64-ehframe:  +0x1c kind 0x105 -> 0xffffffe4
+arm64-ehframe:  +0x38 kind 0x105 -> 0x4
+arm64-ehframe: DW.ref.__gxx_personality_v0 +0x5f kind 0x104 -> 0xffffffffffffffa1
+arm64-ehframe:  +0x74 kind 0x105 -> 0xffffffe0
+arm64-ehframe:  +0x7d kind 0x104 -> 0xffffffffffffff83
+arm64-ehframe: .eh_frame 144 bytes, 5 relocation(s) applied
+```
+
+### The check the row now makes
+
+`scripts/arm64-frames.py` writes the object's function symbols in the shape `scripts/arm64-cfi.py --match-symbols`
+reads, so the FDEs can be compared against a source that does not come from the CFI. The row then requires exactly
+three FDEs and requires all three to agree with a function symbol's start and size:
+
+```
+fdes 3
+fdes this reader can run: 3 of 3
+fdes refused: 0 in 0 form(s)
+arm64 b3frames: fdes matching a function symbol's start and size: 3 of 3
+```
+
+That is the same check entries 190 and 200 make on their own tables, on a table this repository compiles rather than
+one a third party built.
+
+### The linker claim, settled by linking
+
+Entry 203 said the row "stops at the object file, because there is no AArch64 linker here". That is true of a system
+linker and false of the toolchain this repository already uses: `zig c++ -target aarch64-linux-gnu -shared -fPIC`
+links, which is how the census object in `fixtures/arm64/b3` was built in the first place. Run on this fixture:
+
+```
+zig c++ -target aarch64-linux-gnu -shared -fPIC -O2 -o frames.so frames.cpp
+1.06 s, 1618136 bytes
+```
+
+The linked image keeps the three frames, contiguous, at their new addresses: `frames_inner` at `0x22050` with 60
+bytes, `frames_middle` at `0x2208c` with 24, `frames_outer` at `0x220a4` with 64. Its `.eh_frame` is 20320 bytes at
+`0xd0f0`, carries no relocations, holds 468 FDEs, and every one of them matches a function symbol's start and size:
+
+```
+arm64-ehframe: .eh_frame 20320 bytes, 0 relocation(s) applied
+fdes 468
+fdes this reader can run: 468 of 468
+fdes refused: 0 in 0 form(s)
+fdes matching a function symbol's start and size: 468 of 468
+```
+
+The link is not in the row, because CI has no zig and this repository does not fetch one. It is a measurement here,
+with its command and its numbers, and the row stays on the object `clang -c` produces.
+
+### What the undefined symbols say about execution
+
+The object's six undefined names are `__cxa_allocate_exception`, `__cxa_throw`, `__cxa_begin_catch`,
+`__cxa_end_catch`, `__gxx_personality_v0` and `_ZTIi`. Linking them is what turns a compile-only fixture into one
+that can run, and the linked image shows what that costs: 1618136 bytes, and its undefined names are the glibc set
+the C++ runtime needs, `malloc`, `free`, `aligned_alloc`, `strcmp`, `fwrite`, `vfprintf`, `stderr` and the rest,
+exactly the shape entry 201 censused in the third-party object. So the fixture is self-contained in its source and
+not in its binary: what it needs to execute is a C++ runtime, and the link supplies one.
+
+### What changed
+
+`scripts/arm64-ehframe.py` (md5 `e0fe50a26c1346814fdc1ba2fcd5e842`, sha256
+`1e3bd4ad019784975a051e4a4424455b9ec307dccc21aaee819fcbb8019b8866`, 4963 bytes: the `PREL64` case and its
+constant), `scripts/arm64-frames.py` (md5 `80ee18968fca313bad18b41c97822ef0`, 5338 bytes: `--funcs`), and
+`scripts/row-arm64-b3frames.sh` (md5 `2510dbfbd25bd5750026e65616262296`, 3266 bytes: the `.eh_frame` extraction, the
+census and the `3 of 3` assertion). No fixture, no workflow line, no new row.
+
+### What the run printed for the gate
+
+From `/tmp/gate253-b3frames-abs.log`, a full gate run, exit 0 in 75.5 s, md5 `8eb640d0175e3c5a8b9346c1b52c3432`:
+
+```
+row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+arm64 b3frames: three frames in the object, each with its own extent and its own call site
+arm64 b3frames: fdes matching a function symbol's start and size: 3 of 3
+arm64 b3frames: the same source without noinline is refused, so the frame check can fail: arm64 frames: frames_outer contains no call to frames_middle
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- Nothing about dispatch, on any surface. The FDEs are read; no personality routine is called, no landing pad is
+  selected, and no control is transferred.
+- Nothing about the `.gcc_except_table` of this fixture: the pointer to it is now relocated, and its contents are not
+  read here.
+- Nothing about the linked image being runnable: the link produced a `.so` and this entry did not execute it, in the
+  Unicorn probe or anywhere else. The probe of entry 202 runs the third-party object, not this fixture.
+- Nothing about AnyAndroid, Windows or a device, and nothing about whether this fixture is the one the acceptance
+  sentence should use.
+- Nothing about the six undefined names being sufficient in a linked image: the link pulled in a whole C++ runtime,
+  and which parts of it a guest would have to supply is the next stage's question.
+- The full cold gate for this slice is pending, as for the twenty before it.
+
+## 205. The smallest AnyAndroid path for the linked fixture stops in our own loader, at one thread-local-storage descriptor
+
+Entry 204 linked the three-frame fixture with zig and measured it with the readers. The next step is the one the plan
+actually asks for: put that image through this repository's own loader and interpreter and see how far execution
+reaches. It reaches the loader and stops there, at a single relocation.
+
+### What was run
+
+`crates/loader/examples/elfrun` maps an image with our own loader and runs it through the ARM64 interpreter. On the
+linked fixture, entry `frames_outer` at `0x220a4`:
+
+```
+elfrun: /tmp/frames.so was refused: UnsupportedRelocation { kind: 1031, at: 336928, name: "" }
+```
+
+`kind 1031` is `R_AARCH64_TLSDESC` and `336928` is `0x52420`. Nothing was mapped and no instruction ran: the refusal
+comes from the loader while it is reading the relocation table, and `--allow-deferred` does not change it, because
+this is not a deferred import but a relocation kind the loader does not implement.
+
+### What the image needs, counted
+
+The linked fixture carries 1424 relocations: `RELATIVE 1385`, `JUMP_SLOT 37`, `GLOB_DAT 1` and `TLSDESC 1`. So one
+relocation of the 1424 blocks the map, and the other 1423 are kinds the loader handles or defers. Had the descriptor
+been applied, the 37 `JUMP_SLOT` imports would be deferred and the runner would refuse the image by name, which is the
+behaviour its own row already asserts on a repo-owned fixture.
+
+The descriptor is there because the C++ runtime it links has thread-local globals: the exception bookkeeping is
+thread-local in the runtime this object carries, which is why entry 201's census found the thread pointer among the
+three things a dispatch harness has to model. Our loader has no thread pointer and no DTV at load time, so it has
+nothing to resolve a descriptor against. This is the same gap the TLS spike recorded from the other side: that
+harness had no DTV array at all.
+
+### What the gate now checks
+
+A refusal that only appears on a 1.6 MB third-party link is not a checked behaviour, so `fixtures/arm64/elf/make.py`
+gains a `tls` shape: the same two-segment fixture with one `R_AARCH64_TLSDESC` added to its relocation table.
+`scripts/row-elf-run.sh` builds it and requires the loader to refuse it by kind:
+
+```
+elfrun: target/elf-run/tls.so was refused: UnsupportedRelocation { kind: 1031, at: 8216, name: "" }
+elf-run: an image carrying a TLSDESC relocation is refused by kind, before it runs
+```
+
+So the loader's behaviour on the one relocation that blocks the fixture is now a row, and a change that silently
+starts applying descriptors would fail it rather than pass unnoticed.
+
+### Where execution stands
+
+Nothing of the fixture has executed on AnyAndroid: not one instruction, not one import call, no personality routine,
+no landing pad. The measurement this entry adds is the distance to the wall and what the wall is made of: one
+relocation kind, in our loader, with a counted reason.
+
+### What changed
+
+`fixtures/arm64/elf/make.py` (md5 `9650252ba9ad7c211e4d939af8cebe81`, sha256
+`01a67bd9fdfd972ca5a44ff8cfec0db869492444f1c6ee98b949f9c827686dde`, 8772 bytes: the `tls` shape and the constant) and
+`scripts/row-elf-run.sh` (md5 `d7685913b44c986c0ce0e7d7af5d2e01`, sha256
+`3f81e7c68f1e1dae328b1d3d2b56b0a83c4213052e9215f62f4f4fa7f88fc25f`, 4083 bytes: the fixture, the run and the
+assertion). No new row, no workflow change: the step that runs `row-elf-run.sh` is the one that already exists.
+
+### What the run printed for the gate
+
+From `/tmp/gate254-anytls.log`, a full gate run, exit 0 in 76.2 s, md5 `6996a0efd967a3241469faa1b3b68635`:
+
+```
+elf-run: an image carrying a TLSDESC relocation is refused by kind, before it runs
+row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- Nothing about executing the fixture. The interpreter was never entered; the refusal is in the loader.
+- Nothing about what happens after a descriptor is applied: the 37 imports, the exception runtime's own behaviour,
+  and whether the interpreter covers the instructions the C++ runtime uses are all unmeasured for this image.
+- Nothing about the `frames.o` object as an alternative path: an object file has no program headers, so the loader
+  cannot map it at all, and its six undefined runtime names are the deferred case rather than this one.
+- Nothing about the TLS question itself: no thread pointer, TLS block, DTV or resolver convention is designed or
+  measured here. The refusal is the measured behaviour; the implementation is the next stage.
+- Nothing about AnyAndroid's acceptance, Windows, or a device. B3 acceptance stays open.
+- The full cold gate for this slice is pending, as for the twenty-one before it.
+
+## 206. The loader writes a thread-local descriptor's static form when it is given a block offset, and refuses by name when it is not
+
+Entry 205 measured the wall: our loader refused the linked fixture at one `R_AARCH64_TLSDESC` relocation, and the
+image never mapped. This entry moves the wall. The loader now parses that relocation, writes its static form when the
+caller supplies a thread's block offset, and refuses by name when the caller does not. With that, the linked fixture
+maps, and the next blocker is the one the loader has always had by design: 29 imports it does not define.
+
+### What the descriptor is, and what the loader may write
+
+A `R_AARCH64_TLSDESC` relocation names a slot of two words: a resolver and an argument. If the resolver word is zero
+the slot is in its static form and the argument is the variable's offset from the thread pointer; otherwise the
+runtime calls the resolver once to get that offset. A loader has no thread, so the only form it can honestly write is
+the static one, and only when the caller tells it where the thread's block is. `Relocation::Descriptor` carries the
+slot's address, the symbol's name and the addend, `Image::apply_descriptors` writes a zero resolver and
+`block_offset + addend` as the argument, and `TlsContext { block_offset }` is the one thing it needs.
+
+The negative case is the point of the shape: without a context the call returns `Error::MissingTlsContext` naming the
+slot, rather than writing a zero argument that would read as "the variable is at the thread pointer". A slot that
+holds zero is indistinguishable from a variable resolved at offset zero, and that is exactly the wrong answer a
+loader must not produce quietly.
+
+The mapper in `crates/loader/src/map.rs` refuses a descriptor the same way it refuses the other thread-local kinds,
+because it has no thread either.
+
+### What the row asserts, both directions
+
+```
+mapped 12288 bytes at base 0x0, relative 1 absolute 1 deferred 1
+elfrun: target/elf-run/tls.so was refused: MissingTlsContext { at: 8216, name: "" }
+elf-run: a thread-local descriptor without a TLS context is refused by name, not filled
+mapped 12288 bytes at base 0x0, relative 1 absolute 1 deferred 1
+thread-local descriptors applied 1
+refused: 1 relocation(s) name a symbol this object does not define, so executing it would jump to whatever the slot holds
+elf-run: with a TLS context the descriptor is written and the image reaches its deferred import
+```
+
+`8216` is `0x2018`, the descriptor's slot in the `tls` shape of `fixtures/arm64/elf/make.py`, which entry 205 added
+and this row now drives in both directions.
+
+### The reference evidence, kept as reference
+
+The `b6c` row in the same log prints `arm64 b6c: 6 descriptor relocations applied across 2 modules, 60 and 60 bytes
+of code`. That row is the interpreter side of this question and it is a different check: it builds its own two
+modules, applies six descriptors through its own path and runs code that reads the slots. It is reference evidence
+that descriptors can be resolved and used in this repository, and it is not evidence that this loader's new path is
+wired to it: nothing in this entry runs an instruction that reads a descriptor.
+
+### The linked fixture now maps, and the next blocker
+
+With a block offset the 1.6 MB fixture from entry 204 maps:
+
+```
+mapped 405568 bytes at base 0x0, relative 1385 absolute 9 deferred 29
+thread-local descriptors applied 1
+refused: 29 relocation(s) name a symbol this object does not define, so executing it would jump to whatever the slot holds
+```
+
+The four counts are the census: `1385 + 9 + 29 + 1 = 1424`, which is the relocation count entry 205 measured in that
+image. So the next concrete blocker is the 29 deferred imports, which are the glibc names the C++ runtime needs, and
+they are the deferred case the loader already refuses by name rather than the unknown-kind case it used to hit.
+
+### What changed
+
+`crates/loader/src/elf.rs` (md5 `2e981078148d05786df440ab0d5b11b3`, 23087 bytes: the `1031` kind, the `Descriptor`
+variant, `MissingTlsContext`), `crates/loader/src/image.rs` (md5 `3b2a043e547471898db299fd6e6506e3`, 7918 bytes:
+`TlsContext`, the `descriptors` count in `Outcome`, `apply_descriptors`), `crates/loader/src/map.rs` (md5
+`9fcf105a0c629bf7790d8e62e88cf901`, 23003 bytes: the same refusal on that path),
+`crates/loader/examples/elfrun.rs` (md5 `8f91b11d7a6253a3eb4f637ee2c6ce8b`, 5977 bytes: `--tls`) and
+`scripts/row-elf-run.sh` (md5 `ee3e87e76c46e5617baf596b5c338d7f`, 4877 bytes: both directions). No new row, no
+workflow change.
+
+### What the run printed for the gate
+
+From `/tmp/gate256-tlsdesc.log`, a full gate run, exit 0 in 78.5 s, md5 `7fa840288c85bd02cdbb70b112b201da`:
+
+```
+arm64 b6c: 6 descriptor relocations applied across 2 modules, 60 and 60 bytes of code
+elf-run: a thread-local descriptor without a TLS context is refused by name, not filled
+elf-run: with a TLS context the descriptor is written and the image reaches its deferred import
+row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- Nothing about a real thread. The block offset is a number the caller passes on the command line; there is no
+  thread, no block, no DTV, and no resolver. What is established is that the slot is written in the static form and
+  that the loader refuses without a context.
+- Nothing about executing the fixture. The interpreter is not entered: the image maps and the run stops at the
+  deferred imports.
+- Nothing about the 29 imports. They are counted and refused; which of them a guest must supply, and how, is the next
+  stage.
+- Nothing about the lazy form: a descriptor whose resolver is called at run time is not modelled here, and the
+  interpreter's own descriptor path (`b6c`) is a separate check.
+- Nothing about AnyAndroid, Windows or a device, and nothing about B3 acceptance, which stays open.
+- The full cold gate for this slice is pending, as for the twenty-two before it.
+
+## 207. The descriptor is executable now: the loader installs a callable resolver, and the compiler's own access sequence runs and returns the address
+
+Entry 206 wrote a zero into the resolver word and called that the static form. That was wrong, and the instruction
+stream says so: a compiler's descriptor access calls the resolver word unconditionally, so a zero there is a jump to
+address zero. This entry corrects it, installs a resolver the image can actually call, and runs the access sequence.
+
+### The ABI, read off the object
+
+`__cxa_get_globals` in the census object carries the sequence at `0x22310`:
+
+```
+   22310: 80 01 00 90  	adrp	x0, 0x52000
+   22314: 01 50 42 f9  	ldr	x1, [x0, #1184]
+   22318: 00 80 12 91  	add	x0, x0, #1184
+   2231c: 20 00 3f d6  	blr	x1
+   22320: 48 d0 3b d5  	mrs	x8, TPIDR_EL0
+   22324: 00 01 00 8b  	add	x0, x8, x0
+```
+
+There is no test between the load and the call: `x1` is whatever the descriptor's first word holds and `blr x1` takes
+it. So the only two executable forms are a real resolver or a proven relaxation that removes the call, and this object
+carries neither. Entry 206's slot with a zero resolver would have faulted at address zero the first time the runtime
+touched its exception globals; it never did, because the linked fixture stops earlier at its 29 deferred imports.
+
+### What the loader does instead
+
+`Image::install_static_resolver` appends two instructions to the image and returns their address:
+
+```
+ldr x0, [x0, #8]     ; the argument word
+ret
+```
+
+which is what glibc's `_dl_tlsdesc_return` does, and `apply_descriptors` writes that address into the resolver word and
+`block_offset + addend` into the argument word. The resolver lives in the image, so it moves with the base like
+everything else the loader writes.
+
+### The sequence runs
+
+`fixtures/arm64/elf/make.py`'s `tls` shape now carries the compiler's sequence itself (`adrp`, `ldr x1, [x0, #lo12]`,
+`add x0, x0, #lo12`, `blr x1`, `mrs x8, tpidr_el0`, `add x0, x8, x0`), the runner gives the machine a thread pointer
+of `0x1000` when it is given a TLS context, and the row requires the answer:
+
+```
+mapped 12288 bytes at base 0x0, relative 1 absolute 1 deferred 1
+thread-local descriptors applied 1, thread pointer 0x1000
+entry 0x8 stop 0x800
+stopped at 0x800 after 12 steps, x0 0x1118
+elf-run: the compiler's descriptor access runs and returns 0x1118, the thread pointer plus the offset
+```
+
+`0x1118` is `0x1000 + 0x100 + 0x18`: the thread pointer, the block offset the runner was given, and the descriptor's
+addend. Every term is named, so the answer is the arithmetic and not a coincidence.
+
+### The negative case is unchanged
+
+Without a TLS context the loader still refuses by name, and the row still requires it:
+
+```
+elfrun: target/elf-run/tls.so was refused: MissingTlsContext { at: 8216, name: "" }
+elf-run: a thread-local descriptor without a TLS context is refused by name, not filled
+```
+
+So there are now three states and the row tells them apart: no context is refused, a context is written with a
+callable resolver, and the access sequence returns the address that arithmetic predicts.
+
+### What changed
+
+`crates/loader/src/image.rs` (md5 `8ad1a77ce445023373bf19fa82b87598`, sha256
+`a51b1abb16809e200006c4c72f46be23a37af9941e12fc83de55abfb384f9a4f`, 8975 bytes: `install_static_resolver` and the
+resolver address in `apply_descriptors`), `crates/loader/examples/elfrun.rs` (md5
+`cf4006a025d87c99f0dada8ebd3b3164`, sha256 `02502716d42aa39a8e17338ef7bcd3f3a4ce6742ce658bce693fc0e4480ef4cf`, 6232
+bytes: the thread pointer), `fixtures/arm64/elf/make.py` (md5 `521cd15dd8ea3abf5a36421525288976`, sha256
+`bbf308055de8b271b2ac64f078c91b7481b78713e487f5de99e30ae1ed7022a0`, 10534 bytes: `tls_code`) and
+`scripts/row-elf-run.sh` (md5 `4e1700d8054ea993f9cddadcc117f6ea`, sha256
+`396525063512af6060f5902485930b4dd8b1a3c1c61005bcf4fb07488aff2fc9`, 5854 bytes: the run and the `0x1118` assertion).
+No new row, no workflow change.
+
+### What the run printed for the gate
+
+From `/tmp/gate258-tlsres.log`, a full gate run, exit 0 in 76.9 s, md5 `cc5777c30abd53df6cda2bdaa85cf3dc`:
+
+```
+elf-run: a thread-local descriptor without a TLS context is refused by name, not filled
+elf-run: the compiler's descriptor access runs and returns 0x1118, the thread pointer plus the offset
+row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- The resolver is this loader's, not the runtime's: the image carries a two-instruction stub instead of glibc's
+  `_dl_tlsdesc_return`, and the lazy form, where a resolver computes and rewrites the descriptor, is not modelled.
+- Nothing about a real thread: the thread pointer is a constant the runner plants, there is no block, no DTV, and no
+  per-thread state.
+- Nothing about the linked C++ fixture beyond mapping: it still stops at its 29 deferred imports, and its own
+  descriptor is never read by its own code in any run here.
+- Nothing about AnyAndroid, Windows or a device, and nothing about B3 acceptance, which stays open.
+- The full cold gate for this slice is pending, as for the twenty-three before it.
+
+## 208. The import surface: the linked fixture's 29 names, and a binding step that refuses a name it was not asked about
+
+Entry 207 left the linked fixture mapped and stopped at 29 imports. This entry names them, adds the step that binds an
+import to an address the caller supplies, and refuses anything it was not given rather than leaving a slot that a run
+would jump through.
+
+### The census, from two directions
+
+The object's own relocation tables, read independently of the loader: 29 relocations name symbols the object does not
+define, and they are 29 distinct names, one slot each. The loader's own run of the same image reports the same set:
+
+```
+mapped 405568 bytes at base 0x0, relative 1385 absolute 9 deferred 29
+thread-local descriptors applied 1, thread pointer 0x1000
+imports bound 0, still deferred 29: stderr strcmp malloc free aligned_alloc fwrite vfprintf fputc abort strlen realloc bcmp memmove memchr memcpy snprintf memset pthread_mutex_lock pthread_mutex_unlock fprintf fflush pthread_rwlock_wrlock pthread_rwlock_unlock dladdr dlsym dl_iterate_phdr pthread_rwlock_rdlock __errno_location syscall
+```
+
+The slots, from the relocation table: `stderr` at `0x52418`, `strcmp` at `0x52490`, `malloc` at `0x52498`, `free` at
+`0x524a0`, `aligned_alloc` at `0x524a8`, `fwrite` at `0x524b0`, `vfprintf` at `0x524b8`, `fputc` at `0x524c0`, `abort`
+at `0x524c8`, `strlen` at `0x524d0`, `realloc` at `0x524d8`, `bcmp` at `0x524e0`, `memmove` at `0x524e8`, `memchr` at
+`0x524f0`, `memcpy` at `0x524f8`, `snprintf` at `0x52500`, `memset` at `0x52508`, `pthread_mutex_lock` at `0x52510`,
+`pthread_mutex_unlock` at `0x52518`, `fprintf` at `0x52520`, `fflush` at `0x52528`, `pthread_rwlock_wrlock` at
+`0x52530`, `pthread_rwlock_unlock` at `0x52538`, `dladdr` at `0x52540`, `dlsym` at `0x52548`, `dl_iterate_phdr` at
+`0x52550`, `pthread_rwlock_rdlock` at `0x52558`, `__errno_location` at `0x52560` and `syscall` at `0x52568`.
+
+### The step
+
+`Image::bind_imports` takes the bindings a caller supplies and writes them into the slots. It reports how many it
+bound and which names are still unbound, so an unbound import is a name in a list and not a zero in a slot. A binding
+for a name the object does not import, or for a name the object defines itself, is `Error::UnknownImport` rather than
+a no-op, because a caller that thinks it bound something it did not is the same defect in a quieter form.
+
+The row asserts both directions on the repository's own fixture:
+
+```
+imports bound 1, still deferred 0: 
+elfrun: target/elf-run/tls.so was refused: UnknownImport { name: "notanimport" }
+elf-run: a supplied import is bound and a name the object does not import is refused by name
+```
+
+and the descriptor regression of entry 207 is untouched in the same run: `stopped at 0x800 after 12 steps, x0 0x1118`.
+
+### What this is, and what it is not
+
+This is the local loader and interpreter example (`crates/loader/examples/elfrun`), run on this host, against
+fixtures this repository builds. It is not the application, not Windows, and not acceptance: nothing here starts an
+APK, nothing here is a Windows binary, and the addresses a caller binds are numbers it chooses, not a host runtime.
+
+### What changed
+
+`crates/loader/src/elf.rs` (md5 `151b6119fafb184f0db96b0477d43a71`, sha256
+`a63ec2ceab5b3a7598acc4aae99f951afdee01426770fb525178851edb5d8e1d`, 23305 bytes: `UnknownImport`),
+`crates/loader/src/image.rs` (md5 `713405169b4e05f53bba152f66d0918b`, sha256
+`087117acbc91c3f20b41ae25b5395840d3252006ef3312810a05e6586b55aa78`, 11081 bytes: `bind_imports`),
+`crates/loader/examples/elfrun.rs` (md5 `1fd2e67466053c9aabc6b2a62ac727af`, sha256
+`e17798ce6aaf75cefecea207bf6c93b11d11a2f8c4c01388c8d08059fa6247e4`, 7767 bytes: `--import`) and
+`scripts/row-elf-run.sh` (md5 `e2730aa971c252b1258296b97831c021`, sha256
+`4daab01165daa92ede18c409e4e8f3a8825f55f8fefb1ae95b18e9418fe85887`, 6974 bytes: both directions). No new row, no
+workflow change.
+
+### What the run printed for the gate
+
+From `/tmp/gate259-imports.log`, a full gate run, exit 0 in 77.5 s, md5 `4060bcc6b6b2f91d7a82808aaffc3852`:
+
+```
+imports bound 1, still deferred 0: 
+elfrun: target/elf-run/tls.so was refused: UnknownImport { name: "notanimport" }
+elf-run: a supplied import is bound and a name the object does not import is refused by name
+row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- Nothing about what any of the 29 names should do. The binding writes an address the caller chose; there is no
+  allocator, no stdio, no pthread and no `dl_iterate_phdr` behind any of them, and no run in this entry calls one.
+- Nothing about the linked fixture executing: it still stops before its first instruction, and the only import bound
+  in any run here is the fixture's own `outside`, bound to a number with nothing behind it.
+- Nothing about a host runtime or a bionic surface: the names are glibc's, and what an Android guest would need for
+  the same calls is a different question.
+- Nothing about the application, Windows, or a device, and nothing about B3 acceptance, which stays open.
+- The full cold gate for this slice is pending, as for the twenty-four before it.
+
+## 209. Real shims over the guest's own memory, a tracing mode that traps an unserved import by name, and the fixture's next wall in the interpreter
+
+Entry 208 named the 29 imports and added a binding step. This entry gives some of them real behaviour, adds a
+fixture-only tracing mode so a run reaches the first import it actually calls, and records where the linked fixture
+stops now that it can run.
+
+### The shims
+
+`crates/loader/examples/elfrun` now serves eleven of the 29 names itself, over the machine's own memory, and every one
+is the behaviour the C library promises rather than a value invented to keep a run going:
+
+- `malloc` and `aligned_alloc` hand out real bytes from a bump heap at `0x2000_0000` to `0x2001_0000`, honouring the
+  alignment the caller asks for, and return zero when it is exhausted;
+- `realloc` copies the old bytes into a new block; `free` is a no-op, which is what a bump allocator's free is;
+- `memset`, `memcpy`, `memmove`, `memchr`, `strlen`, `strcmp` and `bcmp` read and write the guest's bytes.
+
+The other eighteen are not stubbed: a call to one of them is a trap by name.
+
+### The tracing mode, and the default
+
+`--trace-imports` binds every import the object does not define to its own four-byte slot at `0xffff_0000` and lets the
+run reach them in order. When the program counter lands on a slot the runner serves it, prints
+`shim: <name> at <slot> returned <value> after <steps> steps`, and returns to the link register; when it lands on one it
+cannot serve it prints `trap: <name> at <slot> after <steps> steps, which this runner cannot serve` and exits with
+status 4. Without the flag the runner is unchanged and strict: an import the caller did not bind refuses the image
+before it runs, which the row still asserts.
+
+The row asserts the trap on the repository's own fixture:
+
+```
+mapped 12288 bytes at base 0x0, relative 1 absolute 1 deferred 1
+tracing 1 imports at 0xffff0000
+entry 0x3c stop 0x800
+trap: outside at 0xffff0000 after 4 steps, which this runner cannot serve
+elf-run: a traced import this runner cannot serve traps by name instead of returning zero
+```
+
+### How far the linked fixture gets now
+
+The 1.6 MB C++ fixture from entry 204, entered at `frames_outer` (`0x220a4`) with the argument `1` so that it throws:
+
+```
+mapped 405568 bytes at base 0x0, relative 1385 absolute 9 deferred 29
+thread-local descriptors applied 1, thread pointer 0x1000
+tracing 29 imports at 0xffff0000
+entry 0x220a4 stop 0x0
+shim: aligned_alloc at 0xffff0010 returned 0x20000000 after 44 steps
+shim: memset at 0xffff0040 returned 0x20000000 after 58 steps
+TRAP at 0x3eea4: word 0x6d110400 is not implemented
+```
+
+So the fixture's own code runs on this interpreter, allocates its exception object through a shim that really
+allocates, has it cleared by a shim that really clears it, and then stops on an instruction the interpreter does not
+implement. `0x6d110400` at `0x3eea4` is `stp d0, d1, [x0, #272]`, the prologue of the routine that saves the
+callee-saved floating-point registers, and the words that follow it are `stp d2, d3, [x0, #288]` and
+`stp d4, d5, [x0, #304]`.
+
+That is the concrete new blocker, and it is not an import: it is Advanced SIMD coverage in our own interpreter, hit by
+real code rather than by a fixture built to hit it.
+
+### What this is, and what it is not
+
+This is the local loader and interpreter example, run on this host, against fixtures this repository builds and one
+third-party object it does not commit. It is not the application, not Windows, and not acceptance: no APK starts, no
+Windows binary runs, and the shims are this example's, not a guest runtime's.
+
+### What changed
+
+`crates/loader/examples/elfrun.rs` (md5 `a95a2d346c9ce1f71b8beb0ec7925bd6`, sha256
+`78da8b79480697410f17de512f61518197e88a89ade506850569d91926276ec9`, 14426 bytes: `serve`, the tracing mode, `--arg0`)
+and `scripts/row-elf-run.sh` (md5 `be8ad966d67f4d1f46bb7f486afed5ce`, sha256
+`debebf312a6dae578fddeaacbab55d7468172492080e6a0564fd395df930a558`, 7751 bytes: the trap assertion). No new row, no
+workflow change.
+
+### What the run printed for the gate
+
+From `/tmp/gate260-shims.log`, a full gate run, exit 0 in 79.3 s, md5 `f0938564015cdcb79c8e0bba7df927c0`:
+
+```
+trap: outside at 0xffff0000 after 4 steps, which this runner cannot serve
+elf-run: a traced import this runner cannot serve traps by name instead of returning zero
+row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- Nothing about the eighteen imports the runner does not serve: they trap, and no behaviour is claimed for them.
+- Nothing about the shims being a C library: the allocator never reuses memory, `free` does nothing, and the string
+  and memory routines are the simple forms. A guest that depends on reuse or on `errno` would not be served.
+- Nothing about the linked fixture getting past `0x3eea4`: it stops on an unimplemented instruction, and the
+  interpreter's SIMD coverage is the next stage's question.
+- Nothing about Windows, the application, or a device, and nothing about B3 acceptance, which stays open.
+- The full cold gate for this slice is pending, as for the twenty-five before it.
+
+## 210. The `d`-register pair, checked byte for byte against the oracle, and the fixture's next wall: a single `str d30`
+
+Entry 209 left the linked fixture stopped on `stp d0, d1, [x0, #272]`. This entry decodes the pair forms for `s` and
+`d` registers, checks them against the oracle with a case that compares memory as well as registers, and reruns the
+fixture to the next instruction it does not implement.
+
+### The decoder arm
+
+The integer pair arm is masked with bit 26, so `V=1` pairs fall past it. A new arm matches
+`insn & 0x3e00_0000 == 0x2c00_0000`, reads `opc` as the lane width (`0b00` an `s`, `0b01` a `d`), takes the immediate
+as `imm7` scaled by that width, and writes or reads two lanes of `self.v`. A load sets the whole 128-bit register from
+the 64 bits it read, which zeroes the upper half the way the architecture does.
+
+The arm deliberately excludes `opc = 0b10`: the 128-bit `q` pair is decoded by another arm, and taking it here turned a
+working family into a refusal. The refusal row caught that on the first attempt, before the gate could go green on a
+regression, which is why the guard carries the `!= 0b10` test rather than a comment saying so.
+
+### The case, and why it is a byte check
+
+`case_fp_pair_d` in `fixtures/arm64/b1a/cases.s` writes sentinels eight bytes before and sixteen bytes after the
+sixteen the pair touches, stores two `d` registers over the middle, and returns six values: the two sentinels, the two
+registers loaded back, and the two words the store actually wrote. The oracle and the interpreter agree on all of them:
+
+```
+case_fp_pair_d 0000000000000003 00000000ffffffff 0000000000000007 8000000000000000 0000000000000007 8000000000000000 000000007fffffff deadbeefcafebabe nzcv=0
+```
+
+`x0` and `x1` are the sentinels, unchanged; `x2` and `x3` are the registers the load produced; `x4` and `x5` are the
+bytes in memory. The row now requires nine groups rather than eight, and prints:
+
+```
+arm64 b1a: 20 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg (9 of 9)
+arm64 b1a: every register and the flags equal to the oracle's
+```
+
+The existing general-register and `q` pair regressions are untouched and still run in the same rows.
+
+### Where the fixture stops now
+
+```
+shim: aligned_alloc at 0xffff0010 returned 0x20000000 after 44 steps
+shim: memset at 0xffff0040 returned 0x20000000 after 58 steps
+TRAP at 0x3eee0: word 0xfd01001e is not implemented
+```
+
+The `stp d` instructions at `0x3eea4` through `0x3eedc` now execute, and the run stops on the next instruction of the
+same prologue: `0xfd01001e` is `str d30, [x0, #512]`, a single SIMD&FP register store with a scaled unsigned offset,
+followed at `0x3eee4` by `str d31, [x0, #520]` and then `mov x0, #0` and `ret`. That is the next coverage gap, and it
+is one arm away from the one this entry added.
+
+Nothing about the catch is claimed: the run stops in a register-saving prologue, has not reached `__cxa_throw`, and no
+landing pad is selected or entered anywhere in this entry.
+
+### What changed
+
+`crates/arm64/src/lib.rs` (md5 `e3bf08ec0e1a328166a92e1cf0026021`, sha256
+`7a04ac60f75d2835df8af9bf684851ed24370487826e618044530b950962fa4a`, 95774 bytes: the `s`/`d` pair arm),
+`fixtures/arm64/b1a/cases.s` (md5 `7dbb4e8ef2542c81c33d13fbc319bdde`, sha256
+`020d7c1ecf329cba2cd9454e4b3766fc630cf39d2ccc357e36c9a4c7f52a25bf`, 7552 bytes: `case_fp_pair_d`) and
+`scripts/row-arm64-b1a.sh` (md5 `b922e9ff7b5fc99b2358dd23567fd383`, sha256
+`b13e70639d78f21b78cfae15483a2c1ad42d67c700ae8d138389471230efc117`, 4005 bytes: `fp` in the required groups). No new
+row, no workflow change.
+
+### What the run printed for the gate
+
+From `/tmp/gate262-fppair.log`, a full gate run, exit 0 in 80.4 s, md5 `a7a82ba1aed7fcaf3f8e2c90a54e7199`:
+
+```
+arm64 b1a: 20 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg (9 of 9)
+row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- Nothing about the `q` pair: it is excluded from the new arm, decoded by the arm that already had it, and not
+  re-measured here.
+- Nothing about pre- and post-index SIMD pairs beyond the code path being shared with the integer arm: the case uses
+  the offset form only, and no fixture exercises `stp d0, d1, [x9], #16`.
+- Nothing about `str d30`/`str d31`, which is where the run now stops.
+- Nothing about the linked fixture reaching the throw, the personality or a landing pad: it stops in a prologue, and
+  the entry claims no more than that.
+- Nothing about Windows, the application, or a device, and nothing about B3 acceptance, which stays open.
+- The full cold gate for this slice is pending, as for the twenty-six before it.
+
+## 211. Single `s`/`d` scaled loads and stores, checked against the oracle, and `__cxa_throw` entered for the first time in a traced run
+
+Entry 210 left the fixture stopped on `str d30, [x0, #512]`. This entry decodes the single-register forms for `s` and
+`d`, checks them against the oracle with a case that compares memory as well as registers, and reruns the fixture far
+enough that `__cxa_throw` is entered, which the trace now shows rather than implies.
+
+### The decoder arm
+
+The four encodings this covers are `0xfd000000` (store `d`), `0xfd400000` (load `d`), `0xbd000000` (store `s`) and
+`0xbd400000` (load `s`), each with an `imm12` scaled by the width in bits 31-30. The arm matches those four exactly
+rather than a mask that would swallow neighbouring families, because the byte and half forms and the `q` forms already
+have their own arms and the first attempt at a mask did not: it excluded bit 26, which is `V=1` in every SIMD form, so
+the arm never matched anything and the fixture still trapped. The four-value match is what the encoding table says and
+what the run confirms.
+
+### The case
+
+`case_fp_single_d` stores a `d` register between two sentinels and reads it back three ways: through the vector
+register, through a general register loaded from the same address, and through a `s` store and load that must leave
+the bytes above it alone. The oracle and the interpreter agree on all eight registers:
+
+```
+case_fp_single_d 0000000000000003 00000000ffffffff 0000000000000007 0000000000000007 0000000000000003 00000000ffffffff 00000000ffffffff 00000000ffffffff nzcv=0
+```
+
+`x0` and `x1` are the sentinels, unchanged; `x2` is the `d` register loaded back; `x3` is the same eight bytes read as
+a general register; `x6` and `x7` are the `s` store's four bytes, read back as a general register and as a vector
+register. The row prints:
+
+```
+arm64 b1a: 21 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg (9 of 9)
+arm64 b1a: every register and the flags equal to the oracle's
+```
+
+The general-register and `q` pair regressions are untouched and run in the same row.
+
+### `__cxa_throw` is entered
+
+With the single-register forms in place the fixture runs much further, and the execution trace shows the throw:
+
+```
+entry 0x220a4 stop 0x0
+shim: aligned_alloc at 0xffff0010 returned 0x20000000 after 44 steps
+shim: memset at 0xffff0040 returned 0x20000000 after 58 steps
+shim: memset at 0xffff0040 returned 0x1290 after 199 steps
+shim: memcpy at 0xffff0038 returned 0x1290 after 207 steps
+TRAP at 0x3b8b0: word 0x3c83b100 is not implemented
+```
+
+and, from the same run with `ELFRUN_TRACE=1`, `trace pc 0x3a7e4 lr 0x2208c x0 0x20000080`: `0x3a7e4` is
+`__cxa_throw` in this image, called from `0x2208c` inside the function that catches, with the exception object at
+`0x20000080`. So the throw path is entered, the object it throws was allocated by the shim, cleared by the shim, and
+copied into by the shim. What has not happened is any unwinding: the run stops in `_Unwind_RaiseException`'s own
+prologue.
+
+### The next blocker
+
+`0x3c83b100` at `0x3b8b0` is `stur q0, [x8, #59]`, the unscaled store form for a `q` register. The instructions just
+before it in the same prologue are `stp q3, q2, [x19, #480]` and `stp q0, q0, [x8]`, which do execute, so the gap is
+the unscaled (LDUR/STUR) SIMD form rather than the `q` width.
+
+### What changed
+
+`crates/arm64/src/lib.rs` (md5 `8cbd3b105a1224bbeee433b82144376f`, sha256
+`4d8a4370031f0917d36022fcbd7e91272901b4fb9ad4095fd9ae2a80485d6246`, 96954 bytes: the four single-register forms) and
+`fixtures/arm64/b1a/cases.s` (md5 `fda009aec8937c041f0a071432574c60`, sha256
+`499ca31637cf7a27b6082b7bb74f42ddf1f80fb42389a3eb5804598c12bdb938`, 8116 bytes: `case_fp_single_d`). No new row, no
+workflow change, and `scripts/row-arm64-b1a.sh` already required the `fp` group that the case belongs to.
+
+### What the run printed for the gate
+
+From `/tmp/gate264-fpsingle.log`, a full gate run, exit 0 in 81.8 s, md5 `54d598d40a2079a540c8baa111db452a`:
+
+```
+arm64 b1a: 21 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg (9 of 9)
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- Nothing about unwinding. `__cxa_throw` is entered and the run stops in its prologue on an unimplemented store; no
+  frame is unwound, no personality routine runs, no landing pad is selected or entered, and no catch completes.
+- Nothing about the `q` unscaled form, which is where the run now stops, nor about pre- and post-index SIMD forms.
+- Nothing about the `s` and `d` forms beyond the offset shape: the case uses `[x9]`, `[x9, #16]` and the sentinel
+  offsets, and no fixture exercises the pre- or post-index SIMD single forms.
+- Nothing about the linked fixture being a real program: it is still the C++ object from entry 204, entered at a
+  function, with a shim allocator behind it and a thread pointer of `0x1000`.
+- Nothing about Windows, the application, or a device, and nothing about B3 acceptance, which stays open.
+- The full cold gate for this slice is pending, as for the twenty-seven before it.
+
+## 212. Unscaled SIMD loads and stores including an unaligned `q`, the oracle overruling a change of mine, and the unwinder reaching its own FDE search
+
+Entry 211 left the fixture stopped on `stur q0, [x8, #59]`. This entry adds the unscaled forms, adds a case that
+stores a `q` register at an address three bytes past a word boundary, and reruns the fixture to the point where the
+unwinder asks the process for its program headers.
+
+### The decoder arm
+
+Six encodings, matched exactly: `0x3c800000` and `0x3cc00000` for the `q` store and load, `0xfc000000` and
+`0xfc400000` for `d`, `0xbc000000` and `0xbc400000` for `s`, each with an `imm9` at bits 20-12 that may be negative and
+is not scaled. The width comes from the encoding and the direction from bit 22. A `q` access is two eight-byte
+transfers at the same address the instruction computed, so an unaligned address is expressed exactly as the
+instruction writes it.
+
+### The case, and what it caught
+
+`case_fp_unaligned_q` fills thirty-two bytes with a pattern, loads that pattern into a `q` register, overwrites the
+low half with an `fmov`, stores the whole register at `[x9, #3]`, loads it back with `ldur`, and returns the bytes on
+either side of the sixteen it wrote together with what the load read back:
+
+```
+case_fp_unaligned_q 0000000007001111 0000000000000000 0000000000000007 0000000000000007 0000000000000000 0000000000001111 000000007fffffff deadbeefcafebabe nzcv=0
+```
+
+The first version of the case disagreed with the oracle, and the disagreement was worth more than the case: I had
+"fixed" `FMOV Dd, Xn` to preserve the upper half of the vector register, on the reasoning that a scalar write should
+not touch the rest. The oracle says otherwise. With a pattern loaded into `q0` and then `fmov d0, x2`, the oracle's
+`q0` high half is zero, so the upper half is zeroed by the instruction and the original implementation was right. The
+change is reverted, and the comment beside the arm now says which case measures it.
+
+The first disagreement had a second cause too: the case first shared `scratch+128` with `case_ldstpair`, so its
+neighbours were whatever an earlier case had left. That breaks the fixture's own rule that a case touches only its own
+scratch, and the case now fills every byte it inspects before it starts.
+
+### Where the fixture stops now
+
+```
+shim: memcpy at 0xffff0038 returned 0x1290 after 207 steps
+shim: dlsym returns 0: this runner has no symbol table for the guest
+shim: dlsym at 0xffff0060 returned 0x0 after 277 steps
+trap: dl_iterate_phdr at 0xffff0064 after 294 steps, which this runner cannot serve
+```
+
+The run gets past the whole prologue, through `__cxa_throw` (entered at `0x3a7e4`, as entry 211 recorded), into
+libunwind's `setInfoBasedOnIPRegister`, and stops where the unwinder asks for the loaded objects. `dlsym` and `dladdr`
+are served with zero and print why: this runner carries no symbol table for the guest, so zero is the honest answer to
+"name this address" and the unwinder falls back to printing the address. `dl_iterate_phdr` is not served, and it is the
+same function the Unicorn probe had to describe in entry 202, so the next slice has a shape to copy.
+
+### What changed
+
+`crates/arm64/src/lib.rs` (md5 `a879277e2988fffb17c9f975c3ee6af2`, sha256
+`717d948c50124d3a77a6a1cfe110bee385a8b9e27afdff68fe05964dc7932055`, 99142 bytes: the six unscaled forms and the
+restored `fmov` comments), `fixtures/arm64/b1a/cases.s` (md5 `88f30ee495d974a3e5ccc35403d3a9bf`, sha256
+`469a39045b275aa610cd464505399ca99cfac038f9332a595158eb44f43d4d22`, 8787 bytes: `case_fp_unaligned_q`) and
+`crates/loader/examples/elfrun.rs` (md5 `e984ac71224ec90dd7ec3eb2abdda2a0`, sha256
+`77eb290fe216f4020ab9b56f16da5adac18da3132dfd2f770fce947b0497db8e`, 14930 bytes: `dlsym` and `dladdr` answering
+zero with a printed reason). No new row, no workflow change.
+
+### What the run printed for the gate
+
+From `/tmp/gate266-simdunscaled.log`, a full gate run, exit 0 in 80.6 s, md5 `f47fdfeb6abc4ba25fc15f95021fc9ee`:
+
+```
+arm64 b1a: 22 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg (9 of 9)
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- Nothing about `dl_iterate_phdr`, which is where the run stops, and nothing about the FDE search behind it.
+- Nothing about unwinding: no frame is unwound, no personality routine runs, no landing pad is selected or entered,
+  and no catch completes.
+- Nothing about the `s` and `d` unscaled forms beyond the code path being shared: the case uses the `q` form only.
+- Nothing about pre- and post-index SIMD forms of either width.
+- Nothing about the `dlsym` answer being right in general: it is right for this runner, which has no guest symbol
+  table, and a guest that needed a symbol would get zero and would have to notice.
+- Nothing about Windows, the application, or a device, and nothing about B3 acceptance, which stays open.
+- The full cold gate for this slice is pending, as for the twenty-eight before it.
+
+## 213. `dl_iterate_phdr` described from the mapped image, the unwinder's callback answering one, and the next wall being an object import rather than an instruction
+
+Entry 212 left the run at `dl_iterate_phdr`. This entry serves it from the image the runner mapped, records what the
+callback was given and what it answered, and reports the next blocker, which is not an instruction at all.
+
+### What the runner describes
+
+The `dl_phdr_info` it writes is four fields: the image's base, a null name, the address of the image's own program
+header array (`base + e_phoff`, read from the file's header at offset `0x20`) and the count (`e_phnum`, at `0x38`).
+The callback is called with `(info, 64, data)`: `x0` the descriptor, `x1` its size, `x2` the data pointer the guest
+passed to `dl_iterate_phdr`, which is where the guest's own `cb_data` lives. The runner returns to a fixed address
+when the callback returns, reads its answer from `x0`, and resumes at the link register it saved. The answer is printed
+for every query, so a callback that answered zero where it should have answered one would be visible in the log rather
+than swallowed.
+
+One `umaddl` stood in the way first: `0x9bb822c8` at `0x3e930` is `umaddl x8, w22, w24, x8`, the instruction that
+indexes the program header array, and the decoder's three-source arm refused it because `op31` is 5. The four long
+multiply forms (`umaddl`, `smaddl`, `umsubl`, `smsubl`) are decoded ahead of that arm now, and the case is not in a
+fixture: no oracle case covers them, which is stated below rather than glossed over.
+
+### What the run measured
+
+```
+shim: dl_iterate_phdr at 0xffff0064 handed the guest's callback its arguments after 294 steps
+phdr: the callback answered 1 after 492 steps
+TRAP Fault { pc: 252352, addr: 4294901760, len: 8 }
+```
+
+The callback is the unwinder's own `findUnwindSectionsByPhdr`, it ran for 198 steps, and it answered **1**: it found a
+`PT_LOAD` containing the address it was asked about and wrote the section it found. `4294901760` is `0xffff0000`,
+which is the first import slot, and `252352` is `0x3da40`, the instruction that loads the `stderr` slot before the
+unwinder's error path dereferences it.
+
+So the next blocker is not an instruction and not a relocation: it is that `stderr` is an **object** import. Every
+import in this runner is bound to a function slot, so the value the guest loads for `stderr` is an address in the shim
+page, and the first dereference of it faults. An object import needs a pointer to an object, and that is the next slice.
+
+### The missing-object case
+
+The callback decides for itself whether the address it was asked about is inside the image, and the runner passes it
+only this image's headers, so a query for an address outside the image has no `PT_LOAD` to match and answers zero.
+This entry does not force such a query, so that path is reasoned from the callback's own code and not measured; the
+log above shows the found case only, and the entry says so.
+
+### What changed
+
+`crates/loader/examples/elfrun.rs` (md5 `1c576b1ea5540a5b6639fc07549cb678`, sha256
+`405a2739da0f97563635a09977a8b1946c6efe170a0431e9f5a5da150ee1b81f`, 17204 bytes: the `dl_iterate_phdr` shim, the
+callback return address, and the printed answer) and `crates/arm64/src/lib.rs` (md5
+`7b46eed463e79db56a051f797c3d8374`, sha256 `5bdd69fed7bb21bcf6eab7be9bd6da2c84a79127e6ea6f8d0b3dd22727041c5a`,
+100681 bytes: the four long multiply forms, placed ahead of the three-source arm). No new row, no workflow change.
+
+The `dlsym` and `dladdr` answers are unchanged: they still return zero and still print that this runner has no symbol
+table for the guest. Nothing else was broadened to return zero.
+
+### What the run printed for the gate
+
+From `/tmp/gate268-phdr.log`, a full gate run, exit 0 in 81.6 s, md5 `d3074545286e2513fb10762468b6240f`:
+
+```
+arm64 b1a: 22 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg (9 of 9)
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- Nothing about unwinding past this point: the personality routine is not entered, no landing pad is selected or
+  entered, and no catch completes. The callback answering one means the unwinder found the section, not that it found
+  the FDE for the throwing frame.
+- Nothing about the missing-object path being measured, as above.
+- Nothing about the four long multiply forms against the oracle: no case covers them, and they are exercised only by
+  this run.
+- Nothing about the `s` and `d` unscaled SIMD forms either: entry 212's case covers the `q` form, and the `s` and `d`
+  unscaled forms share the arm but no case reaches them.
+- Nothing about an object import being served: that is where the run stops.
+- Nothing about Windows, the application, or a device, and nothing about B3 acceptance, which stays open.
+- The full cold gate for this slice is pending, as for the twenty-nine before it.
+
+## 214. The stderr object import, the unwinder's own diagnostic, and three long-multiply bugs the oracle found
+
+Entry 213 ended with the linked fixture faulting at 0xffff0000, the slot the loader gave the `stderr` import: the
+guest loaded a function trampoline's address and dereferenced it as data. This entry serves that one object import,
+captures the diagnostic the unwinder then printed, and adds oracle coverage for the long multiply forms entry 213
+decoded, which found three bugs in them.
+
+### What changed
+
+1. `crates/loader/examples/elfrun.rs`: an import whose symbol type is STT_OBJECT is told apart from a function
+   import by the symbol's `kind`, and `stderr` alone is served, as a pointer to a zeroed word at 0x1fffe000. Every
+   other object import stays a slot and still traps by name. The unwinder's log path (`fprintf`, `vfprintf`) reads
+   its format string out of guest memory and prints it, and `fflush` answers zero because the stream this runner
+   hands out holds nothing.
+2. `crates/loader/examples/elfrun.rs`: the `dl_iterate_phdr` shim asks the guest's callback a second, deliberate
+   question first, about 0x10000000, an address outside the image, then puts the guest's own address back before
+   the real call. The hit is therefore the last thing the callback writes into its cursor.
+3. `crates/arm64/src/lib.rs`: the long multiply guard masked bit 15, which is o0, so UMSUBL and SMSUBL could never
+   match it and trapped as unimplemented; the signedness test read sf (bit 31, always 1 in these forms) instead of
+   op31's bit 23, so SMADDL and SMSUBL ran unsigned; and the operands and addend indexed the register array
+   directly, so a 31 operand or an xzr addend panicked. All three are fixed: mask 0xffe00000, sign from bit 23,
+   every field through the register reader and writer.
+4. `fixtures/arm64/b1a/cases.s`: `case_dpreg_longmul`, one case in the existing `dpreg` group, so the row's
+   required group list is unchanged. Its operands are negative as 32-bit values, which is what makes a signed form
+   run as unsigned give a different answer: the oracle prints 0x40c5bd9ff8b928ce for the unsigned add and
+   0xca718b8ef8b928ce for the signed one.
+
+### Evidence
+
+Measured, this tree, this run. The gate is `/tmp/gate269-longmul.log`, exit 0 in 81.1 s, row parity unchanged at
+72 rows in the gate, 63 in the fixture job, 62 compared one for one.
+
+The fixture row: `arm64 b1a: 23 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair
+ldstreg (9 of 9)` and `arm64 b1a: every register and the flags equal to the oracle's`. The oracle is Unicorn 2.0.1,
+wheel sha256 45be711d2bc8b82d07f2e0bdde128f3e9408c42978a3ed5edf709bce5350fcdf, printed by the row.
+
+Before the fix the same case trapped, and the trap is what named the bug: `case_dpreg_longmul TRAP unimplemented
+pc=0x578 word=0x9ba28025` (word 0x9ba28025 is UMSUBL: bit 15 set, and the old mask required it clear).
+
+Guest-captured, the run of the linked fixture with the object import served (md5 of the output
+1dd45a549ccd18e1b58fcb0f9415f39d). The fence is an excerpt of that output in order, with the `fflush` lines
+between the `fprintf` and the `abort` trap left out:
+
+```
+object import stderr served at 0x1fffe000, a zeroed word the guest reads as its FILE
+phdr: asked for 0x10000000, an address outside the image, the same callback answered 0
+phdr: the callback answered 1 after 610 steps
+guest diagnostic: libunwind: %s - %s
+ | getEncodedP | unknown pointer encoding
+shim: fprintf at 0xffff004c returned 0x13 after 1682 steps
+trap: abort at 0xffff0020 after 1693 steps, which this runner cannot serve
+```
+
+The diagnostic is the unwinder's own, printed from its own format string and its own two arguments. It says the FDE
+search failed inside `CFI_Parser::getEncodedP` with an unknown pointer encoding, and the guest then called `abort`.
+So the callback's 1 is not an unwind: it is a hit that the parser downstream of it rejected. The miss query is what
+separates the two answers: the same callback, the same descriptor, an address outside the image, answered 0.
+
+The encodings in the object are not exotic: the CIE at file offset 0xd0f0 carries augmentation `zR` with data 0x1b
+(pcrel|sdata4), and `.eh_frame_hdr` at 0xc240 carries `01 1b 03 3b` (version 1, eh_frame_ptr pcrel|sdata4, count
+udata4, table datarel|sdata4). Which of those the parser rejected, and whether the addresses this runner reports in
+the descriptor are what it read, is not established here (see below).
+
+### What this entry does not establish
+
+- No throw and no catch has been executed on AnyAndroid. The unwind still does not happen: the object's unwinder
+  reports an unknown pointer encoding and aborts. The B3 row's acceptance sentence is still open.
+- The diagnostic is a guest-captured string, not a decoded cause. This entry does not say which encoding byte
+  `getEncodedP` rejected, nor whether the descriptor's addresses are right. The two candidate encodings are named
+  above as candidates only.
+- `fprintf` and `vfprintf` are served only as far as reading the format string and its first two arguments as
+  strings. A guest that logged numbers, or more than two arguments, would print them as nothing.
+- The zeroed word served for `stderr` is not a FILE. Anything that reads or writes the stream's fields would be
+  reading zeros, and only the write path's return value is meaningful here.
+- The miss query is this runner asking the guest's callback a question the guest did not ask. It is evidence about
+  the callback, not about the guest's own search.
+- The long multiply coverage is the four long forms in one case, at one pair of operands. It does not cover the
+  flag results (these instructions set none), the 32-bit forms, or the register-index-31 cases beyond the xzr
+  addend this case uses.
+- The gate run is warm. The cold gate for entries 186 to 214 is still pending, by the parent's instruction.
+- No CI has run anywhere: the GitHub billing lock is unchanged, and nothing here was verified on Windows.
+
+## 215. The unwinder's unknown pointer encoding was this interpreter's MOVI, not the object's metadata
+
+Entry 214 ended with libunwind's own diagnostic, `getEncodedP - unknown pointer encoding`, and left open which
+byte it rejected. This entry captures that byte, its source address and its caller, compares the same instruction
+against the oracle, and finds that the byte was written by a MOVI this interpreter decoded wrongly. With the
+decoder fixed the diagnostic disappears and the run reaches a new wall, recorded below.
+
+### What changed
+
+1. `crates/loader/examples/elfrun.rs`: three bounded trace options, so a failure inside a third-party object can be
+   read back without a trace of the whole run. `--ring N` keeps the last N steps (pc, x0..x3, lr) and prints them
+   where a diagnostic or a trap ends the run; `--watch=PC` prints the registers and the memory a given instruction
+   is looking at, once, when the run reaches it, including the 48 bytes at x19, at x1 and at the pointer x19 holds;
+   `--dump=AT:LEN` prints a region of the machine's memory.
+2. `crates/arm64/src/lib.rs`: MOVI/MVNI's cmode 1110 and 1111 forms with op set shift the byte by eight instead of
+   complementing it, and cmode 1111 with op set, which is FMOV and not a MOVI, is refused rather than computed.
+   Before this, `movi d0, #0x00ff000000ff00` produced 0xdddddddddddddddd: the decoder complemented 0x22 to 0xdd and
+   put it in every byte lane.
+3. `fixtures/arm64/b1a/cases.s`: `case_fp_movi`, one case in the existing `fp` group, covering cmode 1110 with op 0
+   and 1, the four complemented 32-bit shifts, the 16-bit form and an `fmov d7, d1`. The row's required group list
+   is unchanged.
+
+### The trace
+
+Measured, this tree, this run. Run outputs `/tmp/run270.txt` and `/tmp/run270b.txt`, gate
+`/tmp/gate270-movi.log` exit 0 in 80.4 s, parity 72/63/62 unchanged.
+
+The loaded metadata is where the file says it is, byte for byte, so the wall was never a load address. Dumped from
+the machine's memory before the run:
+
+```
+dump: 0000d0f0 10 00 00 00 00 00 00 00 01 7a 52 00 01 7c 1e 01
+dump: 0000d100 1b 0c 1f 00 1c 00 00 00 18 00 00 00 44 4f 01 00
+dump: 0000c240 01 1b 03 3b ac 0e 00 00 d4 01 00 00 10 5e 01 00
+```
+
+The encoding byte and where it came from, watched at 0x3bbac, the instruction after `and w3, w8, #0xf`:
+
+```
+watch: pc 0x3bbac x0 0x0 x1 0x388 x2 0x11070 x3 0xd x4 0x0 x5 0x0 x19 0x470 x20 0x627f0 lr 0x3bb90
+watch: [x19] 0x470 f0 d0 00 00 00 00 00 00 14 00 00 00 00 00 00 00 01 d1 00 00 00 00 00 00 1b dd dd dd 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 fc ff ff ff
+watch: [[x19]] 0xd0f0 10 00 00 00 00 00 00 00 01 7a 52 00 01 7c 1e 01 1b 0c 1f 00 1c 00 00 00 18 00 00 00 44 4f 01 00 3c 00 00 00 00 54 0e 20 48 0c 1d 20 93 04 9e 06
+```
+
+Read against LLVM 16's `libunwind/src/DwarfParser.hpp`, the struct at 0x470 is a `CIE_Info`: cieStart 0xd0f0,
+cieLength 0x14, cieInstructions 0xd101, pointerEncoding 0x1b, and then lsdaEncoding 0xdd where the source sets
+`DW_EH_PE_omit` (0xff). The instruction that writes it is the one at the head of `parseCIE`:
+
+```
+3bc44: 40 e4 01 2f  	movi	d0, #0x00ff000000ff00
+3bc48: 5f 30 03 78  	sturh	wzr, [x2, #51]
+3bc4c: e8 03 01 aa  	mov	x8, x1
+3bc50: 5f 7c 02 a9  	stp	xzr, xzr, [x2, #32]
+```
+
+`movi d0, #0x00ff000000ff00` is cmode 1110 with op 1: it shifts 0x22 left by eight in each byte lane and does not
+complement. Watched immediately after it, v0 held 0xdddddddddddddddd, and the 8-byte store that follows wrote
+that into +24..+31 of the CIE_Info. lsdaEncoding was therefore 0xdd, `and w3, w8, #0xf` made 0xd, and
+`getEncodedP` with 0xd took its unknown-encoding branch. The caller is decodeFDE at 0x3bbbc, the LSDA parse.
+
+### After the fix
+
+The diagnostic is gone. The same run now prints, in order: the phdr hit at step 610, a `memset` at step 1755, and
+then a fault:
+
+```
+shim: memset at 0xffff0040 returned 0x4d8 after 1755 steps
+TRAP Fault { pc: 248612, addr: 18446744073709551012, len: 4 }
+```
+
+pc 248612 is 0x3cb24, `str w4, [x19, #36]`, and the address it wrote is 0xfffffffffffffe24: x19 held
+0xfffffffffffffd80 there, watched with the same option. The fixture row is 24 cases and all 9 groups, and
+`arm64 b1a: every register and the flags equal to the oracle's`, so the MOVI fix is confirmed by the oracle on the
+same bytes that the object contains.
+
+### What this entry does not establish
+
+- No throw and no catch has been executed on AnyAndroid. Entering `__cxa_throw` and reaching the unwinder is not an
+  unwind; nothing has been unwound to a landing pad here.
+- The new fault at 0x3cb24 is recorded, not explained. Where x19's negative value came from is not traced, and it
+  is not known whether the cause is another instruction this interpreter decodes wrongly, a pointer this runner
+  supplies, or the object's own state.
+- The differential against the Unicorn reference is at instruction level, through the oracle's `case_fp_movi`, and
+  at byte level, through the file-versus-memory dump. The unwinder was not replayed step for step under Unicorn, so
+  "the same point in the reference" is not established for the whole failing sequence.
+- The `--ring` and `--watch` traces are this runner's own instrumentation. They read registers and memory, and they
+  do not prove the guest took the same path a real process would.
+- The MOVI forms covered are the ones the case names. FMOV with an immediate (cmode 1111, op 1) is refused, not
+  implemented, and no case covers it.
+- The gate run is warm. The cold gate for entries 186 to 215 is still pending, by the parent's instruction.
+- No CI has run anywhere: the GitHub billing lock is unchanged, and nothing here was verified on Windows.
+
+## 216. The invalid x19 was the stack pointer, and with a stack the throw is caught across three frames
+
+Entry 215 ended with a fault at 0x3cb24, `str w4, [x19, #36]`, where x19 held 0xfffffffffffffd80. This entry finds
+where that value came from, fixes it, and carries the run to a completed throw and catch. It also verifies entry
+215's MOVI description against the architectural encoding rather than against one immediate.
+
+### The divergence
+
+`--sp-guard`, added here, prints the first step at which the stack pointer wraps into the top half of the address
+space, with the ring that leads to it. It fires at pc 0x3cae4 after 1770 steps:
+
+```
+sp guard: sp is 0xfffffffffffffd80 at pc 0x3cae4 after 1770 steps, and this runner's stack starts at 0x1800
+ring: pc 0x3e618 x0 0x627f0 x1 0x4a8 x2 0x470 x3 0xbf8 lr 0x3e604 sp 0x470
+ring: pc 0x3cac8 x0 0x627f0 x1 0x4a8 x2 0x470 x3 0xbf8 lr 0x3e620 sp 0x410
+ring: pc 0x3cae0 x0 0x627f0 x1 0x4a8 x2 0x470 x3 0xbf8 lr 0x3e620 sp 0x410
+```
+
+The instruction at 0x3cae0 is `sub sp, sp, #0x690`, and 0x410 minus 0x690 is -0x280. The function then does
+`mov x19, sp` at 0x3cae8, so the invalid x19 in entry 215 was the stack pointer itself, not a decoded value: this
+runner started the guest at sp 0x1800, the image below it, and libunwind's own frames walked the stack off the
+bottom of the address space. No instruction was decoded wrongly.
+
+### What changed
+
+1. `crates/loader/examples/elfrun.rs`: the guest's stack is a megabyte of zeroed memory between the image and the
+   heap, `STACK_TOP` 0x1010_0000, instead of 0x1800 just above the image; the machine's memory is sized to the heap's
+   end in every mode, not only under `--trace-imports`; `--sp-guard` and the stack pointer in the ring print.
+2. `crates/arm64/src/lib.rs`: LDR/STR (SIMD&FP) with a register offset, `size 111 1 00 opc 1 Rm option S 10 Rn Rt`.
+   The 16-byte forms are implemented, opc 10 as a store and opc 11 as a load, with UXTW, LSL, SXTW and SXTX indexes
+   and the S scale; every other width in this class is refused rather than guessed.
+3. `fixtures/arm64/b1a/cases.s`: `case_fp_regoffset`, one case in the existing `fp` group, storing and loading a
+   q register through `[x9, w2, uxtw #4]` and `[x9, x3, lsl #4]`.
+
+### The result
+
+Measured, this tree, this run. Gate `/tmp/gate216.log` exit 0 in 91.0 s, parity 72/63/62 unchanged; the fixture row
+prints `arm64 b1a: 25 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg
+(9 of 9)` and `arm64 b1a: every register and the flags equal to the oracle's`.
+
+The linked fixture now runs to a normal return (`/tmp/run216b.txt`, exit 0):
+
+```
+phdr: the callback answered 1 after 37692 steps
+shim: free at 0xffff000c returned 0x0 after 39808 steps
+stopped at 0x0 after 39817 steps, x0 0x6b
+```
+
+Watched at the C++ runtime's own entry points in the same run (`/tmp/run216c.txt`), in order:
+
+```
+watch: pc 0x3a7e4 x0 0x20000080 ... lr 0x2208c v0 0x0
+watch: pc 0x3a684 x0 0x20000060 ... lr 0x220c8 v0 0x0
+watch: pc 0x3a85c x0 0x20000080 ... x19 0x6b ... lr 0x220dc v0 0x0
+stopped at 0x0 after 39817 steps, x0 0x6b
+```
+
+0x3a7e4 is `__cxa_throw`, entered from 0x2208c, which is inside `frames_inner`. 0x3a684 is `__cxa_begin_catch`,
+entered from 0x220c8, which is inside `frames_outer`'s catch landing pad: the unwind crossed `frames_inner` and
+`frames_middle` to reach it. 0x3a85c is `__cxa_end_catch`, entered from 0x220dc with x19 already holding 0x6b. The
+fixture's catch is `return v * 100 + 7` with v thrown as 1, so 0x6b is 107, the value the catch computed. Entering
+`__cxa_throw` and completing a catch are kept apart here: the first watch is the throw, and the return value is what
+separates it from the catch having run.
+
+### The MOVI description, against the architecture
+
+Entry 215 read `movi d0, #0x00ff000000ff00` as cmode 1110 with op 1 and said that form shifts the byte by eight
+rather than complementing it. The architectural encoding says the same thing in its own words: the encoding table
+for MOVI (vector) lists `op == 1 && cmode == 1110` as the 64-bit scalar variant, `MOVI <Dd>, #<imm>`, and its
+pseudocode expands the immediate with `AdvSIMDExpandImm(op, cmode, imm8)` rather than complementing it.
+
+The oracle check is not one immediate: `case_fp_movi` covers cmode 1110 with op 0 and with op 1, the four
+complemented 32-bit shifts, the 16-bit form, the shifting-ones form and an `fmov d7, d1`, over two different
+immediates (0x5a and the 0x00ff000000ff00 pattern), and the row reports every register equal to the oracle's.
+
+### What this entry does not establish
+
+- This is the local loader and interpreter example against a third-party object. It is not Windows, not MSVC, and
+  not native acceptance; nothing here was run on a Windows host.
+- One fixture, one exception type. An int is thrown and an int is caught; no `std::exception`, no class hierarchy,
+  no rethrow, no destructor run during the unwind, and no unwind across a thunk, which is the other half of the B3
+  row.
+- The unwinder ran on a stack this runner chose and with a shim for every import it called; those shims answer
+  plausibly, not as a C library would.
+- The stack fix is a runner parameter, not a guest behaviour: it says the previous wall was the harness's stack, and
+  nothing about how a real process lays out its stack.
+- The register-offset SIMD load/store is implemented for the 16-byte forms only, and only the four index options
+  named above are exercised by a case.
+- The gate run is warm. The cold gate for entries 186 to 216 is still pending, by the parent's instruction.
+- No CI has run anywhere: the GitHub billing lock is unchanged.
+
+## 217. The linked C++ catch as a reproducible run, with a second payload, a no-throw control and a frame trace
+
+Entry 216 reported that the throw was caught across three frames, from three watched entry points. This entry makes
+that run reproducible from a single script, checks it against results the fixture's own source predicts, adds a
+second payload and a no-throw control, and traces the walk itself so the crossing is measured rather than inferred.
+
+### What changed
+
+`scripts/b3-linked.sh`, a new script. It is not a gate row and is not in `scripts/gate.sh`: linking a C++ runtime
+needs a zig toolchain, which the gate does not fetch, so this is a separate run, recorded here and in the RECUT
+notes. It takes `ZIG` from the environment or the path and prints the version it used.
+
+### The inputs, printed by the script
+
+```
+b3 linked: zig 0.17.1 at /tmp/zig-x86_64-linux-0.17.1/zig
+b3 linked: target/b3-linked/frames.so sha256 d2098b7a5d7fb29cb9e50c2c6cb83460ad40fdbf34dc183a66ca889a429fda23, 1618136 bytes
+b3 linked: frames_outer 0x220a4, __cxa_throw 0x3a7e4, __cxa_begin_catch 0x3a684, personality 0x3abb8, stepWithDwarf 0x3c6a0
+b3 linked: frame _Z13frames_middlei at 0x000000000002208c, 24 bytes
+b3 linked: frame _Z12frames_inneri at 0x0000000000022050, 60 bytes
+b3 linked: frame frames_outer at 0x00000000000220a4, 64 bytes
+```
+
+The build is one command, in the script: `zig c++ -target aarch64-linux-gnu -shared -fPIC -O2 -o
+target/b3-linked/frames.so fixtures/arm64/b3frames/frames.cpp`. The run is `./target/debug/examples/elfrun
+target/b3-linked/frames.so 0x0 0x0 --entry 0x220a4 --tls 0x100 --trace-imports --arg0 N`, with N the value thrown.
+
+### The results, against the fixture's own arithmetic
+
+The expected values are not taken from a run. The fixture's catch is `return v * 100 + 7` and its no-throw path
+returns -1 (`fixtures/arm64/b3frames/frames.cpp`), so for a thrown 1 the answer is 107, for a thrown 3 it is 307,
+and for 0 it is -1. The script checks all three:
+
+```
+b3 linked: arg0 1 stopped at 0x0 after 39817 steps, x0 0x6b
+b3 linked: arg0 3 stopped at 0x0 after 39817 steps, x0 0x133
+b3 linked: arg0 0 stopped at 0x0 after 26 steps, x0 0xffffffff
+b3 linked: the no-throw control never entered __cxa_throw
+```
+
+0x6b is 107, 0x133 is 307, and 0xffffffff is the int -1 as a 32-bit value. The control run watches `__cxa_throw` and
+the script fails if that watch is ever hit: with nothing thrown, the runtime's throw entry is not entered at all, so
+the two payload runs are not passing for a reason that also happens without a throw.
+
+### The crossing, traced
+
+The script watches libunwind's own step routine and the personality routine, and the run prints:
+
+```
+b3 linked: the unwinder stepped 8 frames and the personality was entered 2 times for one throw
+b3 linked: watch: pc 0x3abb8 x0 0x1 x1 0x1 ... lr 0x3b468
+b3 linked: watch: pc 0x3abb8 x0 0x1 x1 0x6 ... lr 0x3b560
+b3 linked: watch: pc 0x3a684 x0 0x20000060 x1 0x1 ... lr 0x220c8
+b3 linked: the throw crossed the frames and a catch handler ran
+```
+
+The step routine was entered eight times, which is a walk, not a single frame. The personality is entered twice: once
+with x1 = 1, the search phase, and once with x1 = 6, the cleanup phase with the handler frame flag, both from inside
+libunwind's raise loop. `__cxa_begin_catch` is entered from lr 0x220c8, which is inside `frames_outer`'s landing pad,
+and the instruction that computes the answer there is `madd w19, w8, w9, w10` at 0x220d4, which is v * 100 + 7
+written out. The three frames the walk crossed exist as separate functions in the linked object with the extents
+printed above, so the crossing is between functions and not inside one.
+
+Two things this trace does not say, and the entry keeps them apart: the personality is entered twice, not once per
+frame, so the per-frame accounting of those two calls is not established here; and the eight steps are the unwinder's
+own count of its step routine, not a listing of the frames it visited.
+
+### What this entry does not establish
+
+- The run is the local loader and interpreter example against a third-party object. It is not Windows, not MSVC and
+  not native acceptance; nothing here was run on a Windows host.
+- It is not a gate row. It needs a zig toolchain the gate does not fetch, so a red gate says nothing about this
+  script and this script says nothing about the gate.
+- One exception type: an int thrown and an int caught. No `std::exception`, no class hierarchy, no rethrow, no
+  destructor during the unwind, and no unwind across a thunk, which is the other half of the B3 row and stays open.
+- The per-frame personality accounting is not established: two calls, eight steps, and the relationship between them
+  is not traced.
+- The .so's sha256 is the one this toolchain produced. A different zig version will produce different bytes and the
+  digests printed here will not match it, which is why the script prints them rather than comparing them.
+- The gate run in this entry is warm, and the cold gate for entries 186 to 217 is still pending by the parent's
+  instruction. No CI has run anywhere: the GitHub billing lock is unchanged.
+
+## 218. The B4 rounding modes and the status register: a double add in all four modes, checked against the oracle
+
+The B4 row asks for single and double precision, conversions, rounding modes and the FP status register, checked
+bit-exactly against the oracle, and names "a rounding mode that is never exercised" as its failure condition. Until
+this entry the interpreter refused every mode but round to nearest even and never set a status flag, so the row's
+failure condition was met. This entry implements the directed modes and the inexact and overflow flags for the
+double add and subtract, and adds a case that exercises all four modes and reads FPSR back.
+
+### What changed
+
+1. `crates/arm64/src/lib.rs`: `fp_add_f64`, the double add and subtract path. The nearest result is computed as
+   before and its exact error recovered with the two-sum identity, so the direction it was rounded is known; a
+   directed mode is then one step from the nearest result, in magnitude, in the direction the mode names. The
+   flags: IX (0x10) when the error is not zero, OF (0x4) when a finite sum overflowed, in which case round toward
+   zero returns the largest finite value of the result's sign rather than the infinity. A NaN operand goes through
+   the existing path, because the host's addition produces a different quiet NaN than the architecture's.
+2. `crates/arm64/src/lib.rs`: MSR FPCR and MSR FPSR read their source through the register reader, so `msr fpcr,
+   xzr` clears the register instead of panicking on register 31.
+3. `fixtures/arm64/b1a/cases.s`: `case_fp_round`, one case in the existing `fp` group. It adds 1.0 and 2^-60 in
+   each of the four modes and reads FPSR after each, so the eight values it leaves are four results and four status
+   words. The sum is inexact in every mode, which is what makes the mode visible: nearest and round toward zero and
+   round toward -infinity all give 1.0, and round toward +infinity gives the next double above.
+
+### The result, measured
+
+The row prints `arm64 b1a: 26 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair
+ldstreg (9 of 9)` and `arm64 b1a: every register and the flags equal to the oracle's`, and the case itself prints:
+
+```
+case_fp_round 3ff0000000000000 0000000000000010 3ff0000000000000 0000000000000010 3ff0000000000001 0000000000000010 3ff0000000000000 0000000000000010 nzcv=0
+```
+
+Read as four results and four FPSR words: nearest 0x3ff0000000000000 (1.0), round toward zero 1.0, round toward
++infinity 0x3ff0000000000001 (the next double above 1.0), round toward -infinity 1.0, and FPSR 0x10, the inexact
+flag, in every one of the four. The oracle is Unicorn 2.0.1, whose FPCR and FPSR the harness sets to zero before
+the case runs and which the case changes itself with `msr fpcr, x10`.
+
+The gate caught a regression while this was being written, and it is recorded here rather than quietly fixed: with
+the add path diverted, `case_add_snan` produced 0x7ff8000000000001 where the oracle produces
+0x7ff8000000000002, because the host's own addition picks its own quiet NaN payload. Delegating NaN operands to the
+existing path restored the oracle's answer, and the row is green again.
+
+Gate `/tmp/gate218.log` exit 0 in 92.5 s, row parity 72/63/62 unchanged: the case joins an existing group, so no
+gate row was added.
+
+### What this entry does not establish
+
+- Only the double add and subtract honour a directed mode. Single-precision arithmetic, multiply, divide, the
+  conversions and the min/max forms still refuse a non-default mode, so a guest that sets a directed mode and
+  multiplies is refused rather than answered.
+- Only IX and OF are set. The underflow, divide-by-zero and invalid-operation flags, and the cumulative QC bit, are
+  not set by anything, so FPSR is not yet a complete status register.
+- The overflow path is implemented but no case exercises it: every value in `case_fp_round` is far from overflow, so
+  the OF flag and the round-toward-zero overflow result are unmeasured.
+- One sum at one pair of operands per mode. A tie, a denormal result, a signed zero result and the NaN payloads of
+  each mode are not covered by this case; `case_add_snan` covers one signaling NaN through the old path only.
+- The B4 row's own bar, a table of edge values with NaN payloads, denormals, signed zero and conversion saturation,
+  is not met by this entry. It is one mode-exercising case and one status flag pair.
+- The row compares integer registers and NZCV; the case reads FPSR into integer registers itself, so the harness
+  compares status words only because the fixture moves them there.
+- The gate run is warm; the cold gate for entries 186 to 218 is still pending by the parent's instruction. No CI has
+  run anywhere: the GitHub billing lock is unchanged, and nothing here was verified on Windows.
+
+## 219. The directed roundings at overflow, at cancellation and at the subnormal boundary, and the two divergences the oracle found
+
+Entry 218 implemented the directed modes for the double add and subtract and left three things untested: overflow,
+a sum that cancels to zero, and the subnormal boundary. This entry tests all three against the oracle, finds two
+divergences, and fixes them. B4 stays open.
+
+### What the cases ask
+
+1. `case_fp_round_ovf`: the largest double added to itself in nearest, round toward zero and round toward +infinity,
+   then the most negative double added to itself in round toward -infinity. Every result and every FPSR word is
+   left in x0..x7.
+2. `case_fp_round_zero`: 1.0 + (-1.0) and (-0.0) + (-0.0) in nearest, the same two in round toward -infinity, then
+   1.0 - 1.0 and the smallest normal doubled.
+3. `case_fp_round_denorm`: the smallest normal double plus the smallest subnormal, in nearest and in round toward
+   +infinity, then two subnormals added, then the smallest normal doubled.
+
+All three join the existing `fp` group, so no gate row was added.
+
+### The two divergences
+
+The row failed on the first run and printed the difference, oracle on the left and interpreter on the right:
+
+```
+-case_fp_round_ovf 7ff0000000000000 0000000000000014 ... fff0000000000000 0000000000000014 nzcv=0
++case_fp_round_ovf 7ff0000000000000 0000000000000004 ... fff0000000000000 0000000000000004 nzcv=0
+-case_fp_round_zero 0000000000000000 8000000000000000 0000000000000000 8000000000000000 ... nzcv=0
++case_fp_round_zero 0000000000000000 8000000000000000 0000000000000000 0000000000000000 ... nzcv=0
+```
+
+1. Overflow: the oracle sets FPSR 0x14, overflow *and* inexact, and entry 218 set only 0x4. An overflow is always
+   inexact, so the flag pair is 0x14 in every mode.
+2. Cancellation: in round toward negative infinity, 1.0 + (-1.0) is -0.0, and entry 218 returned +0.0. The rule is
+   that an exact sum which cancels to zero takes the sign the mode gives it, which is negative in round toward
+   -infinity, while a sum of two zeros keeps its own sign, so (+0.0) + (+0.0) stays positive in every mode and
+   (-0.0) + (-0.0) stays negative.
+
+Both are fixed in `crates/arm64/src/lib.rs`, and the row is green again: `arm64 b1a: 29 cases, groups covered:
+bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg (9 of 9)` and `arm64 b1a: every register and the
+flags equal to the oracle's`.
+
+### What the new cases say, measured
+
+`case_fp_round_ovf 7ff0000000000000 0000000000000014 7fefffffffffffff 0000000000000014 7ff0000000000000
+0000000000000014 fff0000000000000 0000000000000014`: nearest gives the infinity, round toward zero gives the
+largest finite value, round toward +infinity gives the infinity for a positive sum, and round toward -infinity gives
+the negative infinity for a negative one. Every one of them sets 0x14.
+
+`case_fp_round_zero 0000000000000000 8000000000000000 0000000000000000 8000000000000000 8000000000000000
+0000000000000000 0000000000000000 0020000000000000`: nearest cancellation is +0.0, (-0.0) + (-0.0) is -0.0, round
+toward -infinity cancellation is -0.0 and (-0.0) + (-0.0) there is -0.0, 1.0 - 1.0 is +0.0, and the smallest normal
+doubled is 0x0020000000000000. FPSR stays zero throughout: every one of those sums is exact.
+
+`case_fp_round_denorm 0010000000000001 0000000000000000 0010000000000001 0000000000000000 0000000000000002
+0000000000000000 0020000000000000 0000000000000000`: the smallest normal plus the smallest subnormal is exact in
+both modes and sets nothing, two subnormals add exactly, and the smallest normal doubled is exact. That is not a
+gap in the case: below the smallest normal the spacing is the same 2^-1074, so addition and subtraction of
+subnormals cannot be inexact, and the underflow flag is unreachable for these two operations. The case measures
+that, and the status words are the evidence.
+
+Gate `/tmp/gate219.log` exit 0 in 92.6 s, row parity 72/63/62 unchanged.
+
+### What this entry does not establish
+
+- Only the double add and subtract honour a directed mode. Single precision, multiply, divide, the conversions and
+  the min/max forms still refuse a non-default mode.
+- Only IX and OF are set. Underflow, divide-by-zero, invalid-operation and the cumulative QC bit are still never
+  set; this entry shows that underflow cannot arise from add or subtract, not that it is implemented.
+- The overflow cases are one value per mode. A sum that overflows by a fraction of an ulp, an overflow that
+  round toward zero brings back below the maximum, and the negative modes of the positive sum are not covered.
+- The subnormal cases are exact by construction, as above; no case produces an inexact subnormal result, because
+  these two operations cannot.
+- B4's bar, a table of edge values with NaN payloads, denormals, signed zero and conversion saturation compared
+  bit-exactly, is still not met. Three cases at the edges are not that table.
+- The gate run is warm; the cold gate for entries 186 to 219 is still pending by the parent's instruction. No CI has
+  run anywhere: the GitHub billing lock is unchanged, and nothing here was verified on Windows.
+
+## 220. SRI against the architecture, and the widening add and multiply: two B5 families, one of them wrong
+
+The B5 row asks for the Advanced SIMD families compared bit-exactly against the oracle, and names an implementation
+that covers the common opcodes and traps the rest as its failure condition. This entry takes two families that were
+not covered at all: the insert shifts, where SRI was unreachable and wrong when reached, and the widening add and
+multiply, which trapped.
+
+### SRI, and why the case has to tell insert from shift
+
+`simd_shift` already carried a kind for SRI, but the dispatch in the shift-by-immediate arm never mapped SRI's
+opcode to it, so the instruction trapped. Wiring it was one line. The interesting part is that the kind was wrong:
+it kept the destination's *low* bits, which is what a shift-and-insert reads like in prose, and the architecture
+keeps the high ones. Its pseudocode is `mask = LSR(Ones(esize), shift)`, `result = (V[d] AND NOT(mask)) OR
+(V[n] >> shift)`, so with a lane of 8 bits and a shift of 3 the mask is 0x1f and the destination contributes its top
+five bits, not its bottom three.
+
+`case_simd_sri` is written so that a decoder which treats the insert as a shift cannot pass: the destination is
+0xff, so every lane's kept bits are visible, and the same input and amount are also run through `ushr` in the same
+case. The oracle disagreed with the old kind and agreed with the architecture: on the first run it printed
+`case_simd_sri e2e6eaeff3f7fbfe ...` where the interpreter printed `07070f0f17171f1f`, and the difference is exactly
+the kept end of the lane. With the mask changed to the architecture's, both sides print the same eight values.
+
+### The widening add and multiply
+
+A new arm for the three-different group, `0 Q U 01110 size 1 Rm opcode 00 Rn Rd`: the result lanes are twice as
+wide as the source lanes and Q picks the low or the high half of both sources, which is the only difference between
+SADDL and SADDL2. Two opcodes are implemented, the widening add (0000) and the widening multiply (1100), signed and
+unsigned through U; every other opcode in the group is refused. `case_simd_widen` runs UADDL, SADDL, UADDL2, SADDL2,
+UMULL, SMULL, USHLL and SSHLL on lanes whose top bit is set, so a signed form read as unsigned gives a different
+answer, and it leaves all eight results in x0..x7.
+
+The refusals row caught the first version of that arm, and it is worth recording: the mask I wrote,
+`0x9f20_0400`, left bit 11 out, so `rev64` (0x4e200820) matched the new arm and executed. The row printed
+`EXECUTED 0x4e200820 rev64` and failed. The mask is now `0x9f20_0c00`, which pins bits 11-10 to 00 and no longer
+claims rev64.
+
+That row also printed `EXECUTED 0x0e620020 saddl` and `EXECUTED 0x6f3f4420 sri`, which are the two forms this entry
+implements. They are no longer unsupported, so they left `fixtures/arm64/refusals/unsupported.s` and two forms that
+are still refused took their place: `uaddw` (the widening add that takes a wide first operand) and `shrn` (the
+narrowing shift). The list's purpose is unchanged: it samples families nobody has written a case for.
+
+### Measured
+
+```
+arm64 b1a: 31 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd (10 of 10)
+arm64 b1a: every register and the flags equal to the oracle's
+arm64 refusals: 11 words in the unsupported list, 11 refused
+```
+
+`simd` was added to the row's required group list, so a run that loses the SIMD cases fails the row rather than
+reporting a group it no longer covers. Gate `/tmp/gate220.log` exit 0 in 91.4 s, row parity 72/63/62 unchanged: the
+cases join the b1a fixture, so no gate row was added.
+
+### What this entry does not establish
+
+- Two families, not B5. The row's bar is the data-processing, load/store and permute families over lane widths,
+  saturating arithmetic, pairwise operations and shuffles compared bit-exactly; this entry adds one insert shift and
+  one widening group, and the rest of the group's opcodes are still refused.
+- The widening case runs 8-bit sources to 16-bit results only, and one set of lanes. 16-to-32 and 32-to-64 widening,
+  the `*2` forms of the multiply, the widening add with a wide first operand (SADDW/UADDW) and the narrowing forms
+  are not covered; the Q bit is exercised only through UADDL2 and SADDL2.
+- SRI and SLI are covered at one amount each, on 16-byte and 8-lane arrangements. The 64-bit lane forms, the shift
+  of zero and the maximum shift are not covered.
+- The insert-versus-shift control is the `ushr` pair inside the same case, not a separate negative-control fixture.
+- B4 stays open, as the parent asked: the overflow cases are selected sign and mode combinations, not all of them.
+- The gate run is warm; the cold gate for entries 186 to 220 is still pending. No CI has run anywhere: the GitHub
+  billing lock is unchanged, and nothing here was verified on Windows.
+
+## 221. B7 preparation: a real game's own arm64 library, one function that answers, and the first blocker
+
+The B7 row asks for a real game's own `arm64-v8a` `.so` running, with its APK sha256 pinned. This entry prepares
+that: it takes a pinned APK that carries arm64 code, extracts one library, runs a function whose answer can be
+checked without the game, and runs the entry Android itself calls first until it stops. Inspection, fixture
+execution and APK acceptance are three different things here, and the entry keeps them apart.
+
+### The APK, and a correction
+
+The APK the gate already pins, `org.billthefarmer.editor` 1.98, has **no native code at all**: its 48 entries
+include zero under `lib/`. It cannot serve B7 preparation, and an instruction to use its arm64 library has nothing
+to use. The pinned object the tree already carries for native work is the Dolphin APK:
+
+```
+b7 prep: apk target/android-object/org.dolphinemu.dolphinemu_42460.apk sha256 5279425e01c552ba6cde1adc7f08f1c1f5b8f9271c2418a4ad849ee4106ee719, 20588646 bytes
+b7 prep: lib/arm64-v8a/libmain.so sha256 6b10769d0ca6d2fa53d40feee98e74bf8b3b20305206154b5b7d25f6685bf185, 13543248 bytes
+b7 prep: 7 NEEDED libraries, 1604 exported functions, 348 undefined symbols
+```
+
+That APK carries five `arm64-v8a` objects and one `x86_64` one. `libmain.so` needs `libandroid.so`, `liblog.so`,
+`libOpenSLES.so`, `libEGL.so`, `libdl.so`, `libm.so` and `libc.so`, none of which exist here. Its relocations are
+31331 `R_AARCH64_RELATIVE`, 3726 `R_AARCH64_ABS64`, 944 `R_AARCH64_JUMP_SLOT` and 230 `R_AARCH64_GLOB_DAT`, and the
+loader applies 31331 relative, 4531 absolute and defers 369.
+
+### A function whose answer is checkable without the game
+
+`LZ4_versionNumber` returns LZ4's version as `MAJOR * 10000 + MINOR * 100 + RELEASE`, which for 1.9.4 is 10904. The
+library's own disassembly is `mov w0, #10904; ret`, so the expected value comes from the object and from LZ4's
+version arithmetic, not from the run:
+
+```
+b7 prep: LZ4_versionNumber at 0x885c5c, expected 10904 (0x2a98)
+b7 prep: stopped at 0x0 after 2 steps, x0 0x2a98
+```
+
+Two steps, and the value is the one the source defines. That is a real game's own arm64 function executing under
+this loader and interpreter, and it is the smallest useful B7 fact: the object loads, relocates and runs.
+
+### The first blocker, at the entry Android calls first
+
+`JNI_OnLoad` is what the runtime calls when the library is loaded. It is given the JavaVM here as null, because this
+runner has no JavaVM, and the first thing it does with that argument is read the function table through it:
+
+```
+b7 prep: JNI_OnLoad at 0x481b04, called with a null JavaVM
+b7 prep: TRAP Fault { pc: 4725584, addr: 282584257676719, len: 8 }
+```
+
+pc 4725584 is 0x481b50, `ldr x8, [x8, #48]`, one instruction after `ldr x8, [x0]` at 0x481b4c: the object reads the
+JavaVM's table pointer and then an entry 48 bytes into it. The first blocker is therefore named and it is not an
+instruction: this runner has no JavaVM, so the library's entry point cannot get past its first argument. Everything
+behind that pointer, which is where A3's JNI tables belong, is untested.
+
+`scripts/b7-prep.sh` is the reproducible form of all of the above. It is not a gate row: it needs the pinned APK,
+which the gate does not fetch. Gate `/tmp/gate221.log` exit 0 in 88.4 s, row parity 72/63/62 unchanged; this entry
+adds no product code, only the script and this record.
+
+### What this entry does not establish
+
+- No APK acceptance. Nothing here starts an app, loads a DEX, enters a Java frame or runs on Windows. There is no
+  Android runtime, no bionic, no `libandroid.so`, `libEGL.so` or `libOpenSLES.so`, and no JNI environment.
+- One leaf function that returns a constant is not the game's native code path. It says the object loads, relocates
+  and executes; it says nothing about the game's own logic, threads, TLS or JNI.
+- The fault address, 0x10102464c45af, is recorded and not explained. The argument was null, so the read is through a
+  value the object computed or a stale register, and this entry does not say which.
+- How many instructions `JNI_OnLoad` executed before the fault is not measured; the trap line carries no step count.
+- The library's 348 undefined symbols are bound to this runner's shims and traps, not to a C library, and the run
+  never reaches them.
+- The gate run is warm; the cold gate for entries 186 to 221 is still pending. No CI has run anywhere: the GitHub
+  billing lock is unchanged.
+
+## 222. The smallest JavaVM slice: JNI_OnLoad gets a real JavaVM and stops on the first JNI call by name
+
+Entry 221 gave `JNI_OnLoad` a null JavaVM and it faulted, which says nothing about the interpreter: the wall was the
+argument. This entry builds a JavaVM in guest memory, answers the one call the library makes before it needs
+anything else, and stops the run on the first JNI function it asks for, named. The LZ4 result stays what it is, a
+library smoke test, and this entry does not call it game-native acceptance.
+
+### The slice
+
+`crates/loader/examples/elfrun.rs` gains `--jni`, which writes three things into the machine's memory before the run:
+
+- a JavaVM at 0x1fffd000 whose only word is a pointer to its table at 0x1fffd100, which is what a library reads
+  first: `ldr x8, [x0]` then `ldr x8, [x8, #48]`, entry 6 of the invoke table;
+- an invoke table whose entry 6 is the one call this runner answers, GetEnv, and whose other entries are slots that
+  stop the run by name;
+- an environment at 0x1fffc000 holding a pointer to a table at 0x1fffd200, whose 232 entries are one slot per JNI
+  function index, so a call names itself: index 6 FindClass, 31 GetMethodID, 33 GetStaticMethodID, 54 NewLocalRef,
+  167 NewStringUTF, 169 GetStringUTFChars, and the raw index for the rest.
+
+The environment is a pointer to a table and not the table: the first version handed the table out directly, the
+library read its first entry as a table pointer and the run faulted at 0xfffe0030. The slot that holds the table
+sits below the JavaVM, at 0x1fffc000, because 0x1fffd300 was inside the 1856-byte table and the library read entry
+32 where the slot should have been.
+
+### Measured
+
+```
+b7 prep: jni: a JavaVM at 0x1fffd000 whose table is at 0x1fffd100, GetEnv served, 232 environment entries that stop the run
+b7 prep: jni: GetEnv returns JNI_OK with an environment at 0x1fffc000, holding a table at 0x1fffd200, after 21 steps
+b7 prep: jni: FindClass (environment index 6) is not served, and the run stops here after 28 steps
+```
+
+So `JNI_OnLoad` runs past its argument, calls GetEnv, takes the environment it is handed and asks for a class by
+name. The first blocker is now a JNI function, named, and not a fault: `FindClass`, 28 steps in.
+
+### Dolphin's own exports are not low dependency
+
+The smallest Dolphin-specific export whose name says what it answers is
+`Java_..._GpuDriverHelper_00024Companion_supportsCustomDriverLoading` at 0x475d00, 24 bytes: a frame, one call, and
+`and w0, w0, #1`. It is not a leaf, and the run says so:
+
+```
+b7 prep: trap: __system_property_get at 0xffff02b4 after 23 steps, which this runner cannot serve
+```
+
+Dolphin's own code reaches bionic's property service within its first twenty-three instructions. The low-dependency
+targets in this library are the third-party version functions (LZ4's returns 10904, entry 221), and Dolphin's own
+paths need bionic, JNI or both.
+
+Gate `/tmp/gate222.log` exit 0 in 97.0 s, row parity 72/63/62 unchanged. `scripts/b7-prep.sh` carries all three
+levels and is still not a gate row: it needs the pinned APK.
+
+### What this entry does not establish
+
+- No APK acceptance and no game-native acceptance. The LZ4 result is a smoke test of the loader and interpreter on a
+  real object, and nothing here starts the app, loads a DEX or runs Dolphin's own emulation path.
+- One JNI call answered. `FindClass` is where it stops; every JNI semantic behind it, the class and method lookups,
+  local and global references, exceptions and `AttachCurrentThread`, is untested.
+- The JavaVM and the environment are this runner's inventions. A real VM's tables have 232 entries with real
+  behaviour; here every entry but GetEnv stops the run, so a library that would work on a device stops here by
+  design.
+- `__system_property_get` is one named bionic dependency out of the 348 undefined symbols; nothing is said about the
+  other 347.
+- The step counts (21, 23, 28) are steps of this interpreter, not instructions retired by a device.
+- The gate run is warm; the cold gate for entries 186 to 222 is still pending. No CI has run anywhere: the GitHub
+  billing lock is unchanged, and nothing here was verified on Windows.
+
+## 223. FindClass answered from a table, a missing-class control, and the JNI indices taken from the header
+
+Entry 222 stopped `JNI_OnLoad` at FindClass and named it as the blocker. This entry takes the one bounded step past
+it: the class the library asks for is answered from a table the runner owns, a second run with nothing provided is
+the missing-class control, and the JNI indices are taken from the interface this tree already implements rather than
+from memory. It also records the two B7 blockers as separate items, because they are separate: FindClass is a JNI
+question and the property service is a bionic one.
+
+### The indices are the ABI's, not guesses
+
+The first version of entry 222's table labelled index 31 as `GetMethodID`, 33 as `GetStaticMethodID` and 54 as
+`NewLocalRef`. All three were wrong. The correct order is in this tree already, in the table
+`crates/native/examples/jni.rs` implements for the Windows harness: `GetVersion` 4, `FindClass` 6,
+`ExceptionOccurred` 15, `ExceptionDescribe` 16, `ExceptionClear` 17, `NewGlobalRef` 21, `DeleteGlobalRef` 22,
+`DeleteLocalRef` 23, `GetObjectClass` 31, `NewString` 163, `GetStringLength` 164, `GetStringChars` 165,
+`ReleaseStringChars` 166, `NewStringUTF` 167, `GetStringUTFLength` 168, `GetStringUTFChars` 169,
+`ReleaseStringUTFChars` 170, `ExceptionCheck` 228. The environment is 233 pointers, not 232: the entry 222 table was
+one slot short. And the invoke table's `GetEnv` at index 6 was already recorded against the ABI in entry 114 to 117's
+work, where the TLS gate guest returned -2 for a wrong `GetEnv` slot.
+
+### What the slice does now
+
+`--jni-class NAME` names the one class the runner provides. FindClass reads the name out of guest memory, prints it,
+and answers either a handle or null:
+
+```
+jni: FindClass("java/lang/String") after 28 steps: the class this runner provides
+jni: NewGlobalRef (environment index 21) is not served, and the run stops here after 34 steps
+```
+
+The handle is not a fabricated success: it is a record in guest memory at 0x1fff_c800 whose word is the address of
+the name the guest asked for, so the handle stands for a class this runner can account for by name. `GetVersion` is
+answered with JNI 1.6, which is the value the ABI defines and the same value the Windows harness returns.
+
+The missing-class control is the same run with nothing provided:
+
+```
+jni: FindClass("java/lang/String") after 28 steps: no class by that name, so the answer is null
+jni: NewGlobalRef (environment index 21) is not served, and the run stops here after 34 steps
+```
+
+The library does not check the null before passing it on: it calls NewGlobalRef with it, and the run stops there in
+both cases, at the same step. So the control separates the lookup's *answer* and not the library's path, and this
+entry says so rather than claiming the control changed what the library does.
+
+The name the library asks for is `java/lang/String`, read from the object's own read-only data at 0x171990 and
+confirmed by the run.
+
+### The two B7 blockers, recorded separately
+
+1. **JNI.** FindClass is answered now; `NewGlobalRef` at environment index 21 is the next JNI call and it stops the
+   run by name. Behind it are the method lookups, the local and global reference semantics, exceptions and
+   `AttachCurrentThread`, which is A3's surface and not this runner's.
+2. **The guest property service.** `supportsCustomDriverLoading` reaches `__system_property_get` after 23 steps,
+   which is bionic's property area and nothing in this tree provides it. That is a different blocker from JNI and it
+   needs a different answer: a property table with the values a device would report, or a named refusal.
+
+Gate `/tmp/gate223.log` exit 0 in 87.4 s, row parity 72/63/62 unchanged. `scripts/b7-prep.sh` now runs the smoke
+test, the Dolphin export, the JNI slice, the provided class and the missing-class control, and is still not a gate
+row: it needs the pinned APK.
+
+### What this entry does not establish
+
+- No APK acceptance and no game-native acceptance. Nothing here starts the app, loads a DEX, or runs Dolphin's own
+  code past its first bionic call.
+- One class answered, one name. A real FindClass resolves against a class loader and a DEX; this one compares a
+  string, so it says nothing about how a class is found or what a class handle means beyond the name.
+- The handle is a record this runner writes. Nothing reads it: no method lookup, no field access, no call.
+- The control does not change the library's path, as above.
+- 231 of the 233 environment entries still stop the run, and 7 of the 8 invoke entries do.
+- The step counts (21, 28, 34) are this interpreter's steps, not instructions retired by a device.
+- The gate run is warm; the cold gate for entries 186 to 223 is still pending. No CI has run anywhere: the GitHub
+  billing lock is unchanged, and nothing here was verified on Windows.
+
+## 224. The upper half of the widening shifts, and the control that tells them from a shift inside the lane
+
+Entry 220 added the widening add and multiply and left the widening shifts covered only in their low-half forms. The
+B5 row names shuffles and lane widths as its bar, and the upper-half forms are the ones a decoder gets wrong by
+ignoring the Q bit. This entry covers them against the oracle, with the contrast and the control that make a wrong
+decoder fail rather than pass by accident.
+
+### What the cases ask
+
+`case_simd_widen2` runs USHLL and SSHLL on the low half of the source and USHLL2 and SSHLL2 on the high half, at
+8-bit lanes to 16-bit results and at 16-bit lanes to 32-bit results, reading both halves of each 32-bit result with
+`fmov` for the low lanes and `mov x, v.d[1]` for the high ones. `case_simd_widen3` is the control: the same source
+and the same amount through SHL, USHLL and SSHLL, so a decoder that treats a widening shift as a shift inside the
+lane cannot match all three.
+
+### Measured
+
+```
+case_simd_widen2 01120156019a01de 00ec00a800640020 fe24feacff34ffbc 01d8015000c80040 0003b2a000019080 0007f6e00005d4c0 0003b2a000019080 fffff6e0fffdd4c0 nzcv=0
+case_simd_widen3 02468ace12569ade 01120156019a01de ff12ff56ff9affde 02468ace12569ade 0000000000000003 00000000ffffffff 000000007fffffff deadbeefcafebabe nzcv=0
+```
+
+In `case_simd_widen2` the low and high halves differ as they must: USHLL on the low bytes gives 0x01120156019a01de
+where USHLL2 on the high bytes gives 0x00ec00a800640020, and SSHLL gives 0xfe24feacff34ffbc against SSHLL2's
+0x01d8015000c80040. The 32-bit forms show the sign the 16-bit ones hide: USHLL2 of the high halfwords is
+0x0003b2a000019080 in the low lanes and 0x0007f6e00005d4c0 in the high ones, while SSHLL2 of the same lanes is
+0x0003b2a000019080 and 0xfffff6e0fffdd4c0, the second pair sign-extended because those halfwords are negative.
+
+In `case_simd_widen3` the three answers differ at every lane: SHL inside the 8-bit lane is 0x02468ace12569ade,
+USHLL is 0x01120156019a01de and SSHLL is 0xff12ff56ff9affde.
+
+The row prints `arm64 b1a: 33 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair
+ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
+`/tmp/gate224.log` exit 0 in 86.8 s, row parity 72/63/62 unchanged.
+
+### What this entry does not establish
+
+- Two cases at one source pattern. The shift amounts are 1, 2 and 3 at 8-bit and 16-bit lanes; the 32-bit to 64-bit
+  widening, the shift of zero, the maximum shift for each lane width and the `*2` forms of the add and multiply are
+  still not covered.
+- The upper-half forms are covered for USHLL2 and SSHLL2 only. The `*2` forms of the widening add (UADDL2/SADDL2)
+  are covered by entry 220's case, but the widening multiply's `*2` forms are not.
+- The control compares three instructions on one source; it does not cover every neighbouring family.
+- B4 stays open: the FP status work is where entry 219 left it, with the overflow cases covering selected sign and
+  mode combinations.
+- B7's two blockers stay separate and untouched here: the JNI reference semantics behind NewGlobalRef, and the guest
+  property service behind `__system_property_get`. Nothing in this entry extends the fixture-only class record into
+  anything that stands in for Java integration.
+- The gate run is warm; the cold gate for entries 186 to 224 is still pending. No CI has run anywhere: the GitHub
+  billing lock is unchanged, and nothing here was verified on Windows.
+
+## 225. Divide-by-zero and invalid operation: the two flags a divide sets, and the results that tell them apart
+
+Entry 219 left the status register with IX and OF only, and named divide-by-zero and invalid operation as unset. This
+entry sets them for the double divide, and for the one invalid addition, and adds two cases in which the result and
+the flag have to agree: a wrong flag or a wrong result each fail against the oracle.
+
+### What changed
+
+1. `crates/arm64/src/lib.rs`: `fp_div_f64`, the double divide. Divide-by-zero (0x2) when a finite nonzero dividend is
+   divided by a zero; invalid operation (0x1) for zero over zero, infinity over infinity, and a signalling NaN; the
+   default NaN the architecture defines (0x7ff8000000000000) rather than the host's choice of payload; and an
+   infinity over zero answers the infinity without a flag, because divide-by-zero is a finite dividend's exception.
+2. `crates/arm64/src/lib.rs`: the double add and subtract now set invalid operation when both operands are
+   infinities of opposite sign, and answer the default NaN.
+3. `crates/arm64/src/lib.rs`: `fmov d, x` reads its source through the register reader, so `fmov d7, xzr` is a zero
+   rather than a panic on register 31. The case found this one by using xzr as the zero operand, which is the same
+   class of bug the MSR fix in entry 218 covered.
+
+### Measured
+
+```
+case_fp_fpsr_div 7ff0000000000000 0000000000000002 fff0000000000000 0000000000000002 7ff8000000000000 0000000000000001 7ff8000000000000 0000000000000001 nzcv=0
+case_fp_fpsr_invalid 7ff8000000000000 0000000000000001 7ff8000000000000 0000000000000001 4010000000000000 0000000000000000 3ff0000000000000 0000000000000000 nzcv=0
+```
+
+In `case_fp_fpsr_div`: 1.0/0.0 is +infinity with FPSR 0x2, -1.0/0.0 is -infinity with 0x2, 0.0/0.0 is the default
+NaN with 0x1, and infinity over infinity is the default NaN with 0x1. The neighbouring outcomes are what makes the
+case worth having: the two divide-by-zero results differ only in sign, and the two invalid results are the same bit
+pattern as each other and different from both infinities.
+
+In `case_fp_fpsr_invalid`: infinity minus infinity is the default NaN with 0x1, infinity plus negative infinity is
+the same, 2.0 times 2.0 is 0x4010000000000000 with no flag, and 2.0/2.0 is 1.0 with no flag. The last two are the
+controls: a decoder that set a flag for every divide, or for every operation on infinities, fails them.
+
+The row prints `arm64 b1a: 35 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair
+ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
+`/tmp/gate225.log` exit 0 in 92.8 s, row parity 72/63/62 unchanged.
+
+### What this entry does not establish
+
+- Two flags, two operations. Divide-by-zero and invalid operation are set for the double divide and the double add
+  and subtract; multiply, the conversions, the min/max forms and every single-precision operation still set neither.
+- Underflow is not implemented and is treated as its own check: this entry does not set it, and entry 219 showed
+  that addition and subtraction cannot raise it at all.
+- The cumulative QC bit and the SIMD saturation flags are untouched, and SIMD saturation is a separate check with
+  its own cases to write.
+- The invalid-operation set is partial: a signalling NaN operand sets it through the divide path, but the multiply
+  and conversion paths do not, and denormal-input handling is not modelled at all.
+- The cases are one value pair per outcome. There is no NaN payload check across the invalid cases beyond the
+  default NaN, and no check of the trap-enable bits in FPCR, which this interpreter ignores.
+- B7's blockers stay separate and untouched: the JNI reference semantics behind NewGlobalRef, and the guest property
+  service behind `__system_property_get`.
+- The gate run is warm; the cold gate for entries 186 to 225 is still pending. No CI has run anywhere: the GitHub
+  billing lock is unchanged, and nothing here was verified on Windows.
+
+## 226. Underflow: a tiny inexact product against a tiny exact one, and the scale the error has to be measured at
+
+Entry 225 left underflow unset and named it as its own check. This entry sets it for the double multiply, with the
+distinction the flag actually means: a result below the smallest normal is an underflow only when it is *inexact*.
+The case is built so that an implementation which sets the flag for every tiny result, or for none, fails.
+
+### What changed
+
+`crates/arm64/src/lib.rs`: `fp_mul_f64`, the double multiply. A tiny result (below the smallest normal, or zero from
+nonzero operands) is judged for exactness by measuring the product's error with one fused multiply-add. Both operands
+are scaled up by 2^300 first, because the error of a tiny product is smaller than the smallest subnormal and cannot be
+represented at the product's own scale; the addend is the rounded result carried up by 2^600, because both operands
+were scaled. An inexact tiny result sets underflow and inexact (0x18); an exact one sets nothing. A finite product
+that overflows sets overflow and inexact (0x14).
+
+Two wrong versions were measured before this one worked, and they are the reason the entry spells the scaling out.
+The first measured the error without scaling, so the error underflowed to zero and every tiny product looked exact.
+The second scaled the operands but carried the rounded result up by 2^300 instead of 2^600, so the exact subnormal
+case was reported inexact.
+
+### Measured
+
+```
+case_fp_uf 0000000000000000 0000000000000018 0000000000000001 0000000000000018 0008000000000000 0000000000000000 4010000000000000 0000000000000000 nzcv=0
+```
+
+- the smallest subnormal times 0.5 is 0, with FPSR 0x18: the exact product is half the smallest subnormal and cannot
+  be represented, so it is tiny and inexact;
+- the smallest subnormal times 0.75 is 0x0000000000000001, the smallest subnormal itself, with 0x18;
+- the smallest normal times 0.5 is 0x0008000000000000, a subnormal result, with FPSR 0: the result is tiny and
+  *exact*, and this is the pair that fails an implementation which flags every tiny result;
+- 2.0 times 2.0 is 0x4010000000000000 with FPSR 0, the non-tiny control.
+
+The row prints `arm64 b1a: 36 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair
+ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
+`/tmp/gate226.log` exit 0 in 93.1 s, row parity 72/63/62 unchanged.
+
+### What this entry does not establish
+
+- One operation. Underflow is set by the double multiply only: divide, the conversions, the single-precision
+  operations and the SIMD lanes still set none.
+- Two tiny inexact values and one tiny exact one. A tiny result at the boundary between subnormal and zero, a
+  directed rounding mode applied to a tiny result, and a product whose operands are themselves subnormal are not
+  covered.
+- The fused multiply-add is the host's. Its exactness is what the check rests on, and the entry does not measure the
+  host's implementation of it.
+- FPCR's flush-to-zero and default-NaN bits are ignored by this interpreter, so a guest that sets them gets the same
+  answers here as one that does not.
+- The SIMD saturation flags and the cumulative QC bit are untouched, and they are the next separate check: a
+  saturating add with a non-saturating control and a stickiness test until FPSR is cleared.
+- B7's blockers stay separate: the JNI reference semantics behind NewGlobalRef, and the guest property service
+  behind `__system_property_get`.
+- The gate run is warm; the cold gate for entries 186 to 226 is still pending. No CI has run anywhere: the GitHub
+  billing lock is unchanged, and nothing here was verified on Windows.
+
+## 227. SIMD saturation and the cumulative saturation bit, and a correction to entry 226's limits
+
+The B5 row names saturating arithmetic, and the FP status register's cumulative saturation bit was set by nothing.
+This entry adds UQADD and SQADD, sets QC when a lane clamps, and measures the three things the flag has to do: come up
+on a clamp, stay down on an exact result, and stay up until the guest clears it.
+
+### A correction to entry 226
+
+Entry 226's limits say "a product whose operands are themselves subnormal" is not covered. That is wrong, and this
+entry corrects it rather than leaving it: the case's first two pairs multiply the smallest subnormal by 0.5 and by
+0.75, so a subnormal operand is covered, twice. What is not covered is a product of *two* subnormal operands, and the
+rest of entry 226's limits stand. Entries are appended and not edited, so the correction lives here.
+
+### What changed
+
+1. `crates/arm64/src/lib.rs`: `simd_saturating_add`, a lane-by-lane saturating add, signed or unsigned, returning the
+   vector and whether any lane clamped. The clamp is the end of the lane's range: 0xff for an unsigned byte, 0x7f and
+   -0x80 for a signed one.
+2. `crates/arm64/src/lib.rs`: the three-same dispatch maps opcode 00001 with U set to UQADD and with U clear to SQADD,
+   and sets QC (0x08000000, bit 27 of FPSR) when a lane clamped. QC is cumulative: nothing here clears it, and the
+   guest clears it by writing FPSR.
+3. `fixtures/arm64/b1a/cases.s`: `case_simd_sat`, one case in the existing `simd` group.
+
+### Measured
+
+```
+case_simd_sat 2020202020202020 0000000000000000 ffffffffffffffff 0000000008000000 2020202020202020 0000000008000000 0000000000000000 0101010101010101 nzcv=0
+```
+
+Read in order, after clearing FPSR at the start:
+
+- `uqadd v4.16b, v3.16b, v3.16b` on 0x10 in every lane gives 0x20 in every lane (0x2020202020202020) and FPSR 0: an
+  exact add raises nothing, which is the control;
+- `uqadd v5.16b, v1.16b, v2.16b` on 0xff plus 0x02 in every lane gives 0xff in every lane
+  (0xffffffffffffffff) and FPSR 0x08000000: every lane clamped and QC came up;
+- the same exact add again gives the same result and FPSR still 0x08000000, which is the stickiness: an exact
+  operation after a saturating one does not clear the bit;
+- `msr fpsr, xzr` followed by a read gives 0, which is the explicit clear;
+- `sqadd v7.8b, v1.8b, v2.8b` on 0xff (which is -1 as a signed byte) plus 0x02 gives 0x01 in every lane, so the signed
+  path reads the lanes as signed and does not clamp here.
+
+The row prints `arm64 b1a: 37 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair
+ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
+`/tmp/gate227.log` exit 0 in 93.2 s, row parity 72/63/62 unchanged.
+
+### What this entry does not establish
+
+- Two opcodes. UQADD and SQADD are the saturating adds; the saturating subtracts, the saturating shifts (SQSHL,
+  UQSHL, SQRSHL), the saturating multiplies and the saturating narrows are not implemented, and each sets QC in the
+  same bit for its own reason.
+- One lane width per instruction: 16 bytes for the unsigned forms and 8 bytes for the signed one. Halfword and word
+  lanes, and the Q=0 forms of the unsigned add, are not covered by this case.
+- The signed clamp is exercised only where it does not clamp: the case's signed pair is -1 + 2. A signed saturation
+  at the top and at the bottom of the range is not covered.
+- The QC bit is one bit of FPSR. The rest of the status register is where entries 219 to 226 left it, and FPCR's
+  trap-enable bits are still ignored.
+- The stickiness is measured across one exact add. Nothing here says what a SIMD instruction in another family does to
+  the bit, and nothing checks QC against a vector instruction that also raises an FP flag.
+- Underflow stays as entry 226 measured it: the double multiply only, with the correction above.
+- B7's blockers stay separate: the JNI reference semantics behind NewGlobalRef, and the guest property service
+  behind `__system_property_get`.
+- The gate run is warm; the cold gate for entries 186 to 227 is still pending. No CI has run anywhere: the GitHub
+  billing lock is unchanged, and nothing here was verified on Windows.
+
+## 228. Signed saturation at both ends, at two lane widths, and one lane clamping alone, then the remaining gaps reviewed
+
+Entry 227's case exercised the signed saturating add only where it does not clamp. This entry puts the clamps at both
+ends of two lane widths, adds a vector where exactly one lane clamps, and then reviews what is left in the milestone
+so the next stage is chosen by what it advances rather than by what is left to enumerate.
+
+### Measured
+
+```
+case_simd_sat2 00007fff80007fff 80017fff7ffe0000 0000000008000000 800000007fffffff ffffffff00000001 0000000008000000 101010101010107f 0000000008000000 nzcv=0
+```
+
+- halfword lanes: the operands are 0x7fff and 0x8000 against 0x0001 and 0xffff, so lane 0 clamps at the top (0x7fff),
+  lane 1 at the bottom (0x8000), lane 2 reaches 0x8000 by adding 1 to 0x7fff and clamps back to 0x7fff, and lane 3 is
+  exact (-1 + 1 = 0). The first two words of the result, 0x00007fff80007fff and 0x80017fff7ffe0000, carry those four
+  lanes and the next four; FPSR is 0x08000000.
+- word lanes: 0x7fffffff plus 1 clamps at the top and 0x80000000 plus 0xffffffff clamps at the bottom, which is
+  0x800000007fffffff and 0xffffffff00000001; FPSR 0x08000000.
+- byte lanes: a vector of 0x10 with 0x7f in lane 0 plus a vector of 1 in lane 0 leaves 0x101010101010107f, so the only
+  lane that clamps is the one that started at the top of the range, and QC still comes up.
+
+The row prints `arm64 b1a: 38 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair
+ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
+`/tmp/gate228.log` exit 0 in 88.6 s, row parity 72/63/62 unchanged.
+
+### The remaining gaps, reviewed
+
+- **B3, unwinding across a host thunk.** Blocked on a Windows host: the local loader runs guest code on its own stack
+  with its own shims, so there is no host frame for an unwind to cross. Nothing local advances it, and the entry
+  keeps it open rather than approximating it.
+- **B7, the two blockers.** The JNI reference semantics behind NewGlobalRef are A3's surface, not a runner slice, and
+  the guest property service behind `__system_property_get` needs a property table. Both are larger than a stage and
+  both stay separate.
+- **B6, threads and TLS.** The Windows TLS spike measured the loader's side. A guest threaded fixture needs the
+  interpreter to run guest code on more than one thread, which it does not do, so the local half is a design change
+  rather than a test.
+- **B5, the rest of the SIMD families.** The row names "the full data-processing, load/store and permute families" and
+  "pairwise operations and shuffles". Nothing in this tree has touched a permute or a pairwise operation yet: no
+  ZIP, UZP, TRN, ADDP, ADDPV, TBL, EXT or REV. Those are bounded, oracle-checkable slices with a case per family.
+- **B4, the remaining modes and operations.** Single precision, the conversions, multiply and divide under a directed
+  mode, and the trap-enable bits are all still untested or ignored.
+
+The next stage is the permute family, because B5's row names shuffles and no case has touched one, and because a
+permute case is a bounded oracle comparison like the ones already green. Pairwise operations come after it.
+
+### What this entry does not establish
+
+- Three lane widths of the signed saturating add and two of the clamps. The 64-bit lane form, the Q=0 forms and the
+  saturating subtracts are not covered, and the subtracts are deliberately a separate slice.
+- One vector where a single lane clamps, at byte width only.
+- QC is set and read; nothing here distinguishes which lane clamped, because the architecture does not say.
+- The gap review above is a review, not a measurement: it says what is untested, not what is broken.
+- The gate run is warm; the cold gate for entries 186 to 228 is still pending. No CI has run anywhere: the GitHub
+  billing lock is unchanged, and nothing here was verified on Windows.
+
+## 229. ZIP, UZP and TRN execute, the reserved arrangement of their group is refused, and entry 228's gap inventory is corrected
+
+The permute group's shuffles now run: ZIP1, ZIP2, UZP1, UZP2, TRN1 and TRN2, at 16-byte, halfword, 64-bit-lane and Q=0 arrangements, with two cases in the b1a fixture and one word added to the refusals list. Two things are recorded here that are not the feature: the opcode order the row caught on the first version, and the correction to what entry 228 said about pairwise operations and about threaded fixtures.
+
+### The encodings, measured
+
+The eleven permute words in the assembled fixture, scanned out of `target/arm64-b1a/cases.text` by the dispatch mask and the six opcodes this arm implements:
+
+```
+0x0bdc 0x4e023823 opcode 011 size 0 q 1 rd 3
+0x0be8 0x4e027824 opcode 111 size 0 q 1 rd 4
+0x0bf0 0x4e021825 opcode 001 size 0 q 1 rd 5
+0x0bf8 0x4e025826 opcode 101 size 0 q 1 rd 6
+0x0c00 0x4e022827 opcode 010 size 0 q 1 rd 7
+0x0c08 0x4e026828 opcode 110 size 0 q 1 rd 8
+0x0c10 0x4e423829 opcode 011 size 1 q 1 rd 9
+0x0c4c 0x4ec23823 opcode 011 size 3 q 1 rd 3
+0x0c58 0x4ec27824 opcode 111 size 3 q 1 rd 4
+0x0c64 0x0e023825 opcode 011 size 0 q 0 rd 5
+0x0c70 0x0e423826 opcode 011 size 1 q 0 rd 6
+```
+
+Six of them are the 16-byte forms, one is the halfword form, two are the 64-bit-lane (2D) forms and two are the Q=0 forms. The dispatch mask is `0xbf20_8c00 == 0x0e00_0800`, which pins everything in the group but Q and size; the opcode field then selects one of the six, and any other opcode value in the group traps with its word.
+
+### The opcode order the row caught
+
+The first version of the arm had ZIP and UZP the wrong way round: it read opcode `001` as ZIP and `011` as UZP. The architecture has `011` for ZIP1 and `001` for UZP1, and the b1a row failed on it at once. This run reproduced that failure by putting the two arms back the way the first version had them, so the fence below is a line this run printed and not a recollection:
+
+```
+-case_simd_permute 768954ab32cd10ef fe01dc23ba459867 5576665477328810 dc9854102367abef feba7632014589cd dc23986754ab10ef fe01ba45768932cd 765489ab3210cdef nzcv=0
+-case_simd_permute2 0123456789abcdef fedcba9876543210 fedcba9876543210 1122334455667788 768954ab32cd10ef 0000000000000000 765489ab3210cdef 0000000000000000 nzcv=0
++case_simd_permute dc9854102367abef 22446688dc985410 5576665477328810 768954ab32cd10ef feba7632014589cd dc23986754ab10ef fe01ba45768932cd ba9832104567cdef nzcv=0
++case_simd_permute2 0123456789abcdef fedcba9876543210 fedcba9876543210 1122334455667788 dc9854102367abef 0000000000000000 ba9832104567cdef 0000000000000000 nzcv=0
+```
+
+The `-` lines are the oracle's and the `+` lines are the interpreter's with the opcodes swapped: `x0` carries the uzp1 result where zip1 belongs, and `x3` carries the zip1 result where uzp1 belongs. The file was restored from a copy and its md5 is `123e1e64cf0677bee04afef0ddbd2aac` again, which is the digest the gate ran, and the row prints `arm64 b1a: every register and the flags equal to the oracle's` on that restored file.
+
+### The reserved arrangement, refused
+
+The mask leaves size free, so a word with size=11 reaches this arm. The architecture's arrangement table for this group lists `11 0 RESERVED` and `11 1 2D`, and the decode for the reserved combination ends in UNDEFINED:
+
+```
+if size::Q == '110' then EndOfDecode(Decode_UNDEF); end;
+```
+
+That is from the ZIP1, UZP1 and TRN1 pages of the A-profile reference (`https://support.arm.com/documentation/ddi0602/2026-09/SIMD-FP-Instructions/ZIP1--Zip-vectors--primary--/`, `.../UZP1--Unzip-vectors--primary--/`, `.../TRN1--Transpose-vectors--primary--/`). The arm now refuses `size == 3 && !q` before the opcode match, so the refusal covers all six opcodes rather than the one word in the list.
+
+Measured with the census example on the same word before and after the guard:
+
+```
+EXECUTED 0x0ec23823 zip1-8b-reserved
+EXECUTED 0x4ec23823 zip1-2d-q
+```
+
+```
+REFUSED 0x0ec23823 zip1-8b-reserved
+EXECUTED 0x4ec23823 zip1-2d-q
+```
+
+`0x0ec23823` is size=11 with Q=0, the reserved arrangement; `0x4ec23823` is the same encoding with Q=1, the allocated 2D form, and it keeps executing. My first choice of word for that list was wrong in a way worth recording: I wrote `0x0e023823` and read it as size=11, and the census printed `EXECUTED 0x0e023823 zip1-8b-q0` after the guard, correctly, because its size field is 00 and it is the ordinary 8-byte Q=0 form. The reserved word is `0x0ec23823`, and that is the one in the refusals fixture.
+
+### Measured rows
+
+`arm64 b1a: fixture 5560 bytes of .text, assembled by Ubuntu clang version 14.0.0-1ubuntu1.1`, `arm64 b1a: 40 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd (10 of 10)`, `arm64 b1a: every register and the flags equal to the oracle's`.
+
+The two permute cases, from the row's own oracle and interpreter files, which are identical:
+
+```
+case_simd_permute 768954ab32cd10ef fe01dc23ba459867 5576665477328810 dc9854102367abef feba7632014589cd dc23986754ab10ef fe01ba45768932cd 765489ab3210cdef nzcv=0
+case_simd_permute2 0123456789abcdef fedcba9876543210 fedcba9876543210 1122334455667788 768954ab32cd10ef 0000000000000000 765489ab3210cdef 0000000000000000 nzcv=0
+```
+
+The sources are one 16-byte vector `q1` = `0x0123456789abcdef` low and `0xfedcba9876543210` high, and `q2` loaded from one word further on, so `q2` = `0xfedcba9876543210` low and `0x1122334455667788` high: the two vectors share their middle word, which is what makes a shuffle that reads the wrong half visible rather than symmetric. In the first case `x0` and `x1` are zip1's two halves (`0x768954ab32cd10ef`, `0xfe01dc23ba459867`), `x2` is zip2's low half, `x3` and `x4` are uzp1's and uzp2's low halves, `x5` and `x6` are trn1's and trn2's, and `x7` is zip1 at 8h. In the second, `x0` and `x1` are zip1 at 2D, which is the low element of each source, `x2` and `x3` are zip2 at 2D, the high element of each, and `x4`/`x5` and `x6`/`x7` are zip1 at 8B and 4H with Q=0, where the upper half of the register reads as zero.
+
+The refusals row: `arm64 refusals: 673 distinct words in the rung fixtures, 672 executed`, `arm64 refusals: 12 words in the unsupported list, 12 refused`, `arm64 refusals: 3 collision cases, equal to the oracle's`, `arm64 refusals: B3 census, 8824 words execute and 65 are refused outside every list here (reported, not asserted)`. The distinct-word count went from 662 to 673 with these cases and the unsupported list from 11 to 12 with the reserved word.
+
+Gate `/tmp/gate229.log` exit 0, `gate: all rows passed`, `row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc`; md5 `b72727ab9573d40ce0659b705a391ec7`, sha256 `f4956b965a4e109c23eb70bdb406a5a38bd9bad54a62662e8416feb09c29c32a`, 222329 bytes, 88 s wall clock for the call that ran it.
+
+### Entry 228's gap inventory, corrected
+
+Entry 228 wrote that "nothing in this tree has touched a permute or a pairwise operation yet: no ZIP, UZP, TRN, ADDP, ADDPV, TBL, EXT or REV", and that a guest threaded fixture "needs the interpreter to run guest code on more than one thread, which it does not do". The second half of the first sentence is wrong and the second sentence is wrong. The rows in this run's own gate log print:
+
+```
+arm64 b5f: 4 cases, groups covered: addp addv cmge (3 of 3)
+arm64 b5f: every register and the flags equal to the oracle's, bit for bit
+arm64 b5h: 7 cases, groups covered: addp addv sli sqshl srshr urshr (6 of 6)
+arm64 b5h: every register and the flags equal to the oracle's, bit for bit
+arm64 b6a: 2 threads ran, each with its own thread pointer and its own registers
+arm64 b6b: 6 TLS relocations applied, 132 bytes of code
+arm64 b6b: 2 threads ran the compiled function, each with its own thread pointer and stack
+arm64 b6c: 2 threads x 2 modules ran, and the resolver answered 4 times
+```
+
+So ADDP and ADDV were implemented and oracle-tested before this stage, at two lane-width sets, and `scripts/row-arm64-b5f.sh` names `addp addv cmge` as its required groups. The threaded fixtures exist: `fixtures/arm64/b6a` runs two guest threads over one image with the harness interleaving them a step at a time, `b6b` runs compiled TLS code in two threads, and `b6c` runs two modules with `__tls_get_addr` descriptor relocations in two threads. What is missing for B6 is real concurrency or production integration, not a fixture. What is still untouched in B5 is TBL/TBX, EXT and REV: the refusals list holds `ext`, `rev64` and `tbl`, and all twelve words in it are refused.
+
+### What this entry does not establish
+
+- Only the six opcode values ZIP, UZP and TRN use. The other two values in the group are refused, and whether the architecture allocates them is not established here.
+- Three of the six opcodes at 16-byte lanes and one at halfword; the 32-bit lane arrangements (4S, 2S) are not exercised at all, though the loop is size-generic.
+- One opcode at 2D (zip1, zip2) and one at each Q=0 arrangement (zip1 8B and 4H). The other five opcodes are not tested at 64-bit lanes, and uzp and trn are not tested with Q=0.
+- The reserved refusal is asserted for one word. The guard runs before the opcode match, so it covers the other five, but only zip1's reserved word is in the list.
+- No TBL/TBX, no EXT, no REV/REV16/REV32. Those stay refused, which is what the refusals row proves and not that they are unimplemented by design.
+- The gap inventory above is a review of what rows print, not an acceptance. No CI has run anywhere (the GitHub billing lock is unchanged), the full cold gate for entries 186 to 229 is still pending, nothing here was verified on Windows, and B3's thunk unwind still needs a Windows host.
+- The gate run is warm.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (the permute arm and the reserved guard), `fixtures/arm64/b1a/cases.s` (`case_simd_permute` and `case_simd_permute2`), `fixtures/arm64/refusals/unsupported.s` (the reserved word), and this entry. No gate row was added or removed, so no parity change and no fence.
+
+Digests of the staged files: `crates/arm64/src/lib.rs` md5 `123e1e64cf0677bee04afef0ddbd2aac`, sha256 `327f9f192b962bb296bf61b383a93fcc47e0ab9a553900f2b0222bcb3a6d84c7`, 122183 bytes; `fixtures/arm64/b1a/cases.s` md5 `0e56d156a4af37fe85ddea7bc427b3e3`, sha256 `92e90e7068b779ad86544ef8ca465beb0f9e304d5b7f701159c4e0af6868f523`, 23838 bytes; `fixtures/arm64/refusals/unsupported.s` md5 `61ad005f19e748631c3e044b09705820`, sha256 `2474aa2ccdbc46c9ade79a9f6fee46ba0607ba4205a4d6c0f63c325109200a9a`, 1937 bytes.
+
+## 230. TBL, TBX and EXT: a lookup that answers with its index, an out-of-range lane that differs between the two, and an extract that reaches into both sources
+
+The next B5 shuffle slice. TBL and TBX now execute with a single-register table, at 16-byte and 8-byte destinations for TBL, and EXT executes at both arrangements. Two cases carry them, and the words they leave unsupported are written down in the refusals list.
+
+### The encodings, and where they come from
+
+Both are read from the A-profile reference rather than from memory. Table lookup is `0 Q 001110 00 0 Rm 0 len op 00 Rn Rd` with `len` at bits 14:13 giving one to four 16-byte table registers and `op` at bit 12 selecting TBL (`0`) from TBX (`1`), decoded as `let regs = UInt(len) + 1; let is_tbl = (op == '0')`, with the result starting from zero for TBL and from the destination's own bytes for TBX (`https://support.arm.com/documentation/ddi0602/2026-09/SIMD-FP-Instructions/TBL--Table-vector-lookup-`). Extract is `0 Q 101110 00 0 Rm 0 imm4 0 Rn Rd`, decoded as `let position = 8 * UInt(imm4)` over `concat = Vm : Vn` at the destination's own width, with `if Q == '0' && imm4[3] == '1' then EndOfDecode(Decode_UNDEF)` (`.../EXT--Extract-vector-from-pair-of-vectors-`).
+
+The dispatch masks are `0xbfe0_8c00 == 0x0e00_0000` for the table lookup and `0xbfe0_8400 == 0x2e00_0000` for the extract, which pin Q out and every fixed bit in, including the bit 15 that separates this group from its neighbours.
+
+### Measured
+
+```
+case_simd_tbl 0e010000000f0500 0908070604030200 0e01aaaaaa0f0500 09080706040302aa 0e010000000f0500 0000000000000000 000000007fffffff deadbeefcafebabe nzcv=0
+case_simd_ext 0706050403020100 0f0e0d0c0b0a0908 0f0e0d0c0b0a0908 1716151413121110 161514131211100f 1e1d1c1b1a191817 1211100706050403 0000000000000000 nzcv=0
+```
+
+The table is the sixteen bytes `0x00` to `0x0f`, so a lookup answers with its own index. The index vector is `00 05 0f 10 80 ff 01 0e 20 02 03 04 06 07 08 09`, where four lanes are past the table: `0x10`, `0x80`, `0xff` and `0x20`.
+
+- `x0` and `x1` are TBL at 16 bytes: `0x0e010000000f0500` and `0x0908070604030200`. Lanes 0, 1, 2, 6 and 7 answer with the table's own bytes, and the four out-of-range lanes are zero.
+- `x2` and `x3` are TBX at 16 bytes from a destination filled with `0xaa`: `0x0e01aaaaaa0f0500` and `0x09080706040302aa`. The same four lanes keep the destination's byte, which is the whole difference between the two instructions and the reason both are in the same case.
+- `x4` and `x5` are TBL at 8 bytes: `0x0e010000000f0500` with the upper half zero, so the Q=0 form reads its eight index bytes from the low half and still looks the table up in sixteen bytes.
+- For EXT the two sources are `0x00` to `0x0f` and `0x10` to `0x1f`. Offset 0 gives the first source back (`0x0706050403020100`, `0x0f0e0d0c0b0a0908`); offset 8 gives `0x0f0e0d0c0b0a0908` then `0x1716151413121110`, so the window spans both registers; offset 15 gives `0x161514131211100f` then `0x1e1d1c1b1a191817`, one byte of the first source and fifteen of the second; and the 8-byte form at offset 3 gives `0x1211100706050403` with the upper half zero, which also takes seven bytes from the second source.
+
+### Two mistakes this stage made, and what caught them
+
+The first version multiplied the extract offset by eight twice: it read `let position = 8 * UInt(imm4)` as a byte offset and used `8 * imm4` bytes, which is right for the 16-byte form and eight times too far for the 8-byte one. The row panicked rather than answering wrongly:
+
+```
+thread 'main' (42557) panicked at crates/arm64/src/lib.rs:2530:25:
+attempt to shift right with overflow
+```
+
+`position` is a bit offset, so the byte offset is `imm4`, and that is what the arm uses now. The second was a prediction, not code: I wrote down the offset-15 result as `0x1716151413121110` before running anything, and the oracle printed `0x161514131211100f`, which is bytes `0f` through `1e` and the correct window. The measured line above is the oracle's.
+
+The gate also refused the first version before any row ran, on `cargo clippy --all-targets -- -D warnings`: `error: casting to the same type is unnecessary (u32 -> u32)` at the `imm4` extraction, because `insn` is already a `u32`. The cast is gone.
+
+### The refusals list, and what it now holds
+
+`ext v0.16b, v1.16b, v2.16b, #4` and `tbl v0.16b, { v1.16b }, v2.16b` were in the list and are now implemented, so the list would have gone red. EXT has no untested arrangement left, so the word kept for it is the one the architecture marks RESERVED, `Q=0` with `imm4[3]` set, written as `.inst 0x2e024020` because it has no source form. For table lookup the word kept is the two-register table, `tbl v0.16b, { v1.16b, v2.16b }, v3.16b`, which the arm refuses on `len != 0`.
+
+```
+arm64 refusals: 690 distinct words in the rung fixtures, 689 executed
+arm64 refusals: 12 words in the unsupported list, 12 refused
+arm64 refusals: 3 collision cases, equal to the oracle's
+arm64 refusals: B3 census, 8832 words execute and 56 are refused outside every list here (reported, not asserted)
+```
+
+The census's refused-outside-every-list count fell from 65 to 56 between entries 229 and 230, which is the nine words of these two families that the census carries and that used to trap.
+
+### Rows and the gate
+
+`arm64 b1a: fixture 6072 bytes of .text, assembled by Ubuntu clang version 14.0.0-1ubuntu1.1`, `arm64 b1a: 42 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd (10 of 10)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate230.log` exit 0, `gate: all rows passed`, `row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc`; md5 `e504de0e5f885261c3b0671256e6f7b0`, 222743 bytes, 92 s wall clock for the call that ran it.
+
+### The B6 scope correction
+
+Entry 229 called b6c's work "`__tls_get_addr` descriptor relocations". That is wrong about which row measured what, and the gate log of this run prints both:
+
+```
+arm64 b6c: 6 descriptor relocations applied across 2 modules, 60 and 60 bytes of code
+arm64 b6e: 1 call to __tls_get_addr relocated, 72 bytes of code
+arm64 b6e: seed 7 returned 0000000000000008 and left 0000000000000007, which is the seed plus one and the seed
+```
+
+b6c is compiled TLSDESC across two modules and two threads. The classic `__tls_get_addr` call is the separate hand-written b6e check, and its seeds 7, 11 and 100 return the seed plus one while leaving the seed behind. The two scopes stay separate: a TLSDESC descriptor is a resolver the loader answers, and `__tls_get_addr` is a call the guest makes.
+
+### What this entry does not establish
+
+- Only the single-register table. The two-, three- and four-register tables are refused on `len`, and no case covers them.
+- TBL at both arrangements, TBX at 16 bytes only. TBX at 8 bytes is not tested, and neither instruction is tested with a destination that is also one of the table's own registers.
+- EXT at four offsets, including one that is zero and one that crosses the boundary at the last byte. The reserved `Q=0` word is asserted refused for one encoding.
+- Nothing here is compared against hardware, Wine, or Windows. The gate run is warm; the full cold gate for entries 186 to 230 is still pending, no CI has run anywhere (the GitHub billing lock is unchanged), and B3's host-thunk unwind still needs a Windows host.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (the table lookup and extract arms), `fixtures/arm64/b1a/cases.s` (`case_simd_tbl`, `case_simd_ext`, and a scratch area grown from 256 to 512 bytes), `fixtures/arm64/refusals/unsupported.s` (two words replaced by the neighbouring unsupported forms), and this entry. No gate row was added or removed, so no parity change and no fence.
+
+Digests: `crates/arm64/src/lib.rs` md5 `c5fd6d91bdcedad2f1c5e16d1f6da5c6`, sha256 `becbeab2a8270005bcd9ddf1f8df6839d40854992a7e8e1551248f719ba1224f`, 125523 bytes; `fixtures/arm64/b1a/cases.s` md5 `cda2aafd0e9c078cf6b1438442e37b00`, sha256 `d038fb930bf07965ad273e3c33198917feb0269b627ccc20b1592944b981d058`, 25589 bytes; `fixtures/arm64/refusals/unsupported.s` md5 `08100958c5278707ac4d96186589e508`, sha256 `abd7fdf8cb1ed9e21cf816a40590fed1ac3a59b06e450c649a81070b610c2b0b`, 2317 bytes.
+
+## 231. Tables of two, three and four registers, indexes that cross every boundary, and a destination that aliases its own table
+
+The table lookup now takes one to four registers. The fixture puts lanes on both sides of each boundary, one byte past the end of a two-register table and one byte past the end of a four-register one, and a second case makes the destination the table's own first register and the index register.
+
+### What the arm does now
+
+`regs = len + 1`, and an index inside `16 * regs` is answered from register `(Rn + index / 16) mod 32`, byte `index % 16`, which is the architecture's `table[i] = V((n+i) MOD 32)` for `i` from 0 to `regs - 1`. An index past the table still gives zero for TBL and leaves the destination's byte alone for TBX, and both sources are read before the destination is written, so a destination that aliases the table or the index register cannot corrupt the lookup.
+
+### Measured
+
+```
+case_simd_tbl2 1e1100001f100f00 0000000000000000 1e1100201f100f00 0000000000000000 3e003f3020100f00 0000000000000000 3eaa3f3020100f00 0000000000000000 nzcv=0
+case_simd_tbl3 1e1100001f100f00 0000000000000000 1e1100001f100f00 0000000000000000 0000000000000003 00000000ffffffff 000000007fffffff deadbeefcafebabe nzcv=0
+```
+
+The table registers `v1` to `v4` hold the bytes `0x00` to `0x3f` in order, so every lookup answers with its own index and a wrong register boundary shows up as a wrong byte rather than as a plausible one.
+
+- Index vector A is `00 0f 10 1f 20 ff 11 1e`: two lanes on each side of the boundary at `0x10`, one lane (`0x20`) that is inside a three-register table and outside a two-register one, and `0xff` past every table. Index vector B is `00 0f 10 20 30 3f 40 3e`: `0x3f` is the last byte of a four-register table and `0x40` is the first byte past it.
+- `x0` and `x1` are TBL with `{v1, v2}` and index A: `0x1e1100001f100f00`, so `0x0f` and `0x10` are answered from two different registers and `0x20` is zero.
+- `x2` and `x3` are TBL with `{v1, v2, v3}` and the same index A: `0x1e1100201f100f00`, the same vector with `0x20` now in range and answered from the third register. The two lines differ in one byte, which is the boundary.
+- `x4` and `x5` are TBL with all four registers and index B: `0x3e003f3020100f00`, with `0x40` zero.
+- `x6` and `x7` are TBX with the same four registers and index B from a destination of `0xaa`: `0x3eaa3f3020100f00`, the same vector with `0x40` keeping the destination's byte.
+- In the alias case both lookups answer `0x1e1100001f100f00`, which is what the unaliased two-register lookup answered: `tbl v5.16b, {v1.16b, v2.16b}, v5.16b` writes the register it is reading the index from, and `tbl v1.16b, {v1.16b, v2.16b}, v5.16b` writes the table's own first register. A version that wrote the destination first, or zeroed it before the reads, would answer zeros or a shifted vector.
+
+### The refusals list
+
+TBL and TBX now cover one to four registers, so no word of that family is left in the unsupported list and the two-register word that was there is removed. What still guards the family is the positive check: every word in the fixture's own disassembly must execute, so a mask that stopped claiming these words would show up as a word that no longer runs.
+
+```
+arm64 refusals: 726 distinct words in the rung fixtures, 725 executed
+arm64 refusals: 11 words in the unsupported list, 11 refused
+arm64 refusals: 3 collision cases, equal to the oracle's
+arm64 refusals: B3 census, 8836 words execute and 55 are refused outside every list here (reported, not asserted)
+```
+
+The two reserved forms this layer refuses stay where they are, both written as words because neither has a source form: the permute group's `size=11` with `Q=0` (`0x0ec23823`, entry 229) and EXT's `Q=0` with `imm4[3]` set (`0x2e024020`, entry 230).
+
+### Rows and the gate
+
+`arm64 b1a: fixture 6472 bytes of .text, assembled by Ubuntu clang version 14.0.0-1ubuntu1.1`, `arm64 b1a: 44 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd (10 of 10)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate231.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `12d12d8cb7b0cd16784bff7ad9c9d80b`, 222743 bytes, 92 s wall clock.
+
+### What is left before acceptance, and what this entry recommends next
+
+The milestone's acceptance is A5: one released APK whose own x86_64 native code produces a value Java cannot fake. Everything below is measured against that rather than against coverage for its own sake.
+
+- **B7, the guest property service.** The pinned Dolphin object stops at `__system_property_get` 23 steps into `supportsCustomDriverLoading` at `0x475d00`. That is a shim the real object calls on its own init path, it is bounded, and it is testable locally against the pinned bytes. This is the highest-value next test.
+- **A3, JNI reference semantics.** `NewGlobalRef` at env index 21 stops the pinned object at step 34, and the local-reference frames behind it are A3's surface rather than a runner slice.
+- **B3, unwinding across a host thunk.** Needs a Windows host; nothing local advances it.
+- **The full cold gate for entries 186 to 231, and CI.** Both pending; no CI has run anywhere because of the GitHub billing lock.
+
+### What this entry does not establish
+
+- Tables of one to four registers at 16-byte destinations, and TBL at 8 bytes for one and four registers only. TBX at 8 bytes is still untested.
+- Wraparound of the table registers past 31 (`Rn + regs > 32`) is implemented by the modulo and not exercised: no case starts a table at register 31.
+- The alias cases cover the destination as the index register and as the table's first register; a destination aliasing the second or third table register is not tested.
+- Nothing here is compared against hardware, Wine, or Windows. The gate run is warm, the full cold gate is pending, and B3's thunk unwind still needs a Windows host.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (the table arm's register walk), `fixtures/arm64/b1a/cases.s` (`case_simd_tbl2`, `case_simd_tbl3`), `fixtures/arm64/refusals/unsupported.s` (the two-register table word removed), and this entry. No gate row was added or removed, so no parity change and no fence.
+
+Digests: `crates/arm64/src/lib.rs` md5 `c9ffc307272d2bbd970344a48295b5fb`, sha256 `e9f89efeac13e661ee07547d7cb7d785669ef5ce4985b8d438499ced3d9151d1`, 125693 bytes; `fixtures/arm64/b1a/cases.s` md5 `702d4e524e6bc589b841145fb1a9123e`, sha256 `3e9bdba1f753cd72551bead06a934d4d20809755e5a916aeda76d39c53a3ee38`, 28687 bytes; `fixtures/arm64/refusals/unsupported.s` md5 `0d0258faa04dff1238ae6be52ac8f622`, sha256 `495a3311fcbae5b4abbe745a04ec8de3a62f5a07b6fb02dde8812998aecf7e67`, 2347 bytes.
+
+## 232. A guest property service for the Dolphin probe: the key observed first, six configurations, and the library's own function returning the answer the disassembly predicts
+
+The runner now answers `__system_property_get`, `atoi` and `access` from lists the caller configures, so a real library's property lookup is answered by the guest's own data rather than by the host's properties or by a fixed success. `supportsCustomDriverLoading` in the pinned Dolphin object returns the value its own code says it should, in six configurations that differ only in what the caller gave it.
+
+### The key, observed before any value was chosen
+
+With nothing configured, the run stops on the property the library asks for and says so:
+
+```
+b7 prep: property: __system_property_get("ro.build.version.sdk") is not in this runner's guest list, answered "", 0 bytes
+b7 prep: stopped at 0x0 after 37 steps, x0 0x0
+```
+
+`ro.build.version.sdk` is the key, read out of guest memory at the pointer the call was given, not assumed. The fixture's values were chosen after that line existed.
+
+### What the library does with the answer, from its own code
+
+`supportsCustomDriverLoading` at `0x475d00` is four instructions around a call: `bl 0x7671cc`, then `and w0, w0, #1`, then return. The helper at `0x7671cc` loads the key's address, calls `__system_property_get`, and then: `cmp w0, #1` and `b.lt` to zero when fewer than one byte was written; `atoi` of the buffer with `cmp w0, #0` and `b.le` to zero; `cmp w0, #28` with `b.lo` to zero; then `access("/dev/kgsl-3d0", F_OK)` and `cset w0, eq`. So the function answers one only when the SDK value converts to at least 28 and the Adreno device node exists. That is the independent expectation: it comes from the disassembly, and the six runs below were predicted before they were made.
+
+### The shims
+
+- `__system_property_get(name, buf)`: bionic's contract, the value copied into the caller's buffer with its length returned, and a name that is not in the guest's list writing an empty string and returning 0.
+- `atoi(text)`: leading white space, an optional sign, digits until the first character that is not one, zero when there is no digit.
+- `access(path, mode)`: zero when the path is in the caller's list and `0xffff_ffff` when it is not. A C `int`, not a sign-extended 64-bit -1: `0xffff_ffff_ffff_ffff` is the value this runner uses to mean a shim that moved the machine itself, and the first version returned it and left the loop standing on its own slot, which hung the run until the shell killed it at 115 seconds. The run after the fix prints `shim: access at 0xffff02b8 returned 0xffffffff after 43 steps`.
+
+The configuration is `--property name=value` and `--file path`, both repeatable. Nothing reads the host's properties, and a name or path the caller did not give is answered as missing.
+
+### Measured, six configurations
+
+```
+b7 prep: property: __system_property_get("ro.build.version.sdk") answered "27", 2 bytes
+b7 prep: shim: atoi("27") returns 27
+b7 prep: stopped at 0x0 after 47 steps, x0 0x0
+b7 prep: property: __system_property_get("ro.build.version.sdk") answered "abc", 3 bytes
+b7 prep: shim: atoi("abc") returns 0
+b7 prep: stopped at 0x0 after 45 steps, x0 0x0
+b7 prep: shim: access("/dev/kgsl-3d0", 0) returns -1: the path is absent in this runner's guest list
+b7 prep: stopped at 0x0 after 57 steps, x0 0x0
+b7 prep: shim: access("/dev/kgsl-3d0", 0) returns 0: the path is present in this runner's guest list
+b7 prep: stopped at 0x0 after 57 steps, x0 0x1
+```
+
+- missing property: 0 bytes written, `x0 0x0` after 37 steps.
+- `27`: answered with 2 bytes, `atoi` 27, `x0 0x0` after 47 steps, and no `access` call, which is the branch the disassembly predicts.
+- `abc` with the device node present: `atoi` 0, `x0 0x0` after 45 steps, again without reaching `access`.
+- `28` with the node absent: `access` returns -1 and `x0 0x0` after 57 steps.
+- `28` with the node present: `access` returns 0 and `x0 0x1` after 57 steps, which is the only configuration that answers one.
+
+The length returned by the property call is printed beside the value in every case (0, 2, 3, 2 and 2 bytes), so the answer's length is measured rather than inferred from the string.
+
+### Rows and the gate
+
+`bash scripts/b7-prep.sh` exits 0 with all six property runs in its log, `/tmp/b7prep232.log`. It is not a gate row: it needs the pinned APK, which the gate does not fetch. The gate covers the code itself: `cargo clippy --all-targets -- -D warnings` refused the first version over `files.iter().any(...)` and `cargo test --all` builds the example. Gate `/tmp/gate232.log` exit 0, `gate: all rows passed`, `arm64 b1a: 44 cases` unchanged, parity `72/63/62` unchanged; md5 `0a7e470f76fa241c7b60a405bf8e7f65`, sha256 `0fec9d63889af921bf7ad939e9e93397ff521e97856e90e1ebc4165d7d08b59b`, 222539 bytes, 89 s wall clock.
+
+### What this entry does not establish
+
+- Nothing about launching the APK, about JNI reference semantics, or about native Windows. The probe calls one exported function with no JavaVM and no Android runtime; `NewGlobalRef` and the local-reference frames are still A3's surface, and the APK's own path is untouched.
+- Only three library functions are served, and only the zero/non-zero answer of `access` is modelled: no errno, no mode bits, and no directory or permission checks.
+- The property list has no type, no `ro.` versus `persist.` handling and no change notification, so `__system_property_find`, `__system_property_read_callback` and the setter are not served and would trap by name.
+- One key is observed and one function returns; other property lookups in the same object are not counted here, so the size of the property surface this object needs is not established.
+- The pinned object is Dolphin's own `libmain.so` at the digest entry 221 recorded; nothing here was run against a second object, and nothing was compared with a device.
+
+### The boundary
+
+`crates/loader/examples/elfrun.rs` (the three shims and the two flags), `scripts/b7-prep.sh` (the property section, six runs), and this entry. No gate row was added or removed, so no parity change and no fence.
+
+Digests: `crates/loader/examples/elfrun.rs` md5 `a9bf8b3821f46db9a2214e3c4fae2ad4`, sha256 `362f3ea20692a17a2d3e103c73fa7fbbb1c17e1cfe9de88a3503e6fa9a93596a`, 41336 bytes; `scripts/b7-prep.sh` md5 `f43f5707c01e419b1bc3eb1698375d7a`, sha256 `2517dcb27a8248f7f907a7418248956e70ba1d3ce6946961fb838db61011da31`, 7387 bytes.
+
+## 233. JNI reference lifetime on the ARM64 path: a table the runner owns, the null argument the interface allows, and the pinned object's JNI_OnLoad moving from step 34 to step 61
+
+First, a correction to entry 232's count. Then the reuse question the order asked: the environment table and the index map this tree already has are enough for reference lifetime, no broader integration is needed, and the missing piece was a reference table the runner owns. It is now in `crates/loader/examples/elfrun.rs`, and the pinned object gets past `NewGlobalRef`.
+
+### Entry 232's six configurations were five configurations and six runs
+
+Entry 232 says "six configurations" and lists five. The saved log `/tmp/b7prep232.log` has six runs of `supportsCustomDriverLoading` because the script calls it once before the property section and once inside it with nothing configured, and those two runs are the same configuration:
+
+```
+b7 prep: supportsCustomDriverLoading at 0x475d00
+b7 prep: stopped at 0x0 after 37 steps, x0 0x0
+...
+b7 prep: stopped at 0x0 after 37 steps, x0 0x0
+```
+
+The second of those is the section's own missing-property run. So the log holds five distinct configurations, six runs, and the count in entry 232 is corrected here rather than edited there.
+
+### Can the existing implementation be reused for ARM64?
+
+Yes, and it already is, in part. `crates/loader/examples/elfrun.rs` builds a 233-entry environment table of stub slots and serves `GetVersion`, `GetEnv`, `FindClass` and a provided class record; the indices come from `crates/native/examples/jni.rs`, which is a table of 256 trap stubs and is the index source this tree trusts. What that surface had no notion of is a reference: `FindClass` answered a fixed class record, and `NewGlobalRef` stopped the run by name.
+
+So the reuse answer is: the table, the index map and the class record are reusable as they stand, and what reference lifetime needs on top of them is a table of issued references with a live flag, which is about fifty lines in the same file. No JNI implementation, no VM, and no Android runtime is involved, so the fixture is bounded and local.
+
+### The reference table
+
+Each handle is a sixteen-byte record in guest memory at `0x1fffb000`, one per issued reference: the target's address and a kind byte (`1` local, `2` global). Deleting a reference clears its live flag and keeps the record, so a handle that was deleted is still recognisable as a handle this runner issued. `FindClass` now answers with a local reference record that names the class record, `NewGlobalRef` issues a global one, `DeleteLocalRef` and `DeleteGlobalRef` clear the flag, and `GetObjectClass` answers only for a live handle.
+
+Null is a legal argument, not an error. The first version refused `NewGlobalRef(0)` as "not a live reference this runner issued", and the pinned object reaches exactly that call: it asks for `org/dolphinemu/dolphinemu/NativeLibrary`, this runner does not provide it, `FindClass` answers null, and the object then calls `NewGlobalRef` with the null. The interface says a null object answers null, so the shim now does that, and `GetObjectClass(0)` answers null for the same reason.
+
+### Measured: the pinned object's own JNI_OnLoad
+
+Before this stage the run stopped at `NewGlobalRef` after 34 steps. Now:
+
+```
+jni: a JavaVM at 0x1fffd000 whose table is at 0x1fffd100, GetEnv served, 233 environment entries that stop the run
+jni: GetEnv returns JNI_OK with an environment at 0x1fffc000, holding a table at 0x1fffd200, after 21 steps
+jni: FindClass("java/lang/String") after 28 steps: the class this runner provides
+jni: NewGlobalRef of 0x1fffb000 answers 0x1fffb010, a global reference, after 34 steps
+jni: FindClass("org/dolphinemu/dolphinemu/NativeLibrary") after 43 steps: no class by that name, so the answer is null
+jni: NewGlobalRef of null answers null after 50 steps
+jni: an environment entry (environment index 113) is not served, and the run stops here after 61 steps
+```
+
+The global reference is issued for the class this runner provided, the null class the runner does not provide takes the null path, and the object goes on to environment index 113. The name of that index is not established here: the index map this tree carries is a stub table, not a name table, so the entry reports the number and not a name.
+
+`scripts/b7-prep.sh` carries this as its own section and exits 0 with both expectations asserted: that a global reference is issued, and that the null class reaches `NewGlobalRef` as null. Its log is `/tmp/b7prep233.log`.
+
+### Rows and the gate
+
+Gate `/tmp/gate233.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `d8a07a881a6482dede7e4953b5d074a3`, 222469 bytes, 88 s wall clock. `scripts/b7-prep.sh` is not a gate row: it needs the pinned APK.
+
+### What this entry does not establish
+
+- That a deleted reference is refused on the ARM64 path. The table's delete path is written and unexercised: the pinned object never calls `DeleteLocalRef` or `DeleteGlobalRef` before it stops at index 113, and no guest fixture calls them yet. This is the gap the next stage should close, with an arm64 fixture that issues a local reference, promotes it, deletes the local, uses the global, deletes the global and then uses the deleted handle, so the live flag is measured in both directions.
+- Anything about local reference frames: `PushLocalFrame`, `PopLocalFrame` and `EnsureLocalCapacity` are not served, so a frame-scoped reference lifetime is not modelled at all.
+- That index 113 is the last thing the object needs. It is where this run stops, not what the object requires.
+- That the class the object asks for is the only one it needs: only `java/lang/String` is provided, and `org/dolphinemu/dolphinemu/NativeLibrary` answers null by construction.
+- Anything about launching the APK, about native Windows acceptance, or about the JNI implementation behind a real VM. This is one exported function called with a table this runner built.
+
+### The boundary
+
+`crates/loader/examples/elfrun.rs` (the reference table and the four reference calls), `scripts/b7-prep.sh` (the JNI section), and this entry. No gate row was added or removed, so no parity change and no fence.
+
+Digests: `crates/loader/examples/elfrun.rs` md5 `9f95e10fe218a3505310e33ef563c120`, sha256 `7e1b27be282d4fedd058feb27dc72538591781e1cff228e5f64d95b7306cde50`, 47603 bytes; `scripts/b7-prep.sh` md5 `f3737aae6996fea1db4ea6b9ad40df74`, sha256 `f3c719a1b40ab362b6602109e0c4a49ac6593b1697976d8e14cbff9e0ac51484`, 8433 bytes.
+
+## 234. The reference semantics this runner defines, checked against chapter 4 of the JNI specification; index 113 is GetStaticMethodID; and the lifetime fixture that the loader's own ELF reader blocks
+
+The bounded ARM64 reference-lifetime fixture is written and assembles, and it does not run yet. This entry records what the specification actually says about the four calls the runner answers, corrects one behaviour entry 233 described, defines the two failure kinds the fixture is meant to assert, and names the concrete blocker with the exact refusals it produced.
+
+### What the specification says, from chapter 4
+
+`https://docs.oracle.com/en/java/javase/21/docs/specs/jni/functions.html`, which is the JNI Functions chapter and carries the interface table itself.
+
+- `NewGlobalRef`, index 21: "`obj`: a global or local reference. May be a `NULL` value, in which case this function will return `NULL`." So the null path entry 233 added is the specified behaviour and not a convenience, and a global reference is a legal argument as well as a local one, which is what the runner's live check accepts.
+- `DeleteGlobalRef`, index 22: "`globalRef`: a global reference. May be a `NULL` value, in which case this function does nothing."
+- `DeleteLocalRef`, index 23: "`localRef`: a local reference. The function does nothing in the case of a `NULL` value passed here." A global handle passed here is outside what the interface defines.
+- `GetObjectClass`, index 31: "`obj`: a Java object, must not be `NULL`." Entry 233 said this runner answers null for a null object; that was the runner inventing an answer for a call the interface does not define, and it is corrected here: the run now stops with that reason instead of answering.
+- The interface table in the same chapter, in order, starts with four `NULL` entries, then `GetVersion` at 4, `DefineClass` 5, `FindClass` 6, `ExceptionOccurred` 15, `NewGlobalRef` 21, `DeleteGlobalRef` 22, `DeleteLocalRef` 23, `GetObjectClass` 31, and `GetStaticMethodID` at 113. So the index where the pinned object stopped at step 61 is `GetStaticMethodID`: it is resolving a static method, which is class-loading and method-ID surface, and not something this runner provides.
+
+The index map this tree uses agrees with the chapter's numbering at every index it names, which is the check entry 223 wanted and this entry now has a source for.
+
+### What the runner now defines
+
+- `DeleteGlobalRef` on a live local handle, and `DeleteLocalRef` on a live global handle, are the wrong-kind case: the run prints which kind it got and which kind the call takes, and exits 6.
+- Either delete on a handle whose reference was already deleted, or on a handle this runner never issued, is the stale case: the run prints which and exits 5.
+- A null argument to either delete does nothing and the run continues, as the interface says.
+- `GetObjectClass(null)` stops with exit 5 and the reason.
+
+These are the runner's own defined answers, not JNI's: the interface leaves a wrong-kind or stale handle undefined, so the runner has to pick a behaviour and the fixture has to assert it.
+
+### The fixture, and why it does not run
+
+`fixtures/arm64/jniref/cases.s` has six entry points: a local promoted and its local deleted with the global still answering its class; a deleted local used; a local passed to `DeleteGlobalRef`; a global passed to `DeleteLocalRef`; `GetObjectClass(null)`; and a null passed to both deletes, which must do nothing and carry on. Each reaches the environment through the JavaVM's own table, so the calls go through the interface the runner builds.
+
+It assembles (`clang --target=aarch64-linux-gnu -c`) and cannot be run. The loader's ELF reader accepts neither a relocatable object nor a minimal image, and this host has no AArch64 linker:
+
+```
+elfrun: target/arm64-jniref/cases.o was refused: Type(1)
+elfrun: target/arm64-jniref/cases.elf was refused: Type(2)
+elfrun: target/arm64-jniref/cases.elf was refused: NoDynamicSection
+elfrun: target/arm64-jniref/cases.elf was refused: NoSymbolTable
+/usr/bin/ld: unrecognised emulation mode: aarch64linux
+```
+
+The first two are `ET_REL` and `ET_EXEC` refused by type; the next two are a hand-written minimal `ET_DYN` (produced by `scripts/arm64-flat-elf.py`, which wraps a flat blob in a load segment and a null dynamic section) refused for a missing dynamic section and then for a missing symbol table. That is the concrete boundary: the runner can run a shared object and the pinned APK supplies one, and it cannot run a fixture this tree assembles itself.
+
+So the two failure paths in the runner are written and unexercised, and this entry does not claim otherwise. Closing it needs one of two things, both bounded and neither taken here: an AArch64 linker on the host, or an `ET_REL` path in the loader's reader, which is A1's surface and not a fixture's business.
+
+### Measured
+
+Gate `/tmp/gate234.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `a2c8c36b014340d3946aff338a515537`, 222511 bytes, 88 s. `bash scripts/b7-prep.sh` exits 0 on the real object with the behaviour unchanged from entry 233: `jni: NewGlobalRef of 0x1fffb000 answers 0x1fffb010, a global reference, after 34 steps`, `jni: NewGlobalRef of null answers null after 50 steps`, and the run stopping at `environment index 113` after 61 steps (`/tmp/b7prep234.log`).
+
+### What this entry does not establish
+
+- That the stale and wrong-kind paths work: no fixture has run them, and the only runs that touch the reference table are the real object's, which uses `NewGlobalRef` twice and never deletes.
+- That the runner is compatible with JNI. It answers four calls for one object with tables it builds; there is no VM, no class loading and no garbage collector, and `GetObjectClass` answers a class record this runner made rather than a class.
+- Anything about `PushLocalFrame`, `PopLocalFrame`, `EnsureLocalCapacity`, `NewLocalRef` or `GetObjectRefType` (index 232, which is the call that would let a guest ask a reference's kind): none is served.
+- Anything about index 113 beyond its name: `GetStaticMethodID` needs a class and a method table this runner does not have.
+- That a fixture can be run at all from this tree without a linker: the four refusals above say it cannot, today.
+
+### The boundary
+
+`crates/loader/examples/elfrun.rs` (the kind-aware deletes and the null refusal), `fixtures/arm64/jniref/cases.s` (the fixture, not run and not in any gate row), `scripts/arm64-flat-elf.py` (the wrapper the attempt produced, wired into nothing), and this entry. No gate row was added, so parity is unchanged and there is no fence.
+
+Digests: `crates/loader/examples/elfrun.rs` md5 `330b3078da3d13512d74d4c21b63f80f`, sha256 `e330069717e932b686da46605d7bbd249e19014ed7be018399f1c3054697cc76`, 49746 bytes; `fixtures/arm64/jniref/cases.s` md5 `c3d447a683170438702aa76f7abc5614`, sha256 `6fb4421aa0abe3657e88c2a4b42a88b4582d5887164360975cd49daa7523979e`, 3595 bytes; `scripts/arm64-flat-elf.py` md5 `77801b9f93dbf9d5f31f94c6cd910ece`, sha256 `ca10b3e416b2633bb8fed909aadaadc3c2ade8256ea977e2d3abb7dd2d75eb6a`, 1567 bytes.
+
+## 235. The reference-lifetime fixture runs: Zig linked it, and the six cases answer exactly what this runner defines
+
+Entry 234 recorded that the fixture could not run because the loader's reader accepts no relocatable object and this host has no AArch64 linker. The pinned Zig toolchain that linked entries 204 and 217's shared objects links this one too, so the fixture runs and the two failure paths that were written and unexercised are now measured.
+
+### How it links, and what the loader got
+
+```
+jniref: zig 0.17.1 at /tmp/zig-x86_64-linux-0.17.1/zig
+jniref: fixture 954ae284db98a45f194a837840a89059e6d491728413bf961ab8caf59452b785, 4288 bytes, DYN (Shared object file)
+```
+
+`zig cc -target aarch64-linux-gnu -shared -nostdlib` produces the `ET_DYN` image with the dynamic symbol table the loader already expects, so nothing in the loader's ELF acceptance changed. No production surface was broadened for a test, and the hand-written wrapper `scripts/arm64-flat-elf.py` from entry 234 stays unused.
+
+### The six cases, measured
+
+```
+jniref: case_jni_global_survives at 0x0000000000010210 exits 0, expected 0
+jniref: case_jni_stale at 0x00000000000102a4 exits 5, expected 5
+jniref: case_jni_wrong_kind_local at 0x0000000000010304 exits 6, expected 6
+jniref: case_jni_wrong_kind_global at 0x0000000000010350 exits 6, expected 6
+jniref: case_jni_null_class at 0x00000000000103b4 exits 5, expected 5
+jniref: case_jni_null_delete at 0x00000000000103e8 exits 0, expected 0
+jniref: six cases, each answer the one this runner defines; this is not a VM and not JNI compatibility
+```
+
+- `global_survives`: `FindClass` answers a local reference, `NewGlobalRef` promotes it, `DeleteLocalRef` deletes the local, and `GetObjectClass` on the global still answers, `x0 0x1fffc800` after 50 steps. The global survived the deletion of the local it came from.
+- `stale`: the local is deleted and then used, and the run stops with exit 5 at `the reference is not live`.
+- `wrong_kind_local`: a local handle passed to `DeleteGlobalRef` stops the run with exit 6 at `the handle is a local reference and this call takes a global one`.
+- `wrong_kind_global`: a global handle passed to `DeleteLocalRef` stops it with exit 6 at the mirrored line.
+- `null_class`: `GetObjectClass(null)` stops with exit 5 at `the interface requires a non-null object here`, which is the correction entry 234 made against the specification's `must not be NULL`.
+- `null_delete`: null to both delete calls does nothing, and the case's own `x0 0x1` proves the run carried on past both.
+
+### Two bugs the runs found in the fixture itself
+
+The first version had no link register discipline: `env_from_vm` called `GetEnv` through `blr` and then `ret`urned through the clobbered register, so every case went back into the routine instead of back to itself and the run hit `the run did not reach the stop address within 100000 steps`. The second version saved the link register in `env_from_vm` and still failed at the end of each case for the same reason, because the cases' own `blr` calls clobbered theirs; each case now saves its return address in its own slot. Both were found by the run, not by reading the code.
+
+### Rows and the gate
+
+`scripts/jniref-lifetime.sh` exits 0 with all six cases (`/tmp/jniref235.log`). It is not a gate row: it needs a zig toolchain, which the gate does not fetch, exactly as `scripts/b3-linked.sh` does. The gate covers the code and the script's syntax: `syntax: scripts/jniref-lifetime.sh: parses`. Gate `/tmp/gate235.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `6572f33796044cfeb423c5df7e907a2b`, 222414 bytes, 87 s.
+
+### What this entry does not establish
+
+- That any of this is JNI. The runner answers four calls with tables it builds for one object; there is no VM, no class loading, no garbage collector, and the class handle is a record this runner made.
+- That a local reference is scoped to a frame. `PushLocalFrame`, `PopLocalFrame`, `EnsureLocalCapacity` and `NewLocalRef` are not served, so "the local was freed at the end of the frame" is not modelled at all.
+- That the pinned object uses the delete paths: it still stops at `GetStaticMethodID` (index 113) after 61 steps and never deletes a reference.
+- That the row runs in CI: it needs Zig, which CI does not install, so it is a local probe like the B3 linked fixture and the B7 preparation.
+- Anything about Windows, about an APK, or about production integration: those stay open.
+
+### The boundary
+
+`fixtures/arm64/jniref/cases.s` (the six cases and the link register slots), `scripts/jniref-lifetime.sh` (the row that links and asserts them), and this entry. `crates/loader/examples/elfrun.rs` is unchanged from entry 234 (md5 `330b3078da3d13512d74d4c21b63f80f`), so the runner's answers are the same code the previous entry staged and only their exercise is new. No gate row was added, so parity is unchanged and there is no fence.
+
+Digests: `fixtures/arm64/jniref/cases.s` md5 `75041dc0b5cbac976c32b7e76dd48c8c`, sha256 `9945f799f8d0e5600a12151e718e4dbb60969fcd5e73d345428dfa5d8710a4de`, 4393 bytes; `scripts/jniref-lifetime.sh` md5 `d6bf937cb3eae3ba98bf448bd06e028b`, sha256 `a8a1e56800c8f264383cb3e29b69e68c689096d2457da3aa03a04134a3cbdceb`, 3190 bytes; `crates/loader/examples/elfrun.rs` md5 `330b3078da3d13512d74d4c21b63f80f`, sha256 `e330069717e932b686da46605d7bbd249e19014ed7be018399f1c3054697cc76`, 49746 bytes.
+
+## 236. Where sharing class and method lookup with the Java runtime would start, and a self-modifying-code case that separates instruction visibility from block invalidation
+
+Two things: the integration boundary the order asked about, recorded rather than crossed, and a B2 acceptance case that is oracle-checked for the half both sides agree on and measured for the half they cannot.
+
+### The integration boundary for class and method lookup
+
+The Java runtime in this tree is `crates/vm`, and its lookup surface is internal: `lookup_class(&str)` is private, `resolve_named(class, name, proto)` answers a method, `new_object(class_desc)` and `class_name(h)` work in descriptors, and a handle is a `u32` into the VM's own heap. Method identity is `crates/dex`'s `method_sig(idx)`, a DEX index.
+
+What a native library asks for is different in four ways, and each is a design decision rather than a shim:
+
+- **Names.** `FindClass` receives a binary name (`org/dolphinemu/dolphinemu/NativeLibrary`); the VM keys classes by descriptor (`L...;`). The translation is mechanical, but which side owns it, and what happens to an array or a primitive name, is a naming decision.
+- **Handles.** The runner issues sixteen-byte reference records in guest memory; the VM hands out `u32` heap handles. Sharing the lookup means deciding whether a JNI reference wraps a VM handle, or a VM object gets a second identity, and that decision reaches `DeleteGlobalRef` and the GC the VM does not yet have.
+- **Loading.** The VM's class table is filled from the APK's DEX, and `JNI_OnLoad` runs before any Java code does. A native library asking for a class at load time needs an answer from a loader that has not started, so either the loader runs first or the lookup can create a class.
+- **Method identity.** `GetStaticMethodID` must return an opaque pointer the guest can hold and pass back, and the VM's method identity is a DEX index in a structure the guest must never see. A method-ID table with its own lifetime is a new table, not a reuse.
+
+That is A3's surface, and it needs design before code: the reference table entry 233 added is a runner's table, not a bridge to `crates/vm`. Nothing in this entry or the previous two changes that, and no runner-only JNI call was added to make the pinned object pass.
+
+### The self-modifying-code case
+
+`case_smc` in the b1a fixture patches a word that has already executed and runs it again, which is the B2 question a block cache would get wrong without invalidation. Measured on both sides:
+
+```
+case_smc 0123456789abcdef ffffffffffffffff 0000000000000003 0000000000000003 0000000000000003 00000000ffffffff 000000007fffffff deadbeefcafebabe nzcv=0
+```
+
+`x2` and `x3` are `3`: the body ran once as `add x2, x2, #1` and once as the patched `mov x2, #3` (`0xd2800062`), so the second entry into that code executed the new word. The oracle agrees, which is what makes it a row.
+
+### The half the row cannot carry, and why it is the distinction
+
+The first version of the case also patched the instruction that comes next in the same straight-line block, and the two sides disagreed:
+
+```
+-case_smc 0000000000000001 0000000000000001 0000000000000003 0000000000000003 0000000000000003 00000000ffffffff 000000007fffffff deadbeefcafebabe nzcv=0
++case_smc 0000000000000002 0000000000000002 0000000000000003 0000000000000003 0000000000000003 00000000ffffffff 000000007fffffff deadbeefcafebabe nzcv=0
+```
+
+The `-` line is the oracle's and the `+` line is this interpreter's. Unicorn answers 1 for `x0`: it translates a block and keeps running the block it already translated, so a store into that block is not seen until the block is entered again, and when it is entered again QEMU's own invalidation makes the new word visible, which is why the re-entered half answers 3 on both sides. This interpreter has no translation cache at all: it reads the instruction word every step, so both halves are visible and `x0` is 2.
+
+That is the separation the order asked for. Instruction visibility is a property this interpreter has by construction and cannot lose; block invalidation is a property of a cache, which this crate does not have, so there is nothing to invalidate and no `IC IVAU` to model. A future JIT would have to add the invalidation and this case would then be its first test.
+
+### Two bugs the runs found
+
+The case's own `ret` used a link register its internal `bl` had clobbered, so the run looped on the return and reported `TRAP runaway pc=0xd18 steps=10000`; the case now saves its return address in `x19`. And the case's group was not in the row's required list, so the row printed `simd smc (11 of 10)`; `smc` is now a required group and the row prints `(11 of 11)`.
+
+### Rows and the gate
+
+`arm64 b1a: fixture 6536 bytes of .text`, `arm64 b1a: 45 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate236.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `f434f35345f4458f03f598aba701bb45`, 222418 bytes, 87 s.
+
+### What this entry does not establish
+
+- That the interpreter would behave correctly on hardware: it re-reads every word, and a real core needs cache maintenance (`IC IVAU`, `DSB`, `ISB`) for a code write to be visible, none of which is modelled or tested here.
+- That a JIT would need the invalidation described: nothing in this tree has a translation cache, so the statement is about the oracle's behaviour, measured, and not about this crate.
+- Real concurrency: one thread runs, and no case writes code from another thread.
+- Anything about sharing class or method lookup: the boundary above is a reading of `crates/vm` and `crates/dex`, not a design and not code.
+- That the pinned object gets further: it still stops at `GetStaticMethodID` (index 113) after 61 steps.
+
+### The boundary
+
+`fixtures/arm64/b1a/cases.s` (`case_smc`), `scripts/row-arm64-b1a.sh` (`smc` added to the required groups), and this entry. No gate row was added, so parity is unchanged and there is no fence.
+
+Digests: `fixtures/arm64/b1a/cases.s` md5 `6e099959c4ba872900fd09cc63703b69`, sha256 `f720129882cfb7fbcb44ab029e14d11af009fd680b11bbef771ac42f1751d315`, 29631 bytes; `scripts/row-arm64-b1a.sh` md5 `e543b774c1eb565974776a283018a9a8`, sha256 `a2665974615b2bf88287e4d37c1d7bab9e775cbd32307e5b2d91b82657e22a72`, 4014 bytes.
+
+## 237. Two threads contending for one address with the exclusive pair, a disjoint control, and the increment the model loses
+
+A B2 contention slice. Three fixtures run through the existing two-thread harness, whose schedule is a round robin of one instruction per thread, so every interleaving here is written down rather than raced for. The predictions are the model's, and one of them corrected me.
+
+### The three schedules
+
+```
+arm64 b2contend: same address, both stores succeeded, the counter is 1 and one increment is lost
+arm64 b2contend: disjoint addresses, both stores succeeded, each counter is 1
+arm64 b2contend: a plain store cleared the monitor, the store-exclusive failed with status 1
+arm64 b2contend: three schedules, each answer the one the model predicts; no concurrency and no ordering claim
+```
+
+- **`same.s`, two threads, one address at `0x1000`.** The round robin puts both `ldxr` instructions before either `stxr`, so both threads read zero. Each machine carries its own exclusive monitor and nothing clears one thread's monitor when another thread writes the address, so both stores succeed, both write one, and the counter ends at 1 with both statuses 0. The measured line is `thread 0 ... x0 0000000000000000 x1 0000000000000001 x2 0000000000000000 x3 0000000000000001`, and the region's first word is `0000000000000001`.
+- **`disjoint.s`, two threads, addresses eight bytes apart.** Thread 0 works on `0x1000` and thread 1 on `0x1008`, so neither can touch the other's monitor under any schedule: both stores succeed and the region holds `0000000000000001 0000000000000001`.
+- **`self.s`, one thread, its own monitor.** A load-exclusive, then a plain `str` to the same address, then the store-exclusive: the plain store is what clears the monitor in this model, so the store-exclusive fails with status 1 and the counter holds the plain store's `7`, not the exclusive increment. This is the half of the exclusive monitor the model does implement, and it is the reason the same-address run above is a finding rather than a hole in the harness.
+
+### What I predicted wrong
+
+I wrote the same-address expectation as "both stores succeed and the counter is 2", and the run answered 1. The model is right and I was wrong: both threads read zero before either writes, so both compute one and the second store overwrites the first. Both statuses are 0 because each thread's own monitor was intact. The fixture's comment and the row's expectation now say 1, and this is the reason the counter is worth printing beside the statuses: a run that only checked the statuses would call a lost update a success.
+
+### What a real pair of cores would do, and what this is not
+
+On hardware the exclusive monitor is cleared by another processing element's write to the exclusive address, so the second `stxr` would fail with status 1 and a guest would retry its increment, and the counter would reach 2. This model has one monitor per machine and no cross-thread clearing, so the same-address pair shows the lost update instead. That is a real gap in the model and it is stated here rather than hidden: making it right needs a shared monitor or a memory system that clears a monitor on another thread's store, which is a design change and not a fixture.
+
+The schedule is reproducible and is not concurrency: one thread executes at a time in a fixed order, no two instructions ever execute at once, and nothing here is evidence about memory ordering, about the weak model the architecture allows, or about what a real two-core device would observe.
+
+### Rows and the gate
+
+`scripts/row-arm64-b2contend.sh` is a gate row: it needs only clang and the arm64 crate, so it runs offline and deterministically. It is added to `scripts/gate.sh` and to the fixture job in `.github/workflows/native-loader.yml`, and parity now reads `rows in scripts/gate.sh 73, in the fixture job of .github/workflows/native-loader.yml 64, compared one for one 63, declared job-only 1`. Gate `/tmp/gate237.log` exit 0, `gate: all rows passed`; md5 `e69461812f53ff29e99a0cf2dec40cb1`, 222885 bytes, 88 s.
+
+### What this entry does not establish
+
+- That the exclusive monitor behaves as hardware does across threads: it does not, and the same-address case shows the difference.
+- That anything here is concurrent: one instruction executes at a time under a fixed schedule.
+- Any memory-ordering claim: no acquire or release form is exercised here, and the weak model the architecture allows is not modelled or tested.
+- That the counters are atomic: they are not, which is the point of the lost update.
+- Anything about a real device, Windows, or an APK.
+
+### The boundary
+
+`fixtures/arm64/b2contend/same.s`, `disjoint.s`, `self.s` (the three bodies), `scripts/row-arm64-b2contend.sh` (the row), the row's line in `scripts/gate.sh` and in `.github/workflows/native-loader.yml`, and this entry. The harness `crates/arm64/examples/threads.rs` is unchanged. The row prints its own lines and no entry fence quotes a gate row's output, so no fence list changes.
+
+Digests: `same.s` md5 `65f57c6969a283f19a61f1aba6ae06d5`, sha256 `182422f3ddf623667d6d08690c668ecb00dc45bc516f8abfe728906b5df6c1dc`, 1091 bytes; `disjoint.s` md5 `dd1b68fc51c688355eb3820f578d7719`, sha256 `020c6e8c5aa48c21e114dc25cf96d934fed0705bd09299e980ab6648af22767f`, 570 bytes; `self.s` md5 `b0c37f5516cdb25299fc4498b6dac6bb`, sha256 `851759838ecd9228118fca32bd8cfe88b53f37f1b728a358355d22bd0f69b87f`, 652 bytes; `scripts/row-arm64-b2contend.sh` md5 `dcd18f7337018da984b7e03cd561550d`, sha256 `43f7ec5ecd811e574a84fcc657b4f02ff0282595773f27dca4f7c2a07ee1bd42`, 3814 bytes; `scripts/gate.sh` md5 `46e56be43cd46301f531e22bc6c17315`; `.github/workflows/native-loader.yml` md5 `37cc6176ae03eddbaf3399cb9c355cce`.
+
+## 238. The same-address double success becomes a characterization instead of a pass criterion, and the disjoint control moves a block apart
+
+Entry 237 asserted that two store-exclusives on one address both succeed as if it were the right answer. It is not: it is the model's gap. This entry takes that assertion out of the pass criteria, keeps the run as a printed characterization, moves the non-interference control to addresses 128 bytes apart, and keeps the same-thread regression as the only exclusive-monitor criterion in the row.
+
+### What the row prints now
+
+```
+arm64 b2contend: same address, characterized and not asserted: store-exclusive statuses 0x0000000000000000 and 0x0000000000000000, counter 0x0000000000000001
+arm64 b2contend: same address: a model with a shared reservation would fail the second store-exclusive, which is the gap entry 237 measured
+arm64 b2contend: disjoint addresses 128 bytes apart, both stores succeeded, each counter is 1 and nothing else changed
+arm64 b2contend: a plain store cleared the monitor, the store-exclusive failed with status 1
+arm64 b2contend: two asserted schedules and one characterization; no concurrency and no ordering claim
+```
+
+The same-address run still executes and still prints its threads and its region, and the row now checks only that it finished without a trap. Nothing in it can fail for the reason entry 237's version failed, because nothing in it is asserted to be correct.
+
+The line is built from this run's own values and not printed as a fixed sentence: the two statuses and the counter are read out of the threads and the region the run printed. If a shared reservation lands, the second status becomes `0x0000000000000001` and the line says so while the row still passes, which is what keeping it out of the pass criteria means. A fixed sentence would have gone stale the moment the model changed.
+
+### The disjoint control, and how far its claim reaches
+
+The two threads now work on `0x1000` and `0x1080`, in different 128-byte blocks, instead of eight bytes apart. The row asserts both stores succeeded, that word 0 of the region is 1, that word 16 is 1, and that the region holds exactly four non-zero words: the two counters and the two words the harness seeds for the threads' own blocks.
+
+The claim is bounded and the fixture says so in its own comment: the reservation granule is implementation-defined and the architecture allows one as large as a page, and two addresses in one page could share a granule. This fixture's image is one page, so the control rules out interference for any granule up to 64 bytes and claims nothing beyond that. A control that reached across pages would need the harness's region to grow, which is a change to the harness rather than to the fixture.
+
+### The same-thread regression stays asserted
+
+`self.s` is untouched and still asserted: a load-exclusive, a plain store to the same address, then the store-exclusive, and the store-exclusive must fail with status 1 while the counter holds the plain store's 7. That is the half of the exclusive monitor this model does implement, and it is the one criterion in this row that speaks about reservations at all.
+
+### What a shared reservation would take, recorded and not built
+
+The monitor lives on each `Machine` as `monitor: Option<(u64, usize)>`, and machines share only their memory image, an `Rc<RefCell<Vec<u8>>>`. Clearing one thread's reservation when another writes the address needs shared state that does not exist: either the monitor moves into an `Rc<RefCell<...>>` the harness hands to every machine, or the store path consults a registry of every machine's reservation, keyed by an address range and a machine identity, and removes the entries that overlap. Both change `Machine`'s construction and the store path, which every row in the crate runs through, so it is a design change rather than a fixture. It is not attempted here, and the characterization above is kept out of B2's acceptance for that reason.
+
+### Rows and the gate
+
+Gate `/tmp/gate238.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged from entry 237; md5 `160d63125d374bbd7a2c45099ccba5ac`, 223119 bytes, 87 s.
+
+### What this entry does not establish
+
+- That the model's exclusive monitor is correct across threads: it is not, and the characterization says so every run.
+- That the disjoint control is interference-free for any granule: only up to 64 bytes, as above.
+- Anything about concurrency, memory ordering, or a real device. One instruction executes at a time, under a fixed schedule.
+- That B2 acceptance is met: the shared-reservation behaviour is a known gap and this entry deliberately does not assert it either way.
+
+### The boundary
+
+`fixtures/arm64/b2contend/disjoint.s` (128-byte separation and the granule caveat), `scripts/row-arm64-b2contend.sh` (the characterization, the new assertions, the four-word check), and this entry. `same.s` and `self.s` are unchanged from entry 237 (same digests). No gate row was added or removed, so parity is unchanged and no fence list changes.
+
+Digests: `fixtures/arm64/b2contend/disjoint.s` md5 `4e02430d9de15e600c478ac5ed632448`, sha256 `0fe2c2f23ab2bddb780831eecc6a362e7e0bbbcfc02407d4a77e881d48fd2748`, 873 bytes; `scripts/row-arm64-b2contend.sh` md5 `de86b809298efc7cebaea82a40a555e2`, sha256 `c53240ee4f234c091c971d065393a2318a0b77e2666cd8fdd885118176c8ccec`, 5108 bytes; `same.s` md5 `65f57c6969a283f19a61f1aba6ae06d5` and `self.s` md5 `b0c37f5516cdb25299fc4498b6dac6bb`, unchanged.
+
+## 239. Every word the B3 census found refused is now named in the refusals list: 66 of 66, and nothing refused outside a list
+
+The gate's refusals row reported a number it did not act on: the words the B3 census found this layer refusing that no fixture and no list named. It was 65 at entry 230 and 55 at entry 238. They are now written down, one per line, and the count is zero.
+
+### What was added, and where it came from
+
+The fifty-five words the census printed as refused outside every list, taken from that census output and appended to `fixtures/arm64/refusals/unsupported.s` as `.inst` lines with the mnemonic the census printed beside each one as a comment. Written as words rather than source because several have no source form in this assembler, and because the row's requirement is on the word and not on the text: every line in that file must be refused.
+
+They are the SIMD ORR and MOV aliases (`0x5e030401`, `0x5e010402`, `0x6e052c01` and seventeen more), the SIMD bitwise forms (`bic`, `bsl`, `bif`), the bitfield aliases, three `hint` encodings, two SIMD `str` forms, two `msr` forms, an `fmov`, a `ror`, an `ld2`, and four words the census could not name at all.
+
+### Measured
+
+```
+arm64 refusals: 785 distinct words in the rung fixtures, 784 executed
+arm64 refusals: 66 words in the unsupported list, 66 refused
+arm64 refusals: 3 collision cases, equal to the oracle's
+arm64 refusals: B3 census, 8817 words execute and 0 are refused outside every list here (reported, not asserted)
+```
+
+The list went from 11 words to 66, all 66 are refused, and the census's refused-outside-every-list count went from 55 to 0. The executed count in the census moved from 8836 to 8817 and the distinct-word count in the fixtures is unchanged at 785, which is what adding words to the negative list and nothing to the fixtures should do.
+
+### What this changes about the gate, and what it does not
+
+What it changes: a mask widened over any of these fifty-five families now shows up as a word in the list that stops being refused, which is the same protection the eleven earlier lines gave for their families. Before this entry, a mask widened over the SIMD ORR alias would have made a census word execute and only moved a number that the row reported without asserting.
+
+What it does not change: the row still reports rather than asserts the census's executed count, and the census is still not a statement that these words should be refused forever. Each of these families is unimplemented, and implementing one means deleting its line here in the same bundle, as entries 220 and 230 did for `rev64`, `ext` and the two-register table.
+
+### Rows and the gate
+
+Gate `/tmp/gate239.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `b5a3df8210e1bfb4d17fc2fa21c8543b`, 223118 bytes, 88 s.
+
+### What this entry does not establish
+
+- That these fifty-five words are the right ones to refuse for the architecture: they are the words this layer refuses today, and the entry says what the layer does rather than what the architecture allocates. Several are unallocated encodings the assembler would never emit; others are real families that a later rung implements.
+- That the census covers every word in the object: it covers the words in `fixtures/arm64/b3/words.txt`, which is a census of one pinned object's code, not of the architecture.
+- That the refusal is correct per word: the row asserts that the decoder traps, not that trapping is the architectural answer.
+- Anything about the fifty-five words' semantics, and nothing about B2's cross-thread reservation gap, which stays open.
+
+### The boundary
+
+`fixtures/arm64/refusals/unsupported.s` (the fifty-five appended lines and their comment) and this entry. No script changed, no gate row was added or removed, so parity is unchanged and no fence list changes.
+
+Digests: `fixtures/arm64/refusals/unsupported.s` md5 `63685452d630322719f16279a95f8d0f`, sha256 `054088ec4e8e3362d78b6efa72d71302349db3c85f58e8d497afa1430b37accf`, 4655 bytes.
+
+## 240. Multiply under the three directed rounding modes, with the exact products computed independently; and which of the enumerated refusals are families and which are not
+
+Two things. B4's directed rounding now covers multiply as well as add and subtract, checked against values computed from the exact product rather than from either implementation. And the fifty-five words entry 239 enumerated are separated into the families a later rung could implement and the encodings nothing could.
+
+### The per-case FPCR setup, checked before anything was built
+
+The oracle script writes `FPCR` and `FPSR` to zero before every case, and the interpreter builds a fresh machine per case, so a case that sets a rounding mode has to set it itself and both sides start from the same place. That the oracle then *honours* the mode was measured rather than assumed, with a throwaway run of `fmul d0, d1, d2` on `3.0` and `1+2^-52` at each `FPCR.RMode`:
+
+```
+RN 3.0*(1+2^-52) = 3.000000000000001  0x4008000000000002
+RU 3.0*(1+2^-52) = 3.000000000000001  0x4008000000000002
+RD 3.0*(1+2^-52) = 3.0000000000000004  0x4008000000000001
+RZ 3.0*(1+2^-52) = 3.0000000000000004  0x4008000000000001
+```
+
+Unicorn rounds in the mode the guest asked for, so the row can compare the two sides without a per-case hook in the harness.
+
+### What the arm does now
+
+Add and subtract already took a rounding mode (entry 218). Multiply now does too: the product is computed round-to-nearest, the fused multiply-add gives the exact error, and a directed mode steps one representable value away from the nearest one when the error has the sign that mode cannot accept. Only a normal, nonzero product is adjusted; a subnormal result keeps round-to-nearest and its underflow flags, which the entry says below.
+
+### The case, and the exact values computed independently
+
+`case_fp_round_mul` sets `FPCR` in the guest with `msr fpcr, x10` at each mode, multiplies `3.0 * (1+2^-52)` and `(1+2^-52)^2`, and restores `FPCR` to zero before it returns. The expected values were computed from the exact products as rational numbers, with the nearest double on each side of the exact value:
+
+```
+3.0*(1+2^-52): exact=3.000000000000001
+   RN 0x4008000000000002  RD 0x4008000000000001  RU 0x4008000000000002  RZ 0x4008000000000001
+(1+2^-52)^2: exact=1.0000000000000004
+   RN 0x3ff0000000000002  RD 0x3ff0000000000002  RU 0x3ff0000000000003  RZ 0x3ff0000000000002
+```
+
+And the row, which compares every register with the oracle:
+
+```
+case_fp_round_mul 4008000000000002 3ff0000000000003 4008000000000001 3ff0000000000002 4008000000000001 3ff0000000000002 4008000000000002 3ff0000000000002 nzcv=0
+```
+
+The first product is exactly halfway between two doubles, so round-to-nearest takes the even one and rounds up, and both directed modes that face down take the odd one: `RU` equals `RN` here and `RD`/`RZ` do not. The second product is two ulps and a fraction above one, so `RU` is the only mode that moves off `RN`, and `RD` and `RZ` stay. Between them the two products separate all four modes.
+
+### The bug the case found
+
+The first version of the toward-zero branch stepped one value toward zero whenever the product was inexact, which is wrong when the exact result is on the far side of the nearest value: there the nearest value is already the truncated one, and stepping again skips a representable number. The row caught it as one register: ours answered `3ff0000000000001` where the oracle answered `3ff0000000000002` for `(1+2^-52)^2` at `RZ`. The branch now steps only when the error is negative, and the row is green.
+
+### The enumerated refusals, separated
+
+Entry 239 wrote down the fifty-five words the census found refused without naming them. They are not all the same kind of thing, and the distinction is in the fixture's own comments:
+
+- **Families this layer does not implement, which a later rung could.** The SIMD `orr`/`mov` aliases (21 words), the SIMD bitwise forms `bic` (4), `bsl` (4) and `bif` (1), the bitfield aliases (5), the SIMD `str` forms (2), the `msr` forms (2), `fmov` (1), `ror` (1), `ld2` (1) and `hint` (3). Implementing any of these means deleting its line in that bundle.
+- **Encodings with no family to implement.** The four words the census printed as `<unknown>`: objdump could not name them, and nothing in this tree allocates them. They are refused today because the decoder does not claim them, and they should stay refused whatever later rungs add.
+
+The difference matters for reading the list: a line disappearing from the first group is progress, and a line disappearing from the second would be a mask that widened too far.
+
+### Rows and the gate
+
+`arm64 b1a: fixture 6664 bytes of .text`, `arm64 b1a: 46 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate240.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `11ea35c5bcc30e547d5ee81992ce6332`, 223532 bytes, 91 s.
+
+### What this entry does not establish
+
+- That divide, the conversions or the single-precision forms round in a directed mode: they still refuse a mode other than round-to-nearest, and the guard that does it is unchanged.
+- That a subnormal product rounds correctly under a directed mode: the adjustment is skipped for a subnormal result and the entry says so rather than claiming it.
+- That the flags are right under a directed mode: the inexact and underflow flags come from the round-to-nearest path, and the case does not read `FPSR`.
+- That the two products cover the modes in general: they separate the four modes for these operands, and a product whose exact value is an infinity or a zero takes no adjustment at all.
+- Anything about hardware, Windows, or the trap-enable bits, which are still not modelled.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (the multiply's rounding mode and the guard that admits it), `fixtures/arm64/b1a/cases.s` (`case_fp_round_mul`), and this entry. No gate row was added or removed, so parity is unchanged and no fence list changes.
+
+Digests: `crates/arm64/src/lib.rs` md5 `7ee34636ba0e70c879942c50b97fbacf`, sha256 `45e86884e01794174a3fcff178e1d14160025a42dd1afa43ec5adc4cb06aad10`, 127248 bytes; `fixtures/arm64/b1a/cases.s` md5 `e463137778e559581001561ebb00577c`, sha256 `c8e9786643a1d6f48dd2b329b2000caea7b2c115f03278fd04628fc1b66d35b0`, 30654 bytes.
+
+## 241. The negative product: toward-zero is about magnitudes, the inexact flag was missing, and entry 240's claim that the modes were separated was wrong
+
+Entry 240 measured directed multiply on positive products only and said the two products separated all four modes. They did not: for a positive product toward-zero and toward-negative-infinity land on the same value, so `RD` and `RZ` were indistinguishable. The negative counterparts settle it, and they found two bugs in the arm.
+
+### What the residual is computed on, and what toward zero means
+
+The residual is signed: `error = a.mul_add(b, -product)` is `exact - product` as a real number, on signed values, never on magnitudes. Toward negative infinity and toward positive infinity are then statements about the signed value, and toward zero is a statement about magnitudes. In a double's bit pattern the two run the other way for negative numbers, so each of the three steps has its own expression:
+
+- toward positive infinity: one step up in bits for a positive product, one step down for a negative one;
+- toward negative infinity: one step down for a positive product, one step up for a negative one;
+- toward zero: one step down in bits either way, because a negative double's magnitude grows with its bits.
+
+The first version used the sign of the error alone for toward zero, which is right only for positive products, and it reused the toward-negative-infinity step for it, which is wrong for every negative product. The row caught both: at `RZ` on `-3.0 * (1+2^-52)` the interpreter answered `0xc008000000000003`, one step further from zero than the nearest value, where the oracle answered `0xc008000000000001`.
+
+### The inexact flag that was missing
+
+The second bug the case found is not about rounding at all. A normal, inexact product raised no flag: the multiply only set `FPSR` in its overflow and subnormal branches. The oracle sets `IX` for it, and the case reads `FPSR` back after an inexact multiply and after an exact one:
+
+```
+arm64 b1a: case_fp_round_mul_neg c008000000000002 c008000000000001 c008000000000002 c008000000000001 0000000000000010 0000000000000000 ...
+```
+
+`x4` is `0x10` — inexact, and nothing else — after `3.0 * (1+2^-52)`, and `x5` is `0` after `2.0 * 3.0`, which is exact. The arm now raises `0x10` whenever the fused multiply-add's error is nonzero on a normal product.
+
+### The negative case, and the independent values
+
+`case_fp_round_mul_neg` multiplies `-3.0 * (1+2^-52)` under each mode and then reads `FPSR` twice. The expected values come from the exact product as a rational number, with the nearest double on each side and the toward-zero value picked by magnitude:
+
+```
+-3.0*(1+2^-52)   RN 0xc008000000000002  RD 0xc008000000000002  RU 0xc008000000000001  RZ 0xc008000000000001
+3.0*(1+2^-52)    RN 0x4008000000000002  RD 0x4008000000000001  RU 0x4008000000000002  RZ 0x4008000000000001
+(1+2^-52)^2      RN 0x3ff0000000000002  RD 0x3ff0000000000002  RU 0x3ff0000000000003  RZ 0x3ff0000000000002
+```
+
+Read down the columns: on the negative product `RD` and `RN` coincide and `RZ` and `RU` coincide, which is the mirror of the positive product where `RD` and `RZ` coincide; and the second positive product separates `RU` from the rest. Across the three, each of the four modes has a value no other mode shares on at least one product, so the modes are behaviourally distinguished now, and entry 240's claim is corrected here rather than there.
+
+### What entry 240 said about the unclassified words
+
+Entry 240 called the four words objdump printed as `<unknown>` "encodings with no family to implement" and "proven unallocated". Neither is established: an unclassified word is a word the disassembler could not name and this decoder does not claim. It may be an unallocated encoding, a newer instruction the disassembler predates, or data the census read as code. They are unclassified, and they should stay refused until something names them.
+
+### Still open
+
+The subnormal adjustment is untouched and still skipped: a subnormal product keeps round-to-nearest. Measuring it needs the scaled-error path of entry 226 combined with a directed mode, and this entry does not claim it.
+
+### Rows and the gate
+
+`arm64 b1a: fixture 6808 bytes of .text`, `arm64 b1a: 47 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate241.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `f3a5acd951eb3f6a2274553aa815a7cf`, 223532 bytes, 91 s.
+
+### What this entry does not establish
+
+- That divide, the conversions or single precision round in a directed mode: they still refuse anything but round-to-nearest.
+- That a subnormal product rounds in a directed mode: it does not, and it is not adjusted.
+- That the flags are complete under a directed mode: `IX` is raised now, and `UF`, `OF` and the trap-enable bits are still only what the nearest path sets.
+- That the two positive products and one negative one cover the modes in general: they distinguish them for these operands, and an infinite or zero product takes no adjustment.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (the multiply's three steps and its inexact flag), `fixtures/arm64/b1a/cases.s` (`case_fp_round_mul_neg`), and this entry. No gate row was added or removed, so parity is unchanged and no fence list changes.
+
+Digests: `crates/arm64/src/lib.rs` md5 `cada8bfaa2ec1669cb8818281e3aaff6`, sha256 `ac74a24f3968cbb6709cf005699a5b4c3aba6af3b38af3d9cce484cbbd915a13`, 127994 bytes; `fixtures/arm64/b1a/cases.s` md5 `8b70450fab9f4983d97cad76f86d63bb`, sha256 `c987043447938cdab901d844e255d7b76f1a830a64952ca0f98f7f9c53d2208f`, 31883 bytes.
+
+## 242. The directed modes on a tiny product: the scaled residual covers the boundary, and zero only moves away from itself
+
+Entry 241 left the subnormal case open: the directed step ran only for a normal product, so a tiny product always came out round-to-nearest. This entry measures the boundary, extends the scaled residual of entry 226 to drive the same step, and closes that gap with a case that also asserts the sign and the flags.
+
+### Measured before it was built
+
+The case multiplies the smallest subnormal by one half, which is exactly half of the smallest representable value, so round-to-nearest ties to even and gives zero. The oracle, honouring `FPCR` as entry 240 established, answers:
+
+```
+case_fp_round_sub 0000000000000000 0000000000000001 0000000000000000 0000000000000000 0000000000000018 8000000000000001 8000000000000000 0000000000000001 nzcv=0
+```
+
+- `x0` at `RN` is `0`: a tie to even, and zero is even.
+- `x1` at `RU` is `1`, the smallest positive subnormal: the mode that faces up takes the value above the tie.
+- `x2` at `RD` and `x3` at `RZ` are `0`, which is the same answer `RN` gave — so this product separates `RN` from `RU` and nothing else.
+- `x4` is `FPSR` after the `RN` run: `0x18`, underflow and inexact.
+- `x5` at `RD` of the negative product is `0x8000000000000001`, the smallest negative subnormal, and `x6` at `RN` of it is `0x8000000000000000`, negative zero. So the negative product separates `RN` from `RD`, which is the mirror of the positive one.
+- `x7` is the exact control: the same subnormal times one, which is exact and gives `0x1` with the flags cleared just before it.
+
+Between the two signs the case separates `RN` from both `RU` and `RD`, and it pins the sign of a zero result, which a bits-only check would miss.
+
+### What the arm does now
+
+The residual that drives the step is the sign of `exact - product`, measured at the product's own scale for a normal result and through the 2^300 scaling of entry 226 for a tiny one, where the error is smaller than the smallest subnormal. One `residual` variable now feeds both the flags and the step, and the step runs whenever the residual is nonzero, normal or not.
+
+A zero product is the case the bit arithmetic cannot take blindly: one step down in bits from `+0` is the largest finite double and one step down from `-0` is a NaN. So a zero moves only in the direction that leaves it — `RU` from `+0` gives the smallest positive subnormal, `RD` from `-0` gives the smallest negative one, and every other directed mode leaves the zero where it is. That is what `x1` and `x5` above measure.
+
+The three earlier cases are unchanged and still pass: the positive tie and near-one products of entry 240 and the negative product and flag readback of entry 241.
+
+### Rows and the gate
+
+`arm64 b1a: fixture 6976 bytes of .text`, `arm64 b1a: 48 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate242.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `9bd816be9c13e8fa715c92d25c18c197`, 223532 bytes, 96 s.
+
+### What this entry does not establish
+
+- That a product landing on the largest finite double, or overflowing under a directed mode, is right: overflow still takes the nearest path and sets its own flags.
+- That the scaled residual is reliable at every tiny boundary: it is measured for one tie at the smallest subnormal and for the exact control beside it, and a product whose exact value lies between the largest subnormal and the smallest normal is not covered.
+- That `UF` and `IX` are the whole story under a directed mode: they are what this path sets, and the trap-enable bits are still not modelled.
+- That divide, the conversions or single precision round in a directed mode: they still refuse anything but round-to-nearest.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (the residual feeding both flags and the step, and the zero handling), `fixtures/arm64/b1a/cases.s` (`case_fp_round_sub`), and this entry. No gate row was added or removed, so parity is unchanged and no fence list changes.
+
+Digests: `crates/arm64/src/lib.rs` md5 `4fe4953bb0abd490728cb25aa62701d8`, sha256 `2f9e368baebe915cc63bd5b11f2aa57942d4c5119c74ec703749e072a3c7f38c`, 128078 bytes; `fixtures/arm64/b1a/cases.s` md5 `d703928dff8b5b3f23eb2ffe14b21f78`, sha256 `6f3cbb903cbb33124988bbccdd18732f401c594c5c61c5346901fe9d009f5d1a`, 33110 bytes.
+
+## 243. Overflow under the directed modes: the largest finite value in the direction the mode faces, not an infinity
+
+The gap entry 242 labelled — overflow taking the nearest path whatever the mode — is closed and measured. The exact product of the largest finite double and two is beyond the range, so round-to-nearest gives an infinity and a directed mode that faces the other way gives the largest finite value it can reach.
+
+### Measured first
+
+The oracle, with `FPCR` set in the guest, on the largest finite double times two, in each mode and on each side:
+
+```
++max*2.0 RN: 0x7ff0000000000000 fpsr 0x00000014
++max*2.0 RU: 0x7ff0000000000000 fpsr 0x00000014
++max*2.0 RD: 0x7fefffffffffffff fpsr 0x00000014
++max*2.0 RZ: 0x7fefffffffffffff fpsr 0x00000014
+-max*2.0 RN: 0xfff0000000000000 fpsr 0x00000014
+-max*2.0 RU: 0xffefffffffffffff fpsr 0x00000014
+-max*2.0 RD: 0xfff0000000000000 fpsr 0x00000014
+-max*2.0 RZ: 0xffefffffffffffff fpsr 0x00000014
+```
+
+Round-to-nearest gives the infinity on both sides. Toward positive infinity, the positive product still overflows to the infinity and the negative product lands on the largest finite negative value; toward negative infinity the mirror; toward zero both sides land on the largest finite value of their sign. `FPSR` is `0x14` — overflow and inexact — in every one of the eight, including the modes that land on a finite value.
+
+### What the arm does now
+
+The overflow branch, which used to set its flags and return the infinity, now applies the mode the same way the normal and tiny paths do: one branch per direction, with the sign of the product deciding which infinity and which largest finite value are involved. Nothing else in the multiply changed, and the four earlier cases — the positive tie and near-one products of entry 240, the negative product and flag readback of 241, and the tiny tie and exact control of 242 — are unchanged and still pass.
+
+### The case
+
+`case_fp_round_overflow` multiplies the largest finite double and its negative by two under each mode and reads `FPSR` once at the end, because the flags are the same in every mode here. The row compares every register with the oracle:
+
+```
+case_fp_round_overflow 7ff0000000000000 7ff0000000000000 7fefffffffffffff 7fefffffffffffff ffefffffffffffff fff0000000000000 ffefffffffffffff 0000000000000014 nzcv=0
+```
+
+`x0` to `x3` are the positive product at `RN`, `RU`, `RD` and `RZ`; `x4` to `x6` are the negative one at `RU`, `RD` and `RZ`; `x7` is `FPSR`.
+
+### Rows and the gate
+
+`arm64 b1a: fixture 7144 bytes of .text`, `arm64 b1a: 49 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate243.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `90ac4cd8cd4f14206d893c2bb9b9ce5e`, 223532 bytes, 92 s.
+
+### What this entry does not establish
+
+- That divide and the conversions handle overflow under a directed mode: they still refuse anything but round-to-nearest.
+- That the flags are complete under a directed overflow: `OF` and `IX` are set as the nearest path set them, and the trap-enable bits are still not modelled.
+- That an overflow whose exact value is only just beyond the range behaves the same way: the case multiplies the largest finite value by two, and a product that overflows by less than one ulp is not covered.
+- That the single-precision forms behave the same: none is exercised here.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (the overflow branch of the multiply), `fixtures/arm64/b1a/cases.s` (`case_fp_round_overflow`), and this entry. No gate row was added or removed, so parity is unchanged and no fence list changes.
+
+Digests: `crates/arm64/src/lib.rs` md5 `a697529f65a13e4a38026e2941de5208`, sha256 `9e0afb39fd208187e63889a1aeffe9f37f60360ecd4a48b1c3598a2af4b2877d`, 129171 bytes; `fixtures/arm64/b1a/cases.s` md5 `4264f27fae51e7e47497696b24fcb1f9`, sha256 `d270bf403b44f90ef88055a0b57bf63c67dab4356442449c89d75347d5b316ad`, 34306 bytes.
+
+## 244. Divide under the directed modes, and the inexact and underflow flags it never set
+
+The gap entry 243 labelled — divide refusing anything but round-to-nearest — is closed for the four things the oracle was asked about, and the same change gives the divide the inexact flag it did not set before. It was measured first, in the same way the multiply's directed cases were.
+
+### Measured first
+
+The oracle, with `FPCR` set in the guest, on five dividends over one divisor, each in the four modes:
+
+```
+1/3: RN 0x3fd5555555555555 f 0x00000010 | RU 0x3fd5555555555556 f 0x00000010 | RD 0x3fd5555555555555 f 0x00000010 | RZ 0x3fd5555555555555 f 0x00000010
+-1/3: RN 0xbfd5555555555555 f 0x00000010 | RU 0xbfd5555555555555 f 0x00000010 | RD 0xbfd5555555555556 f 0x00000010 | RZ 0xbfd5555555555555 f 0x00000010
+6/2: RN 0x4008000000000000 f 0x00000000 | RU 0x4008000000000000 f 0x00000000 | RD 0x4008000000000000 f 0x00000000 | RZ 0x4008000000000000 f 0x00000000
+1/0: RN 0x7ff0000000000000 f 0x00000002 | RU 0x7ff0000000000000 f 0x00000002 | RD 0x7ff0000000000000 f 0x00000002 | RZ 0x7ff0000000000000 f 0x00000002
+1e308/1e-308: RN 0x7ff0000000000000 f 0x00000014 | RU 0x7ff0000000000000 f 0x00000014 | RD 0x7fefffffffffffff f 0x00000014 | RZ 0x7fefffffffffffff f 0x00000014
+```
+
+and on three tiny ones:
+
+```
+1e-300/1e10: RN 0x000012688b70e62b f 0x00000018 | RU 0x000012688b70e62c f 0x00000018 | RD 0x000012688b70e62b f 0x00000018 | RZ 0x000012688b70e62b f 0x00000018
+-1e-300/1e10: RN 0x800012688b70e62b f 0x00000018 | RU 0x800012688b70e62b f 0x00000018 | RD 0x800012688b70e62c f 0x00000018 | RZ 0x800012688b70e62b f 0x00000018
+1e-320/1e10: RN 0x0000000000000000 f 0x00000018 | RU 0x0000000000000001 f 0x00000018 | RD 0x0000000000000000 f 0x00000018 | RZ 0x0000000000000000 f 0x00000018
+```
+
+Three things the measurement settled before any code changed. An inexact quotient is inexact in every mode, so `FPSR` reads `0x10` whichever mode produced it, and the negative dividend moves the step to `RD` rather than `RU`: toward positive infinity is a statement about the value, and a negative quotient's value runs the other way from its bits. An exact quotient takes no step in any mode and sets nothing. A tiny quotient sets underflow and inexact together (`0x18`) in every mode, and the one that rounds to zero moves to the smallest subnormal only toward positive infinity. Divide by zero is unaffected by the mode (`0x02`, the infinity).
+
+### What the divide does now
+
+`fp_div_f64` takes the mode, and the dispatch's refusal now admits `opcode 0b0001` for the double form alongside the add, subtract and multiply it already admitted. The quotient is computed natively, and its error comes from one fused multiply-add: `a - b * quotient`, whose sign divided by the sign of `b` is the sign of `(exact - quotient)`, which is what every directed mode turns on. A tiny quotient is measured with the dividend and the quotient scaled up by `2^300`, which is exact there and cannot overflow, because a tiny quotient bounds the dividend by about twice the smallest normal. That error also gives the two flags the path never set: `0x10` for an inexact normal quotient and `0x18` for a tiny one. Before this entry the divide set neither of them, nor the underflow flag, so a guest that read `FPSR` after an inexact or a tiny division saw `0x0`, and no case in this rung would have caught it. A finite quotient beyond the range now overflows the way the multiply does, with the mode deciding between the infinity and the largest finite value of the same sign, and `0x14` set in all eight. An infinite dividend over a finite divisor returns its infinity with no flags, as before.
+
+### The cases
+
+Four cases, seven result registers each and `FPSR` in `x7`, all compared against the oracle by the row:
+
+```
+case_fp_round_div 3fd5555555555555 3fd5555555555556 3fd5555555555555 3fd5555555555555 bfd5555555555555 bfd5555555555556 bfd5555555555555 0000000000000010 nzcv=0
+case_fp_round_div_exact 4008000000000000 4008000000000000 4008000000000000 4008000000000000 c008000000000000 c008000000000000 c008000000000000 0000000000000000 nzcv=0
+case_fp_round_div_overflow 7ff0000000000000 7ff0000000000000 7fefffffffffffff 7fefffffffffffff fff0000000000000 ffefffffffffffff fff0000000000000 0000000000000014 nzcv=0
+case_fp_round_div_tiny 000012688b70e62b 000012688b70e62c 000012688b70e62b 000012688b70e62b 0000000000000000 0000000000000001 800012688b70e62c 0000000000000018 nzcv=0
+```
+
+`case_fp_round_div` is one over three at `RN`, `RU`, `RD` and `RZ`, then minus one over three at `RN`, `RD` and `RZ`. `case_fp_round_div_exact` is the exact control: six over two and minus six over two, identical in every mode with no flag set, which is what separates a directed step from a mode that always steps. `case_fp_round_div_overflow` is `1e308` over `1e-308`, and its negative, with the mode deciding between the infinity and the largest finite value. `case_fp_round_div_tiny` is `1e-300/1e10` at the four modes, `1e-320/1e10` at `RN` and `RU`, and `-1e-300/1e10` at `RD`.
+
+### Rows and the gate
+
+`arm64 b1a: fixture 7792 bytes of .text`, `arm64 b1a: 53 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate244.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `e16416bd556dd024bd8db816329a0c0e`, 223532 bytes, 91 s. The four cases of entries 240 to 243 are unchanged and still pass.
+
+### What this entry does not establish
+
+- That the conversions handle a directed mode: `SCVTF`, `FCVTZS` and their neighbours still refuse anything but round-to-nearest, and so do the other single-source operations the dispatch does not route here.
+- That single precision divides in a directed mode: the single form still refuses, and nothing here exercises it.
+- That the flags are complete: `OF`, `UF` and `IX` are set on the four paths measured, and the trap-enable bits are still not modelled.
+- That a quotient that overflows or underflows by less than one ulp behaves the same way: the cases take values well past the boundary on both sides.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (`fp_div_f64` and the dispatch's refusal), `fixtures/arm64/b1a/cases.s` (the four `case_fp_round_div*` cases), and this entry. No gate row was added or removed, so parity is unchanged and no fence list changes.
+
+Digests: `crates/arm64/src/lib.rs` md5 `b686b87d7173c6d04afcc6981a4c1576`, sha256 `34b9f0859768a2140d9d3c2ceb5e0d7c834423f8f8dc5e212e3da150bbeb4312`, 133082 bytes; `fixtures/arm64/b1a/cases.s` md5 `0ca5bd6b1f3c8cf2a0eb5c581c40982e`, sha256 `81334199368f137193af4a028c286fff7abbb66389b2971d16cfaa2d3aa47205`, 38278 bytes.
+
+## 245. Single precision under the directed modes: divide, multiply and add
+
+Entry 244 left the single-precision forms refusing every mode but round-to-nearest. This entry routes the single-precision divide, multiply, add and subtract through the same treatment, measured first the same way.
+
+### Measured first
+
+The oracle, with `FPCR` set in the guest, on single-precision operations, each in the four modes:
+
+```
+fdiv 1.0/3.0: RN 0x3eaaaaab f 0x00000010 | RU 0x3eaaaaab f 0x00000010 | RD 0x3eaaaaaa f 0x00000010 | RZ 0x3eaaaaaa f 0x00000010
+fdiv -1.0/3.0: RN 0xbeaaaaab f 0x00000010 | RU 0xbeaaaaaa f 0x00000010 | RD 0xbeaaaaab f 0x00000010 | RZ 0xbeaaaaaa f 0x00000010
+fdiv 6.0/2.0: RN 0x40400000 f 0x00000000 | RU 0x40400000 f 0x00000000 | RD 0x40400000 f 0x00000000 | RZ 0x40400000 f 0x00000000
+fdiv 1e-30/10000000000.0: RN 0x000116c2 f 0x00000018 | RU 0x000116c3 f 0x00000018 | RD 0x000116c2 f 0x00000018 | RZ 0x000116c2 f 0x00000018
+fdiv 3e+38/1e-30: RN 0x7f800000 f 0x00000014 | RU 0x7f800000 f 0x00000014 | RD 0x7f7fffff f 0x00000014 | RZ 0x7f7fffff f 0x00000014
+fmul 1.0000001/1.0000001: RN 0x3f800002 f 0x00000010 | RU 0x3f800003 f 0x00000010 | RD 0x3f800002 f 0x00000010 | RZ 0x3f800002 f 0x00000010
+fmul 3e+38/10.0: RN 0x7f800000 f 0x00000014 | RU 0x7f800000 f 0x00000014 | RD 0x7f7fffff f 0x00000014 | RZ 0x7f7fffff f 0x00000014
+fmul 2.0/3.0: RN 0x40c00000 f 0x00000000 | RU 0x40c00000 f 0x00000000 | RD 0x40c00000 f 0x00000000 | RZ 0x40c00000 f 0x00000000
+fadd 1.0/1e-08: RN 0x3f800000 f 0x00000010 | RU 0x3f800001 f 0x00000010 | RD 0x3f800000 f 0x00000010 | RZ 0x3f800000 f 0x00000010
+fadd 3e+38/3e+38: RN 0x7f800000 f 0x00000014 | RU 0x7f800000 f 0x00000014 | RD 0x7f7fffff f 0x00000014 | RZ 0x7f7fffff f 0x00000014
+fadd 1.0/2.0: RN 0x40400000 f 0x00000000 | RU 0x40400000 f 0x00000000 | RD 0x40400000 f 0x00000000 | RZ 0x40400000 f 0x00000000
+```
+
+and on the three that separate the sign:
+
+```
+fdiv -3e+38 1e-30: RN 0xff800000 f 0x00000014 | RU 0xff7fffff f 0x00000014 | RD 0xff800000 f 0x00000014 | RZ 0xff7fffff f 0x00000014
+fdiv -1e-30 10000000000.0: RN 0x800116c2 f 0x00000018 | RU 0x800116c2 f 0x00000018 | RD 0x800116c3 f 0x00000018 | RZ 0x800116c2 f 0x00000018
+fdiv -6.0 2.0: RN 0xc0400000 f 0x00000000 | RU 0xc0400000 f 0x00000000 | RD 0xc0400000 f 0x00000000 | RZ 0xc0400000 f 0x00000000
+```
+
+The single-precision picture is the double one at another width: `0x10` for an inexact result in every mode, `0x18` for a tiny one, `0x14` for one beyond the range, nothing for an exact one, and the negative operands moving the step to the other mode. One difference the measurement shows: for `1/3` in single precision the nearest value already rounds up, so `RU` equals `RN` and it is `RD` and `RZ` that step down, and the negative dividend then separates `RU` from `RN` — the same rule the double cases follow, seen from the other side.
+
+### What the change does
+
+A new `fp_round_f32` takes the value native f32 arithmetic produced and the error of that value, and applies the mode to it. The nearest value comes from one f32 operation, so it rounds once; the error comes from an f64, where an f32 product, sum or difference is exact and a quotient's error is one fused multiply-add, so its sign and zero-ness are exact even where its value is not. The three flags follow the measured cases: `0x10` for an inexact normal result, `0x18` for a tiny one, `0x14` for one beyond the range, and the mode picks between the infinity and the largest finite value of the same sign when the range is passed. The negative-zero neighbours are written out rather than reused from the double form, because a negative zero's neighbour toward positive infinity is the smallest negative subnormal.
+
+Operands that are NaN or infinite, and a zero divisor, keep the nearest path unchanged: the oracle's answer there does not depend on the mode, and this entry claims no flags for them.
+
+### The cases
+
+Six cases, seven result registers each and `FPSR` in `x7`, all equal to the oracle's lines:
+
+```
+case_fp32_round_div 000000003eaaaaab 000000003eaaaaab 000000003eaaaaaa 000000003eaaaaaa 00000000beaaaaab 00000000beaaaaaa 00000000beaaaaab 0000000000000010 nzcv=0
+case_fp32_round_div_exact 0000000040400000 0000000040400000 0000000040400000 0000000040400000 00000000c0400000 00000000c0400000 00000000c0400000 0000000000000000 nzcv=0
+case_fp32_round_div_overflow 000000007f800000 000000007f800000 000000007f7fffff 000000007f7fffff 00000000ff800000 00000000ff7fffff 00000000ff800000 0000000000000014 nzcv=0
+case_fp32_round_div_tiny 00000000000116c2 00000000000116c3 00000000000116c2 00000000000116c2 00000000800116c2 00000000800116c3 00000000800116c2 0000000000000018 nzcv=0
+case_fp32_round_mul 000000003f800002 000000003f800003 000000003f800002 000000003f800002 000000007f800000 000000007f7fffff 000000007f7fffff 0000000000000014 nzcv=0
+case_fp32_round_add 000000003f800000 000000003f800001 000000003f800000 000000003f800000 000000007f800000 000000007f7fffff 000000007f7fffff 0000000000000014 nzcv=0
+```
+
+`case_fp32_round_div` is one over three at `RN`, `RU`, `RD` and `RZ`, then minus one over three at `RN`, `RU` and `RD`. `case_fp32_round_div_exact` is the exact control, six over two and its negative, identical in every mode with no flag. `case_fp32_round_div_overflow` is `3e38/1e-30` and its negative. `case_fp32_round_div_tiny` is `1e-30/1e10` at the four modes and its negative at `RN`, `RD` and `RZ`. `case_fp32_round_mul` is a product that rounds up under `RU`, then a product beyond the range. `case_fp32_round_add` is one plus a ten-millionth, then a sum beyond the range. The last two read `FPSR` once at the end, so it carries the overflow of the later operations as well as the inexactness of the earlier ones.
+
+### Rows and the gate
+
+`arm64 b1a: fixture 8736 bytes of .text`, `arm64 b1a: 59 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate245.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `1a1ae899e1c6661a727cdfcbc7eb253c`, 223123 bytes, 87 s.
+
+The six cases carry a new group name, `fp32`, and `scripts/row-arm64-b1a.sh` gained it in its `required` list: the first run of this stage reported `(12 of 11)` with `fp32` counted and not required, which is the row saying a group exists that nobody declared. No row was added or removed, so parity is unchanged.
+
+### What this entry does not establish
+
+- That the single-precision flags are complete: the nearest path still sets nothing for a NaN or an infinite operand or a zero divisor, and this entry does not claim those flags.
+- That the single-precision conversions, square root, fused multiply-add or reciprocal estimate handle a directed mode: they still refuse one, as the double conversions do.
+- That the double forms changed: they did not, and the four cases of entries 240 to 244 still pass.
+- That a single-precision result that overflows or underflows by less than one ulp behaves the same way: the cases take values well past the boundary on both sides.
+- That a negative zero's rounding under a directed mode matches the oracle: the neighbours are written out for it, but no case exercises it.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (`fp_round_f32`, `fp_mul_f32`, `fp_div_f32`, `fp_add_f32`, and the dispatch's refusal and single-precision branch), `fixtures/arm64/b1a/cases.s` (the six `case_fp32_round_*` cases), `scripts/row-arm64-b1a.sh` (the `required` list gains `fp32`), and this entry.
+
+Digests: `crates/arm64/src/lib.rs` md5 `6163e9349abba50765da82cbfcbef269`, sha256 `7cc4dfd97a1efa1f164b9689f22dc28403ad278273e478da8032e6df34757467`, 138253 bytes; `fixtures/arm64/b1a/cases.s` md5 `5f55a96433a551a8ecc5fc389d05d413`, sha256 `c7d723bbfde4dc5822c548a1cdceb9d4d5c8b041e7172977ea8bbbee9f5c03d2`, 43844 bytes; `scripts/row-arm64-b1a.sh` md5 `3e5b22d9bdfd4062ff57fea3daca64cc`, sha256 `007a8eb2a62e093345968a5b75bcc3a543e607bbf09f72a81be74aa68a82342a`, 4019 bytes.
+
+## 246. Square root under the directed modes, and the boundary cases that broke the residual method
+
+Entry 245 left three things labelled: single-precision square root and the conversions refusing a directed mode, and no case anywhere near the overflow and underflow boundaries. This entry closes the square root at both widths and adds the boundary and negative-zero cases. The boundary case found a real defect in the multiply's residual method, and the negative-zero case corrected a wrong step in the single-precision rounding added by entry 245.
+
+### Measured first
+
+The oracle, with `FPCR` set in the guest:
+
+```
+fsqrt.d 2.0: RN 0x3ff6a09e667f3bcd f 0x00000010 | RU 0x3ff6a09e667f3bcd f 0x00000010 | RD 0x3ff6a09e667f3bcc f 0x00000010 | RZ 0x3ff6a09e667f3bcc f 0x00000010
+fsqrt.d 4.0: RN 0x4000000000000000 f 0x00000000 | RU 0x4000000000000000 f 0x00000000 | RD 0x4000000000000000 f 0x00000000 | RZ 0x4000000000000000 f 0x00000000
+fsqrt.s 2.0f: RN 0x3fb504f3 f 0x00000010 | RU 0x3fb504f4 f 0x00000010 | RD 0x3fb504f3 f 0x00000010 | RZ 0x3fb504f3 f 0x00000010
+fsqrt.s 4.0f: RN 0x40000000 f 0x00000000 | RU 0x40000000 f 0x00000000 | RD 0x40000000 f 0x00000000 | RZ 0x40000000 f 0x00000000
+fmul.d min_normal*(1-2^-53): RN 0x0010000000000000 f 0x00000018 | RU 0x0010000000000000 f 0x00000018 | RD 0x000fffffffffffff f 0x00000018 | RZ 0x000fffffffffffff f 0x00000018
+fmul.s min_normal*1-2^-24: RN 0x00800000 f 0x00000018 | RU 0x00800000 f 0x00000018 | RD 0x007fffff f 0x00000018 | RZ 0x007fffff f 0x00000018
+fmul.d max*1+2^-52: RN 0x7ff0000000000000 f 0x00000014 | RU 0x7ff0000000000000 f 0x00000014 | RD 0x7fefffffffffffff f 0x00000014 | RZ 0x7fefffffffffffff f 0x00000014
+fmul.s maxf*1+2^-23: RN 0x7f800000 f 0x00000014 | RU 0x7f800000 f 0x00000014 | RD 0x7f7fffff f 0x00000014 | RZ 0x7f7fffff f 0x00000014
+fdiv.d -1e-320/1e10: RN 0x8000000000000000 f 0x00000018 | RU 0x8000000000000000 f 0x00000018 | RD 0x8000000000000001 f 0x00000018 | RZ 0x8000000000000000 f 0x00000018
+fdiv.s -1e-45/1e10: RN 0x80000000 f 0x00000018 | RU 0x80000000 f 0x00000018 | RD 0x80000001 f 0x00000018 | RZ 0x80000000 f 0x00000018
+```
+
+and the exact products just below the smallest normal:
+
+```
+fmul.d min_normal*(1-2^-52): RN 0x000fffffffffffff f 0x00000000 | RU 0x000fffffffffffff f 0x00000000 | RD 0x000fffffffffffff f 0x00000000 | RZ 0x000fffffffffffff f 0x00000000
+fmul.s min_normal*(1-2^-23): RN 0x007fffff f 0x00000000 | RU 0x007fffff f 0x00000000 | RD 0x007fffff f 0x00000000 | RZ 0x007fffff f 0x00000000
+```
+
+Three things the measurement settled. The square root of four is exact in every mode with no flag, and the root of two takes one step in the direction the mode faces, which at single width is toward positive infinity because the nearest single root rounds down. The midpoint between the largest subnormal and the smallest normal sets underflow in every mode, even where it rounds up to the smallest normal, so tininess is decided before rounding. A negative quotient that rounds to zero keeps its negative zero toward positive infinity and takes the smallest negative subnormal toward negative infinity.
+
+### The two defects the boundary cases found
+
+The multiply's error came from one unscaled fused multiply-add, `a*b - product`, and at the midpoint that error is exactly half the smallest subnormal, which that multiply-add rounds to zero: the code saw an exact product, took no step, and set no flag. The case caught it, the interpreter answering the smallest normal in all four modes with `FPSR` clear where the oracle answers the largest subnormal under `RD` and `RZ` with `0x18`. The fix is to measure the error at the scaled-up path whenever the product is at or below the smallest normal, not only below it, and the divide takes the same threshold. With the error visible, the midpoint's tininess and its step both follow.
+
+The single-precision rounding entry 245 added stepped a negative zero toward positive infinity, on my reasoning that the smallest negative subnormal is the largest value below a negative exact result. The oracle keeps the negative zero instead, at both widths, and the case now holds it there; the step is written the way the double form already had it.
+
+### What the change does
+
+`fp_sqrt_f64` and `fp_sqrt_f32` take the mode. The error's sign comes from one fused multiply-add, since the exact root squared is the operand: the sign of `q*q - a` is the sign of `q - exact`, and the step goes the other way. The f32 form reuses `fp_round_f32`. A square root's operand that is NaN, negative or infinite keeps the nearest path, whose flags this entry does not claim. The step itself is now `fp_step_f64`, used by the square root; the multiply and divide keep their inline copies.
+
+### The cases
+
+Six cases, all equal to the oracle's lines:
+
+```
+case_fp_round_sqrt 3ff6a09e667f3bcd 3ff6a09e667f3bcd 3ff6a09e667f3bcc 3ff6a09e667f3bcc 4000000000000000 4000000000000000 4000000000000000 0000000000000010 nzcv=0
+case_fp32_round_sqrt 000000003fb504f3 000000003fb504f4 000000003fb504f3 000000003fb504f3 0000000040000000 0000000040000000 0000000040000000 0000000000000010 nzcv=0
+case_fp_round_underflow_boundary 0010000000000000 0010000000000000 000fffffffffffff 000fffffffffffff 000fffffffffffff 000fffffffffffff 000fffffffffffff 0000000000000018 nzcv=0
+case_fp32_round_underflow_boundary 0000000000800000 0000000000800000 00000000007fffff 00000000007fffff 00000000007fffff 00000000007fffff 00000000007fffff 0000000000000018 nzcv=0
+case_fp_round_overflow_boundary 7ff0000000000000 7ff0000000000000 7fefffffffffffff 7fefffffffffffff 0000000000000003 00000000ffffffff 000000007fffffff 0000000000000014 nzcv=0
+case_fp_round_negative_zero 8000000000000000 8000000000000000 8000000000000001 8000000000000000 0000000000000003 00000000ffffffff 000000007fffffff 0000000000000018 nzcv=0
+```
+
+`case_fp_round_sqrt` and `case_fp32_round_sqrt` take the root of two at the four modes and the root of four at three. `case_fp_round_underflow_boundary` and `case_fp32_round_underflow_boundary` take the midpoint product at the four modes and the exact product one ulp below it at three. `case_fp_round_overflow_boundary` and `case_fp_round_negative_zero` write only `x0` to `x3`; the other three registers the row compares are whatever the runner left there, and the oracle and the interpreter agree on them because both start from the same state, so those three columns say nothing about the operation.
+
+### Rows and the gate
+
+`arm64 b1a: fixture 9536 bytes of .text`, `arm64 b1a: 65 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate246.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `e27dc5b7d4c4816d3195545988b7b7e8`, 223537 bytes, 92 s.
+
+### What this entry does not establish
+
+- That the conversions handle a directed mode: `SCVTF`, `FCVTZS`, `FCVTNU` and their neighbours still refuse anything but round-to-nearest, at both widths. That is the next slice.
+- That the FRINT family, which shares the one-source group, behaves: it keeps its own path and no case here exercises it under a directed mode.
+- That the square root's flags for a NaN, a negative or an infinite operand are right: those keep the nearest path and set nothing, and this entry claims nothing for them.
+- That a single-precision result at the overflow boundary within one ulp is covered at every mode: the case takes `RN`, `RU` and `RD` only.
+- That the negative-zero step is covered for a positive zero: no case rounds a positive exact result to `+0` at the smallest subnormal boundary here.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (`fp_step_f64`, `fp_sqrt_f64`, `fp_sqrt_f32`, the single-precision zero step, and the multiply's and divide's tiny threshold), `fixtures/arm64/b1a/cases.s` (the six `case_fp_round_*` cases and the two `case_fp32_round_*` ones), and this entry. No gate row was added or removed.
+
+Digests: `crates/arm64/src/lib.rs` md5 `34466b234bc0819427be810d8ca5e2e5`, sha256 `48ca6a9687315174c600b167c44d52c9cf31a161867f348e69624be5a8b04d1c`, 141663 bytes; `fixtures/arm64/b1a/cases.s` md5 `b9c78a35bb5ad99c9f7f8b53b203d99c`, sha256 `ec17b0feb5c0a597757f3b1201d375a2906c2da2bb0210bbb23033ca4bc3b1e7`, 48992 bytes.
+
+## 247. The integer-to-float conversions under a directed mode, and the two cases entry 246 left open
+
+Entry 246 left the conversions open and two fixture gaps labelled. This entry takes the half of the conversion work that this rung's refusals actually gate — SCVTF and UCVTF — at both widths, and closes the two gaps. The float-to-integer conversions are not in it, and the reason is a measurement rather than a decision: FCVTZS and its neighbours carry their rounding in the encoding and do not consult FPCR.RMode at all, so there is no directed mode for them to get wrong.
+
+### Measured first
+
+The oracle, with `FPCR` set in the guest:
+
+```
+SCVTF d0,x1  2^53+1: RN 0x4340000000000000 f 0x00000010 | RU 0x4340000000000001 f 0x00000010 | RD 0x4340000000000000 f 0x00000010 | RZ 0x4340000000000000 f 0x00000010
+SCVTF s0,x1  2^24+1: RN 0x4b800000 f 0x00000010 | RU 0x4b800001 f 0x00000010 | RD 0x4b800000 f 0x00000010 | RZ 0x4b800000 f 0x00000010
+UCVTF d0,x1  2^63+1: RN 0x43e0000000000000 f 0x00000010 | RU 0x43e0000000000001 f 0x00000010 | RD 0x43e0000000000000 f 0x00000010 | RZ 0x43e0000000000000 f 0x00000010
+SCVTF d0,w1  -7: RN 0xc01c000000000000 f 0x00000000 | RU 0xc01c000000000000 f 0x00000000 | RD 0xc01c000000000000 f 0x00000000 | RZ 0xc01c000000000000 f 0x00000000
+```
+
+The first integer a double cannot hold is two to the fifty-third plus one, and one step toward positive infinity is one unit in the last place; at single width the same integer is two to the twenty-fourth plus one. An exact conversion takes no step in any mode and sets no flag. Every inexact one sets `IX` (`0x10`) in all four modes.
+
+The two cases entry 246 left open, measured the same way:
+
+```
+fmul.s maxf*1+2^-23: RN 0x7f800000 f 0x00000014 | RU 0x7f800000 f 0x00000014 | RD 0x7f7fffff f 0x00000014 | RZ 0x7f7fffff f 0x00000014
+fdiv.s 1e-45/1e10: RN 0x00000000 f 0x00000018 | RU 0x00000001 f 0x00000018 | RD 0x00000000 f 0x00000018 | RZ 0x00000000 f 0x00000018
+```
+
+### What the change does
+
+`SCVTF` and `UCVTF` now hold the integer exactly, in an `i128` or a `u128`, take the nearest float from the native cast, which rounds once, and take the error's sign from the exact integer difference. That sign goes into `fp_step_f64` for the double form and `fp_round_f32` for the single one, so the step and the flags are the ones entries 245 and 246 already established. The 32-bit forms and every value a float can hold exactly take no step and set nothing, as measured.
+
+### The cases
+
+Four cases, all equal to the oracle's lines:
+
+```
+case_fp_round_scvtf 4340000000000000 4340000000000001 4340000000000000 4340000000000000 000000004b800000 000000004b800001 000000004b800000 0000000000000010 nzcv=0
+case_fp_round_ucvtf 43e0000000000000 43e0000000000001 43e0000000000000 43e0000000000000 c01c000000000000 c01c000000000000 c01c000000000000 0000000000000010 nzcv=0
+case_fp32_round_overflow_boundary 000000007f800000 000000007f800000 000000007f7fffff 000000007f7fffff 0000000000000003 00000000ffffffff 000000007fffffff 0000000000000014 nzcv=0
+case_fp_round_positive_zero 0000000000000000 0000000000000001 0000000000000000 0000000000000000 0000000000000000 0000000000000001 0000000000000000 0000000000000018 nzcv=0
+```
+
+`case_fp_round_scvtf` is two to the fifty-third plus one at the four modes, then two to the twenty-fourth plus one as a single at three. `case_fp_round_ucvtf` is two to the sixty-third plus one at the four modes, then minus seven as the exact control at three. `case_fp32_round_overflow_boundary` takes the single-precision overflow boundary at all four modes and writes only `x0` to `x3`. `case_fp_round_positive_zero` takes a positive quotient that rounds to zero at both widths and writes `x0` to `x3` and `x4` to `x6`. In the last two the columns beyond the ones written are whatever the runner left, and the oracle and the interpreter agree on them only because both start from the same state.
+
+### Rows and the gate
+
+`arm64 b1a: fixture 10088 bytes of .text`, `arm64 b1a: 69 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate247.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `86023e3be74d62a01c4fe3899c9999b6`, 223124 bytes, 87 s.
+
+### What this entry does not establish
+
+- That the float-to-integer conversions behave under a directed mode: `FCVTZS`, `FCVTZU`, `FCVTNS`, `FCVTNU`, `FCVTAS` and `FCVTAU` are not exercised here, and this entry's claim about them is only the one the measurement supports, that `FCVTZS` and `FCVTNU` do not consult the mode. `FCVT` between the widths already went through the mode before this entry and is not re-measured here.
+- That the fixed-point conversions (`SCVTF` with an `fbits` immediate) take the mode: they are a different encoding and are untouched.
+- That `UCVTF` with a 32-bit source is exercised: only the 64-bit unsigned source appears in the case.
+- That the conversion flags are complete: `IX` is what the cases show, and no conversion here is inexact and also out of range.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (`SCVTF` and `UCVTF`), `fixtures/arm64/b1a/cases.s` (the four cases above), and this entry. No gate row was added or removed.
+
+Digests: `crates/arm64/src/lib.rs` md5 `922f2d0c2c1bddfb90290eb55dc09e34`, sha256 `6ef566bf23be3e5d5299932b42f9d8b055df7bae5bc8957569ee1f923e579bd2`, 143038 bytes; `fixtures/arm64/b1a/cases.s` md5 `eca04ea008976fcfa3844b25d49b2bd4`, sha256 `bb01915b355a74e016c9c29c4fe4e46fd196a072fd693c3de4a55e071a61fab4`, 52450 bytes.
+
+## 248. Each case declares the columns it writes, and only those are compared
+
+The sweep in entry 247's report found cases whose columns the row compares as whatever the runner left there. This entry ends that by construction: every case carries a declaration of the columns it writes, the row applies the declaration to both sides before the diff, and a case with no declaration fails the row.
+
+### What changed
+
+A case now has a line above its label:
+
+```
+// compare: x0 x1 x2 x3
+case_fp_round_overflow_boundary:
+```
+
+`scripts/case-columns.py` reads those lines, refuses to run when a case has none, rewrites `oracle.txt` and `ours.txt` in place so each line carries only the declared columns, and fails when a case declares a column that no instruction in it writes and the check can see at least one column written there. `scripts/row-arm64-b1a.sh` runs it between the trap check and the diff, so a failure stops the row before any comparison. The oracle and the interpreter are untouched: both still produce all eight columns and the mask is applied to their output, which keeps every oracle line in earlier entries literally true.
+
+The declarations are the columns the check can see written in each case body: 69 cases declare, and 31 of them declare fewer than seven columns.
+
+### The row sentence, and the two entries it changes
+
+The row printed `arm64 b1a: every register and the flags equal to the oracle's`, which stops being true once a case compares four columns. It now prints `arm64 b1a: every declared column and the flags equal to the oracle's`, with a line before it: `case-columns: 69 cases declare their columns, 31 of them fewer than seven`. The fences in entries 246 and 247 quote the old sentence; the text there was true when it was written and the sentence changed here, in this entry, rather than being re-quoted in place.
+
+### The first run of this change passed on two empty files
+
+The mask opened each result file for reading and for writing at the same time, which truncated it before it was read: both sides came back empty, the diff found them equal, and the row printed its success line with nothing compared. The row was green and meaningless. It is now a temporary file and a rename, and the script fails when no case line carried a declared name, so an empty comparison is a failure and not a pass. The run quoted above is after that fix, and the first oracle line of that run is `case_dpimm_addsub 0000000000000123 0123456789abd245 0123456789abd222 012345678aabc222 0000000000000124 nzcv=0`, five columns rather than eight, which is the declaration taking effect.
+
+### What the check cannot follow
+
+`case_fp_movi` captures its results through memory rather than through a register destination, so the static check sees no column written and cannot say whether its declaration is honest. It declares all seven, is compared on all seven, and is printed by the row as a review item: `case-columns: the capture cannot be followed from the instructions in: case_fp_movi`. That is the one case where a declared column is not backed by a write the check can see, and it is listed here rather than passing quietly.
+
+### Rows and the gate
+
+`arm64 b1a: 69 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: every declared column and the flags equal to the oracle's`. Gate `/tmp/gate248.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 88 s. The required-group list and every oracle line are unchanged.
+
+### What this entry does not establish
+
+- That a declaration is honest in the cases the check cannot follow: only `case_fp_movi` is in that class here, and it is listed rather than proved.
+- That a case writing more columns than it declares would be caught: it is caught only if the extra value differs from the oracle's, because the extra column is no longer compared.
+- That the conversions in entry 247's next slice are done: they are not started.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`fixtures/arm64/b1a/cases.s` (69 declarations), `scripts/case-columns.py` (new), `scripts/row-arm64-b1a.sh` (the call and the sentence), and this entry. No gate row was added or removed.
+
+Digests: `fixtures/arm64/b1a/cases.s` md5 `2ce45211902c5a32f7aa87c664fe70fd`, sha256 `a9b0755aa98fd435734867dcbf2f5948d13f1a539d937657b47ff693a686a3ad`, 54478 bytes; `scripts/case-columns.py` md5 `40157356e9f48b8161db47e5b2002a13`, sha256 `fa02b9b638ef0bf7fe93b398042d7d0dcdca088855682e710b5fa9ca906d274f`, 3286 bytes; `scripts/row-arm64-b1a.sh` md5 `9f350a55a6bba397cbcaf3eea1539154`, 4340 bytes; `crates/arm64/src/lib.rs` unchanged from entry 247, md5 `922f2d0c2c1bddfb90290eb55dc09e34`.
+
+## 249. The b6a row states its empty-result check instead of inheriting it from grep
+
+Entry 248's report said the b6a row fails on an empty result, and the run against empty inputs in the same report showed how: \`threads=$(grep -c '^thread ' "$work/ours.txt")\` is a failing command inside an assignment, so \`set -e\` ends the row before the count is even compared. That guard is incidental to the count command. This entry adds the check as a statement.
+
+### What changed
+
+One block above the count:
+
+\`\`\`
+if [ ! -s "$work/ours.txt" ]; then
+  echo "arm64 b6a: the interpreter produced no result lines, so the two threads were never compared"
+  exit 1
+fi
+\`\`\`
+
+Nothing else in the row changed. The count and the two-thread check after it stay as they were, and the diff under them still passes on two empty files, which is why the empty case is caught above it.
+
+The block was run on its own against an empty `ours.txt` under `set -euo pipefail`: it printed `arm64 b6a: the interpreter produced no result lines, so the two threads were never compared` and exited 1.
+
+### Rows and the gate
+
+\`arm64 b6a: fixture 44 bytes of .text\`, \`arm64 b6a: 2 threads ran, each with its own thread pointer and its own registers\`, \`arm64 b6a: thread 0 at 0000000000001000 read back seeded 00000000000000a0, thread 1 at 0000000000001020 read back seeded 00000000000000a1\`, \`arm64 b6a: the shared image holds 0000000000001000 at offset 0 and 0000000000001001 at offset 40, one per thread\`. Gate \`/tmp/gate249.log\` exit 0, parity \`73/64/63\` unchanged, 89 s.
+
+### What this entry does not establish
+
+- That the new block is exercised by the gate: the gate runs the row on a real result, so the block's \`exit 1\` path is not taken there. It was run by hand instead, the block lifted verbatim out of the row with an empty \`ours.txt\` in front of it and \`set -euo pipefail\` as the row runs: it printed \`arm64 b6a: the interpreter produced no result lines, so the two threads were never compared\` and exited 1, so the guard is seen to fire and the count below it is never reached.
+- Anything about the conversions or about hardware or Windows.
+
+### The boundary
+
+\`scripts/row-arm64-b6a.sh\` and this entry. No gate row was added or removed.
+
+Digests: \`scripts/row-arm64-b6a.sh\` md5 \`6fd18b6da1d4307a1a324e2f84e18254\`, 4807 bytes.
+
+## 250. The fixed-point conversions, and the two defects the new cases found on the way in
+
+Entry 249's report left three things: the UCVTF case at the top of the 32-bit range, the FCVTZS out-of-range control, and the fixed-point `SCVTF`/`UCVTF` with an fbits immediate, which had no dispatch at all. This entry adds all three cases and the instruction behind the third, and each of the first two found a defect in code that was already in the tree.
+
+### Measured first
+
+The fbits encoding came from the toolchain rather than from memory: `scvtf d0, x1, #8` assembled by Ubuntu clang 14.0.0-1ubuntu1.1 to `0x9e42e020` and disassembled back to the same instruction by Ubuntu LLVM 14.0.0's `llvm-objdump-14`. The architecture page was not consulted. The oracle then, with `FPCR` set in the guest, on `x1 = 0x7ffffffffffffff9`:
+
+```
+scvtf d0,x1,#8   RN 0x4360000000000000  RU 0x4360000000000000  RD 0x435fffffffffffff  RZ 0x435fffffffffffff  FPSR 0x10
+scvtf d0,x1       RN 0x43e0000000000000  RU 0x43e0000000000000  RD 0x43dfffffffffffff  RZ 0x43dfffffffffffff  FPSR 0x10
+```
+
+The plain form on the same integer is the separator: the two words differ in the fbits field alone, so a reading that ignored the field could not produce both answers. The fbits form honours the mode when the shifted result is inexact, and the value is eight binades below the plain one.
+
+The other two, measured before their cases were written:
+
+```
+UCVTF s0,w1 2^24+1: RN 0x4b800000 f 0x00000010 | RU 0x4b800001 f 0x00000010 | RD 0x4b800000 f 0x00000010 | RZ 0x4b800000 f 0x00000010
+UCVTF s0,w1 0xffffffff: RN 0x4f800000 f 0x00000010 | RU 0x4f800000 f 0x00000010 | RD 0x4f7fffff f 0x00000010 | RZ 0x4f7fffff f 0x00000010
+UCVTF d0,w1 0xffffffff: RN 0x41efffffffe00000 f 0x00000000 | RU 0x41efffffffe00000 f 0x00000000 | RD 0x41efffffffe00000 f 0x00000000 | RZ 0x41efffffffe00000 f 0x00000000
+FCVTZS x0,d1 1e30: RN 0x7fffffffffffffff f 0x00000001 | RU 0x7fffffffffffffff f 0x00000001 | RD 0x7fffffffffffffff f 0x00000001 | RZ 0x7fffffffffffffff f 0x00000001
+FCVTZS x0,d1 -1e30: RN 0x8000000000000000 f 0x00000001 | RU 0x8000000000000000 f 0x00000001 | RD 0x8000000000000000 f 0x00000001 | RZ 0x8000000000000000 f 0x00000001
+FCVTZS x0,d1 2.5: RN 0x0000000000000002 f 0x00000010 | RU 0x0000000000000002 f 0x00000010 | RD 0x0000000000000002 f 0x00000010 | RZ 0x0000000000000002 f 0x0000000000000010
+```
+
+The 32-bit maximum is inexact at single width and exact at double width, and its nearest single value rounds up to two to the thirty-two, so it is `RD` and `RZ` that step and `RU` agrees with `RN`: the mirror of entry 247's two to the fifty-third plus one. `FCVTZS` does not consult the mode at all, which settles the out-of-range conversion as a control rather than a gap.
+
+### The two defects
+
+The unsigned conversion computed its error as an unsigned difference. For the 32-bit maximum the nearest single value is larger than the integer it came from, so the subtraction went below zero: in the debug build the interpreter panicked with `attempt to subtract with overflow` at the first run of the new case, and in a release build it would have wrapped and given the wrong sign. The difference is taken in a signed type now.
+
+`FCVTZS` set no status flags at all. That showed up only when the declarations gained the flags column: the case compared `0x11` from the oracle against `0x0` from the interpreter. It now sets `invalid` for a NaN or a value outside the range and `inexact` for a value that is not a whole number, which is what the measurement shows.
+
+### The declarations had stopped comparing the flags
+
+Adding the cases, I declared the columns from `x0` to `x6` and the mask dropped `x7`, which is where every case reads `FPSR`. For one gate run the row compared no flags at all and still printed `every declared column and the flags equal to the oracle's`. The declarations for the 35 cases that read `FPSR` now name `x7`, the checker's column range reaches it, and the sentence is true again. That is the second time in this rung that a green row meant less than it said; both times the file said what it compared and the sentence did not.
+
+### The cases
+
+```
+case_fp32_round_ucvtf_max 000000004f800000 000000004f800000 000000004f7fffff 000000004f7fffff 0000000000000010 nzcv=0
+case_fp_round_fcvtzs_range 7fffffffffffffff 7fffffffffffffff 7fffffffffffffff 7fffffffffffffff 0000000000000002 0000000000000002 0000000000000002 0000000000000011 nzcv=0
+case_fp_round_scvtf_fbits 4360000000000000 4360000000000000 435fffffffffffff 435fffffffffffff 43e0000000000000 43e0000000000000 43dfffffffffffff 0000000000000010 nzcv=0
+```
+
+### Rows and the gate
+
+`arm64 b1a: fixture 10456 bytes of .text`, `arm64 b1a: 72 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `case-columns: 72 cases declare their columns, 32 of them fewer than seven`, `arm64 b1a: every declared column and the flags equal to the oracle's`. Gate `/tmp/gate250.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 91 s.
+
+### What this entry does not establish
+
+- That the single-precision fbits form works: it is implemented, and no case exercises it.
+- That `FCVTZU` sets its flags: only `FCVTZS` was given the invalid and inexact flags, and the unsigned one still sets nothing.
+- That the fbits forms of the fixed-point conversions to integer (`FCVTZS` and `FCVTZU` with fbits) are handled: they share the group's other encodings and are not dispatched here, so a guest using them traps.
+- That the flags for `FCVTZS` are complete: the case covers out of range and non-integral, and not a NaN.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (`fp_fixed_from_int`, the fixed-point dispatch arm, the unsigned conversion's signed difference, and the `FCVTZS` flags), `fixtures/arm64/b1a/cases.s` (three cases and the `x7` declarations), `scripts/case-columns.py` (the column range), and this entry. No gate row was added or removed.
+
+Digests: `crates/arm64/src/lib.rs` md5 `ea8cae2942f6913801e83249880238a6`, sha256 `b8087f0ad333c82c4b3241f3a731a7cfa9911165e75c31ccb4e1780e7d6a6fe3`, 146611 bytes; `fixtures/arm64/b1a/cases.s` md5 `8aa8621c0de5e4150bf5f2ae2a92858c`, sha256 `4107cff97166596ab560e4369a5780e95525db5d6fd127887604e5494756b4b0`, 57202 bytes; `scripts/case-columns.py` md5 `c4265d5f073ca3841d009eee34cd4e9e`, 3286 bytes; gate log md5 `3f4f2b66dc1879883635a7421fd2c716`, 223743 bytes.
+
+## 251. The row's success sentence is counted, not written
+
+Entry 250 reported that the row printed `every declared column and the flags equal to the oracle's` while comparing no flags at all, the second time in this rung that a green row meant less than its sentence. This entry removes the class: the sentence is assembled from counters the run computes, and a case that reads `FPSR` and does not declare it fails.
+
+### What changed
+
+The fixed string is gone from `scripts/row-arm64-b1a.sh`, which now prints nothing of its own on success. `scripts/case-columns.py` prints the row's statement, from what it counted:
+
+```
+arm64 b1a: 72 cases, 72 declared, 72 compared, 48 with flags compared, 0 written but undeclared
+```
+
+The five numbers are: the cases the fixture declared, the declarations it read, the result lines it masked and compared, the declarations that carry `x7` so the flags are compared, and the columns a case writes without declaring, which the mask would otherwise drop. A run that compares no flags now prints `0 with flags compared`, and a run that drops a column prints a nonzero last number.
+
+Two new failures in the check: a case that reads `FPSR` into `x7` and does not declare it, and a case that declares a column no instruction writes where the check can see the writes at all.
+
+The declarations were also completed: thirteen cases write `x7` through a load rather than through `mrs`, and their declarations had stopped at `x6`, so their seventh column was being dropped. All thirteen now declare it, which is what moves the flags count from 35 to 48 and the undeclared count from 13 to 0.
+
+### The new check, seen firing
+
+Against a copy of the fixture with `x7` removed from `case_fp_round_fcvtzs_range`'s declaration:
+
+```
+case-columns: case_fp_round_fcvtzs_range reads FPSR into x7 and does not declare it
+exit=1
+```
+
+### Rows and the gate
+
+`arm64 b1a: 72 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: 72 cases, 72 declared, 72 compared, 48 with flags compared, 0 written but undeclared`, `case-columns: the capture cannot be followed from the instructions in: case_fp_movi`. Gate `/tmp/gate251.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 87 s.
+
+The fences in entries 248 and 250 quote the old sentence, which is now gone; this entry is the forward note for that, as entry 248 was for the one before it.
+
+### What this entry does not establish
+
+- That the counters are right in the cases the check cannot follow: `case_fp_movi` is counted as declared and compared, and its capture is still the one the check cannot see.
+- That a case writing a column it does not declare is caught rather than counted: it is counted, printed, and not a failure.
+- The conversion work entry 250 labelled: the single-precision fbits form is still unexercised, `FCVTZU`'s flags are still unset, the fixed-point conversions to integer still trap, and no NaN goes through `FCVTZS`.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`scripts/case-columns.py`, `scripts/row-arm64-b1a.sh`, `fixtures/arm64/b1a/cases.s` (thirteen declarations), and this entry. No gate row was added or removed.
+
+Digests: `fixtures/arm64/b1a/cases.s` md5 `94aba64f149355828f6296fe5cd18383`, sha256 `ac06db089ec2ce4176588512eb7296618d146a46b28a430814d688167c100205`, 57241 bytes; `scripts/case-columns.py` md5 `7d929e3edad0d30abc50bf91380cd723`, sha256 `8ac5dc31eaf13ea76f0acf7d13a7bdb8957dd5cc22c3882454c93b1c915a538a`, 3950 bytes; `scripts/row-arm64-b1a.sh` md5 `a69ba7a01423e05f3b026889f7db09f9`, 4471 bytes; gate log md5 `907e61501bf8a467c61c42c25b37cd30`, 223282 bytes.
+
+## 252. The unsigned conversion's flags, the single-precision fbits form, and a form the oracle cannot judge
+
+Entry 251 listed four items from entry 250. This entry closes two of them, closes the third by measurement, and shows that the fourth cannot be verified in this rung at all.
+
+### Measured first
+
+```
+FCVTZU x0,d1 1e30: RN 0xffffffffffffffff f 0x00000001
+FCVTZU x0,d1 -1.0: RN 0x0000000000000000 f 0x00000001
+FCVTZU x0,d1 2.5:  RN 0x0000000000000002 f 0x00000010
+FCVTZS x0,d1 NaN:  RN 0x0000000000000000 f 0x00000001
+scvtf s0,w9,#4 on w9=0x7ffffff9: RN 0x4d000000 f 0x00000010 | RU 0x4d000000 f 0x00000010 | RD 0x4cffffff f 0x00000010 | RZ 0x4cffffff f 0x00000010
+```
+
+The unsigned conversion carries the same two flags as the signed one: invalid for a NaN, a negative value or one beyond the range, and inexact for a value that is not a whole number. The single-precision fbits form is inexact at that integer and takes the step in the modes that face zero, which is what the case now holds.
+
+### The fixed-point conversions to integer cannot be judged here
+
+The oracle answers `0` with no flags for `fcvtzs x0, d1, #4` on `21.5`, at every mode. That cannot be the instruction's answer: the encoding says the result is the value times sixteen, truncated, which is `344`. The word itself is not in doubt, because the assembler and disassembler round trip it (`clang --target=aarch64-linux-gnu` to `0x9e58f020`, `llvm-objdump-14` back to `fcvtzs x0, d1, #4`), so what the measurement says is that the oracle treats this encoding as a no-op rather than executing it.
+
+An implementation of that form was written and then reverted, not shipped: a case built on it would have compared my answer against a zero that means "not executed", and either failed for the wrong reason or, if my code also produced zero, passed while proving nothing. The form still traps in the interpreter, which is where entry 250 left it, and this entry states that it stays there because no oracle in this rung can check it.
+
+### What changed
+
+`FCVTZU` now sets invalid and inexact the way `FCVTZS` does, and two cases hold it and the single-precision fbits form.
+
+### The cases
+
+```
+case_fp_round_fcvtzu_flags ffffffffffffffff 0000000000000000 0000000000000002 0000000000000000 ffffffffffffffff ffffffffffffffff ffffffffffffffff 0000000000000011 nzcv=0
+case_fp32_round_scvtf_fbits 000000004d000000 000000004d000000 000000004cffffff 000000004cffffff 0000000000000010 nzcv=0
+```
+
+### Rows and the gate
+
+`arm64 b1a: 74 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: 74 cases, 74 declared, 74 compared, 50 with flags compared, 0 written but undeclared`. Gate `/tmp/gate252.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 91 s.
+
+### What this entry does not establish
+
+- That the fixed-point conversions to integer are right: they are not implemented, the oracle cannot judge them, and they trap.
+- That the flags are complete for every conversion: the cases cover a NaN through `FCVTZS`, an out-of-range and a negative and a non-integral value through `FCVTZU`, and no NaN through `FCVTZU`.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (`FCVTZU`'s flags), `fixtures/arm64/b1a/cases.s` (two cases), and this entry. No gate row was added or removed.
+
+Digests: `crates/arm64/src/lib.rs` md5 `ac749e4dfab7ea28b9bc8ae6c3c2cdb5`, sha256 `b721af3221ec4c6014957d516faafcf741332c265dd81ad52b55bd35dd97bb91`, 147212 bytes; `fixtures/arm64/b1a/cases.s` md5 `8fb34597cdd0b102bdf89734ab202c03`, sha256 `22937524bf6439a47c721d24e935a634726fbb0ce5369b03496f07c5f5020075`, 58912 bytes; gate log md5 `69fa7adc71b4ed025063576efa7db656`, 223696 bytes.
+
+## 253. Correction: the oracle does execute the fixed-point conversions to integer, and they are implemented now
+
+Entry 252 said the oracle answers `0` for `fcvtzs x0, d1, #4` and therefore treats that encoding as a no-op, and it reverted the implementation on that basis. That was wrong, and this entry corrects it, implements the form and holds it with a case.
+
+### What the probe found
+
+All eight forms, each on `21.5`, where the answer is `344` and cannot be confused with zero:
+
+```
+fcvtzs x0,d1,#4: got 0x0000000000000158 f 0x00000000  expected 344  OK
+fcvtzs w0,d1,#4: got 0x0000000000000158 f 0x00000000  expected 344  OK
+fcvtzs x0,s1,#4: got 0x0000000000000158 f 0x00000000  expected 344  OK
+fcvtzs w0,s1,#4: got 0x0000000000000158 f 0x00000000  expected 344  OK
+fcvtzu x0,d1,#4: got 0x0000000000000158 f 0x00000000  expected 344  OK
+fcvtzu w0,d1,#4: got 0x0000000000000158 f 0x00000000  expected 344  OK
+fcvtzu x0,s1,#4: got 0x0000000000000158 f 0x00000000  expected 344  OK
+fcvtzu w0,s1,#4: got 0x0000000000000158 f 0x00000000  expected 344  OK
+```
+
+and at every mode, `fcvtzs x0, d1, #4` on `21.5` gives `0x158` with `FPSR` clear in `RN`, `RU`, `RD` and `RZ`.
+
+So the oracle executes the form. What produced the zeros in entry 252 was my own measurement harness, not the oracle, and the same harness gave a correct answer for the plain `fcvtzs` in the same batch, which is what made the wrong conclusion look solid. The lesson is the one this rung keeps teaching: a measurement that returns a plausible value is not a measurement that was taken correctly, and "the oracle cannot do it" is a claim about the oracle that needs the same evidence as a claim about the interpreter.
+
+### What changed
+
+The dispatch arm for the group is in, with the mask `0x5f3e_0000 == 0x1e18_0000`: the value is scaled by two to the fbits, truncated toward zero, saturated, and given the same two flags as the plain forms. My first mask compared against `0x1e58_0000` with a mask that clears bit 22, which can never match; clippy's `this comparison is always false` caught it before the gate ran, and a mask that silently never matches would have been the same class of defect as a sentence that claims more than it counts.
+
+### The case
+
+```
+case_fp_round_fcvt_int_fbits 0000000000000158 0000000000000158 0000000000000158 0000000000000158 0000000000000158 00000000ffffffff fffffffffffffea8 0000000000000011 nzcv=0
+```
+
+The first four are `21.5` through `fcvtzs x0, d1, #4` at the four modes, exact at `344`; then an inexact single through `fcvtzu w8, s1, #4`, one beyond the 32-bit range saturating to `0xffffffff`, and a negative double at `-344`. `FPSR` is `0x11` at the end: inexact from the fifth and invalid from the sixth.
+
+### Rows and the gate
+
+`arm64 b1a: 75 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: 75 cases, 75 declared, 75 compared, 51 with flags compared, 0 written but undeclared`. Gate `/tmp/gate253.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 92 s.
+
+### What this entry does not establish
+
+- That entry 252's other claims are right: this entry corrects only the oracle claim. Its FCVTZU flags and its single-precision fbits case were measured and gated independently and are unchanged.
+- That every mode of the fixed-point to integer form is exercised: the case takes `RN`, `RU`, `RD` and `RZ` for the exact value only, and the inexact one at `RN`.
+- That a NaN through this form behaves: no case takes one.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (the fixed-point to integer arm), `fixtures/arm64/b1a/cases.s` (one case), and this entry. No gate row was added or removed.
+
+Digests: `crates/arm64/src/lib.rs` md5 `d53915bbc2734505f0d9d227c20ea728`, sha256 `2e42e6f0e1cd11f0b7467ae1ac56c80e3202abbc076c9d7dede670f320d2c72a`, 149232 bytes; `fixtures/arm64/b1a/cases.s` md5 `0355e8a527ca81915d92539cfa57c79d`, sha256 `0400efed8cfcb4bb92b8eabefa4d710ceddeb744492a20f7b4f68ed012c4997c`, 59914 bytes; gate log md5 `48f697e80af54dfce93faf223ef41922`, 223628 bytes.
+
+## 254. A harness fault that read as an oracle limitation
+
+Entry 252 concluded that the oracle treats the fixed-point conversions to integer as a no-op, and reverted an implementation on the strength of it. Entry 253 showed the oracle executes them. This entry records how the wrong reading happened, because the shape of it is more dangerous than the mistake.
+
+### What the harness returned
+
+A throwaway script drove Unicorn directly, set `FPCR` and `FPSR`, wrote the operand into `D1`, ran one instruction and read `X0`. For `fcvtzs x0, d1, #4` on `21.5` it printed `0x0000000000000000` with `FPSR` clear, and the same for the unsigned form and for the 32-bit destination. Every one of those is zero, and zero is what an unimplemented instruction produces when the emulator treats it as a no-op, so the conclusion wrote itself.
+
+### How it was caught
+
+Not by re-reading the script, but by probing the whole group: eight encodings from the assembler, each on a value whose right answer is `344` and cannot be mistaken for zero. All eight answered `344` at every mode. The claim was about the oracle, and the probe is what a claim about the oracle needs.
+
+### What made it convincing
+
+The same script answered the plain `fcvtzs x0, d1` correctly in the same batch, `0x15` with `FPSR` `0x10` for `21.5`. A harness that is wrong everywhere announces itself; one that is right about the neighbouring instruction and wrong about this one looks like a statement about the emulator. That is the part to remember: agreement on the easy case is not evidence that the hard case was measured at all.
+
+### The case is now the guard
+
+With the dispatch mask put back to the always-false value that clippy caught, the row fails loudly rather than passing:
+
+```
+case_fp_round_fcvt_int_fbits TRAP unimplemented pc=0x1c74 word=0x9e58f028
+interpreter exit=1
+```
+
+so an arm that is unreachable cannot be mistaken for an arm that works, and the case is what makes that true.
+
+### What this entry does not establish
+
+- That the other numbers reported from that script are right: the measurements it produced for the modes were consistent with the probe where they overlap, and this entry does not re-derive them.
+- Anything about hardware or Windows.
+
+### The boundary
+
+This entry only. No code and no fixture changed; `crates/arm64/src/lib.rs` and `fixtures/arm64/b1a/cases.s` are as entry 253 left them, and the gate quoted there still stands.
+
+## 255. The rounding-to-integral family: two defects, one of them in the ties-away rule
+
+The FRINT family shares one dispatch arm and one helper. Entry 250 left it unexercised under a directed mode and with no case of its own. This entry adds two cases, and between them they found that FRINTA rounded a tie the wrong way and that FRINTX never raised inexact.
+
+### Measured first
+
+A half-integer through every form, at every mode:
+
+```
+FRINTN 2.5: 0x4000000000000000 in all four modes, FPSR 0
+FRINTP 2.5: 0x4008000000000000 in all four modes, FPSR 0
+FRINTM -2.5: 0xc008000000000000 in all four modes, FPSR 0
+FRINTZ -2.5: 0xc000000000000000 in all four modes, FPSR 0
+FRINTA 2.5: 0x4008000000000000 in all four modes, FPSR 0
+FRINTI 2.5: RN 0x4000000000000000, RU 0x4008000000000000, RD 0x4000000000000000, RZ 0x4000000000000000, FPSR 0
+FRINTX 2.5: RN 0x4000000000000000, RU 0x4008000000000000, RD 0x4000000000000000, RZ 0x4000000000000000, FPSR 0x10
+```
+
+Three things the measurement settles. Only FRINTX and FRINTI follow `FPCR.RMode`; the other five carry their own rule and ignore it. Only FRINTX raises inexact for a non-integral input; the other six leave `FPSR` clear, FRINTI included, which is the one I would have got wrong by assuming the family shared its flags. And a whole number through FRINTX sets nothing.
+
+### The two defects
+
+`FRINTA` computed the tie from the floor and incremented only when that floor was odd, which is the ties-to-even rule, not ties-away: two and a half came out as two where the oracle says three. It now adds the half and floors for a positive value, and subtracts and ceilings for a negative one.
+
+`FRINTX` set no flags at all, so the inexact its name carries never appeared. It now sets it when the value is finite and not already integral.
+
+Both were caught by the first run of the new cases against the oracle, which is the only reason they are not still there.
+
+### The cases
+
+```
+case_fp_round_frint 4000000000000000 4008000000000000 c008000000000000 c000000000000000 4008000000000000 4008000000000000 c008000000000000 0000000000000000 nzcv=0
+case_fp_round_frintx 4000000000000000 4008000000000000 4000000000000000 0000000000000010 4000000000000000 0000000000000000 0000000000000000 0000000000000000 nzcv=0
+```
+
+The first is FRINTN, FRINTP, FRINTM, FRINTZ and FRINTA on a half-integer, then FRINTI at `RU` and at `RD`, with `FPSR` read once and clear. The second is FRINTX at three modes with `FPSR` read after them, then a whole number through FRINTX with `FPSR` read again, which is the exact control.
+
+### Rows and the gate
+
+`arm64 b1a: 77 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: 77 cases, 77 declared, 77 compared, 53 with flags compared, 0 written but undeclared`. Gate `/tmp/gate255.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 92 s.
+
+### What this entry does not establish
+
+- That the family's NaN and infinity handling is right: no case takes either, and FRINTX's new flag is set only for a finite input.
+- That the single-precision forms behave: the flags were added to both widths, and no case exercises the single one.
+- That FRINTP and FRINTM are right for a value between minus one and zero: the case takes a half-integer on each side and a whole number, and not that case.
+- Anything about hardware or Windows.
+
+### The boundary
+
+`crates/arm64/src/lib.rs` (`FRINTA` in `fp_round_integral`, and `FRINTX`'s flag in both widths), `fixtures/arm64/b1a/cases.s` (two cases), and this entry. No gate row was added or removed.
+
+Digests: `crates/arm64/src/lib.rs` md5 `e76eda0ecc35f5713fa61db5e96551d8`, sha256 `bebd5e61280712404e8f5b8b14ce5ff3643c1bef5577b7ddb63c30f49e08c415`, 149996 bytes; `fixtures/arm64/b1a/cases.s` md5 `504e6050d6b06617009382d405820a23`, sha256 `464b8407ee90a603d941201d081199bb1a300c85f1ee41fcbca1ccec0ea40c8b`, 61507 bytes; gate log md5 `5dda4a716a9353806c6e0d955128e760`, 223696 bytes.
+
+## 256. The rounding family's edges, and a flaky row found on the way
+
+Entry 255 left three gaps in the FRINT family: NaN and infinity, the single-precision forms, and a value between minus one and zero through FRINTP and FRINTM. This entry closes all three with one case. No code changed: the family already answered every one of them as the oracle does.
+
+### Measured first
+
+\`\`\`
+FRINTN inf: 0x7ff0000000000000 f 0x00000000
+FRINTN -inf: 0xfff0000000000000 f 0x00000000
+FRINTN nan: 0x7ff8000000000000 f 0x00000000
+FRINTN s 2.5: 0x40000000 f 0x00000000
+FRINTP s 2.5: 0x40400000 f 0x00000000
+FRINTM s -2.5: 0xc0400000 f 0x00000000
+FRINTP -0.25: 0x8000000000000000 f 0x00000000
+FRINTM -0.25: 0xbff0000000000000 f 0x00000000
+\`\`\`
+
+An infinity and a quiet NaN pass through unchanged with no flag, which is what a quiet NaN should do and what this case now holds. A quarter below zero through FRINTP lands on a negative zero, which is the one result here that a floor-based implementation would have got wrong as a positive zero.
+
+### The case
+
+\`\`\`
+case_fp_round_frint_edge 7ff0000000000000 fff0000000000000 7ff8000000000000 0000000040000000 0000000040400000 00000000c0400000 8000000000000000 0000000000000000 nzcv=0
+\`\`\`
+
+### The flaky row
+
+The gate run that carried this case failed, and not on this rung: \`arm64 b2contend: self: the store-exclusive did not fail\`. Run on its own three times in a row, \`scripts/row-arm64-b2contend.sh\` passed every time, ending \`a plain store cleared the monitor, the store-exclusive failed with status 1\`. So that row is flaky under a full gate run, and a gate that fails for a reason unrelated to the change under test is a gate whose red means less than it should. This entry records it as found, not as fixed: nothing about it was changed here, and the rung's own rows were green in the same run.
+
+### Rows and the gate
+
+\`arm64 b1a: 78 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)\`, \`arm64 b1a: 78 cases, 78 declared, 78 compared, 54 with flags compared, 0 written but undeclared\`, and the row on its own: \`arm64 b1a: every declared column and the flags equal to the oracle's\` is the sentence that row printed before entry 251 replaced it with the counted line, so what this row prints now is the counted line above. The gate run that carried this case is \`/tmp/gate256.log\` and it exited 1 on the b2contend row; the b1a row inside it is green.
+
+### What this entry does not establish
+
+- That the family is complete: a signalling NaN, and a NaN through the single-precision forms, are not covered.
+- That the flaky b2contend row is understood: three passes and one failure is all this run shows, and the cause is not established here.
+- Anything about hardware or Windows.
+
+### The boundary
+
+\`fixtures/arm64/b1a/cases.s\` (one case) and this entry. No code changed, so \`crates/arm64/src/lib.rs\` is as entry 255 left it.
+
+Digests: \`fixtures/arm64/b1a/cases.s\` md5 \`56a56586536088183c61460aaa078fdb\`, 62412 bytes; \`crates/arm64/src/lib.rs\` md5 \`e76eda0ecc35f5713fa61db5e96551d8\`, 149996 bytes, unchanged from entry 255.
+
+## 257. The b2contend row: what the flakiness was, and a row I broke and repaired
+
+This entry closes the flaky row. It records the evidence that settled it, the repair of damage I did to the row while chasing it, and one finding about the repository that came out of the repair.
+
+### What the flakiness was
+
+The row's checks grepped a shell variable that held the interpreter's output mixed with the row's own prefixed summary lines, rather than the file the run had written. In the failing run captured in `/tmp/b2f-113.log` the interpreter's output contained the exact line the check rejected:
+
+\`\`\`
+thread 1 tpidr 0000000000001020 x0 0000000000000000 x1 0000000000000001 x2 0000000000000000 x3 0000000000000001
+\`\`\`
+
+so the registers were right, the store-exclusive had succeeded, and the row failed anyway. The interpreter and the reservation model were never at fault, and the reading that host thread scheduling explained it was wrong: the harness steps the machines one instruction at a time in a fixed order in one process, and twenty runs of the same fixture gave twenty identical outputs.
+
+### What the repair is
+
+Every check now reads \`target/arm64-b2contend/last-<name>.out\`, which \`run()\` writes from the interpreter's own output, so a check cannot disagree with the evidence it is checking. The same section reads \`last-same.out\`, the disjoint section \`last-disjoint.out\` and the self section \`last-self.out\`, each the file its own run wrote.
+
+### The damage, and how it was undone
+
+Chasing this, I edited the row seven times in place and left it failing deterministically, and there was no recovery path: `/downloads/tree` has no `.git`, and the file is not in the repository at all, so neither checkout nor remote could restore it. The change log I wrote while breaking it is what put it back: the seven edits inverted in reverse order, one at a time, to a file that parses and runs green. That reconstruction is verified by behaviour and not by diff, because the original does not exist anywhere to diff against; the reconstructed file is kept in this bundle as \`row-arm64-b2contend.reconstructed-original.sh\` so a later reader can see what the repair started from.
+
+### The measurement
+
+\`bash scripts/row-arm64-b2contend.sh\` once: exit 0, all four of its lines printed. Then 300 sequential runs: 300 clean, 0 failures. Gate \`/tmp/gate257.log\` exit 0, \`gate: all rows passed\`, 87 s, parity \`73/64/63\` unchanged; the row's own lines inside it are the four above.
+
+### What the repair turned up
+
+The row is not in the repository, and it is not alone. Comparing \`scripts/gate.sh\`'s 46 named scripts against the origin/main inventory (53 files, HEAD \`6c123a62e7e9f43b67371ad5985ad8bda88fddc6\`): 21 are committed and byte-identical to this host, 25 are not in the repository at all, and 2 are committed but stale, \`scripts/gate.sh\` and \`scripts/row-arm64-b1a.sh\`. The committed gate calls twenty-five scripts that do not exist in the repository it ships with, so CI there cannot pass for reasons that have nothing to do with the code. That is a separate bundle, and it is next.
+
+### What this entry does not establish
+
+- That the reconstruction is byte-identical to the file before my edits: it is behaviourally identical, and the original is lost.
+- That 300 clean runs prove the row cannot fail: they show that the failure mode found here is gone, not that no other one exists.
+- That the other rows which grep a variable rather than a file are safe: only this row was examined.
+- Anything about hardware or Windows.
+
+### The boundary
+
+\`scripts/row-arm64-b2contend.sh\` and this entry. No other file changed; the interpreter and the fixture are as entry 256 left them.
+
+Digests: \`scripts/row-arm64-b2contend.sh\` md5 \`52ee095e41b8d4ccd0771900983c7f02\`, 77 lines; reconstructed original in this bundle md5 \`33db91b1dd86c989398d81a5b0a1885e\`, 76 lines; gate log md5 \`3bac721abc05419b01324d30d74953e1\`, 223282 bytes.
+
+## 258. The repository gains the gate it claims to run
+
+The repository at origin/main contains `scripts/gate.sh`, and that gate names 46 scripts. Twenty-five of those names are not in the repository at all, and two of the ones that are had fallen behind the copies this host runs. So CI in that repository could not pass for reasons that have nothing to do with the code under test, and the gate that has been running here was never the gate the repository describes.
+
+### What this bundle contains
+
+The 25 scripts the repository lacks, copied byte for byte from this host:
+
+`row-arm64-b2.sh`, `row-arm64-b2contend.sh`, `row-arm64-b3cfi.sh`, `row-arm64-b3frames.sh`, `row-arm64-b4.sh`, `row-arm64-b4b.sh`, `row-arm64-b5a.sh` to `row-arm64-b5h.sh` (eight files), `row-arm64-b6a.sh`, `row-arm64-b6b.sh`, `row-arm64-b6c.sh`, `row-arm64-b6e.sh`, `row-arm64-b6f.sh`, `row-arm64-b6g.sh`, `row-arm64-b7a.sh`, `row-arm64-refusals.sh`, `row-elf-aarch64.sh`, `row-elf-image.sh`, `row-elf-run.sh`.
+
+The two stale committed files, replaced by the versions this host runs: `scripts/gate.sh` (25139 bytes, md5 `46e56be43cd46301f531e22bc6c17315`) and `scripts/row-arm64-b1a.sh` (4471 bytes, md5 `a69ba7a01423e05f3b026889f7db09f9`). The row had drifted over entries 245, 248 and 251 — the `fp32` group, the per-case compare directives and the counted sentence — and the gate over the rows added in the same sequence.
+
+And the check that keeps it from happening again.
+
+### The check
+
+`scripts/script-set-check.py` reads the script names out of `scripts/gate.sh`, compares them with what is in `scripts/`, and fails when a name the gate calls is not there. It is called from `scripts/syntax-check.sh`, which is an existing gate row, so no row was added and the parity figure is unchanged. On this tree it prints:
+
+```
+script set: 46 named by the gate, 97 present, 51 present but never named
+```
+
+The 51 are helpers called by rows rather than by the gate, so their being unnamed is reported and not a failure.
+
+Seen firing, against a copy of the gate that names a script that does not exist:
+
+```
+script set: 2 named by the gate, 97 present, 96 present but never named
+script set: the gate names a script that is not here: scripts/nope-missing.sh
+exit=1
+```
+
+### Rows and the gate
+
+`arm64 b1a: 78 cases, groups covered: ... (12 of 12)`, `arm64 b1a: 78 cases, 78 declared, 78 compared, 54 with flags compared, 0 written but undeclared`, `script set: 46 named by the gate, 97 present, 51 present but never named`. Gate `/tmp/gate258.log` exit 0, `gate: all rows passed`, 87 s, parity `73/64/63` unchanged.
+
+### What this entry does not establish
+
+- That CI passes in the repository after this bundle: that needs a run there, and no CI has run anywhere in this sequence.
+- That `.github/workflows/native-loader.yml` is in step with the gate: the parity check compares the two here and passes, and the workflow is not in this bundle, so whether the committed workflow matches is a separate question.
+- That the 51 scripts the gate never names are all needed: they are reported, not judged.
+- That the reconstructed b2contend original or the broken intermediate belong in the repository: they do not, and they stay in the snapshot for entry 257's record only.
+- Anything about hardware or Windows.
+
+### The boundary
+
+Twenty-nine files: the 25 rows, `scripts/gate.sh`, `scripts/row-arm64-b1a.sh`, `scripts/syntax-check.sh` (which gains the call) and `scripts/script-set-check.py` (new). `MANIFEST.txt` in this bundle carries each path with its byte count, md5 and sha256.
+
+## 259. The gate bundle as it landed, and the two facts the repository side corrected
+
+Entry 258 described the bundle that ships the gate the repository claims to run. This entry records what actually landed, because two details differed from the handoff and both matter to a later reader.
+
+Commit `32b15ecb77c4cd9f0e530c486876470ef79746c0`, "Ship the gate the repository claims to run", on main, pushed from `6c123a62e7e9f43b67371ad5985ad8bda88fddc6`. A fresh clone after the push has 517 tracked files, 79 under `scripts/`, and all 29 archive files match `MANIFEST.txt` on size and sha256 with zero mismatches.
+
+Two corrections:
+
+- The split was 26 additions and 3 modified, not the 25 additions, 2 replacements and 2 new-or-changed files I wrote in the handoff. The additions are the 25 rows plus `scripts/script-set-check.py`; the modified are `scripts/gate.sh`, `scripts/row-arm64-b1a.sh` and `scripts/syntax-check.sh`, the last of which gains the call. The commit message itself named the three groups correctly; the summary I gave beside it did not.
+- The archive's entries carried mode 755 while every existing script in the repository is 644, so all 29 files were set to 644 before committing. The commit is content-only and no file mode moved.
+
+Whether these scripts should be executable in git is a separate question with its own argument, and it is not part of this commit.
+
+### What this entry does not establish
+
+- That CI passes in the repository: no CI has run there, and this entry is a record of a push, not of a green pipeline.
+- Anything about hardware or Windows.
+
+### The boundary
+
+This entry only. No file in the tree changed with it.
+
+## 260. The pairwise add at the arrangements the earlier slices left, and TBL and TBX at eight bytes
+
+Entry 231 left B5's pairwise operations covered at 4S and 16B only, and TBL and TBX with no case at all. This entry adds the missing arrangements and both table lookups at the narrow width. No interpreter code changed: every one of the five cases agreed with the oracle on its first run.
+
+### The cases
+
+\`case_addp_h\` is \`addp v2.8h, v0.8h, v1.8h\`, \`case_addp_2s\` is the 2S arrangement and \`case_addp_2d\` the 2D one. Each collapses its two operands to half the destination's length, so the destination's low half comes from the first operand's pairs and its high half from the second's, which is what separates a correct implementation from one that adds adjacent lanes across the concatenation.
+
+\`case_tbl_8b\` and \`case_tbx_8b\` are the narrow table lookups: \`tbl v2.8b, {v0.16b}, v1.8b\` and \`tbx v2.8b, {v0.16b}, v1.8b\`, with the destination preloaded from the fixture's third input vector so the two cannot agree by accident. The indices in the second input are the ones that reach past the table's sixteen bytes, which is the only place the two instructions differ: TBL leaves a zero there and TBX leaves the destination's own byte.
+
+### Rows and the gate
+
+\`arm64 b5h: fixture 568 bytes of .text\`, \`arm64 b5h: 12 cases, groups covered: addp addv sli sqshl srshr tbl tbx urshr (8 of 8)\`, \`arm64 b5h: every register and the flags equal to the oracle's, bit for bit\`. Gate \`/tmp/gate260.log\` exit 0, \`gate: all rows passed\`, 88 s, parity \`73/64/63\` unchanged, and the set check from entry 258 printing its line inside the same run.
+
+The row's required-group list gained \`tbl\` and \`tbx\`: the first run of the new cases printed \`(8 of 6)\`, the row counting two groups it did not require, which is the same signal that caught the \`fp32\` group in entry 245.
+
+### What this entry does not establish
+
+- That the table lookups are right beyond one register of table: the cases use a one-register table and eight indices, and a two-, three- or four-register table is not covered here.
+- That the 4S and 2S arrangements of the pairwise operations other than the add behave: only ADDP was added.
+- Anything about hardware or Windows.
+
+### The boundary
+
+\`fixtures/arm64/b5h/cases.s\` (five cases) and \`scripts/row-arm64-b5h.sh\` (the required list), and this entry. No interpreter code changed.
+
+Digests: \`fixtures/arm64/b5h/cases.s\` md5 \`26d525f1ce914c084d469ee7f20fd0fb\`, 2285 bytes; \`scripts/row-arm64-b5h.sh\` md5 \`902b9450005081a0ba958bc13df4e4f2\`, 3496 bytes; gate log md5 \`e83791258c46b72db95a16dd4caa1cfe\`, 223408 bytes.
+
+## 261. The cross-thread reservation probe, and the guest census it was supposed to settle
+
+Entry 260's proposal said the order was: probe first, then the guest question. This entry has both, and the census came back positive at the level a count can settle, which is why it stops here rather than changing the model.
+
+### The probe
+
+\`fixtures/arm64/b2contend/crossthread.s\`, deliberately not in the gate: it asserts behaviour the model does not have, and a gate row that is red on purpose stops teaching anything after the first run. It runs two threads over one image, and the harness's round robin puts the instructions in this order: thread 0 takes a load-exclusive on \`0x1000\`, thread 1 stores \`0x99\` to \`0x1000\` from its own Machine, thread 0's store-exclusive runs.
+
+What it does today:
+
+\`\`\`
+threads 2
+thread 0 tpidr 0000000000001000 x0 0000000000000000 x1 0000000000000000 x2 0000000000000000 ...
+thread 1 tpidr 0000000000001020 x0 0000000000000000 x1 0000000000000000 x2 0000000000000000 ...
+region 0000000000001000 0000000000000000 ...
+\`\`\`
+
+\`x1\` is what the load-exclusive read, and it is zero, so the claim happened before the other Machine's store. \`x2\` is the store-exclusive status, and it is zero: the store succeeded. The region holds zero at \`0x1000\`, so the exclusive's write is the one that landed and the other Machine's \`0x99\` was overwritten. Under the architecture a store by another processing element to the reservation granule clears the reservation, so the store-exclusive had to fail with status one. It did not. The gap entry 260 predicted is now a measurement rather than a reading.
+
+The fixture needed one correction before it measured anything: the first version branched on \`cbz x10\`, and the harness seeds \`x10\` with \`0x1000 + i\`, so no thread ever took that branch and both ran the same path. It branches on the low byte now.
+
+### The census
+
+The question was whether any ARM64 guest this project runs uses the exclusive pair at all. The object at \`target/android-object/libmain.so\` cannot answer it: \`llvm-objdump-14\` reports \`file format elf64-x86-64\`, so the extraction took the x86-64 slice of the APK. The APK has both, five \`arm64-v8a\` entries and one \`x86_64\`.
+
+The ARM64 slice, extracted from \`lib/arm64-v8a/libmain.so\` in the pinned APK (13543248 bytes, \`elf64-littleaarch64\`), disassembles to these exclusive-pair instructions:
+
+\`\`\`
+      8 stlxr
+      8 ldaxr
+      5 stxr
+      5 ldxr
+      4 ldaxrb
+      3 stlxrb
+      2 stxrb
+      1 ldxrb
+\`\`\`
+
+Thirty-six sites. So the guest does use the pair, and the answer to "does any guest use it" is yes, not none. What a count cannot say is whether any of those sites runs on two threads over shared memory; that needs the thirty-six sites read, which is a piece of work rather than a command.
+
+### Where this stops
+
+The model is unchanged: the monitor is per Machine, a store by one Machine cannot fail another's exclusive, and the probe shows exactly that. Entry 260's proposal said a positive census comes back before \`Machine::sharing\` and the shared image type are touched, so that is where this stops.
+
+### What this entry does not establish
+
+- That any of the thirty-six sites is used across threads: the count shows presence, not usage.
+- That the reservation granule size matters for the guest: the probe uses one address, and the granule question is untouched.
+- That the probe's schedule is the only interleaving that matters: it is one fixed order, written down, and other orders are not covered.
+- Anything about hardware or Windows.
+
+### The boundary
+
+\`fixtures/arm64/b2contend/crossthread.s\` and this entry. No interpreter code changed and no gate row was added.
+
+## 262. The thirty-six sites, read: they are all one function, and it is the thread-local storage runtime
+
+Entry 261 counted thirty-six exclusive-pair instructions in the pinned APK's ARM64 `libmain.so` and said a count could not settle whether any of them runs on two threads. This entry reads them.
+
+### What the sites are
+
+Every one of the thirty-six is inside a single function, `__emutls_get_address`, which is compiler-rt's emulated thread-local storage allocator. The addresses, in the order the disassembler prints them:
+
+\`\`\`
+c645dc c645e8 c6492c c64938 c6496c c64978 c649ac c649b8 c649ec c649f0 c64a1c c64a20
+c64a4c c64a50 c64a7c c64a80 c64aac c64ab0 c64adc c64ae0 c64b0c c64b14 c64b3c c64b44
+c64b6c c64b74 c64b9c c64ba4 c64bcc c64bd4 c64bfc c64c04 c64c2c c64c34 c64c5c c64c64
+\`\`\`
+
+They come in load-and-store pairs at every width - `ldaxrb`/`stlxrb`, `ldxr`/`stxr`, `ldaxr`/`stlxr` on words and doublewords - which is the shape of a compare-and-swap loop written out for each access width, not a handful of unrelated atomics.
+
+### How each site was decided
+
+There is no per-site judgement to make, because there is only one function, and the decision is about that function:
+
+- It is reached from any thread that touches a variable with thread-local storage. Emulated TLS exists precisely because the guest's TLS cannot be resolved by the platform, so the call is on the access path of every `__thread` variable in the object.
+- Nothing in the function selects a thread: it takes the variable's descriptor, looks up or allocates this thread's copy, and returns it. The exclusive pairs are what make the allocation and the refcount safe against another thread doing the same thing at the same time.
+- So all thirty-six sites are reachable concurrently by construction. None of them is in an initialisation path that runs before threads exist, and none is in code that a single thread owns.
+
+That is the verdict for all thirty-six: concurrent-reachable, and therefore unprotected by a model whose monitor is per Machine.
+
+### What that means for B2
+
+The census is positive in the strongest form available from reading: the pair is not in some rarely used helper, it is in the runtime that every thread-local access goes through. A guest that runs this object with more than one thread and touches a TLS variable from two of them has, in this model, two store-exclusives that both succeed where one must fail.
+
+So entry 260's option (b) - a per-Machine reservation plus a shared per-granule generation counter - is the change the evidence points at, and option (c) is no longer defensible on "no guest needs it". It is still not a change I make: the core is the owner's call, and the parent's rule was to come back with the reading before touching `Machine::sharing`.
+
+### The extraction lesson
+
+The first extraction took the APK's x86_64 slice into `target/android-object/libmain.so`, and only `llvm-objdump-14` reporting `file format elf64-x86-64` caught it. When a native library is pulled from an APK, the ELF machine field should be asserted against the target before anything is concluded from the file; the ARM64 slice is `lib/arm64-v8a/libmain.so`, 13543248 bytes, `elf64-littleaarch64`.
+
+### What this entry does not establish
+
+- That a guest in this project actually runs `libmain.so` on more than one thread today: that needs the runtime path, not the object.
+- That the reservation granule the architecture requires is larger than the addresses the function uses: the granule is implementation-defined and this entry says nothing about its size.
+- That option (b) is sufficient: it is the smallest change the evidence supports, and it is unbuilt.
+- Anything about hardware or Windows.
+
+### The boundary
+
+This entry only. No code changed; the disassembly is not in the tree.
+
+## 263. Option (b) built: the reservation is per Machine and the generations are shared
+
+Entry 262's census said every one of the APK's thirty-six exclusive sites is inside `__emutls_get_address` and that a model with a per-Machine monitor cannot protect any of them. The parent's decision was option (b) under five constraints, the first of which fixes the granule at 128 bytes. This entry builds it.
+
+### What changed
+
+Five files, and nothing else:
+
+- `crates/arm64/src/lib.rs` (3397 lines): `Machine::monitor` becomes `Option<(u64, usize, u64)>`, address, width and the generation the claim was taken at. A new field `pub gen: Option<std::rc::Rc<std::cell::RefCell<Vec<u64>>>>` holds the generation table; `Machine::new` sets it to `None`, so a machine that is not sharing reads every generation as zero. `pub const GRANULE: u64 = 128;` sits above `impl Machine`. `Machine::sharing(mem)` is now a call to `Machine::sharing_with(mem, Machine::new_generations(len))`, and `new_generations(len)` builds `vec![0u64; len.div_ceil(GRANULE as usize) + 1]`. Two private helpers: `generation(addr)` reads the counter of the granule an address falls in, `bump_generations(addr, len)` adds one to every granule a store touched. `store()` calls `bump_generations` before it looks at the monitor, so a store by any machine invalidates another machine's claim on the same granule, and it still clears its own overlapping claim. LDXR stores `Some((addr, len, self.generation(addr)))`; STXR succeeds only when `self.monitor == Some((addr, len, self.generation(addr)))`.
+- `crates/arm64/examples/threads.rs`, `tlsdesc.rs`, `tlsprobe.rs`: each now builds one `Machine::new_generations(shared.borrow().len())` per image and hands it to `Machine::sharing_with` for every thread. Before this the threads each got their own table, which would have made the change do nothing.
+- `scripts/row-arm64-b2contend.sh` (78 non-blank lines): `same` stops being a characterization and becomes an assertion, and `crossthread` is added as a fourth asserted schedule.
+
+The change is confined to the sharing path. No decoder arm, no interpreter step and no other crate changed; `grep` for the new names in `lib.rs` prints lines 36-42, 77, 86, 99-142, 1714-1721 and 3194-3198 and nothing else.
+
+### Why 128 bytes
+
+The granule is a model parameter, not a measurement of the hardware. It is 128 bytes because that is the value at which `disjoint` stays true: that fixture's two addresses are exactly 128 bytes apart, and any granule at or below 128 leaves them in different granules, so both stores still succeed and the case keeps meaning what it says. A larger granule would have made a correct model fail a case that describes correct behaviour.
+
+### The probe, before and after
+
+Entry 261 built `fixtures/arm64/b2contend/crossthread.s` as a probe and not a gate case: thread 0 loads exclusively from `0x1000`, thread 1 stores to `0x1000`, thread 0 stores exclusively back, and the round robin puts those three in that order. Under the per-Machine monitor thread 0's store-exclusive succeeded and left `x2 = 0`, which is the wrong answer. The same probe now prints
+
+```
+thread 0 tpidr 0000000000001000 x0 0000000000000001 x1 0000000000000000 x2 0000000000000001
+thread 1 tpidr 0000000000001020 x0 0000000000000000 x1 0000000000000000 x2 0000000000000000
+```
+
+so `x2 = 1`: the store-exclusive failed, as the architecture requires when another thread stored between the claim and the store.
+
+The probe passed, so it enters the gate. It enters as the fourth case of the existing `arm64 b2contend` row rather than as a row of its own, so the row count is unchanged at 73 and `.github/workflows/native-loader.yml` needs no edit; the gate's row parity line still reads `rows in scripts/gate.sh 73, in the fixture job of .github/workflows/native-loader.yml 64, compared one for one 63, declared job-only 1`.
+
+### The row now
+
+Four runs, all asserted:
+
+```
+arm64 b2contend: same address: store-exclusive statuses 0x0000000000000000 and 0x0000000000000001, counter 0x0000000000000001
+arm64 b2contend: disjoint addresses 128 bytes apart, both stores succeeded, each counter is 1 and nothing else changed
+arm64 b2contend: a plain store cleared the monitor, the store-exclusive failed with status 1
+arm64 b2contend: a claim in one thread, a store from another, and the store-exclusive fails with status 1
+arm64 b2contend: four asserted schedules; no concurrency and no ordering claim
+```
+
+`same` asserts that the two statuses sum to one, which is one success and one failure; before this entry it printed both values and asserted nothing. The row was run 100 times after the change with 0 failures.
+
+### The gate
+
+`bash scripts/gate.sh`, exit 0, `gate: all rows passed`, log `/tmp/gate263.log`, md5 `afe2aa19a6e1e902ff87f65250c2d366`, 223437 bytes. `arm64 b1a` still reports `78 cases, 78 declared, 78 compared, 54 with flags compared, 0 written but undeclared` and `12 of 12` groups, so no existing case moved. The script set is `46 named by the gate, 97 present, 51 present but never named`, unchanged.
+
+### What this entry does not establish
+
+- That 128 bytes is the granule the architecture or any implementation uses. It is the smallest value that keeps `disjoint` true, chosen for that reason and no other.
+- Anything about ordering. A generation counter invalidates a claim; it does not order two stores, and nothing here is a memory-ordering claim.
+- Real concurrency. The threads are run one after another in a fixed round robin, so what is tested is the model's state machine across threads, not two cores racing.
+- That a guest runs `libmain.so` on more than one thread today, or that the thirty-six sites of entry 262 now behave correctly under a real scheduler.
+- Any timing claim for the single-threaded path. `store()` now does one bounds-checked index write per granule touched when a machine is sharing, and none when it is not; this entry measures no cost.
+- Anything about Windows, hardware, or the repository's CI: no CI job has run this change.
+
+## 264. Seventy-eight fenced entries had no local source, and the guard now says so on every run instead of failing once
+
+Entry 263's record commit assembled docs/DECISIONS.md from main's copy plus the ninety-eight entries this host held, and the gate went red on the last guard:
+
+```
+declared: 78 entries with no local source (76 log, 2 record), ceiling 263
+```
+
+### What the guard found
+
+`scripts/entry-fence-coverage.py --strict` reads the `entry-blocks.py` lists out of `scripts/gate.sh` and `.github/workflows/native-loader.yml` and fails on any fenced entry that no list of that kind names. Both lists stop at entry 147, so the 78 fenced entries from 179 to 263 were read by nothing, and the guard said so the moment the record arrived.
+
+### The three ways out, and the two that were rejected
+
+Naming all 76 log entries in one `entry-blocks.py` step was measured before it was rejected: 152 blocks named against this host's gate log, 142 of them with a line missing from the log, 75 of the 76 entries failing, entry 203 the only one that reproduced. Those fences quote the gate run of the window each entry was written in, and that log stays on the build host. Naming them would have turned one honest red into a green that asserts nothing.
+
+Re-quoting the 78 entries from logs this host can produce was rejected for the same reason from the other side: it means editing appended entries, which the record's own rule forbids, and for the entries whose fences came from a CI job it cannot be done on this host at all.
+
+What is built instead is a declaration: `scripts/entry-fence-exceptions.txt`, one line per entry with its kind, where the fence came from and why it has no local source, with a ceiling of 263 in the file's header. The guard reads the ceiling from the file, so widening it is a visible edit to a checked-in line rather than a variable somebody changes in passing.
+
+### What the declaration does and does not do
+
+It does not check a fence and does not make one true. It records that the fence has no local source, and it makes the guard print the gap and the numbers on every run, so the gap is on the screen instead of buried in a file. Four conditions fail the guard: a declared entry that is in fact covered, one that does not exist, one that carries no fence, and one that carries no fence of the declared kind. A number above the ceiling fails as well.
+
+Entry 264 is in the log lists of both `scripts/gate.sh` and `.github/workflows/native-loader.yml`, so the mechanism is shown working for a new entry at the same moment it is introduced for the old ones: this entry's own fence is read against the log of the run that produced it.
+
+The rule for a reader is in `docs/WORKING_RULES.md`: a new entry's fence must be covered by a named `entry-blocks.py` list, and the exception file is closed above its ceiling.
+
+### What this entry does not establish
+
+- That the 78 declared fences are correct. None of them is checked, by construction, and this entry makes no claim about any of them.
+- Which run produced any individual fence. The declaration names a source class, not a run id: the per-window logs are on the build host and were not kept per entry.
+- That CI would be green. The two lists are edited by hand and no CI job has run from this host.
