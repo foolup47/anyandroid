@@ -1,0 +1,222 @@
+# The GitLab mirror of .github/workflows/native-loader.yml, phase 1: the two jobs that carry the loader's
+# evidence, the Linux fixture job and the Windows probe job. The GitHub workflows stay exactly as they are; this
+# is a second pipeline that runs the same rows through the same scripts, so a green run here means what a green
+# run there meant. Nothing in scripts/ changes for it: every row goes through scripts/ci-log.sh, which needs only
+# GATE_LOG, so the logs keep the shape the entry guards read.
+#
+# Why GitLab: the GitHub account's Actions budget is locked and GitHub will not remove it without a payment
+# method. GitLab's free tier gives 400 compute minutes a month, and its Windows hosted runners are open to the
+# free tier (Beta, Windows Server 2022, 2 vCPU), which is the only no-card Windows runner among the services
+# that were checked.
+#
+# Not here yet, by decision: the probe-guard job, ci.yml's Linux and Windows jobs, and tls-spike's Windows leg.
+
+# One pipeline per push to the default branch, plus a manual run. Merge request and tag pipelines are refused:
+# 400 minutes a month is the budget and the Windows probe is the expensive part, so a run that cannot produce
+# evidence we would quote is a run not worth paying for.
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+  auto_cancel:
+    on_new_commit: interruptible
+
+stages:
+  - fixture
+  - probe
+
+variables:
+  # The record row reads docs/DECISIONS.md at the commits the entries quote, and GitLab clones 20 commits deep
+  # by default. The GitHub job sets fetch-depth: 0 for the same reason, and a shallow clone there is a failure
+  # rather than a skip (docs/DECISIONS.md entry 140).
+  GIT_DEPTH: "0"
+  CARGO_TERM_COLOR: never
+  # A cache path has to live inside the project directory, so the registry goes there too rather than in the
+  # image's or the runner user's home.
+  CARGO_HOME: $CI_PROJECT_DIR/.cargo
+  # The ARM64 rows install the oracle into target/ with `python3 -m pip install --target`, and a Debian image
+  # marks its interpreter externally managed, which refuses that install. This keeps the row scripts exactly as
+  # they are instead of teaching them a flag that exists for this host.
+  PIP_BREAK_SYSTEM_PACKAGES: "1"
+
+# The Linux half. The official Rust image so rustup is already there; clang and llvm are what the fixture rows
+# assemble with and what windows-build.sh reads the COFF symbol table with; python3 is what the ARM64 rows and
+# the entry guards run on.
+fixture:
+  stage: fixture
+  image: rust:1-bookworm
+  interruptible: true
+  # A bound on a runaway row, because 400 minutes a month is the budget and a hung job would spend a quarter of
+  # it on nothing.
+  timeout: 40 minutes
+  variables:
+    GATE_LOG: native-loader-fixture.log
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq clang llvm python3 python3-pip
+    # The Windows target for windows-build.sh and for the TLS gate's Windows half. On GitHub this is its own
+    # step and scripts/row-parity.py declares it job-only setup; here it is setup too, so it lives here.
+    - rustup target add x86_64-pc-windows-msvc
+  script:
+    # Belt and braces on the shell: GitLab's bash template already sets these, and a row whose failure does not
+    # stop the job would be a row that reports into a log while the pipeline stays green.
+    - set -eo pipefail
+    - bash scripts/syntax-check.sh 2>&1 | tee -a "$GATE_LOG"
+    - bash scripts/ci-log.sh bash scripts/windows-build.sh
+    - bash scripts/ci-log.sh bash scripts/native-fixture.sh
+    - bash scripts/ci-log.sh bash scripts/tls-gate-guest.sh
+    - bash scripts/ci-log.sh cargo test --manifest-path spike/fsgate/Cargo.toml -- --nocapture
+    - bash scripts/ci-log.sh cargo run --manifest-path spike/fsgate/Cargo.toml -- --inspect target/native-fixture/libtlsgate.so
+    - bash scripts/ci-log.sh cargo check --manifest-path spike/fsgate/Cargo.toml --target x86_64-pc-windows-msvc
+    - bash scripts/ci-log.sh bash scripts/loader-fixture.sh
+    - bash scripts/ci-log.sh cargo run -p anyandroid-loader --example a1 -- target/loader-fixture/liba1fixture.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example weak -- target/native-fixture/libweakstrong.so target/native-fixture/libweak.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example stdio -- target/native-fixture/libstdiofixture.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example refusal_status -- target/native-fixture/libplatformcall.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so
+    # Two rows on GitHub in one step; two here, because GitLab checks the exit code of a script item once and a
+    # failed object build followed by a green measurement would read as a green row.
+    - bash scripts/ci-log.sh bash scripts/android-object.sh
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example android -- target/android-object/libmain.so crates/native/tests/fixture/bionic-headers.txt
+    - bash scripts/ci-log.sh bash scripts/probe-refusals.sh
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example chain -- target/android-object/libmain.so
+    - bash scripts/ci-log.sh cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so target/android-object/classes.dex target/android-object/classes2.dex
+    - bash scripts/ci-log.sh bash scripts/bionic-census.sh
+    - bash scripts/ci-log.sh python3 scripts/bionic-maps-retry-test.py
+    - bash scripts/ci-log.sh bash scripts/row-arm64-b1a.sh
+    - bash scripts/ci-log.sh bash scripts/row-arm64-b2.sh
+    - bash scripts/ci-log.sh bash scripts/tls-census.sh
+    - bash scripts/ci-log.sh python3 scripts/row-parity.py
+    - bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147
+    - bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140
+    - bash scripts/ci-log.sh python3 scripts/entry-fence-coverage.py --strict
+    - bash scripts/ci-log.sh python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - native-loader-fixture.log
+      # The two directories the Windows job reads. The GitHub job hands them over as artifacts for the same
+      # reason: an ELF object needs a compiler that emits ELF, and the Windows runner's toolchain emits PE.
+      - target/native-fixture/
+      - target/android-object/
+  cache:
+    # Only the dependency downloads, never target/: the gate's discipline is that a cold run fetches everything
+    # again, and a cached build tree would be the one input nothing measures.
+    key: fixture-cargo-$CI_COMMIT_REF_SLUG
+    paths:
+      - .cargo/registry/
+      - .cargo/git/
+
+# The Windows half, on GitLab's Beta Windows 2022 image. Every row runs through Git Bash, which that image
+# installs with Git, so the rows run the same scripts the Linux job runs and not a PowerShell translation of
+# them: a port would be a second implementation of each row, and the point of these rows is that the same code
+# runs on both platforms. The image also carries Visual Studio Build Tools, which is what the msvc linker needs,
+# and Python3. Every command is a block scalar because PowerShell's call operator is `&`, which YAML reads as an
+# anchor when a scalar starts with it.
+probe:
+  stage: probe
+  tags:
+    - saas-windows-medium-amd64
+  interruptible: true
+  timeout: 30 minutes
+  needs:
+    - job: fixture
+      artifacts: true
+  variables:
+    GATE_LOG: native-loader-probe.log
+    # Git for Windows on the image.
+    BASH: 'C:\Program Files\Git\bin\bash.exe'
+  before_script:
+    - |
+      $ProgressPreference = 'SilentlyContinue'
+      Invoke-WebRequest -Uri https://win.rustup.rs/x86_64 -OutFile "$env:TEMP\rustup-init.exe"
+    - |
+      & "$env:TEMP\rustup-init.exe" -y --default-toolchain stable --profile minimal --default-host x86_64-pc-windows-msvc
+      $env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"
+      cargo --version
+      rustc --version
+    - |
+      # A row has to decide the job's result even where the shell would not: a PowerShell job has been known to
+      # pass despite a non-zero exit code, and a row that reports a failure into a log while the pipeline stays
+      # green is the worst outcome this pipeline can have. So every row goes through this and exits on its status.
+      # Not a login shell: Git Bash's profile is not needed for anything here, the Windows PATH arrives already
+      # converted, and a profile that changed directory would break every relative path in a row.
+      function Run-Row([string]$row) {
+        & "$env:BASH" -c $row
+        if ($LASTEXITCODE -ne 0) {
+          Write-Output "probe: row failed with exit $LASTEXITCODE`: $row"
+          exit $LASTEXITCODE
+        }
+      }
+  script:
+    # What this pipeline's artifacts actually contain, before anything measures them. The GitHub job prints the
+    # run and attempt ids here; GitLab's equivalents are the pipeline and job ids, and the line keeps its shape
+    # so a reader compares like with like (docs/DECISIONS.md entry 136).
+    - |
+      Write-Output "probe: pipeline $env:CI_PIPELINE_ID, job $env:CI_JOB_ID"
+      Run-Row 'bash scripts/artifact-digest.sh target/native-fixture'
+      Run-Row 'bash scripts/artifact-digest.sh target/android-object'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example stdio -- target/native-fixture/libstdiofixture.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example refusal_status -- target/native-fixture/libplatformcall.so'
+    # The TLS gate sets the %fs base, so it runs only where a real Windows kernel provides a TEB. Five runs with
+    # pass-if-any, because the gate has an intermittent death in the child (docs/DECISIONS.md entries 122, 148).
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run --manifest-path spike/fsgate/Cargo.toml --release -- target/native-fixture/libtlsgate.so --repeat 5 --pass-if-any'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example weak -- target/native-fixture/libweakstrong.so target/native-fixture/libweak.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example chain -- target/android-object/libmain.so'
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so target/android-object/classes.dex target/android-object/classes2.dex'
+    # Last, and the one place this job is weaker than the GitHub job: GitHub gives this row `if: always()`, so it
+    # runs even when the jni row above it is red, and entry 156 says why that matters. GitLab has no per-line
+    # always, so here a red jni row stops the job before this one. Phase 2 splits it into its own job with
+    # `needs: probe` and `when: always`, which restores the rule at the cost of a second Windows machine.
+    - |
+      Run-Row 'bash scripts/ci-log.sh cargo run -p anyandroid-native --example guard -- target/native-fixture/libguardfixture.so'
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - native-loader-probe.log
+  cache:
+    key: probe-cargo-$CI_COMMIT_REF_SLUG
+    paths:
+      - .cargo/registry/
+      - .cargo/git/

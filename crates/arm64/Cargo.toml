@@ -10,3 +10,7 @@ license.workspace = true
 [[example]]
 name = "run"
 path = "examples/run.rs"
+
+[[example]]
+name = "census"
+path = "examples/census.rs"

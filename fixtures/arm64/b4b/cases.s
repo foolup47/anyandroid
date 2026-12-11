@@ -1,0 +1,194 @@
+// Rung B4 fixture, second slice: the conversions between the widths and the integer registers, the compare
+// and the select, the square root, the round-to-integral family, and the rounding modes those can be asked
+// for through FPCR (docs/DECISIONS.md entry 170).
+//
+// Each case returns its result in x0, and the cases that touch FPCR return what the register reads back in
+// x1, so a mode the interpreter ignored cannot hide behind a result that happened to be right.
+
+    .text
+    .global _start
+
+_start:
+    ret
+
+// 1/3 narrowed to a single, in each of the four rounding modes.
+case_fcvt_rn:
+    ldr x9, lit_rn
+    msr fpcr, x9
+    fmov d0, x7
+    fcvt s2, d0
+    fmov w0, s2
+    mrs x1, fpcr
+    ret
+
+case_fcvt_rp:
+    ldr x9, lit_rp
+    msr fpcr, x9
+    fmov d0, x7
+    fcvt s2, d0
+    fmov w0, s2
+    mrs x1, fpcr
+    ret
+
+case_fcvt_rm:
+    ldr x9, lit_rm
+    msr fpcr, x9
+    fmov d0, x7
+    fcvt s2, d0
+    fmov w0, s2
+    mrs x1, fpcr
+    ret
+
+case_fcvt_rz:
+    ldr x9, lit_rz
+    msr fpcr, x9
+    fmov d0, x7
+    fcvt s2, d0
+    fmov w0, s2
+    mrs x1, fpcr
+    ret
+
+// The saturation bounds, in both directions.
+case_cvtz_inf:
+    fmov d0, x6
+    fcvtzs w0, d0
+    fcvtzs x1, d0
+    ret
+
+case_cvtz_nan:
+    fmov d0, x0
+    fcvtzs w0, d0
+    fcvtzs x1, d0
+    ret
+
+case_cvtz_neg:
+    ldr x9, lit_neg15
+    fmov d0, x9
+    fcvtzs w0, d0
+    fcvtzs x1, d0
+    ret
+
+case_cvtzu_neg:
+    ldr x9, lit_neg15
+    fmov d0, x9
+    fcvtzu w0, d0
+    fcvtzu x1, d0
+    ret
+
+case_cvtzu_inf:
+    fmov d0, x6
+    fcvtzu w0, d0
+    fcvtzu x1, d0
+    ret
+
+// Integers back to floating point, both widths, both signs.
+case_scvtf_neg:
+    ldr x9, lit_neg15
+    fmov d0, x9
+    fcvtzs w2, d0
+    scvtf s3, w2
+    fmov w0, s3
+    scvtf d4, x2
+    fmov x1, d4
+    ret
+
+case_ucvtf:
+    mov w2, #7
+    ucvtf s3, w2
+    fmov w0, s3
+    ucvtf d4, w2
+    fmov x1, d4
+    ret
+
+// The compare, in its three outcomes and against a NaN.
+case_cmp_lt:
+    fmov d0, x7
+    fmov d1, x3
+    fcmp d0, d1
+    mrs x0, nzcv
+    ret
+
+case_cmp_eq:
+    fmov d0, x2
+    fcmp d0, d0
+    mrs x0, nzcv
+    ret
+
+case_cmp_nan:
+    fmov d0, x0
+    fmov d1, x3
+    fcmp d0, d1
+    mrs x0, nzcv
+    ret
+
+// The select follows the flags the compare left.
+case_sel_eq:
+    fmov d0, x2
+    fmov d1, x3
+    fcmp d0, d0
+    fcsel d2, d1, d0, eq
+    fmov x0, d2
+    ret
+
+case_sel_ne:
+    fmov d0, x2
+    fmov d1, x3
+    fcmp d0, d0
+    fcsel d2, d1, d0, ne
+    fmov x0, d2
+    ret
+
+case_sqrt:
+    fmov d0, x3
+    fsqrt d2, d0
+    fmov x0, d2
+    ret
+
+// Round to integral: ties to even, toward zero, and the mode-directed form under round-toward-minus-infinity.
+case_frint_n:
+    ldr x9, lit_twofive
+    fmov d0, x9
+    frintn d2, d0
+    fmov x0, d2
+    ret
+
+case_frint_z:
+    ldr x9, lit_neg15
+    fmov d0, x9
+    frintz d2, d0
+    fmov x0, d2
+    ret
+
+case_frint_mode:
+    ldr x9, lit_rm
+    msr fpcr, x9
+    ldr x9, lit_neg15
+    fmov d0, x9
+    frinti d2, d0
+    fmov x0, d2
+    mrs x1, fpcr
+    ret
+
+    .align 3
+lit_rn:
+    .quad 0x00000000
+lit_rp:
+    .quad 0x00400000
+lit_rm:
+    .quad 0x00800000
+lit_rz:
+    .quad 0x00c00000
+lit_neg15:
+    .quad 0xbff8000000000000
+lit_twofive:
+    .quad 0x4004000000000000
+
+in:
+    .quad 0x7ff8000000000001   // quiet NaN, payload 1
+    .quad 0x7ff0000000000002   // signaling NaN, payload 2
+    .quad 0x3ff0000000000000   // 1.0
+    .quad 0x4008000000000000   // 3.0
+    .quad 0x0000000000000001   // smallest denormal
+    .quad 0x8000000000000000   // -0.0
+    .quad 0x7ff0000000000000   // +infinity
+    .quad 0x3fd5555555555555   // 1/3 to double precision

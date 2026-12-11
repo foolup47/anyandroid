@@ -7,8 +7,12 @@ hand-written ELF in this environment and runs a linked one, while Unicorn takes 
 interpreter takes, at the same addresses, so both sides execute identical bytes with no second
 build and no linker on the host.
 
-usage: arm64-oracle.py <blob> <base-hex> <symbols>
+usage: arm64-oracle.py [--cpu=max] <blob> <base-hex> <symbols>
 prints one line per case: `name <x0> ... <x7> nzcv=<hex>`
+
+`--cpu=max` runs the widest CPU model the library has instead of its default. The default model predates the
+LSE atomics (LDADD, SWP, CAS) and raises an undefined-instruction exception on them, so the fixture that runs
+those instructions asks for it; a fixture that does not asks for nothing and gets the same model it always got.
 """
 import sys
 
@@ -17,6 +21,8 @@ from unicorn.arm64_const import (
     UC_ARM64_REG_PC,
     UC_ARM64_REG_LR,
     UC_ARM64_REG_NZCV,
+    UC_ARM64_REG_FPCR,
+    UC_ARM64_REG_FPSR,
     UC_ARM64_REG_X0,
 )
 
@@ -24,13 +30,23 @@ STOP = 0xDEADBEEFDEADBEEF
 
 
 def main(argv):
-    if len(argv) < 4:
+    cpu = None
+    args = []
+    for a in argv[1:]:
+        if a == "--cpu=max":
+            cpu = "max"
+        elif a.startswith("--"):
+            print("arm64: unknown option %s" % a, file=sys.stderr)
+            return 2
+        else:
+            args.append(a)
+    if len(args) < 3:
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    blob = open(argv[1], "rb").read()
-    base = int(argv[2], 16)
+    blob = open(args[0], "rb").read()
+    base = int(args[1], 16)
     symbols = []
-    for line in open(argv[3]):
+    for line in open(args[2]):
         parts = line.split()
         # `llvm-nm` prints `address type name`; a two-field line is `name address`.
         if len(parts) >= 3:
@@ -49,6 +65,10 @@ def main(argv):
 
     size = (len(blob) + 0xFFF) & ~0xFFF
     uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+    if cpu == "max":
+        from unicorn.arm64_const import UC_CPU_ARM64_MAX
+
+        uc.ctl_set_cpu_model(UC_CPU_ARM64_MAX)
     uc.mem_map(base, size)
     uc.mem_write(base, blob)
 
@@ -62,6 +82,10 @@ def main(argv):
         # Every case starts from flags zero on both sides, so a case that does not touch the flags reports the
         # zero it started from rather than the flags the case before it left behind.
         uc.reg_write(UC_ARM64_REG_NZCV, 0)
+        # The same for the floating point control and status registers: a case that sets a rounding mode
+        # must not hand it to the next one, and the interpreter builds a fresh machine per case.
+        uc.reg_write(UC_ARM64_REG_FPCR, 0)
+        uc.reg_write(UC_ARM64_REG_FPSR, 0)
         uc.emu_start(addr, STOP, count=10000)
         regs = [uc.reg_read(UC_ARM64_REG_X0 + i) for i in range(8)]
         raw = uc.reg_read(UC_ARM64_REG_NZCV)

@@ -246,6 +246,9 @@ pub fn load(
                 signed(symbol_value(object, name)?, *addend)?
             }
             Relocation::ThreadPointerOffset { .. } => return Err(Error::ThreadLocalRelocation),
+            // A descriptor is two words and needs a thread's block; this mapper has none, and it refuses rather
+            // than writing a slot that would read as a resolved variable at offset zero (docs/DECISIONS.md entry 206).
+            Relocation::Descriptor { .. } => return Err(Error::ThreadLocalRelocation),
         };
         memory.write(at, &value.to_le_bytes())?;
     }

@@ -92,3 +92,10 @@ A line a reader is meant to check has to travel the whole way: the program write
 echoes it, the log carries it. When a script prints a subset of a log, the subset is the record.
 `scripts/editor-key-delivery.sh` echoes every focus line now and fails the row when the key row has
 none, so the claim and the log cannot part company again.
+
+## A new entry's fence is covered by a named list
+
+A new entry's fence must be covered by a named `entry-blocks.py` list in `scripts/gate.sh` and in the fixture
+job, and `scripts/entry-fence-exceptions.txt` is closed above its ceiling: it records entries whose fence
+quotes evidence that no longer exists on this host, not entries nobody has got round to naming
+(docs/DECISIONS.md entry 264).

@@ -54,7 +54,7 @@ if grep -q TRAP "$work/ours.txt"; then
   exit 1
 fi
 
-required="addp addv sli sqshl srshr urshr"
+required="addp addv sli sqshl srshr tbl tbx urshr"
 groups=$(grep '^case_' "$work/ours.txt" | awk '{print $1}' | cut -d_ -f2 | sort -u | tr '\n' ' ')
 missing=""
 for g in $required; do

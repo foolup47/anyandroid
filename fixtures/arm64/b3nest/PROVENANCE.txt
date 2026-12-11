@@ -1,0 +1,8 @@
+nest.c is a self-contained fixture for frame capture (docs/DECISIONS.md entry 200). Every function is noinline and
+none of them calls anything outside the translation unit, so the emulator can run the whole chain without resolving
+an import. It is compiled by the row that reads it:
+
+    clang --target=aarch64-linux-gnu -O1 -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -c nest.c
+
+The last flag matters: without it the innermost function is a leaf and gets no frame record at all, which is a
+different test. The compiled object is not checked in, because the row builds it from this file every run.

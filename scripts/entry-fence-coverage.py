@@ -22,6 +22,7 @@ import sys
 
 DECISIONS = "docs/DECISIONS.md"
 LIST_SOURCES = ("scripts/gate.sh", ".github/workflows/native-loader.yml")
+EXCEPTIONS = "scripts/entry-fence-exceptions.txt"
 
 
 def entries_in(text):
@@ -78,6 +79,39 @@ def lists_in():
     return found
 
 
+def exceptions_in():
+    """(ceiling, {number: {kind}}) from scripts/entry-fence-exceptions.txt, and any defect in the file."""
+    ceiling = None
+    declared = {}
+    defects = []
+    try:
+        text = open(EXCEPTIONS, encoding="utf-8").read()
+    except OSError:
+        return ceiling, declared, ["the exception file is missing: " + EXCEPTIONS]
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            match = re.match(r"#\s*ceiling\s+(\d+)\s*$", stripped)
+            if match:
+                ceiling = int(match.group(1))
+            continue
+        parts = stripped.split(None, 3)
+        if len(parts) < 3 or not parts[0].isdigit():
+            defects.append("not a declaration: " + stripped)
+            continue
+        number = int(parts[0])
+        kind = parts[1]
+        if kind not in ("log", "probe-log", "record"):
+            defects.append("entry {}: unknown kind {}".format(number, kind))
+            continue
+        declared.setdefault(number, set()).add(kind)
+    if ceiling is None:
+        defects.append("the exception file has no `# ceiling N` line")
+    return ceiling, declared, defects
+
+
 def main():
     strict = "--strict" in sys.argv[1:]
     text = open(DECISIONS, encoding="utf-8").read()
@@ -128,12 +162,44 @@ def main():
     )
     for kind, number in listed_without_a_block:
         print("entry {}: named for the {} job and carries no fence of that kind".format(number, kind))
+    ceiling, declared, defects = exceptions_in()
+    for number in sorted(declared):
+        kinds = declared[number]
+        if ceiling is not None and number > ceiling:
+            defects.append("entry {} is declared above the ceiling {}".format(number, ceiling))
+        if number not in entries:
+            defects.append("entry {} is declared and does not exist".format(number))
+            continue
+        carried = fences_in(entries[number])
+        if not carried:
+            defects.append("entry {} is declared and carries no fence".format(number))
+        for kind in sorted(kinds):
+            if kind not in carried:
+                defects.append("entry {} is declared as {} and carries no fence of that kind".format(number, kind))
+            elif number in lists.get(kind, set()):
+                defects.append(
+                    "entry {} is declared as {} and that list covers it, so the declaration is stale".format(number, kind)
+                )
+    undeclared = [
+        (number, missing) for number, missing in uncovered if not set(missing) <= declared.get(number, set())
+    ]
     if uncovered:
         print(
             "uncovered fenced entries: "
             + ", ".join("{} ({})".format(number, "/".join(sorted(missing))) for number, missing in uncovered)
         )
-    if strict and uncovered:
+    print(
+        "declared: {} entries with no local source ({} log, {} record), ceiling {}".format(
+            len(declared),
+            sum(1 for kinds in declared.values() if "log" in kinds),
+            sum(1 for kinds in declared.values() if "record" in kinds),
+            ceiling,
+        )
+    )
+    print("declared entries: " + " ".join(str(number) for number in sorted(declared)))
+    for defect in defects:
+        print("exception file: " + defect)
+    if strict and (undeclared or defects):
         return 1
     return 0
 

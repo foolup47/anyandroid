@@ -1,0 +1,92 @@
+# Entry fences that no entry-blocks.py list can reproduce on this host.
+#
+# An entry is listed here only because its fence quotes evidence that no longer exists on this host: the
+# gate log of the window the entry was written in, which stays on the build host and is not in the tree,
+# or in a few cases a CI job that has never run from this host. Listing an entry does not check it and
+# does not make its fence true; it records that the fence has no local source, so the coverage guard
+# prints the gap on every run instead of a green run hiding it.
+#
+# This file is not a way to silence a new entry. Nothing above the ceiling may be listed, and a declared
+# entry that is in fact covered, that does not exist, that carries no fence, or that carries no fence of
+# the declared kind, fails the guard.
+#
+# Format: number  kind  source  reason
+# ceiling 263
+179  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+180  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+181  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+182  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+183  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+184  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+185  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+186  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+187  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+188  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+189  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+190  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+191  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+192  record  own-window provenance file  the quote is of a provenance file written in that window; the file is not in the tree
+193  record  own-window provenance file  the quote is of a provenance file written in that window; the file is not in the tree
+194  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+195  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+196  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+197  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+198  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+199  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+200  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+201  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+202  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+203  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+204  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+205  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+206  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+207  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+208  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+209  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+210  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+211  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+212  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+213  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+214  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+215  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+216  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+217  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+218  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+219  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+220  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+221  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+222  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+223  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+224  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+225  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+226  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+227  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+228  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+229  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+230  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+231  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+232  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+233  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+234  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+235  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+236  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+237  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+238  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+239  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+240  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+241  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+242  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+243  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+244  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+245  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+246  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+247  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+248  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+250  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+251  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+252  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+253  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+254  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+255  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+258  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+263  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree

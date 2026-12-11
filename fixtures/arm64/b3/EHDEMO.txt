@@ -1,0 +1,56 @@
+A local recipe for the runtime probe in docs/DECISIONS.md entry 202, with its inputs pinned.
+
+What this is: scripts/arm64-ehdemo.py runs this object's own __cxa_throw, __gxx_personality_v0 and libunwind in
+Unicorn, with Python shims standing in for the 29 glibc names the object imports. It is a standalone reference
+probe. No gate row runs it, it asserts nothing in the gate, and it is not B3 acceptance: B3's sentence asks for a
+throw and catch across guest frames on AnyAndroid, and this is a different executor. It is here so the behaviour a
+future dispatch has to reproduce is a measured thing rather than a description.
+
+Why it is not a row: the object it runs is 1.6 MB of third-party build output and is not committed, and a row that
+ran it would have to skip itself on a machine without it. A row that skips is the silence entry 106 is about.
+
+Inputs, pinned:
+
+    b3.cpp            in this directory, unchanged
+    zig              0.17.1, x86_64-linux, https://ziglang.org/download/0.17.1/
+                     tarball 57411036 bytes, sha256 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+    unicorn          this probe ran on 2.0.1, the version installed here; the other arm64 rows fetch the
+                     2.0.1.post1 wheel, and no run has compared the two
+    python           3.10, standard library only beyond unicorn
+
+The two objects, both from the same b3.cpp:
+
+    zig c++ -target aarch64-linux-gnu -shared -fPIC -O2 -o libb3.so b3.cpp
+        sha256 6bba59bf471fbdfb03e2e7a39306bde7ab51d1084160169fe5c0f9da10e2e89e, 1620416 bytes
+        the census object entries 168 to 201 measured
+
+    zig c++ -target aarch64-linux-gnu -shared -fPIC -O0 -o libb3o0.so b3.cpp
+        sha256 67a1c1f8a683493a1fd934841ee3dfc6d61f0b2ab3f06f2c16728710f390ac87, 5681416 bytes
+        built for this probe, because at -O2 the frames are gone: see below
+
+Neither object is committed. Both are rebuilt by the commands above.
+
+The runs and what they print (each: object, entry symbol, argument, and for the second object its digest):
+
+    python3 scripts/arm64-ehdemo.py libb3.so  b3_catch   1
+    python3 scripts/arm64-ehdemo.py libb3.so  b3_catch   2
+    python3 scripts/arm64-ehdemo.py libb3.so  b3_catch   0
+    python3 scripts/arm64-ehdemo.py libb3.so  b3_rethrow 1
+    python3 scripts/arm64-ehdemo.py libb3o0.so b3_catch   1 67a1c1f8a683493a1fd934841ee3dfc6d61f0b2ab3f06f2c16728710f390ac87
+    python3 scripts/arm64-ehdemo.py libb3o0.so b3_rethrow 1 67a1c1f8a683493a1fd934841ee3dfc6d61f0b2ab3f06f2c16728710f390ac87
+    python3 scripts/arm64-ehdemo.py libb3o0.so b3_catch   0 67a1c1f8a683493a1fd934841ee3dfc6d61f0b2ab3f06f2c16728710f390ac87
+
+The distinction the entry keeps, and the one this recipe exists to keep:
+
+- the source has three functions in the call: b3_catch calls middle calls inner, and inner throws;
+- the -O2 object has one frame, because middle and inner are inlined: its symbol table names b3_catch and
+  b3_rethrow and no middle or inner, and the throw crosses the frame that owns the catch;
+- the -O0 object has the frames the source writes, measured as three search-phase personality entries before the
+  handler frame is installed.
+
+So "the throw crosses three guest frames" is true of the source and of the -O0 build and false of the census
+object. Anything that reads the census object as a multi-frame throw is reading the source, not the object.
+
+What the probe does not establish: nothing about this repository's own unwinder or landing-pad selection, nothing
+about execution on AnyAndroid, a device or Windows, and nothing about the LSDA type-table question of entries 197
+and 198. Its imports are host code, and its evidence is labelled as such in entry 202.

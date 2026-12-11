@@ -1,0 +1,101 @@
+// Rung B5 fixture, third slice: building a vector without memory (movi, mvni, dup), and the post- and
+// pre-indexed vector pair modes that B5b decoded but never exercised.
+
+    .text
+    .global _start
+
+_start:
+    ret
+
+case_movi_b:
+    movi v0.16b, #0x5a
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+case_movi_s:
+    movi v0.4s, #0x5a
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+case_movi_shift:
+    movi v0.4s, #0x5a, lsl #8
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+case_mvni_s:
+    mvni v0.4s, #0x5a
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+case_dup_w:
+    dup v0.4s, w2
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+case_dup_h:
+    dup v0.8h, w3
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+case_dup_elem:
+    adr x9, in
+    ldr q0, [x9]
+    dup v1.4s, v0.s[1]
+    adr x10, vec
+    str q1, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+// The post-indexed pair load: the base moves by 32 and the two vectors come from where it was.
+case_ldp_post:
+    adr x9, in
+    ldp q0, q1, [x9], #32
+    adr x10, vec
+    stp q0, q1, [x10]
+    sub x11, x9, x9
+    ldr x0, [x10]
+    ldr x1, [x10, #16]
+    ret
+
+// The pre-indexed pair store: the base moves first, and the vectors land above it.
+case_stp_pre:
+    adr x9, in
+    ldp q0, q1, [x9]
+    adr x9, vec
+    stp q0, q1, [x9, #32]!
+    ldr x0, [x9]
+    ldr x1, [x9, #16]
+    ret
+
+    .align 3
+in:
+    .quad 0x0123456789abcdef
+    .quad 0xfedcba9876543210
+    .quad 0x00000000000000a5
+    .quad 0x0000000012345678
+    .quad 0x0000000000000001
+    .quad 0x8000000000000000
+    .quad 0x7ff0000000000000
+    .quad 0x3fd5555555555555
+
+vec:
+    .space 96

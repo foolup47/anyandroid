@@ -142,25 +142,103 @@ jobs:
       # with the %fs: accesses a relocation count cannot see. It reads bytes, so it runs here with the APK.
       - name: The ARM64 rung B1 groups, against the oracle
         run: bash scripts/ci-log.sh bash scripts/row-arm64-b1a.sh
+      # The exclusives, the atomics and the barriers (docs/DECISIONS.md entry 167). The oracle is asked for its
+      # widest CPU model here: the library's default predates the LSE atomics and would refuse the fixture.
+      - name: The ARM64 rung B2 atomics, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b2.sh
+      # What the layer refuses (docs/DECISIONS.md entry 168): the B3 fixture object's instruction words, one at
+      # a time. A SIMD&FP word that executes instead of being refused fails this step.
+      - name: The encoding space the ARM64 layer refuses, word by word
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-refusals.sh
+      # Scalar floating point, both widths (docs/DECISIONS.md entry 169), bit for bit against the oracle.
+      - name: The ARM64 rung B4 scalar floating point, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b4.sh
+      # The conversions, the compare, and the four rounding modes (docs/DECISIONS.md entry 170).
+      - name: The ARM64 rung B4 conversions and rounding modes, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b4b.sh
+      # The vector lanes, addressable (docs/DECISIONS.md entry 171).
+      - name: The ARM64 rung B5 vector lanes, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b5a.sh
+      # The integer three-same families and the vector pairs (docs/DECISIONS.md entry 172).
+      - name: The ARM64 rung B5 three-same families, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b5b.sh
+      # Building a vector without memory, and the indexed pair modes (docs/DECISIONS.md entry 173).
+      - name: The ARM64 rung B5 immediates and indexed pairs, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b5c.sh
+      # Compare, min/max and the shifts by immediate (docs/DECISIONS.md entry 175).
+      - name: The ARM64 rung B5 compare and shifts, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b5d.sh
+      # The shifts by a register and the widening shifts (docs/DECISIONS.md entry 176).
+      - name: The ARM64 rung B5 register and widening shifts, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b5e.sh
+      # cmge, addp and addv (docs/DECISIONS.md entry 177).
+      - name: The ARM64 rung B5 compare and reductions, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b5f.sh
+      # The compare aliases and the rounding shifts (docs/DECISIONS.md entry 178).
+      - name: The ARM64 rung B5 aliases and rounding shifts, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b5g.sh
+      # The saturating and insert shifts, and the wider lanes (docs/DECISIONS.md entry 179).
+      - name: The ARM64 rung B5 saturating shifts and wider lanes, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b5h.sh
+      # The thread pointer and two guest threads over one memory image (docs/DECISIONS.md entry 180).
+      - name: The ARM64 rung B6 thread pointer and two threads, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b6a.sh
+      # Two threads contending for one address with the exclusive pair, and a disjoint control
+      # (docs/DECISIONS.md entry 237).
+      - name: The ARM64 rung B2 exclusive-pair contention fixture
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b2contend.sh
+      # A compiled `__thread` program as two threads over one shared image (docs/DECISIONS.md entry 181).
+      - name: The ARM64 rung B6 compiled __thread program, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b6b.sh
+      # Two modules' global-dynamic TLS through a descriptor (docs/DECISIONS.md entry 182).
+      - name: The ARM64 rung B6 two-module TLSDESC fixture, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b6c.sh
+      # The classic TLSGD pair and __tls_get_addr, hand-written (docs/DECISIONS.md entry 183).
+      - name: The ARM64 rung B6 classic TLSGD fixture, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b6e.sh
+      # A compiled variadic call, and the cmp regression it found (docs/DECISIONS.md entry 184).
+      - name: The ARM64 rung B6 variadic fixture and the cmp regression, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b6f.sh
+      # A call crossing a thunk, answered by a call back into guest code (docs/DECISIONS.md entry 185).
+      - name: The ARM64 rung B6 thunk fixture, against the oracle
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b6g.sh
       - name: The TLS relocation census, on the measured app's x86_64 libraries
         run: bash scripts/ci-log.sh bash scripts/tls-census.sh
+      # Our own ELF reader on a real ARM64 library, against readelf (docs/DECISIONS.md entry 186).
+      - name: The ARM64 ELF reader, checked against readelf
+        run: bash scripts/ci-log.sh bash scripts/row-elf-aarch64.sh
+      # Segment mapping and relocation application on a repo-owned AArch64 fixture (entry 187).
+      - name: The ARM64 loader image fixture, mapped and relocated
+        run: bash scripts/ci-log.sh bash scripts/row-elf-image.sh
+      # Executing the mapped AArch64 fixture at two bases, and the deferred import (entry 188).
+      - name: The ARM64 loader fixture, executed at two bases
+        run: bash scripts/ci-log.sh bash scripts/row-elf-run.sh
+      # Walking a frame chain and recovering each frame's return address and stack pointer (entry 189).
+      - name: The ARM64 frame chain walk, against the fixture's own symbols
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b7a.sh
+      # Unwinding a frame with no frame pointer out of .eh_frame (entry 190, B3 groundwork).
+      - name: The ARM64 .eh_frame unwind of a frame-pointerless frame
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b3cfi.sh
+      # A compiled fixture whose nested frames survive compilation, checked in the object (entry 203).
+      - name: The ARM64 nested frames, verified in the compiled object
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-b3frames.sh
       # The rows this job runs and the rows scripts/gate.sh runs have to be the same rows in the same order. A row
       # that runs in one place and not the other prints its lines into a log the guard does not read, which is
       # what made this job red at c890ef1 (docs/DECISIONS.md entry 106).
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
+      - name: Every entry that carries a fence is named by a guard list of that kind
+        run: bash scripts/ci-log.sh python3 scripts/entry-fence-coverage.py --strict
       # Every fenced block in the newest entry of docs/DECISIONS.md has to appear in this job's own log. Four
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
       - name: The quoted blocks of every entry the gate's log row names, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264
       # The record quotes, against this repository's history rather than against a log: the old text a correction
       # records, and the lines a row printed at a commit whose log has expired (docs/DECISIONS.md entry 140). A sha
       # that does not resolve fails this step, so a shallow clone cannot turn the check into a skip.
       - name: The record quotes of every entry the gate's record row names, against this repository's history
         run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140
-      - name: Every entry that carries a fence is named by a guard list of that kind
-        run: bash scripts/ci-log.sh python3 scripts/entry-fence-coverage.py --strict
       - name: No printed line is quoted inline where the block guard cannot read it
         run: bash scripts/ci-log.sh python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
       - uses: actions/upload-artifact@v4

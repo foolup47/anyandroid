@@ -10,6 +10,7 @@
 //! `PT_GNU_RELRO` range and W^X policy are all expressed at 4 KB.
 
 pub mod elf;
+pub mod image;
 pub mod map;
 pub mod platform;
 pub mod protect;

@@ -1,0 +1,122 @@
+// Rung B4 fixture, first slice: scalar floating point in both widths, two sources at a time, and the moves
+// that carry a result out to a general register so both runners can compare it bit for bit.
+//
+// Every case reads its operands from the same eight-word table the other rungs use and returns in x0, so the
+// comparison stays the one the harness already makes: eight registers and the flags, from the interpreter and
+// from the oracle, diffed line for line.
+//
+// What this fixture cannot show, and the entry says so: a rounding mode other than nearest-even, because the
+// interpreter refuses every other mode at the point of the operation rather than rounding wrongly.
+
+    .text
+    .global _start
+
+_start:
+    ret
+
+// qNaN + sNaN: the signaling operand is quieted and wins, so the payload has to be the sNaN's.
+case_add_snan:
+    fmov d0, x0
+    fmov d1, x1
+    fadd d2, d0, d1
+    fmov x0, d2
+    ret
+
+// qNaN + 1.0: the quiet NaN wins and keeps its payload.
+case_add_qnan:
+    fmov d0, x0
+    fmov d1, x3
+    fadd d2, d0, d1
+    fmov x0, d2
+    ret
+
+// -0.0 + -0.0: the sign survives.
+case_add_negzero:
+    fmov d0, x5
+    fmov d1, x5
+    fadd d2, d0, d1
+    fmov x0, d2
+    ret
+
+case_sub:
+    fmov d0, x3
+    fmov d1, x2
+    fsub d2, d0, d1
+    fmov x0, d2
+    ret
+
+// The smallest denormal times 1.0 stays denormal, which a flush-to-zero implementation would lose.
+case_mul_denorm:
+    fmov d0, x4
+    fmov d1, x2
+    fmul d2, d0, d1
+    fmov x0, d2
+    ret
+
+// 1.0 / 0.0 is +infinity and not a trap.
+case_div_inf:
+    fmov d0, x2
+    fmov d1, x5
+    fdiv d2, d0, d1
+    fmov x0, d2
+    ret
+
+// 1.0 / 3.0: the last bit of the quotient is the whole point.
+case_div_third:
+    fmov d0, x2
+    fmov d1, x3
+    fdiv d2, d0, d1
+    fmov x0, d2
+    ret
+
+// FMAX with a NaN operand returns the other operand.
+case_max_nan:
+    fmov d0, x0
+    fmov d1, x3
+    fmax d2, d0, d1
+    fmov x0, d2
+    ret
+
+// FMIN of two negative zeros keeps the negative sign.
+case_min_zeros:
+    fmov d0, x5
+    fmov d1, x5
+    fmin d2, d0, d1
+    fmov x0, d2
+    ret
+
+// Single precision: 1.0f + 3.0f, loaded as words and moved into the lanes.
+case_single_add:
+    ldr x9, lit_one_s
+    fmov s0, w9
+    ldr x9, lit_three_s
+    fmov s1, w9
+    fadd s2, s0, s1
+    fmov w0, s2
+    ret
+
+// 1.0f / 3.0f, where a double-precision detour would give the wrong last bit.
+case_single_div:
+    ldr x9, lit_one_s
+    fmov s0, w9
+    ldr x9, lit_three_s
+    fmov s1, w9
+    fdiv s2, s0, s1
+    fmov w0, s2
+    ret
+
+    .align 3
+lit_one_s:
+    .quad 0x3f800000
+lit_three_s:
+    .quad 0x40400000
+
+in:
+    .quad 0x7ff8000000000001   // quiet NaN, payload 1
+    .quad 0x7ff0000000000002   // signaling NaN, payload 2
+    .quad 0x3ff0000000000000   // 1.0
+    .quad 0x4008000000000000   // 3.0
+    .quad 0x0000000000000001   // smallest denormal
+    .quad 0x8000000000000000   // -0.0
+    .quad 0x7ff0000000000000   // +infinity
+    .quad 0x3fd5555555555555   // 1/3 to double precision

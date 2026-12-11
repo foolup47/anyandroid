@@ -4,7 +4,9 @@
 # and written down; nothing here runs concurrently and no claim is made about memory ordering.
 #
 # The three runs answer different questions:
-#   same      two threads, one address: both stores succeed and the counter is 1, a lost update
+#   same      two threads, one address: one store-exclusive fails and the counter is 1, which is the shared
+#             reservation doing its work
+#   crossthread  thread 0 claims, thread 1 stores, thread 0's store-exclusive must fail
 #   disjoint  two threads, addresses eight bytes apart: each counter is 1 and both stores succeed
 #   self      one thread that clears its own monitor with a plain store: the store-exclusive fails, status 1
 set -euo pipefail
@@ -52,8 +54,10 @@ esac
 t0=$(awk '/^thread 0 / { for (i = 1; i <= NF; i++) if ($i == "x0") print $(i + 1) }' "$work/last-same.out")
 t1=$(awk '/^thread 1 / { for (i = 1; i <= NF; i++) if ($i == "x0") print $(i + 1) }' "$work/last-same.out")
 counter=$(grep '^region ' "$work/last-same.out" | awk '{print $3}')
-echo "arm64 b2contend: same address, characterized and not asserted: store-exclusive statuses 0x$t0 and 0x$t1, counter 0x$counter"
-echo "arm64 b2contend: same address: a model with a shared reservation would fail the second store-exclusive, which is the gap entry 237 measured"
+echo "arm64 b2contend: same address: store-exclusive statuses 0x$t0 and 0x$t1, counter 0x$counter"
+# The shared reservation is what this asserts now: two threads over one address cannot both store-exclusively,
+# so exactly one status is zero and the other is one (docs/DECISIONS.md entry 263).
+[ $((0x$t0 + 0x$t1)) -eq 1 ] || { echo "arm64 b2contend: same: the two store-exclusives did not come out one success and one failure: 0x$t0 and 0x$t1"; exit 1; }
 
 # disjoint: each thread increments its own word 128 bytes from the other's, so neither can reach the other's
 # reservation for any granule up to 64 bytes, and both counters are 1.
@@ -74,4 +78,11 @@ grep -q "^thread 0 tpidr 0000000000001000 x0 0000000000000001" "$work/last-self.
 grep -q "^region 0000000000001000 0000000000000007" "$work/last-self.out" || { echo "arm64 b2contend: self: the counter does not hold the plain store"; exit 1; }
 echo "arm64 b2contend: a plain store cleared the monitor, the store-exclusive failed with status 1"
 
-echo "arm64 b2contend: two asserted schedules and one characterization; no concurrency and no ordering claim"
+# crossthread: thread 0 claims 0x1000, thread 1 stores to it, and thread 0's store-exclusive must then fail.
+# The round robin puts those three in that order, so the case is a measurement of the shared reservation rather
+# than of a schedule it hopes for (docs/DECISIONS.md entry 263).
+out=$(run crossthread 2)
+grep -q "^thread 0 tpidr 0000000000001000 x0 0000000000000001 x1 0000000000000000 x2 0000000000000001" "$work/last-crossthread.out" || { echo "arm64 b2contend: crossthread: thread 0's store-exclusive did not fail after the other thread's store"; cat "$work/last-crossthread.out"; exit 1; }
+echo "arm64 b2contend: a claim in one thread, a store from another, and the store-exclusive fails with status 1"
+
+echo "arm64 b2contend: four asserted schedules; no concurrency and no ordering claim"

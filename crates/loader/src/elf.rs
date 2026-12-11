@@ -44,6 +44,42 @@ const R_X86_64_DTPMOD64: u32 = 16;
 const R_X86_64_DTPOFF64: u32 = 17;
 const R_X86_64_TPOFF64: u32 = 18;
 
+// The AArch64 kinds this parser maps. They are the ones a shared object of ours carries: an absolute word, the
+// two symbol slots the dynamic linker fills, a base-relative word, and the three thread-local kinds.
+const R_AARCH64_ABS64: u32 = 257;
+const R_AARCH64_GLOB_DAT: u32 = 1025;
+const R_AARCH64_JUMP_SLOT: u32 = 1026;
+const R_AARCH64_RELATIVE: u32 = 1027;
+const R_AARCH64_TLSDESC: u32 = 1031;
+const R_AARCH64_TLS_DTPMOD: u32 = 1028;
+const R_AARCH64_TLS_DTPREL: u32 = 1029;
+const R_AARCH64_TLS_TPREL: u32 = 1030;
+
+/// The machine a shared object was built for. Parsing knows both; executing knows one, so the callers that
+/// execute keep asking for `Object::parse`, which accepts x86_64 only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Machine {
+    X86_64,
+    AArch64,
+}
+
+impl Machine {
+    pub fn elf_number(self) -> u16 {
+        match self {
+            Machine::X86_64 => 62,
+            Machine::AArch64 => 183,
+        }
+    }
+
+    pub fn from_elf_number(number: u16) -> Option<Machine> {
+        match number {
+            62 => Some(Machine::X86_64),
+            183 => Some(Machine::AArch64),
+            _ => None,
+        }
+    }
+}
+
 /// What went wrong while reading the file. Each variant names the thing that was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -63,6 +99,9 @@ pub enum Error {
     RelTablePresent,
     PltRelIsNotRela(u64),
     UnsupportedRelocation { kind: u32, at: u64, name: String },
+    MissingTlsContext { at: u64, name: String },
+    UnknownImport { name: String },
+    NotMapped { at: u64 },
     RangeOverflow { at: u64, size: u64 },
 }
 
@@ -88,6 +127,19 @@ impl std::fmt::Display for Error {
                 formatter,
                 "0x{:x} plus {} bytes does not fit in a 64-bit address",
                 at, size
+            ),
+            Error::NotMapped { at } => write!(
+                formatter,
+                "virtual address 0x{at:x} is not inside any loadable segment, so it has no file offset"
+            ),
+            Error::UnknownImport { name } => write!(
+                formatter,
+                "a binding was supplied for {name}, which this object does not import"
+            ),
+            Error::MissingTlsContext { at, name } => write!(
+                formatter,
+                "the thread-local descriptor at 0x{:x} ({}) needs a thread's TLS block, and this image was not given one",
+                at, name
             ),
             Error::UnsupportedRelocation { kind, at, name } => write!(
                 formatter,
@@ -136,12 +188,39 @@ pub struct Symbol {
 /// anything else fails to parse and is refused by name before a byte is mapped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Relocation {
-    Relative { at: u64, addend: u64 },
-    Absolute { at: u64, name: String, addend: i64 },
-    Symbol { at: u64, name: String },
-    ModuleId { at: u64 },
-    ModuleOffset { at: u64, name: String, addend: i64 },
-    ThreadPointerOffset { at: u64, name: String, addend: i64 },
+    Relative {
+        at: u64,
+        addend: u64,
+    },
+    Absolute {
+        at: u64,
+        name: String,
+        addend: i64,
+    },
+    Symbol {
+        at: u64,
+        name: String,
+    },
+    ModuleId {
+        at: u64,
+    },
+    ModuleOffset {
+        at: u64,
+        name: String,
+        addend: i64,
+    },
+    ThreadPointerOffset {
+        at: u64,
+        name: String,
+        addend: i64,
+    },
+    /// A thread-local descriptor: a slot of two words, a resolver and an argument. The loader does not have a
+    /// thread, so it can only write the static form, and only when the caller supplies the block offset.
+    Descriptor {
+        at: u64,
+        name: String,
+        addend: i64,
+    },
 }
 
 impl Relocation {
@@ -153,7 +232,8 @@ impl Relocation {
             | Relocation::Symbol { at, .. }
             | Relocation::ModuleId { at }
             | Relocation::ModuleOffset { at, .. }
-            | Relocation::ThreadPointerOffset { at, .. } => *at,
+            | Relocation::ThreadPointerOffset { at, .. }
+            | Relocation::Descriptor { at, .. } => *at,
         }
     }
 
@@ -163,7 +243,8 @@ impl Relocation {
             Relocation::Absolute { name, .. }
             | Relocation::Symbol { name, .. }
             | Relocation::ModuleOffset { name, .. }
-            | Relocation::ThreadPointerOffset { name, .. } => Some(name),
+            | Relocation::ThreadPointerOffset { name, .. }
+            | Relocation::Descriptor { name, .. } => Some(name),
             Relocation::Relative { .. } | Relocation::ModuleId { .. } => None,
         }
     }
@@ -171,6 +252,10 @@ impl Relocation {
 
 pub struct Object {
     pub bytes: Vec<u8>,
+    /// The machine the file was built for, as its header says.
+    pub machine: Machine,
+    /// `e_entry`: the address the file asks to be entered at.
+    pub entry: u64,
     pub segments: Vec<Segment>,
     pub dynamic: Vec<(i64, u64)>,
     pub symbols: Vec<Symbol>,
@@ -205,7 +290,18 @@ fn u64_at(bytes: &[u8], at: u64) -> Result<u64, Error> {
 }
 
 impl Object {
+    /// Parse a shared object built for x86_64. Every caller that loads or executes keeps using this, so a file
+    /// for another machine is refused here rather than half understood.
     pub fn parse(bytes: Vec<u8>) -> Result<Object, Error> {
+        let object = Object::parse_any(bytes)?;
+        if object.machine != Machine::X86_64 {
+            return Err(Error::Machine(object.machine.elf_number()));
+        }
+        Ok(object)
+    }
+
+    /// Parse a shared object for either machine this crate knows how to read.
+    pub fn parse_any(bytes: Vec<u8>) -> Result<Object, Error> {
         if bytes_at(&bytes, 0, 4)? != b"\x7fELF" {
             return Err(Error::NotElf);
         }
@@ -219,10 +315,10 @@ impl Object {
         if kind != 3 {
             return Err(Error::Type(kind as u16));
         }
-        let machine = u16_at(&bytes, 0x12)?;
-        if machine != 62 {
-            return Err(Error::Machine(machine as u16));
-        }
+        let machine_number = u16_at(&bytes, 0x12)?;
+        let machine = Machine::from_elf_number(machine_number as u16)
+            .ok_or(Error::Machine(machine_number as u16))?;
+        let entry = u64_at(&bytes, 0x18)?;
         let phoff = u64_at(&bytes, 0x20)?;
         let phentsize = u16_at(&bytes, 0x36)?;
         let phnum = u16_at(&bytes, 0x38)?;
@@ -250,6 +346,8 @@ impl Object {
         }
         let mut object = Object {
             bytes,
+            machine,
+            entry,
             segments,
             dynamic: Vec::new(),
             symbols: Vec::new(),
@@ -333,9 +431,19 @@ impl Object {
             return Err(Error::SymbolEntrySize(syment));
         }
         let hash = self.dynamic_value(DT_HASH).ok_or(Error::NoSystemVHash)?;
-        let count = u32_at(&self.bytes, hash + 4)?;
+        // Every address in the dynamic section is a virtual address, and a virtual address is only a file
+        // offset when the segment holding it starts at the same place in both. The B3 fixture's tables live in
+        // a segment that does not, which is how this was found: the count was read from the middle of the file
+        // and the run stopped on a short read.
+        let hash_at = self
+            .file_offset(hash)
+            .ok_or(Error::NotMapped { at: hash })?;
+        let count = u32_at(&self.bytes, hash_at + 4)?;
         for index in 0..count {
-            let at = symtab + index * syment;
+            let symbol_at = symtab + index * syment;
+            let at = self
+                .file_offset(symbol_at)
+                .ok_or(Error::NotMapped { at: symbol_at })?;
             let name_index = u32_at(&self.bytes, at)?;
             let info = bytes_at(&self.bytes, at + 4, 1)?[0];
             let shndx = u16_at(&self.bytes, at + 6)?;
@@ -378,9 +486,15 @@ impl Object {
             tables.push((at, size));
         }
         for (table, size) in tables {
-            let mut at = table;
+            // The table's address is a virtual address, so it goes through the segment that holds it, the same
+            // way the hash table and the symbol table do above.
+            let mut at = self
+                .file_offset(table)
+                .ok_or(Error::NotMapped { at: table })?;
             let end = table
                 .checked_add(size)
+                .ok_or(Error::RangeOverflow { at: table, size })?
+                .checked_sub(table - at)
                 .ok_or(Error::RangeOverflow { at: table, size })?;
             while end.saturating_sub(at) >= 24 {
                 let offset = u64_at(&self.bytes, at)?;
@@ -393,37 +507,75 @@ impl Object {
                     .get(symbol)
                     .map(|symbol| symbol.name.clone())
                     .unwrap_or_default();
-                let relocation = match kind {
-                    R_X86_64_RELATIVE => Relocation::Relative {
+                let relocation = match (self.machine, kind) {
+                    (Machine::AArch64, R_AARCH64_RELATIVE) => Relocation::Relative {
                         at: offset,
                         addend: addend as u64,
                     },
-                    R_X86_64_64 => Relocation::Absolute {
+                    (Machine::AArch64, R_AARCH64_ABS64) => Relocation::Absolute {
                         at: offset,
                         name,
                         addend,
                     },
-                    R_X86_64_GLOB_DAT | R_X86_64_JUMP_SLOT => {
+                    (Machine::AArch64, R_AARCH64_GLOB_DAT)
+                    | (Machine::AArch64, R_AARCH64_JUMP_SLOT) => {
                         Relocation::Symbol { at: offset, name }
                     }
-                    R_X86_64_DTPMOD64 => Relocation::ModuleId { at: offset },
-                    R_X86_64_DTPOFF64 => Relocation::ModuleOffset {
+                    (Machine::AArch64, R_AARCH64_TLS_DTPMOD) => Relocation::ModuleId { at: offset },
+                    (Machine::AArch64, R_AARCH64_TLS_DTPREL) => Relocation::ModuleOffset {
                         at: offset,
                         name,
                         addend,
                     },
-                    R_X86_64_TPOFF64 => Relocation::ThreadPointerOffset {
+                    (Machine::AArch64, R_AARCH64_TLSDESC) => Relocation::Descriptor {
                         at: offset,
                         name,
                         addend,
                     },
-                    other => {
+                    (Machine::AArch64, R_AARCH64_TLS_TPREL) => Relocation::ThreadPointerOffset {
+                        at: offset,
+                        name,
+                        addend,
+                    },
+                    (Machine::AArch64, other) => {
                         return Err(Error::UnsupportedRelocation {
                             kind: other,
                             at: offset,
                             name,
                         })
                     }
+                    (Machine::X86_64, kind) => match kind {
+                        R_X86_64_RELATIVE => Relocation::Relative {
+                            at: offset,
+                            addend: addend as u64,
+                        },
+                        R_X86_64_64 => Relocation::Absolute {
+                            at: offset,
+                            name,
+                            addend,
+                        },
+                        R_X86_64_GLOB_DAT | R_X86_64_JUMP_SLOT => {
+                            Relocation::Symbol { at: offset, name }
+                        }
+                        R_X86_64_DTPMOD64 => Relocation::ModuleId { at: offset },
+                        R_X86_64_DTPOFF64 => Relocation::ModuleOffset {
+                            at: offset,
+                            name,
+                            addend,
+                        },
+                        R_X86_64_TPOFF64 => Relocation::ThreadPointerOffset {
+                            at: offset,
+                            name,
+                            addend,
+                        },
+                        other => {
+                            return Err(Error::UnsupportedRelocation {
+                                kind: other,
+                                at: offset,
+                                name,
+                            })
+                        }
+                    },
                 };
                 self.relocations.push(relocation);
                 at += 24;

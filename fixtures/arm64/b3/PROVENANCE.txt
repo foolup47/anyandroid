@@ -1,0 +1,46 @@
+The B3 fixture object and the census taken of it (docs/DECISIONS.md entry 168).
+
+The object is a C++ shared object for arm64-linux-gnu whose exception crosses three guest frames and
+whose cleanup runs while it unwinds. It is not in this directory: it is 1.6 MB and it is built by a
+compiler this repository does not otherwise use. It is rebuilt with:
+
+    zig c++ -target aarch64-linux-gnu -shared -fPIC -O2 -o libb3.so b3.cpp
+
+zig 0.17.1, x86_64-linux, downloaded from https://ziglang.org/download/0.17.1/ and run from its own
+directory; no root and no package manager involved. b3.cpp is here.
+
+object      libb3.so
+bytes       1620416
+sha256      6bba59bf471fbdfb03e2e7a39306bde7ab51d1084160169fe5c0f9da10e2e89e
+.text       0x1d0cc
+.eh_frame   0x4f4c
+.gcc_except_table 0x47c
+imports     29 names from glibc 2.17 (memcpy, malloc, syscall, pthread_mutex_lock, dl_iterate_phdr, ...)
+
+words.txt is every instruction word in the object's disassembly, one per line, in address order, with the
+mnemonic the disassembler printed beside it. It was taken once with llvm-objdump-14 -d and is checked in
+here; scripts/row-arm64-refusals.sh reads it and asks the interpreter about each word.
+
+It is a census, not a fixture: nothing here is assembled by this repository, and the row that reads it
+does not run the object.
+
+eh_frame.bin is that object's .eh_frame section, 20300 bytes, taken out of libb3.so (sha256
+6bba59bf471fbdfb03e2e7a39306bde7ab51d1084160169fe5c0f9da10e2e89e) by scripts/arm64-ehframe.py, which reports
+that the table carries no relocations because the linker already resolved them. It is here, and not the 1.6 MB
+object, because it is what scripts/row-arm64-b3cfi.sh reads: the census of a real compiler's CFI needs the table
+and nothing else, and this way the gate does not need zig. Rebuilt by the command above, then:
+
+    python3 scripts/arm64-ehframe.py libb3.so eh_frame.bin /tmp/b3.syms
+
+If b3.cpp or zig changes, the census numbers in docs/DECISIONS.md entry 192 change with it, and the row will say
+which line it no longer sees.
+
+gcc_except_table.bin is the object's .gcc_except_table section, 1148 bytes, taken out of the same libb3.so by
+scripts/arm64-elfsection.py, which also prints the address the section has in the image (0x9030). It is here for
+the same reason as eh_frame.bin: the language-specific data is what says which call site has a landing pad, and the
+row that reads it needs the bytes and the address, not the object.
+
+exception-runtime.txt is the exception runtime this object carries inside itself, and the names it needs from
+outside, taken from the object's own symbol table by llvm-nm-14: 91 defined symbols whose names begin __cxa_,
+_Unwind_, __gxx_, _ZN9libunwind or _ZN10__cxxabiv1, and the 29 undefined names. It is here because the question
+"what would a real throw and catch need locally" is answered by that list and not by argument.
