@@ -15261,3 +15261,35 @@ Twelve cases across four groups: `sqsub` and `uqsub` at 8, 16, 32 and 64-bit lan
 - The cumulative saturation bit. `FPSR.QC` is set in the model when a lane clamps, but the harness compares the registers and `NZCV` only, so this row does not check it.
 - The scalar forms of these four instructions, or the saturating doubling and saturating rounding variants: none of them is implemented and no fixture names them.
 - Anything about hardware or a Windows host. The comparison is against the oracle, on this host, at the addresses the fixture was assembled for.
+
+## 266. B5's integer multiply family: MUL, MLA and MLS, with the destination as the accumulator
+
+The second family in the parent's order for B5's remainder. The census first: no vector multiply of any kind was implemented. The only multiplies in the tree were the scalar `mul` in `b1a`'s integer group and the floating-point `fmul` of the FP slices, so this family was the whole of it rather than part of it - nothing in the record built a piece of it earlier, unlike the saturating adds that entry 265 found already in place from entries 227 and 229.
+
+### Measured before it was built
+
+`fixtures/arm64/b5j/cases.s` was written and run against both engines before the interpreter changed. The oracle ran all eleven cases; the interpreter trapped all eleven, and the words it reported name the three instructions the family needs:
+
+- `0x4e219c02` for `mul v2.16b`, opcode `0b10011` with U clear, Q set and size 00.
+- `0x4e619402` for `mla v2.8h`, opcode `0b10010` with U clear.
+- `0x6e619402` for `mls v2.8h`, the same opcode with U set.
+
+### What was added
+
+`Machine::simd_mla`, which computes `a + b * c` or `a - b * c` lane by lane with the product's low half kept, and three dispatch arms in the three-same integer family: opcode `0b10011` with U clear is `MUL`, guarded so size 3 stays unimplemented because there is no 64-bit lane form and that encoding is a different instruction; opcode `0b10010` is `MLA` with U clear and `MLS` with U set, both of which read the destination as their accumulator.
+
+The row, from the gate run that shipped it:
+
+```
+arm64 b5j: fixture 560 bytes of .text, assembled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b5j: 11 cases, groups covered: mla mls mul (3 of 3)
+arm64 b5j: every register and the flags equal to the oracle's, bit for bit
+```
+
+Eleven cases: `MUL` at 16 byte, 8 halfword and 4 word lanes plus the two 64-bit-vector forms where Q is clear; `MLA` at 8 halfword, 4 word and 4 halfword lanes; `MLS` at 8 halfword, 4 word and 4 word lanes. The operands are all ones, so every product wraps at every width, and the destination carries a pattern so adding the product and subtracting it cannot come out the same.
+
+### What this entry does not establish
+
+- The saturating and rounding multiplies, the widening multiplies and the polynomial multiply: `SQDMULH`, `SQRDMULH`, `SMULL`, `UMULL`, `PMUL` and the rest are not implemented and no fixture names them. Size 3 of opcode `0b10011`, which is where the polynomial multiply lives, still traps.
+- The scalar forms of these three instructions.
+- Anything about hardware or a Windows host. The comparison is against the oracle on this host.

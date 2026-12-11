@@ -312,6 +312,34 @@ impl Machine {
         (out, saturated)
     }
 
+    /// The integer multiply-accumulate family: `a + b * c` or `a - b * c` lane by lane, with the product's
+    /// low half kept, which is what MUL, MLA and MLS each do at the widths they exist at
+    /// (docs/DECISIONS.md entry 266).
+    fn simd_mla(a: u128, b: u128, c: u128, size: u32, q: bool, subtract: bool) -> u128 {
+        let width = 8u32 << size;
+        let lanes = if q { 128 / width } else { 64 / width };
+        let mask = if width == 64 {
+            u64::MAX
+        } else {
+            (1u64 << width) - 1
+        };
+        let mut out = 0u128;
+        for i in 0..lanes {
+            let shift = i * width;
+            let acc = ((a >> shift) as u64) & mask;
+            let x = ((b >> shift) as u64) & mask;
+            let y = ((c >> shift) as u64) & mask;
+            let product = x.wrapping_mul(y) & mask;
+            let lane = if subtract {
+                acc.wrapping_sub(product)
+            } else {
+                acc.wrapping_add(product)
+            };
+            out |= ((lane & mask) as u128) << shift;
+        }
+        out
+    }
+
     /// Copy the low `width` bits of a value into every lane of a vector.
     fn simd_broadcast(value: u128, width: u32, q: bool) -> u128 {
         let mask = if width == 128 {
@@ -2725,6 +2753,12 @@ impl Machine {
                         }
                         value
                     }
+                    // The integer multiplies. MUL keeps the low half of each product and has no 64-bit lane
+                    // form, so size 3 there is a different instruction and stays unimplemented; MLA and MLS
+                    // take the destination as their accumulator, which is why they read `self.v[rd]`.
+                    (0b10011, false, _) if size != 3 => Self::simd_mla(0, a, b, size, q, false),
+                    (0b10010, false, _) => Self::simd_mla(self.v[rd], a, b, size, q, false),
+                    (0b10010, true, _) => Self::simd_mla(self.v[rd], a, b, size, q, true),
                     (0b10000, false, _) => {
                         Self::simd_lanes(a, b, size, q, |x, y| x.wrapping_add(y))
                     }
