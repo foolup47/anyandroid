@@ -33,6 +33,10 @@ for file in "${python_files[@]}"; do
     status=1
   fi
 done
+# The gate names a fixed list of scripts; this fails when one of those names is not in the tree, so the gate and
+# the scripts it claims to run cannot drift apart (docs/DECISIONS.md entry 258).
+python3 scripts/script-set-check.py || status=1
+
 if [ "$status" -eq 0 ]; then
   echo "syntax: ${#shell_files[@]} shell scripts and ${#python_files[@]} python scripts under scripts/, all parse"
 else

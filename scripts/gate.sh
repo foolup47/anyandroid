@@ -35,7 +35,7 @@ step() {
 # run deciding what the run says. The list below is every directory or file a row downloads rather than builds,
 # and it is a property of this script so that nobody has to remember it.
 if [ "${1:-}" = "--cold" ]; then
-  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a
+  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi
   rm -f target/editor-198.apk
   rm -f assets/fonts/Roboto.ttf assets/fonts/NotoSansArabic.ttf assets/fonts/NotoEmoji.ttf assets/fonts/RobotoMono.ttf
   echo "gate: cold run, fetched inputs deleted"
@@ -188,7 +188,83 @@ step python3 scripts/bionic-maps-retry-test.py
 # branch groups, assembled once by clang and run twice, by the interpreter in crates/arm64 and by the oracle, at
 # the same addresses, with every register and the condition flags compared case by case.
 step bash scripts/row-arm64-b1a.sh
+# Rung B2 of the same layer (docs/DECISIONS.md entry 167): the load and store exclusives with their monitor,
+# the LSE read-modify-write family, compare-and-swap, the load-acquire and store-release pair, the barriers and
+# the unaligned widths. Same fixture shape and same comparison, assembled for armv8.2-a because those
+# instructions are not encodable for an older architecture.
+step bash scripts/row-arm64-b2.sh
+# The encoding space this layer refuses (docs/DECISIONS.md entry 168), measured on the B3 fixture object's
+# disassembly rather than on a fixture written to match the decoder: every word in that census is run through
+# the interpreter on its own, a SIMD&FP word that executes instead of being refused fails the row, and so does
+# a general-register pair that stops executing.
+step bash scripts/row-arm64-refusals.sh
+# Rung B4's first slice (docs/DECISIONS.md entry 169): scalar floating point in both widths, two sources at a
+# time, over a table of values a host's own arithmetic gets wrong, compared bit for bit against the oracle.
+step bash scripts/row-arm64-b4.sh
+# Rung B4's second slice (docs/DECISIONS.md entry 170): the conversions, the compare and select, the square
+# root, the round-to-integral family, and the four rounding modes read back out of FPCR.
+step bash scripts/row-arm64-b4b.sh
+# Rung B5's first slice (docs/DECISIONS.md entry 171): a 128-bit vector in and out of memory, a lane out with
+# UMOV at every width, and a general register into a lane with MOV.
+step bash scripts/row-arm64-b5a.sh
+# Rung B5's second slice (docs/DECISIONS.md entry 172): the integer three-same families, and the vector pair
+# load and store that entry 168's refusals row had been holding open.
+step bash scripts/row-arm64-b5b.sh
+# Rung B5's third slice (docs/DECISIONS.md entry 173): movi, mvni and dup, and the post- and pre-indexed pair
+# modes that the second slice decoded but never exercised.
+step bash scripts/row-arm64-b5c.sh
+# Rung B5's fourth slice (docs/DECISIONS.md entry 175): the signed and unsigned compare and min/max families,
+# and the shifts by immediate, moved out of the refusals row's negative list as their fixtures landed.
+step bash scripts/row-arm64-b5d.sh
+# Rung B5's fifth slice (docs/DECISIONS.md entry 176): the shifts by a register and the widening shifts.
+step bash scripts/row-arm64-b5e.sh
+# Rung B5's sixth slice (docs/DECISIONS.md entry 177): cmge, addp and addv, and the lane-extract mask that had
+# been claiming three-same words.
+step bash scripts/row-arm64-b5f.sh
+# Rung B5's seventh slice (docs/DECISIONS.md entry 178): the compare aliases, the rounding right shifts, and
+# neighbouring families added to the negative list so a mask widened over them shows up.
+step bash scripts/row-arm64-b5g.sh
+# Rung B5's eighth slice (docs/DECISIONS.md entry 179): the saturating and insert shifts, and the lane widths
+# the earlier slices left untested.
+step bash scripts/row-arm64-b5h.sh
+# Rung B6's first slice (docs/DECISIONS.md entry 180): the thread pointer, and two guest threads over one
+# shared memory image. The stack, varargs and __tls_get_addr are not in this slice.
+step bash scripts/row-arm64-b6a.sh
+step bash scripts/row-arm64-b2contend.sh
+# Rung B6's second slice (docs/DECISIONS.md entry 181): a compiled `__thread` program run as two threads over
+# one shared image, which is the program the rung's acceptance line asks for.
+step bash scripts/row-arm64-b6b.sh
+# Rung B6's third slice (docs/DECISIONS.md entry 182): two compiled modules' global-dynamic TLS through a
+# descriptor, with the resolver scoped to the harness. The classic __tls_get_addr pair is not covered.
+step bash scripts/row-arm64-b6c.sh
+# Rung B6's fifth slice (docs/DECISIONS.md entry 183): the classic TLSGD pair and __tls_get_addr, hand-written,
+# with the resolver scoped to the harness and the expected results written out as arithmetic on the seed.
+step bash scripts/row-arm64-b6e.sh
+# Rung B6's sixth slice (docs/DECISIONS.md entry 184): a compiled variadic call, and the regression for the
+# `cmp` that wrote the stack pointer instead of the flags alone.
+step bash scripts/row-arm64-b6f.sh
+# Rung B6's seventh slice (docs/DECISIONS.md entry 185): a call that crosses a thunk, answered by a call back
+# into guest code, with the expected value written out as the seed plus 101.
+step bash scripts/row-arm64-b6g.sh
 step bash scripts/tls-census.sh
+# Our own ELF reader on a real ARM64 library (docs/DECISIONS.md entry 186): parsing only, checked field by
+# field against readelf, with the x86_64-only entry point still refusing the file by machine.
+step bash scripts/row-elf-aarch64.sh
+# Mapping and relocation application on a repo-owned AArch64 fixture (docs/DECISIONS.md entry 187): the fixture
+# is written by fixtures/arm64/elf/make.py because this host has no AArch64 linker.
+step bash scripts/row-elf-image.sh
+# Executing a mapped AArch64 fixture at two bases (docs/DECISIONS.md entry 188), with a deferred import that is
+# refused before it can be called and fails loudly if the refusal is overridden.
+step bash scripts/row-elf-run.sh
+# Rung B7's first slice (docs/DECISIONS.md entry 189): walking the frame chain and recovering each frame's
+# return address and stack pointer, checked against addresses computed from the fixture's own symbols.
+step bash scripts/row-arm64-b7a.sh
+# B3 groundwork (docs/DECISIONS.md entry 190): unwinding a frame with no frame pointer out of the assembler's own
+# .eh_frame, with the recovered addresses checked against the fixture's symbols.
+step bash scripts/row-arm64-b3cfi.sh
+# B3 groundwork (docs/DECISIONS.md entry 203): a compiled fixture whose three nested frames survive compilation,
+# checked in the object that is built, with the same source without noinline refused by the same check.
+step bash scripts/row-arm64-b3frames.sh
 # The rows this script runs and the rows the fixture job runs have to be the same rows in the same order: a row
 # that runs only here prints its lines into a log the guard never reads, so a block quoted from it fails in CI
 # while this gate is green, which is what happened at c890ef1 (docs/DECISIONS.md entry 106).

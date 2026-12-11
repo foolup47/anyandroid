@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Rung B2 of the ARM64 execution layer: the exclusives, the atomics and the barriers, compared case by case
+# against the oracle (docs/PLAN-M6.md section 4, docs/DECISIONS.md entry 167).
+#
+# The shape is the one scripts/row-arm64-b1a.sh uses, on its own fixture and its own cold directory: one blob of
+# AArch64 code assembled once, run by the interpreter in crates/arm64 and by the oracle at the same addresses,
+# every register and the condition flags compared case by case, and a trap in the interpreter failing the row
+# even when the oracle would have produced the same registers.
+#
+# Two things differ, both because of what this rung runs. The fixture is assembled for armv8.2-A, because the
+# LSE atomics (LDADD, SWP, CAS) are not encodable for an older architecture. And the oracle is asked for its
+# widest CPU model: the library's default model predates LSE and raises an undefined-instruction exception on
+# those words, so the default would report the fixture as illegal rather than run it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# This host keeps its LLVM in $HOME/llvm; CI installs clang and LLVM on the path instead.
+export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
+export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+work=target/arm64-b2
+mkdir -p "$work"
+
+cc=""
+for c in clang clang-14 clang-15 clang-16 clang-17; do
+  if command -v "$c" >/dev/null 2>&1; then cc=$c; break; fi
+done
+if [ -z "$cc" ]; then
+  echo "arm64 b2: no clang to assemble the fixture with"
+  exit 1
+fi
+
+# The oracle, installed into this row's cold directory with its digest printed, for the reason entry 165 gives:
+# the bytes that judged the tests have to be in the log, not the version string that was asked for.
+mkdir -p "$work/wheel"
+if [ ! -d "$work/py/unicorn" ]; then
+  python3 -m pip download --quiet --disable-pip-version-check --no-deps --dest "$work/wheel" unicorn==2.0.1.post1
+  python3 -m pip install --quiet --disable-pip-version-check --no-index --find-links "$work/wheel" \
+    --target "$work/py" unicorn==2.0.1.post1
+fi
+export PYTHONPATH="$work/py:${PYTHONPATH:-}"
+
+wheel=$(ls "$work"/wheel/unicorn-*.whl 2>/dev/null | head -1)
+if [ -n "$wheel" ]; then
+  echo "arm64 b2: oracle unicorn $(python3 -c 'import unicorn; print(unicorn.__version__)') from $(basename "$wheel") sha256 $(sha256sum "$wheel" | cut -d' ' -f1)"
+else
+  echo "arm64 b2: oracle unicorn $(python3 -c 'import unicorn; print(unicorn.__version__)') from an install this run did not fetch"
+fi
+
+"$cc" --target=aarch64-linux-gnu -march=armv8.2-a -c fixtures/arm64/b2/cases.s -o "$work/cases.o"
+python3 scripts/arm64-obj.py "$work/cases.o" "$work/cases.text" "$work/syms.txt"
+
+echo "arm64 b2: fixture $(wc -c < "$work/cases.text") bytes of .text, assembled by $("$cc" --version | head -1) for armv8.2-a"
+python3 scripts/arm64-oracle.py --cpu=max "$work/cases.text" 0x0 "$work/syms.txt" > "$work/oracle.txt"
+cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/syms.txt" > "$work/ours.txt"
+
+if grep -q TRAP "$work/ours.txt"; then
+  echo "arm64 b2: a case trapped in the interpreter, so its group is not covered:"
+  grep TRAP "$work/ours.txt"
+  exit 1
+fi
+
+required="barrier cas excl rmw swp unaligned"
+groups=$(grep '^case_' "$work/ours.txt" | awk '{print $1}' | cut -d_ -f2 | sort -u | tr '\n' ' ')
+missing=""
+for g in $required; do
+  case " $groups " in *" $g "*) ;; *) missing="$missing $g" ;; esac
+done
+echo "arm64 b2: $(grep -c '^case_' "$work/ours.txt") cases, groups covered: $groups($(echo $groups | wc -w) of $(echo $required | wc -w))"
+if [ -n "$missing" ]; then
+  echo "arm64 b2: no case covers:$missing"
+  exit 1
+fi
+
+if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
+  echo "arm64 b2: every register and the flags equal to the oracle's"
+else
+  echo "arm64 b2: the interpreter and the oracle disagree:"
+  head -20 "$work/diff.txt"
+  exit 1
+fi
