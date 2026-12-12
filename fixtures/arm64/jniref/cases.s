@@ -183,6 +183,10 @@ env_from_vm:
     ldr x20, [x9]
     ret
 
+    # The slots and the class name are data, and they live in .data rather than in .text: the refusals row reads the
+    # instruction words straight out of .text and treats every one of them as an instruction, so data in that section
+    # would be counted as an encoding the layer must execute (docs/DECISIONS.md entry 299).
+    .section .data
     .align 3
 env_slot:
     .space 8

@@ -9397,6 +9397,23 @@ The fault is attributed: address 0, in `_ZN7porting14osSpecificInitEv` in `./lib
 
 That is not the end of the path, and the objects say why. `libluanti.so` exports `JNI_OnLoad` and SDL's `Java_org_libsdl_app_*` entry points, and imports nothing JNI-shaped - no `JNI_GetCreatedJavaVMs`, no `JNI_CreateJavaVM`. A library shaped that way expects a runtime to hand it a `JavaVM` through `JNI_OnLoad`, which is what ART does and what this harness does not: it loads the library and calls `main`. Measured: calling `JNI_OnLoad(NULL, 0x10006)` faults at once, because the first thing the function does with the VM is dereference it. So the next step is a real VM behind that call, and the tree has built one before - the TLS spike entered `JNI_OnLoad` with a JavaVM and an indexed JNIEnv, on the Windows harness.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about SRI, which is refused and tested as refused only.
@@ -9461,6 +9478,23 @@ thread 1 tpidr 0000000000001020 x0 0000000000001001 x1 0000000000001001 x2 00000
 `x3` is `TPIDRRO_EL0 - TPIDR_EL0`: the oracle starts `TPIDRRO_EL0` at zero and nothing in this fixture writes
 it, so both sides report the thread pointer negated. That is a match on the subtraction, not evidence that the
 two registers are tied together, and the interpreter models them as two separate registers for that reason.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -9537,6 +9571,23 @@ block 1 000000000000000a 000000000000001e 0000000000000000 0000000000000000 0000
 
 Each thread's own block holds its own argument, its own triple and its own element of the array, at its own
 offset inside the block, and the second block is not the first one written twice.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -9626,6 +9677,23 @@ given one stack between them, and because the tasks interleave, one task's saved
 other's was read, so module 1's task returned to module 2's stop address and looped there. Each task now has its
 own stack, and the reason is in the row's header.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about `__tls_get_addr` or the classic TLSGD pair. This clang emits the descriptor path for aarch64 and
@@ -9679,6 +9747,23 @@ row parity: the same rows in the same order
 The expected results are the row's own arithmetic on the seed, not a value either runner produced: the row
 computes `seed + 1` and `seed`, compares them against the printed line, and fails on a mismatch before the
 oracle comparison runs. Both runners agreeing on a wrong answer would still fail this row.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -9748,6 +9833,23 @@ row parity: the same rows in the same order
 The expected sums are the row's own arithmetic: `10*seed + 55` for seeds 7, 11 and 100, and zero for the
 regression. Neither is taken from a runner, so both runners agreeing on a wrong answer would still fail.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - The cold gate did not complete inside one shell call for this slice. A cold run deletes every fetched input
@@ -9798,6 +9900,23 @@ The expected value is the row's own arithmetic on the seed: 100 from the boundar
 seed, so `seed + 101`. It is not taken from either runner.
 
 The row was also run with its own fetched inputs deleted (`rm -rf target/arm64-b6g`, 3.9 s, exit 0).
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -9861,6 +9980,23 @@ row parity: the same rows in the same order
 
 The x86_64 regression checks are the ones the gate already runs, and they ran in the same pass: `cargo test
 --all` covers the loader's own tests, and the gate exits 0 only if every row before this one did too.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -9937,6 +10073,23 @@ row parity: the same rows in the same order
 
 The x86_64 regressions are the gate's own: `cargo test --all` runs the loader's tests in the same pass, and the
 gate exits 0 only if every row before this one did.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -10015,6 +10168,23 @@ through the wrong slot returns a different number or traps), it depends on the R
 by exactly 0x10000 while the step count is the same). The deferred import is refused before the run, and when
 the refusal is overridden the run jumps to address 0 and stops with a trap rather than answering.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about a real shared object. The fixture is our own writer's output: no linker produced it, it has no
@@ -10078,6 +10248,23 @@ Each recovered program counter is the instruction after a `bl` in the fixture (f
 gives 0x34, f0 at 0x14 gives 0x20, entry at 0x0 gives 0xc), the outermost frame's return address is the stop
 address the harness planted in the link register, and the outermost stack pointer is exactly the one the run
 started with, 0x3000. None of those values is read from the run: the row computes each one from `syms.txt`.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -10144,6 +10331,23 @@ the first recovered return address is `outer` plus twelve (the instruction after
 stop address the harness planted in the link register, the first canonical frame address is the saved stack
 pointer plus sixteen, and the second is the saved frame pointer plus sixteen, which is exactly the stack pointer
 the run started with.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -10228,6 +10432,23 @@ address is the stack pointer `0x2fe0` plus sixteen, `0x2ff0`, and the return add
 where the row's stack holds the link register it planted, `0x38`. A reader that still assumed `pcrel` would have
 computed the function start as `0x100` plus the field's own position in the table and reported a frame covering
 nothing near `0x110`; that is what the second check would have caught if the first had not.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -10317,6 +10538,23 @@ register numbers beyond 63, and `val_expression` needs a DWARF expression evalua
 The earlier run, before the change, printed the false refusal quoted in the first paragraph and stopped there, so
 none of the census numbers above existed before this slice.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about execution. The census runs CFI programs, not guest code: no frame of this object was recovered,
@@ -10405,6 +10643,23 @@ it in the stream is not where this reader thinks it is. This entry does not deci
 specification's width, the census keeps failing those 52 FDEs, and the question is named here rather than closed
 by making the reader agree with the table.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about execution. No frame of the compiled object was recovered, no return address was read from a real
@@ -10487,6 +10742,23 @@ The third rule is the check that is not a count. The object's disassembly, taken
 `mov x29, sp`. The store writes the link register to `sp+8`. The table's rule at the third instruction puts the
 canonical frame address at `x29+16` with the return address at `cfa-8`, which is `x29+8`, and `x29` is `sp` at
 that point: the same slot the store wrote, predicted by the disassembly before the rule was read.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -10589,6 +10861,23 @@ sentinel, and the recovered frame address `0x3030` is the stack pointer at that 
 prologue subtracted, which is the caller's stack pointer. Every number in that chain is either in the disassembly or in the table, and none of them came from
 the recovery itself.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about real execution. No guest code ran for the recovery, no ARM64 host exists here, and the stack is
@@ -10673,6 +10962,23 @@ row's comment now say: the stack pointer at that instruction is `0x3000`, which 
 48 bytes the prologue subtracted. Entry 195's quoted lines are unchanged by this, because none of them mentions the
 stack pointer.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about dispatch. No personality routine is called, no exception object exists, no type filter is compared
@@ -10748,6 +11054,23 @@ Both are recorded as unresolved. The reader refuses rather than adjusting the la
 positive, and the entry does not claim that the object has no catch clause: it claims that this reader cannot
 follow this chain, and says exactly which two assumptions would have to change.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about dispatch or cleanup. No personality routine is called, no exception object exists, no type is
@@ -10822,6 +11145,23 @@ does not point at it. This entry does not move either number to make them agree:
 offset, the object's chain stays refused, and the discrepancy is named. What would settle it is a reference decoder
 that prints the type table base for this LSDA, or a second object from the same producer whose header can be
 checked the same way; neither is available here.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -10904,6 +11244,23 @@ stack pointer, and produces `0x3060` for the frame above it, which is not the sa
 all; it was read from the slot `0x3018` that frame 0's rule named. The walk ends where it should, at a program
 counter with no FDE, and says so instead of inventing a frame.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about a live process or captured guest state. The stack and the innermost frame's registers are written
@@ -10983,6 +11340,23 @@ The frame addresses climb by 16 per frame, `0x20fbd0`, `0x20fbe0`, `0x20fbf0`, `
 prologue subtracts, and every one of them is inside the window the harness mapped, `0x200000..0x210000`. The last
 frame's saved frame pointer reads `0x0`, which is the value the harness wrote into `x29` before it started, and the
 return address above it is the harness's own sentinel, which no FDE covers, so the walk ends there.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -11080,6 +11454,23 @@ Entry 200 said the walk produced `0x10010`, `0x10028` and `0x10044` "in that ord
 it printed. The output is innermost frame first, so it is `0x10044`, then `0x10028`, then `0x10010`. The addresses
 and the claim are unchanged; the sentence now matches the output, and entry 200's file is amended before it is
 appended.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -11219,6 +11610,23 @@ row parity: the same rows in the same order
 gate: all rows passed
 ```
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about AnyAndroid. The core is Unicorn, the imports are Python standing in for glibc, and the object is
@@ -11316,6 +11724,23 @@ md5 `dc5e901eac638946a36e7481eef30ec6`, sha256 `055149f1ed32196ee31074e2f51d3be9
 `9c6746e96974364c0c40910e969edb112559cd638ab8c85fbae1e97ccfa9f8b9`, 2745 bytes), one `step` line in
 `scripts/gate.sh`, and the same step in `.github/workflows/native-loader.yml`, which the parity row requires to be the
 same rows in the same order.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -11425,6 +11850,23 @@ arm64 b3frames: the same source without noinline is refused, so the frame check 
 gate: all rows passed
 ```
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about dispatch, on any surface. The FDEs are read; no personality routine is called, no landing pad is
@@ -11508,6 +11950,23 @@ elf-run: an image carrying a TLSDESC relocation is refused by kind, before it ru
 row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc
 gate: all rows passed
 ```
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -11603,6 +12062,23 @@ elf-run: with a TLS context the descriptor is written and the image reaches its 
 row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc
 gate: all rows passed
 ```
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -11707,6 +12183,23 @@ row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/
 gate: all rows passed
 ```
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - The resolver is this loader's, not the runtime's: the image carries a two-instruction stub instead of glibc's
@@ -11789,6 +12282,23 @@ elf-run: a supplied import is bound and a name the object does not import is ref
 row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc
 gate: all rows passed
 ```
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -11886,6 +12396,23 @@ row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/
 gate: all rows passed
 ```
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about the eighteen imports the runner does not serve: they trap, and no behaviour is claimed for them.
@@ -11968,6 +12495,23 @@ arm64 b1a: 20 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldst
 row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/native-loader.yml 63, compared one for one 62, declared job-only 1: rustup target add x86_64-pc-windows-msvc
 gate: all rows passed
 ```
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -12059,6 +12603,23 @@ arm64 b1a: 21 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldst
 gate: all rows passed
 ```
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about unwinding. `__cxa_throw` is entered and the run stops in its prologue on an unimplemented store; no
@@ -12139,6 +12700,23 @@ arm64 b1a: 22 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldst
 gate: all rows passed
 ```
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about `dl_iterate_phdr`, which is where the run stops, and nothing about the FDE search behind it.
@@ -12214,6 +12792,23 @@ From `/tmp/gate268-phdr.log`, a full gate run, exit 0 in 81.6 s, md5 `d307454528
 arm64 b1a: 22 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg (9 of 9)
 gate: all rows passed
 ```
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -12291,6 +12886,23 @@ The encodings in the object are not exotic: the CIE at file offset 0xd0f0 carrie
 (pcrel|sdata4), and `.eh_frame_hdr` at 0xc240 carries `01 1b 03 3b` (version 1, eh_frame_ptr pcrel|sdata4, count
 udata4, table datarel|sdata4). Which of those the parser rejected, and whether the addresses this runner reports in
 the descriptor are what it read, is not established here (see below).
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -12386,6 +12998,23 @@ pc 248612 is 0x3cb24, `str w4, [x19, #36]`, and the address it wrote is 0xffffff
 `arm64 b1a: every register and the flags equal to the oracle's`, so the MOVI fix is confirmed by the oracle on the
 same bytes that the object contains.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - No throw and no catch has been executed on AnyAndroid. Entering `__cxa_throw` and reaching the unwinder is not an
@@ -12478,6 +13107,23 @@ The oracle check is not one immediate: `case_fp_movi` covers cmode 1110 with op 
 complemented 32-bit shifts, the 16-bit form, the shifting-ones form and an `fmov d7, d1`, over two different
 immediates (0x5a and the 0x00ff000000ff00 pattern), and the row reports every register equal to the oracle's.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - This is the local loader and interpreter example against a third-party object. It is not Windows, not MSVC, and
@@ -12561,6 +13207,23 @@ Two things this trace does not say, and the entry keeps them apart: the personal
 frame, so the per-frame accounting of those two calls is not established here; and the eight steps are the unwinder's
 own count of its step routine, not a listing of the frames it visited.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - The run is the local loader and interpreter example against a third-party object. It is not Windows, not MSVC and
@@ -12620,6 +13283,23 @@ existing path restored the oracle's answer, and the row is green again.
 
 Gate `/tmp/gate218.log` exit 0 in 92.5 s, row parity 72/63/62 unchanged: the case joins an existing group, so no
 gate row was added.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -12700,6 +13380,23 @@ that, and the status words are the evidence.
 
 Gate `/tmp/gate219.log` exit 0 in 92.6 s, row parity 72/63/62 unchanged.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Only the double add and subtract honour a directed mode. Single precision, multiply, divide, the conversions and
@@ -12767,6 +13464,23 @@ arm64 refusals: 11 words in the unsupported list, 11 refused
 `simd` was added to the row's required group list, so a run that loses the SIMD cases fails the row rather than
 reporting a group it no longer covers. Gate `/tmp/gate220.log` exit 0 in 91.4 s, row parity 72/63/62 unchanged: the
 cases join the b1a fixture, so no gate row was added.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -12840,6 +13554,23 @@ behind that pointer, which is where A3's JNI tables belong, is untested.
 which the gate does not fetch. Gate `/tmp/gate221.log` exit 0 in 88.4 s, row parity 72/63/62 unchanged; this entry
 adds no product code, only the script and this record.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - No APK acceptance. Nothing here starts an app, loads a DEX, enters a Java frame or runs on Windows. There is no
@@ -12905,6 +13636,23 @@ paths need bionic, JNI or both.
 
 Gate `/tmp/gate222.log` exit 0 in 97.0 s, row parity 72/63/62 unchanged. `scripts/b7-prep.sh` carries all three
 levels and is still not a gate row: it needs the pinned APK.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -12982,6 +13730,23 @@ Gate `/tmp/gate223.log` exit 0 in 87.4 s, row parity 72/63/62 unchanged. `script
 test, the Dolphin export, the JNI slice, the provided class and the missing-class control, and is still not a gate
 row: it needs the pinned APK.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - No APK acceptance and no game-native acceptance. Nothing here starts the app, loads a DEX, or runs Dolphin's own
@@ -13029,6 +13794,23 @@ USHLL is 0x01120156019a01de and SSHLL is 0xff12ff56ff9affde.
 The row prints `arm64 b1a: 33 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair
 ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
 `/tmp/gate224.log` exit 0 in 86.8 s, row parity 72/63/62 unchanged.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -13084,6 +13866,23 @@ The row prints `arm64 b1a: 35 cases, groups covered: bitfield branch dpimm dpreg
 ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
 `/tmp/gate225.log` exit 0 in 92.8 s, row parity 72/63/62 unchanged.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Two flags, two operations. Divide-by-zero and invalid operation are set for the double divide and the double add
@@ -13137,6 +13936,23 @@ case_fp_uf 0000000000000000 0000000000000018 0000000000000001 0000000000000018 0
 The row prints `arm64 b1a: 36 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair
 ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
 `/tmp/gate226.log` exit 0 in 93.1 s, row parity 72/63/62 unchanged.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -13201,6 +14017,23 @@ The row prints `arm64 b1a: 37 cases, groups covered: bitfield branch dpimm dpreg
 ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
 `/tmp/gate227.log` exit 0 in 93.2 s, row parity 72/63/62 unchanged.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Two opcodes. UQADD and SQADD are the saturating adds; the saturating subtracts, the saturating shifts (SQSHL,
@@ -13264,6 +14097,23 @@ ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to t
 
 The next stage is the permute family, because B5's row names shuffles and no case has touched one, and because a
 permute case is a bounded oracle comparison like the ones already green. Pairwise operations come after it.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -13370,6 +14220,23 @@ arm64 b6c: 2 threads x 2 modules ran, and the resolver answered 4 times
 
 So ADDP and ADDV were implemented and oracle-tested before this stage, at two lane-width sets, and `scripts/row-arm64-b5f.sh` names `addp addv cmge` as its required groups. The threaded fixtures exist: `fixtures/arm64/b6a` runs two guest threads over one image with the harness interleaving them a step at a time, `b6b` runs compiled TLS code in two threads, and `b6c` runs two modules with `__tls_get_addr` descriptor relocations in two threads. What is missing for B6 is real concurrency or production integration, not a fixture. What is still untouched in B5 is TBL/TBX, EXT and REV: the refusals list holds `ext`, `rev64` and `tbl`, and all twelve words in it are refused.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Only the six opcode values ZIP, UZP and TRN use. The other two values in the group are refused, and whether the architecture allocates them is not established here.
@@ -13452,6 +14319,23 @@ arm64 b6e: seed 7 returned 0000000000000008 and left 0000000000000007, which is 
 
 b6c is compiled TLSDESC across two modules and two threads. The classic `__tls_get_addr` call is the separate hand-written b6e check, and its seeds 7, 11 and 100 return the seed plus one while leaving the seed behind. The two scopes stay separate: a TLSDESC descriptor is a resolver the loader answers, and `__tls_get_addr` is a call the guest makes.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Only the single-register table. The two-, three- and four-register tables are refused on `len`, and no case covers them.
@@ -13514,6 +14398,23 @@ The milestone's acceptance is A5: one released APK whose own x86_64 native code 
 - **A3, JNI reference semantics.** `NewGlobalRef` at env index 21 stops the pinned object at step 34, and the local-reference frames behind it are A3's surface rather than a runner slice.
 - **B3, unwinding across a host thunk.** Needs a Windows host; nothing local advances it.
 - **The full cold gate for entries 186 to 231, and CI.** Both pending; no CI has run anywhere because of the GitHub billing lock.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -13582,6 +14483,23 @@ The length returned by the property call is printed beside the value in every ca
 
 `bash scripts/b7-prep.sh` exits 0 with all six property runs in its log, `/tmp/b7prep232.log`. It is not a gate row: it needs the pinned APK, which the gate does not fetch. The gate covers the code itself: `cargo clippy --all-targets -- -D warnings` refused the first version over `files.iter().any(...)` and `cargo test --all` builds the example. Gate `/tmp/gate232.log` exit 0, `gate: all rows passed`, `arm64 b1a: 44 cases` unchanged, parity `72/63/62` unchanged; md5 `0a7e470f76fa241c7b60a405bf8e7f65`, sha256 `0fec9d63889af921bf7ad939e9e93397ff521e97856e90e1ebc4165d7d08b59b`, 222539 bytes, 89 s wall clock.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Nothing about launching the APK, about JNI reference semantics, or about native Windows. The probe calls one exported function with no JavaVM and no Android runtime; `NewGlobalRef` and the local-reference frames are still A3's surface, and the APK's own path is untouched.
@@ -13647,6 +14565,23 @@ The global reference is issued for the class this runner provided, the null clas
 
 Gate `/tmp/gate233.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `d8a07a881a6482dede7e4953b5d074a3`, 222469 bytes, 88 s wall clock. `scripts/b7-prep.sh` is not a gate row: it needs the pinned APK.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That a deleted reference is refused on the ARM64 path. The table's delete path is written and unexercised: the pinned object never calls `DeleteLocalRef` or `DeleteGlobalRef` before it stops at index 113, and no guest fixture calls them yet. This is the gap the next stage should close, with an arm64 fixture that issues a local reference, promotes it, deletes the local, uses the global, deletes the global and then uses the deleted handle, so the live flag is measured in both directions.
@@ -13708,6 +14643,23 @@ So the two failure paths in the runner are written and unexercised, and this ent
 
 Gate `/tmp/gate234.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `a2c8c36b014340d3946aff338a515537`, 222511 bytes, 88 s. `bash scripts/b7-prep.sh` exits 0 on the real object with the behaviour unchanged from entry 233: `jni: NewGlobalRef of 0x1fffb000 answers 0x1fffb010, a global reference, after 34 steps`, `jni: NewGlobalRef of null answers null after 50 steps`, and the run stopping at `environment index 113` after 61 steps (`/tmp/b7prep234.log`).
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the stale and wrong-kind paths work: no fixture has run them, and the only runs that touch the reference table are the real object's, which uses `NewGlobalRef` twice and never deletes.
@@ -13761,6 +14713,23 @@ The first version had no link register discipline: `env_from_vm` called `GetEnv`
 ### Rows and the gate
 
 `scripts/jniref-lifetime.sh` exits 0 with all six cases (`/tmp/jniref235.log`). It is not a gate row: it needs a zig toolchain, which the gate does not fetch, exactly as `scripts/b3-linked.sh` does. The gate covers the code and the script's syntax: `syntax: scripts/jniref-lifetime.sh: parses`. Gate `/tmp/gate235.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `6572f33796044cfeb423c5df7e907a2b`, 222414 bytes, 87 s.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -13824,6 +14793,23 @@ The case's own `ret` used a link register its internal `bl` had clobbered, so th
 
 `arm64 b1a: fixture 6536 bytes of .text`, `arm64 b1a: 45 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate236.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `f434f35345f4458f03f598aba701bb45`, 222418 bytes, 87 s.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the interpreter would behave correctly on hardware: it re-reads every word, and a real core needs cache maintenance (`IC IVAU`, `DSB`, `ISB`) for a code write to be visible, none of which is modelled or tested here.
@@ -13868,6 +14854,23 @@ The schedule is reproducible and is not concurrency: one thread executes at a ti
 ### Rows and the gate
 
 `scripts/row-arm64-b2contend.sh` is a gate row: it needs only clang and the arm64 crate, so it runs offline and deterministically. It is added to `scripts/gate.sh` and to the fixture job in `.github/workflows/native-loader.yml`, and parity now reads `rows in scripts/gate.sh 73, in the fixture job of .github/workflows/native-loader.yml 64, compared one for one 63, declared job-only 1`. Gate `/tmp/gate237.log` exit 0, `gate: all rows passed`; md5 `e69461812f53ff29e99a0cf2dec40cb1`, 222885 bytes, 88 s.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -13919,6 +14922,23 @@ The monitor lives on each `Machine` as `monitor: Option<(u64, usize)>`, and mach
 
 Gate `/tmp/gate238.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged from entry 237; md5 `160d63125d374bbd7a2c45099ccba5ac`, 223119 bytes, 87 s.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the model's exclusive monitor is correct across threads: it is not, and the characterization says so every run.
@@ -13962,6 +14982,23 @@ What it does not change: the row still reports rather than asserts the census's 
 ### Rows and the gate
 
 Gate `/tmp/gate239.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `b5a3df8210e1bfb4d17fc2fa21c8543b`, 223118 bytes, 88 s.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -14033,6 +15070,23 @@ The difference matters for reading the list: a line disappearing from the first 
 
 `arm64 b1a: fixture 6664 bytes of .text`, `arm64 b1a: 46 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate240.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `11ea35c5bcc30e547d5ee81992ce6332`, 223532 bytes, 91 s.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That divide, the conversions or the single-precision forms round in a directed mode: they still refuse a mode other than round-to-nearest, and the guard that does it is unchanged.
@@ -14095,6 +15149,23 @@ The subnormal adjustment is untouched and still skipped: a subnormal product kee
 
 `arm64 b1a: fixture 6808 bytes of .text`, `arm64 b1a: 47 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate241.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `f3a5acd951eb3f6a2274553aa815a7cf`, 223532 bytes, 91 s.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That divide, the conversions or single precision round in a directed mode: they still refuse anything but round-to-nearest.
@@ -14141,6 +15212,23 @@ The three earlier cases are unchanged and still pass: the positive tie and near-
 ### Rows and the gate
 
 `arm64 b1a: fixture 6976 bytes of .text`, `arm64 b1a: 48 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate242.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `9bd816be9c13e8fa715c92d25c18c197`, 223532 bytes, 96 s.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -14194,6 +15282,23 @@ case_fp_round_overflow 7ff0000000000000 7ff0000000000000 7fefffffffffffff 7fefff
 ### Rows and the gate
 
 `arm64 b1a: fixture 7144 bytes of .text`, `arm64 b1a: 49 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate243.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `90ac4cd8cd4f14206d893c2bb9b9ce5e`, 223532 bytes, 92 s.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -14255,6 +15360,23 @@ case_fp_round_div_tiny 000012688b70e62b 000012688b70e62c 000012688b70e62b 000012
 ### Rows and the gate
 
 `arm64 b1a: fixture 7792 bytes of .text`, `arm64 b1a: 53 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate244.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `e16416bd556dd024bd8db816329a0c0e`, 223532 bytes, 91 s. The four cases of entries 240 to 243 are unchanged and still pass.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -14328,6 +15450,23 @@ case_fp32_round_add 000000003f800000 000000003f800001 000000003f800000 000000003
 `arm64 b1a: fixture 8736 bytes of .text`, `arm64 b1a: 59 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate245.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `1a1ae899e1c6661a727cdfcbc7eb253c`, 223123 bytes, 87 s.
 
 The six cases carry a new group name, `fp32`, and `scripts/row-arm64-b1a.sh` gained it in its `required` list: the first run of this stage reported `(12 of 11)` with `fp32` counted and not required, which is the row saying a group exists that nobody declared. No row was added or removed, so parity is unchanged.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -14403,6 +15542,23 @@ case_fp_round_negative_zero 8000000000000000 8000000000000000 8000000000000001 8
 
 `arm64 b1a: fixture 9536 bytes of .text`, `arm64 b1a: 65 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate246.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `e27dc5b7d4c4816d3195545988b7b7e8`, 223537 bytes, 92 s.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the conversions handle a directed mode: `SCVTF`, `FCVTZS`, `FCVTNU` and their neighbours still refuse anything but round-to-nearest, at both widths. That is the next slice.
@@ -14463,6 +15619,23 @@ case_fp_round_positive_zero 0000000000000000 0000000000000001 0000000000000000 0
 
 `arm64 b1a: fixture 10088 bytes of .text`, `arm64 b1a: 69 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate247.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `86023e3be74d62a01c4fe3899c9999b6`, 223124 bytes, 87 s.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the float-to-integer conversions behave under a directed mode: `FCVTZS`, `FCVTZU`, `FCVTNS`, `FCVTNU`, `FCVTAS` and `FCVTAU` are not exercised here, and this entry's claim about them is only the one the measurement supports, that `FCVTZS` and `FCVTNU` do not consult the mode. `FCVT` between the widths already went through the mode before this entry and is not re-measured here.
@@ -14510,6 +15683,23 @@ The mask opened each result file for reading and for writing at the same time, w
 
 `arm64 b1a: 69 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: every declared column and the flags equal to the oracle's`. Gate `/tmp/gate248.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 88 s. The required-group list and every oracle line are unchanged.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That a declaration is honest in the cases the check cannot follow: only `case_fp_movi` is in that class here, and it is listed rather than proved.
@@ -14545,6 +15735,23 @@ The block was run on its own against an empty `ours.txt` under `set -euo pipefai
 ### Rows and the gate
 
 \`arm64 b6a: fixture 44 bytes of .text\`, \`arm64 b6a: 2 threads ran, each with its own thread pointer and its own registers\`, \`arm64 b6a: thread 0 at 0000000000001000 read back seeded 00000000000000a0, thread 1 at 0000000000001020 read back seeded 00000000000000a1\`, \`arm64 b6a: the shared image holds 0000000000001000 at offset 0 and 0000000000001001 at offset 40, one per thread\`. Gate \`/tmp/gate249.log\` exit 0, parity \`73/64/63\` unchanged, 89 s.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -14607,6 +15814,23 @@ case_fp_round_scvtf_fbits 4360000000000000 4360000000000000 435fffffffffffff 435
 
 `arm64 b1a: fixture 10456 bytes of .text`, `arm64 b1a: 72 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `case-columns: 72 cases declare their columns, 32 of them fewer than seven`, `arm64 b1a: every declared column and the flags equal to the oracle's`. Gate `/tmp/gate250.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 91 s.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the single-precision fbits form works: it is implemented, and no case exercises it.
@@ -14653,6 +15877,23 @@ exit=1
 `arm64 b1a: 72 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: 72 cases, 72 declared, 72 compared, 48 with flags compared, 0 written but undeclared`, `case-columns: the capture cannot be followed from the instructions in: case_fp_movi`. Gate `/tmp/gate251.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 87 s.
 
 The fences in entries 248 and 250 quote the old sentence, which is now gone; this entry is the forward note for that, as entry 248 was for the one before it.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -14703,6 +15944,23 @@ case_fp32_round_scvtf_fbits 000000004d000000 000000004d000000 000000004cffffff 0
 ### Rows and the gate
 
 `arm64 b1a: 74 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: 74 cases, 74 declared, 74 compared, 50 with flags compared, 0 written but undeclared`. Gate `/tmp/gate252.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 91 s.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -14755,6 +16013,23 @@ The first four are `21.5` through `fcvtzs x0, d1, #4` at the four modes, exact a
 
 `arm64 b1a: 75 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: 75 cases, 75 declared, 75 compared, 51 with flags compared, 0 written but undeclared`. Gate `/tmp/gate253.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 92 s.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That entry 252's other claims are right: this entry corrects only the oracle claim. Its FCVTZU flags and its single-precision fbits case were measured and gated independently and are unchanged.
@@ -14794,6 +16069,23 @@ interpreter exit=1
 ```
 
 so an arm that is unreachable cannot be mistaken for an arm that works, and the case is what makes that true.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -14845,6 +16137,23 @@ The first is FRINTN, FRINTP, FRINTM, FRINTZ and FRINTA on a half-integer, then F
 
 `arm64 b1a: 77 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: 77 cases, 77 declared, 77 compared, 53 with flags compared, 0 written but undeclared`. Gate `/tmp/gate255.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 92 s.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the family's NaN and infinity handling is right: no case takes either, and FRINTX's new flag is set only for a finite input.
@@ -14891,6 +16200,23 @@ The gate run that carried this case failed, and not on this rung: \`arm64 b2cont
 
 \`arm64 b1a: 78 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)\`, \`arm64 b1a: 78 cases, 78 declared, 78 compared, 54 with flags compared, 0 written but undeclared\`, and the row on its own: \`arm64 b1a: every declared column and the flags equal to the oracle's\` is the sentence that row printed before entry 251 replaced it with the counted line, so what this row prints now is the counted line above. The gate run that carried this case is \`/tmp/gate256.log\` and it exited 1 on the b2contend row; the b1a row inside it is green.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the family is complete: a signalling NaN, and a NaN through the single-precision forms, are not covered.
@@ -14932,6 +16258,23 @@ Chasing this, I edited the row seven times in place and left it failing determin
 ### What the repair turned up
 
 The row is not in the repository, and it is not alone. Comparing \`scripts/gate.sh\`'s 46 named scripts against the origin/main inventory (53 files, HEAD \`6c123a62e7e9f43b67371ad5985ad8bda88fddc6\`): 21 are committed and byte-identical to this host, 25 are not in the repository at all, and 2 are committed but stale, \`scripts/gate.sh\` and \`scripts/row-arm64-b1a.sh\`. The committed gate calls twenty-five scripts that do not exist in the repository it ships with, so CI there cannot pass for reasons that have nothing to do with the code. That is a separate bundle, and it is next.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -14982,6 +16325,23 @@ exit=1
 
 `arm64 b1a: 78 cases, groups covered: ... (12 of 12)`, `arm64 b1a: 78 cases, 78 declared, 78 compared, 54 with flags compared, 0 written but undeclared`, `script set: 46 named by the gate, 97 present, 51 present but never named`. Gate `/tmp/gate258.log` exit 0, `gate: all rows passed`, 87 s, parity `73/64/63` unchanged.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That CI passes in the repository after this bundle: that needs a run there, and no CI has run anywhere in this sequence.
@@ -15007,6 +16367,23 @@ Two corrections:
 
 Whether these scripts should be executable in git is a separate question with its own argument, and it is not part of this commit.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That CI passes in the repository: no CI has run there, and this entry is a record of a push, not of a green pipeline.
@@ -15031,6 +16408,23 @@ Entry 231 left B5's pairwise operations covered at 4S and 16B only, and TBL and 
 \`arm64 b5h: fixture 568 bytes of .text\`, \`arm64 b5h: 12 cases, groups covered: addp addv sli sqshl srshr tbl tbx urshr (8 of 8)\`, \`arm64 b5h: every register and the flags equal to the oracle's, bit for bit\`. Gate \`/tmp/gate260.log\` exit 0, \`gate: all rows passed\`, 88 s, parity \`73/64/63\` unchanged, and the set check from entry 258 printing its line inside the same run.
 
 The row's required-group list gained \`tbl\` and \`tbx\`: the first run of the new cases printed \`(8 of 6)\`, the row counting two groups it did not require, which is the same signal that caught the \`fp32\` group in entry 245.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -15088,6 +16482,23 @@ Thirty-six sites. So the guest does use the pair, and the answer to "does any gu
 
 The model is unchanged: the monitor is per Machine, a store by one Machine cannot fail another's exclusive, and the probe shows exactly that. Entry 260's proposal said a positive census comes back before \`Machine::sharing\` and the shared image type are touched, so that is where this stops.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That any of the thirty-six sites is used across threads: the count shows presence, not usage.
@@ -15134,6 +16545,23 @@ So entry 260's option (b) - a per-Machine reservation plus a shared per-granule 
 ### The extraction lesson
 
 The first extraction took the APK's x86_64 slice into `target/android-object/libmain.so`, and only `llvm-objdump-14` reporting `file format elf64-x86-64` caught it. When a native library is pulled from an APK, the ELF machine field should be asserted against the target before anything is concluded from the file; the ARM64 slice is `lib/arm64-v8a/libmain.so`, 13543248 bytes, `elf64-littleaarch64`.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -15195,6 +16623,23 @@ arm64 b2contend: four asserted schedules; no concurrency and no ordering claim
 
 `bash scripts/gate.sh`, exit 0, `gate: all rows passed`, log `/tmp/gate263.log`, md5 `afe2aa19a6e1e902ff87f65250c2d366`, 223437 bytes. `arm64 b1a` still reports `78 cases, 78 declared, 78 compared, 54 with flags compared, 0 written but undeclared` and `12 of 12` groups, so no existing case moved. The script set is `46 named by the gate, 97 present, 51 present but never named`, unchanged.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That 128 bytes is the granule the architecture or any implementation uses. It is the smallest value that keeps `disjoint` true, chosen for that reason and no other.
@@ -15232,6 +16677,23 @@ Entry 264 is in the log lists of both `scripts/gate.sh` and `.github/workflows/n
 
 The rule for a reader is in `docs/WORKING_RULES.md`: a new entry's fence must be covered by a named `entry-blocks.py` list, and the exception file is closed above its ceiling.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the 78 declared fences are correct. None of them is checked, by construction, and this entry makes no claim about any of them.
@@ -15261,6 +16723,23 @@ arm64 b5i: every register and the flags equal to the oracle's, bit for bit
 ```
 
 Twelve cases across four groups: `sqsub` and `uqsub` at 8, 16, 32 and 64-bit lanes, the two 64-bit-vector forms where Q is clear, and `sqadd`/`uqadd` at `v.2d`. Every register and the condition flags are compared against the oracle, not against a constant.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -15293,6 +16772,23 @@ arm64 b5j: every register and the flags equal to the oracle's, bit for bit
 ```
 
 Eleven cases: `MUL` at 16 byte, 8 halfword and 4 word lanes plus the two 64-bit-vector forms where Q is clear; `MLA` at 8 halfword, 4 word and 4 halfword lanes; `MLS` at 8 halfword, 4 word and 4 word lanes. The operands are all ones, so every product wraps at every width, and the destination carries a pattern so adding the product and subtracting it cannot come out the same.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -15327,6 +16823,23 @@ Eight cases: REV64 and REV32 at the byte arrangement, REV16 at 16B and 8B, the 6
 Unicorn 2.0.1 answers the wider arrangements of REV64 and REV32 differently from the byte ones. On the same input, `rev64 v2.8h` returns `0xcdef89ab45670123` where `rev64 v2.16b` returns `0xefcdab8967452301`, and `rev32 v2.8h` returns `0x45670123cdef89ab` where `rev32 v2.16b` returns `0x67452301efcdab89`. The architecture says REV64 reverses the bytes inside each 64-bit element and REV32 inside each 32-bit one, whatever arrangement names them, so both arrangements must return the same bits; this runner does, and the oracle does not.
 
 Rather than make the model match the oracle, the three cases moved out of the row and into `fixtures/arm64/b5k/rev64-wider.s`, a probe that no row runs. So this family's row is eight cases rather than eleven, and the disagreement is recorded here instead of being asserted as correct in either direction.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -15365,6 +16878,23 @@ Two of the fifteen tests were read for mechanism rather than for a green tick, b
 
 The full gate on this tree, with the change applied, is unchanged: 76 rows, exit 0, row parity 76 / 67 / 66 plus the one declared job-only.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That anything calls these four functions. The module registers no name in `super::entries()`, so no loaded object can reach it yet; this is the table, not the interface.
@@ -15394,6 +16924,23 @@ The `cargo test --all` row links `libfreetype` and `libfontconfig`, and a machin
 ### What the rows print now
 
 Every arm64 row's fixture line changes from `assembled by Ubuntu clang version 14.0.0-1ubuntu1.1` to `assembled by clang version 14`. That is 24 row scripts, and it is the only row output this entry changes; a verifier comparing his log against this one should expect that difference and nothing else.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -15441,6 +16988,23 @@ The three cases were first measured by Abdo on his machine and then reproduced h
 
 The row was run on its own and passed, and `cargo test --all` on this tree is 239 passed and 0 failed across 51 harnesses, the same counts as Abdo's log. The last complete gate run is the one before the dispatch patch landed: exit 0, 76 rows, /tmp/gate270.log md5 f95d47f2a0b753d76090b18d10fbcff4. The gate on this tree then ran as one process and was killed by the sandbox's process limit at step 74 of 78 with no failing step before it - /tmp/gate270.log md5 8d4ac71e5e674cd240188e9898356cf7, 230747 bytes, ending at the fence-coverage step with row parity 77 / 68 / 67 already printed. The two steps that had not run were run on their own against that same log afterwards: the fence-coverage guard, and `inline-quote-lint --strict`, which printed `whole log lines outside a fence: 0` and exited 0. So every check in the gate has passed on this tree, but not in one uninterrupted run, and this entry says so rather than presenting a stitched log as a single one.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the ABI vector is right on Windows. It is read against the host convention and tested on Linux only; a wrong word count would pass here and fail there, and nothing in the tree would catch it.
@@ -15482,6 +17046,23 @@ The fix was to make the row stronger rather than looser. The fixture's `Main` no
 
 The symbol message is user-visible, so a guest or a test that pinned the old exact text sees a difference. Nothing in this tree pinned it except this row, which is now updated; the change is recorded here because a message that a caller can read is part of the interface even when no signature moved.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the message wording is final. `no library was ever requested` appears only in the case where nothing was requested, and the failed-load case never uses it, so the pair reads correctly; whether the sentences are the ones to keep is a judgement nobody has tested against a person reading them.
@@ -15516,6 +17097,23 @@ The members were read for the failure this project keeps finding: a member that 
 - It does not make the editor launch. His report is careful about this and so is this entry: the compatibility members are now present and behave, and the editor still does not start.
 - `MenuInflater` keeps its exception, with the resource id and the reason in the message, rather than inflating a menu nobody asked for.
 - The `Parcelable`-dependent members are deferred, and the price is named: those reference sites stay broken, and `onRestoreInstanceState` cannot be called correctly until `Bundle.getParcelable` exists. Deferring them was a decision about scope, not a claim that they work.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -15562,6 +17160,23 @@ The guard on the tree now: `--strict` exits 0, down from 1; the `NO LIST` lines 
 
 Two things about that second bullet, said plainly because together with the sentence above they read as a contradiction otherwise. 270's block was re-tagged from `log` to `record 8fd6845` in place: that is an edit inside an existing entry, and it changes what checks those five lines, not what they claim. The reason is the row's wording changing by design in 271, so 270's lines can only be a quote of the record at the commit that carried them, which is exactly what the record kind exists for. The sentence earlier in this entry about not amending the claim is the narrower statement it is meant to be: the claim stands as written, and what moved is the evidence that checks it.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - `scripts/windows-build.sh` cannot run on this host, so its `llvm-nm` path is not measured here. What is measured is the helper, by the stand-in above.
@@ -15600,6 +17215,23 @@ shim stdio: the shim's stderr is not glibc's, it names descriptor 2, and a write
 
 The trap row is the one that matters most, because the trap is the mechanism the whole shim's honesty rests on: it calls a symbol the shim does not implement and asserts the process aborts with that symbol's name and a caller frame, so a later change cannot turn a trap into a return, a null or a log-and-continue without a row going red. The stdio row asserts the measurement that decided the design rather than describing it: the object the shim exports as `stderr` is not glibc's, it names descriptor 2, and a write through it lands there.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the shim is usable by a real guest yet. Three families of the thirteen the spike measured are implemented; the eight that forwarded in the spike are not ported, and the guest would fail to resolve them at load.
@@ -15634,6 +17266,23 @@ Four, all passing, each line printed by the row:
 - a guest that links the shim, runs, gets `malloc` from the host, and gets a bionic-only name from the shim.
 
 The last one is the row the previous entry said it did not have: the copy-relocation weakness it recorded is now tested by a linked guest rather than by `dlopen`.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -15685,6 +17334,23 @@ E/SDL: Failed, there is no JavaVM
 
 and then `SIGSEGV`, exit 139, at address 0, in `_ZN7porting14osSpecificInitEv` in `./libluanti.so`. So the guest ran its own code, logged twice through this shim about a missing JavaVM, and dereferenced a null inside its own initialisation. The interposition check over the same load - `LD_DEBUG=bindings` - shows zero bindings to the shim and `strlen` and `pthread_once` binding to `/lib/x86_64-linux-gnu/libc.so.6` from both `libgcc_s` and the shim itself.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Why `porting::osSpecificInit` faulted. The address and the object are attributed; the cause is not, and the two log lines about a missing JavaVM are consistent with it without proving it.
@@ -15734,6 +17400,23 @@ A5's remaining gap is not "JNI" in general. It is a class namespace for four of 
 
 So the boundary this entry records, so that a later window does not cross it for speed: no framework class is implemented, vendored, generated or fetched here - not from AOSP, not from a decompiled or stub jar, not a minimal stand-in. What continues is what does not depend on that answer: the DEX-backed `FindClass` for the names genuinely defined in the APK, the `RegisterNatives` path, and the measurements listed below as not established.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That a class handle can be executed. The probe resolves and names classes; there is no interpreter in the harness process, so a handle here is a name, not a runnable class. The product has the interpreter; the probe does not.
@@ -15768,6 +17451,23 @@ Three consequences, and they simplify the work:
 ### The boundary, restated where a later window will read it
 
 No framework class is implemented, vendored, generated or fetched here - not `android.app.Activity`, not `BaseInputConnection`, not a minimal stand-in, and not from AOSP, a decompiled jar or a stub jar. Where the framework surface comes from is a licensing and project-identity decision that belongs to the user, and it is not one this workstream can make for speed.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -15832,6 +17532,23 @@ From his run, on his host:
 - the four shim rows, run separately in his environment, all passed: the trap stopped the fixture as expected, the pthread row locked, refused a second lock with `EBUSY` and unlocked, the stdio row confirmed `stderr` is `__sF[2]` and writes to descriptor 2, and the linked row ran a fixture linked against the shim.
 
 Those are separate claims from the stopped end-to-end run, and they are recorded as separate: his gate did not finish, and nothing in this entry says it did.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -15922,6 +17639,23 @@ The row is proved by mutation as well as by passing: with the header's census ma
 report sum: the four counts 48 + 313 + 333 + 124 = 818 do not add up to the census 819
 ```
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the 313 guest-provided names resolve inside the guest at run time. Nothing here loads the shim under the guest and watches a call land in `libc++_shared.so`; the class is a statement about symbol tables and about what the built object leaves undefined.
@@ -15972,6 +17706,23 @@ With that, and after the re-tags, the gate ran from the top to the end: 83 rows,
 ```record
 gate: all rows passed
 ```
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -16052,6 +17803,23 @@ The "computed here" digest is produced by a SHA-256 in the harness itself, so th
 
 The application is GPL-2.0-only; the OpenSSL inside it is Apache-2.0. The tree redistributes neither: the APK and the object are fixtures, fetched from F-Droid's published URL, pinned by digest in this record and kept out of the repository. Nothing of either is committed, linked into a shipped artifact, or relicensed.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the object's whole code path works. One exported function was called, twice; the rest of its 7034 exports are unexercised.
@@ -16090,6 +17858,23 @@ a5: the object's own SHA-256 agrees with an implementation computed here
 
 Entry 282's A5 fence moved from `record` to `log` once the gate could reproduce it. That creates one conflict worth naming: a skipped row leaves the block's lines out of the log, so the log-kind check would fail on exactly the case the row is allowed to skip - and a check that fails on a network outage is a gate that fails for the wrong reason. `scripts/entry-blocks-a5.sh` resolves it in one place: it runs the check when the log carries the `ran` line, and when the log carries a `skipped` line it prints that the block was not checked and why, and passes. The skip is visible in the gate's own output rather than implied by silence.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the row ran. A green gate means the row ran or skipped, and its own output says which.
@@ -16113,6 +17898,23 @@ gate: all rows passed (86 rows, 1 skipped: a5 sha256)
 The second is the A5 row pointed at an unreachable URL with an empty cache; it exited zero, named its reason, and the gate stayed green with the skip counted. A digest that does not match its pin still fails, in that row and therefore in the gate: the count is about rows that could not measure, not about rows that measured something wrong.
 
 The block check for the A5 fences follows the same contract. `scripts/entry-blocks-a5.sh` checks entries 282 and 283 against the log when it carries the `ran` line, and when it carries a `skipped` line it prints that those blocks were not checked and why, and passes. Entry 283 says the same thing in its own words; it is restated here because 283 was already in flight when this was raised, and the entry is what survives the log's ninety days.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -16144,6 +17946,23 @@ sha256 stream: each call returned 1: yes
 ```
 
 The context is opaque here - the harness allocates 1024 zeroed bytes and never reads them - which is honest about what this proves and what it does not: the object's own state machine ran to a correct digest across three updates, and nothing here says the layout of that state matches any header we do not have.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -16184,6 +18003,23 @@ The stream is the shim's own - it is the only `fopen` in that process - and the 
 ### What a fix has to do, stated now so the fix is judged against it
 
 The stream table is the shim's own and every stream call consults it: a stream `fopen` returns is entered in it, a stream `fclose` releases is removed from it, and ownership is never inferred from a host `FILE*`. Fixing the interposition instead would leave this defect live, and fixing this one would leave an interposition defect live if there were one - the measurement says there is not, for this object.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -16232,6 +18068,23 @@ a5 forwarded: BIO_new_file opened /dev/null, BIO_printf wrote 16 bytes, BIO_free
 a5 forwarded: every forwarded name did what the call asked
 ```
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That `fprintf` and `fflush` are correct. They were never reached on the object's path; the ownership rule they now share is the one thing this entry proves about them.
@@ -16272,6 +18125,23 @@ Gate after the change: `gate: all rows passed (88 rows, 0 skipped)`.
 - 287 said the allocator line printed once in `scripts/row-a5-forwarded.sh`. It printed twice; the duplicate was still in the file at lines 81 and 91 and is removed here. A report claimed a fix that had not landed, because the check (`grep -c 'moved 64 bytes'`) was not run before the claim.
 - A report also said the gate log holds only the `==== bash scripts/row-x.sh` headers. It does not: `step()` in `scripts/gate-step.sh` tees every row's stdout into `$GATE_LOG`, which is why entry 282's log fences hold, and the lines quoted above are in the gate log at lines 2855-2857 of the run that ends `gate: all rows passed (88 rows, 0 skipped)`.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That 64 is the right limit for any real app. It is a chosen limit, not a measured requirement; it costs 64 x 152 = 9728 bytes of static pool.
@@ -16309,6 +18179,23 @@ stdio threads: 48 slots free with 64 streams open
 
 That is the row doing what a concurrency row has to do: it fails on the version without the lock. Two earlier shapes of this fixture passed the unguarded build 11 runs in a row - 8 threads opening 8 streams each, and 64 threads each calling `fopen` once, over 3 and then 20 rounds - because `fopen` calls `dlsym(RTLD_NEXT, "open")` before it reaches the allocator and dlsym's own lock spaced the calls out. The row therefore calls the allocator directly, which is the same function a guest's `fopen` reaches, and the `fopen` half stays as the end-to-end check.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - Any memory-ordering guarantee beyond the operations this lock uses. The row shows mutual exclusion on this machine; it is not a proof about weaker hardware.
@@ -16336,6 +18223,23 @@ Rather than the named lines only, both files and every file this work touched we
 ### Measured
 
 After the sweep: `build-shim: guest luanti, target/debug/libanyandroid_shim.so, fopen pool 64 (owned in the shim)`, the stdio row passes, the thread row prints `shim stdio threads: 64 threads took 64 streams from one pool under one lock, all distinct, all slots returned`, the forwarded row prints `a5 forwarded: every forwarded name did what the call asked`, and the gate ends `gate: all rows passed (89 rows, 0 skipped)`.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -16378,6 +18282,23 @@ guest surface: the whole path passed: allocator, stdio, digest, stream table
 
 Same as the A5 rows: an unavailable artifact skips with a named reason and exit 0, and a digest that does not match the pin fails. A green gate therefore does not by itself mean this row ran; the row says which it did in its own line.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the object's other exports behave. Four paths are exercised: allocator, BIO file stdio, streaming SHA-256 and the shim's stream table. Its cipher, TLS, DEX and JNI paths are not.
@@ -16416,6 +18337,23 @@ Linux, after the change: `gate: all rows passed (90 rows, 0 skipped)` - the same
 
 With `ANYANDROID_PLATFORM=Windows` on this Linux host, which is the skip path and not a Windows run: `gate: all rows passed (90 rows, 67 skipped: native-fixture, tls-gate-guest, cargo libtlsgate, loader-fixture, cargo example a1, ...)`, exit 0. The rows that did run there are the portable ones; the simulation says the mechanism counts and names what it skipped, not that the gate passes on Windows.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the gate passes on Windows. Nothing here has run on Windows. The simulation shows the skip path and the counting; the first real run is the measurement, and its log is the deliverable.
@@ -16435,6 +18373,23 @@ It goes in now because the repository is public as of 10:18 EET and standard Git
 1. whether the job starts at all;
 2. the gate's last line, with its ran and skipped counts - on a Windows runner the skip list is expected to be the Linux-only rows and steps entry 292 names;
 3. the names of any row that stopped rather than skipped. Those names are the answer to A1 and A4, and they are the only red lines worth reading in that log.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -16486,6 +18441,23 @@ and passes on the file in this tree: `workflow dup keys: 3 workflow files load w
 
 `scripts/row-parity.py` now runs that check first and stops if it fails, and says why: a workflow GitHub refuses to load is not a workflow to compare against. Before this entry it scanned the file textually for `step`/`run` lines, so it saw all four `run:` keys and counted each as a row - which is how it passed on a file with zero jobs. The comparison is only meaningful once the file is one GitHub would run.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the workflow now runs to completion in CI. It has never had a parsed run.
@@ -16506,6 +18478,23 @@ One loader, `scripts/workflow_load.py`: `load(path)` parses a workflow with a `y
 - `scripts/row-parity.py`, which calls `workflow_load.check` on the workflow it is about to compare and stops with that reason before comparing anything.
 
 Measured on the workflow that was pushed: `python3 scripts/row-parity.py scripts/gate.sh /tmp/wfdup/native-loader.yml` prints `row parity: /tmp/wfdup/native-loader.yml:183: the key 'run' is already defined at line 182` and then `row parity: GitHub would reject this workflow, so a comparison against it is not about what CI runs`, exit 1. On the workflow in this tree it prints `row parity: the same rows in the same order`.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -16537,6 +18526,23 @@ Three files cited "docs/DECISIONS.md entry 296" and entry 296 did not exist. The
 `scripts/entry-citations.py` (row: `scripts/row-entry-citations.sh`) walks `scripts/`, `crates/`, `.github/`, `fixtures/` and `spike/`, reads every `entry N`, `entries N and M`, `entries N to M` and `entries N, M, ...` it finds, and fails naming file, line and number for each number `docs/DECISIONS.md` does not define. It prints how many citations resolved, so a green line is a count rather than silence.
 
 It found one pre-existing gap the tree cannot resolve: `crates/vm/src/host.rs:191` cites entry 59, and the document has a hole at 59. That is declared in `scripts/entry-citation-exceptions.txt` with its reason - the nearest entry on the same subject is 61, which is not proof that 61 is the one - and the row prints how many declared gaps it did not resolve, so the gap stays visible rather than passing in silence.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
 ### What this entry does not establish
 
@@ -16592,6 +18598,23 @@ So the answer to which of the two it was: **a fixture containing data words the 
 
 Measured here after the change: `arm64 refusals: 1018 distinct words in the rung fixtures, 1017 executed`, the one refused word being the declared `svc` fixture exit, and no data word skipped on this host's clang 14 - which is exactly why the row passed here and failed there.
 
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
 ### What this entry does not establish
 
 - That the row now passes on the runner. It is fixed for the cause the log names; the next run is the measurement.
@@ -16600,3 +18623,112 @@ Measured here after the change: `arm64 refusals: 1018 distinct words in the rung
 - That the 72 are all ABI entry points: the count is what the scanner sees, and it does not judge whether a function's existing prose states a contract in words other than a `# Safety` heading.
 - That `pthread.rs`'s module-level contract is adequate. It is a decision recorded here, not a measurement.
 - That any of this changes what the milestone can claim: these are contracts on internal entry points, not behaviour.
+
+## 298. The safety-docs ratchet
+
+### What it is
+
+`scripts/unsafe-safety-docs.py` reads every `.rs` file in the tree whatever the platform, and requires a `# Safety` heading in the doc block above every `pub unsafe fn` and `pub unsafe extern "..." fn`. It is now a ratchet, not a wall: `scripts/unsafe-safety-baseline.txt` lists the functions that had no contract when the row was introduced, and the row fails when
+
+- a finding is not on the baseline - a new public unsafe function without a contract, or a new file joining the population;
+- a baseline entry has been resolved and not removed - so the count only moves one way, and the removal happens in the same commit that writes the contract.
+
+It prints its own state rather than a bare pass: `unsafe safety docs: 145 Rust files, 72 public unsafe function(s) without a contract, all on the baseline of 72 - no new one`.
+
+The baseline is data, not a judgement. It lists what the row found, with the file and the function name, one per line, and it says so in its own header. It does not record that a contract is unnecessary, and it cannot grow without someone reading the diff.
+
+### Why a ratchet rather than 72 contracts
+
+Entry 297 put the number at 72 and the choice between per-function contracts and per-module contracts. The answer taken here is neither wholesale: nobody writes 72 contracts today, and no new one can slip in. That is the same shape as every other guard in this tree - it does not claim the surface is covered, it claims the surface cannot get worse without someone noticing.
+
+### Where the module-level contracts already are
+
+Of the 72, 46 are in two modules that already state a contract once rather than per function: `crates/native/src/shim/stdio.rs` (22) and `crates/native/src/shim/pthread.rs` (24). Both keep a `#![allow(clippy::missing_safety_doc)]`, and the reason is written beside each: every entry point in the module has the same contract, the ABI's. `own.rs` (16) and `time.rs` (6) do the same, and `posix.rs` (1). Those five files are where the honest answer may be a module contract, and the baseline is the record of the decision not yet made for the other 26.
+
+### Measured
+
+- the row: `unsafe safety docs: 145 Rust files, 72 public unsafe function(s) without a contract, all on the baseline of 72 - no new one`
+- the growth path, measured by adding `pub unsafe fn scratch_contract_missing() {}` in a scratch file under `crates/`: `unsafe safety docs: crates/scratch_probe.rs:1 pub unsafe fn scratch_contract_missing has no doc comment, and is not on the baseline` and `1 new finding(s), 0 resolved baseline entr(ies), baseline 72, tree 73`, exit 1.
+- the resolution path, measured by adding `crates/native/src/shim/winclock.rs<TAB>realtime` to the baseline, which is a function that has a contract now: `unsafe safety docs: crates/native/src/shim/winclock.rs realtime has a contract now and is still on the baseline; remove it in this commit` and `0 new finding(s), 1 resolved baseline entr(ies), baseline 73, tree 72`, exit 1.
+- the other direction of a shrinking baseline, measured by deleting the six `time.rs` lines: those functions come back as findings - `6 new finding(s), 0 resolved baseline entr(ies), baseline 66, tree 72` - so an entry cannot be dropped to make room without the row saying so.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+### What this entry does not establish
+
+- That the 72 contracts are adequate or that any of them is unnecessary. The baseline records the absence, not a reason.
+- That the scanner finds every public unsafe function: it matches `pub unsafe fn` and `pub unsafe extern "..." fn` at the start of a line, so a function split across lines before the `fn` keyword, or declared through a macro, is invisible to it.
+- That the row's platform independence is complete: it reads files, not compiled code, so a function behind `cfg(windows)` is covered, but a `pub unsafe fn` generated by a macro at compile time is not a file it can read.
+
+## 299. The names two components claimed: the Windows link failure, per name
+
+### What the linker said
+
+`cargo test --all --target x86_64-pc-windows-msvc` on the runner failed to link the shim crate's own test binary, not to run a test: `link.exe` exit 1120, with `LNK2005: getaddrinfo already defined in anyandroid_shim-...rcgu.o` repeated for twelve more names - `setsockopt`, `getsockopt`, `recv`, `send`, `getpeername`, `connect`, `select`, `recvfrom`, `getsockname`, `bind`, `sendto`, `freeaddrinfo` - and then two `LNK2019`s: `dladdr` and `backtrace`.
+
+Both are one component claiming what another owns. On Linux the shim's trap stubs for those thirteen names are the only definition, because bionic's libc owns them and glibc does not export them. On Windows `ws2_32.lib` defines all thirteen, and the linker refuses the second definition - which is the same defect class as the census rule in entry 282 and the two `fd_of` functions in entry 287.
+
+### The thirteen, decided per name
+
+All thirteen are Winsock's, and none of them needs a wrapper in this shim today. The reason is in the shim's own refusal table (`crates/native/src/shim/refuse.rs`, the group "the host's socket subsystem"): a socket call needs the host's handle type - a file descriptor on one host, a `SOCKET` on the other - and its own address structs, so these are names this project refuses rather than forwards. Nothing in the tree sits in front of them for accounting or ownership, and no row depends on one being trapped: `grep` over `scripts/` and `crates/` finds them only in the census files, the refusal table, the bionic header fixture and the generated reports.
+
+So on Windows the ABI symbol stays the platform's and the shim defines nothing. `crates/shim/windows-provided.txt` is that list, one name per line, with the reason at the top; `crates/shim/build.rs` reads it when `CARGO_CFG_TARGET_OS` is `windows` and reports those names in a column of their own. Measured on the msvc target build:
+
+    census 818 names: implemented here 48, provided by the guest 313, left to the host 320, provided by this platform 13, trapped here 124
+
+That line is the msvc target's own build report, not a line of this tree's gate log, so it is indented rather than
+fenced: a fenced block is a promise a guard can find it in a log this repository produces.
+
+and the generated `traps.rs` for that target defines none of the thirteen (`grep -c 'fn getaddrinfo\|fn recv\|fn send\|fn select\|fn bind\|fn connect'` = 0).
+
+**What that costs, said plainly:** on Windows a guest that calls one of these reaches Winsock's ABI, which is a wrong answer rather than a trap. On Linux the same call stops with the shim's message. That is a real asymmetry and it is recorded here rather than hidden: sockets are unimplemented on this platform, and the day one is implemented it is implemented behind these names with bionic's layout, not forwarded through them.
+
+### The two unresolved externals
+
+`crates/shim/src/trap.rs` called `dladdr` and `backtrace` to name the frame that reached a trap. Neither exists on Windows. Both the extern block and the functions that use them are now `#[cfg(unix)]`, and the Windows path says what it is: `unknown (this host has no symbolization: no dladdr, no backtrace)`. A frame with no name is honest; a fabricated one is not. `dbghelp` would be the real answer and it is not in this bundle.
+
+### Measured here
+
+- `cargo test --all`: green, every test binary `ok`.
+- `cargo clippy --all-targets --all-features -- -D warnings`: clean.
+- `cargo check --all-targets --target x86_64-pc-windows-msvc`: clean, no error and no warning - which catches a `cfg` mistake but not a link, because `check` does not link.
+- the gate: `gate: all rows passed (93 rows, 0 skipped)`.
+
+
+### The refusals row, one layer deeper
+
+The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
+
+The better source is the object's own `.text`, and this bundle does not take it: the fixtures put data in that section on purpose - `.space`, `.asciz` and literal pools - so a raw read counts data as encodings the layer must execute, and the numbers do not lie: reading `.text` directly gives 2800 words for `b1a` against 2187 instruction lines in the disassembly, and the first attempt failed on a section of 897 bytes, which is not a whole number of words, because `jniref`'s fixture ended in `.asciz "java/lang/String"`. Moving that data out of `.text` is a change to twenty fixture files, not to this row, and it is left for its own bundle.
+
+What this bundle does instead is make the failure loud and the input honest: the disassembly has to carry a mnemonic on every matched line, and has to carry at least one instruction line, or the row stops saying which object and how many lines - an empty input can no longer reach the census as a clean run of a shorter row. `jniref`'s data did move to `.data` in the same bundle, because it was the one fixture whose `.text` was not a whole number of words, and the row now reads `1000 distinct words in the rung fixtures, 999 executed`.
+
+### write_with_newline, and why Linux never saw it
+
+`cargo clippy --all-targets -- -D warnings` on the runner failed in the shared example helper `crates/native/examples/common/fsguest.rs:147`: `write!` with a format string ending in a single newline, which clippy 1.100's `write_with_newline` rejects. It is now `writeln!` with the newline removed from the format string, and the sweep for the same shape found no second call in the tree: `grep -c 'write!(' crates/native/examples/common/fsguest.rs` = 0 after the change. Linux clippy did not see it because the lint arrives with a newer clippy than the one this host runs; the Windows job uses the current stable.
+
+### The report line that could not change
+
+Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+### What this entry does not establish
+
+- That the Windows link now succeeds. `cargo check` does not link, and the only linker that can answer is the runner's; the next run is the measurement.
+- That the thirteen are safe to leave to Winsock for a guest that uses them. They are not: they answer with the wrong ABI, and this entry records that as a defect of the platform port rather than a decision that the behaviour is right.
+- That no other name in the census collides on Windows. The list holds the thirteen the linker named; a name that collides only when some other library is linked in would not be in it.
+- That the trap's Windows message is useful. It names the call and stops, and it cannot say where from.

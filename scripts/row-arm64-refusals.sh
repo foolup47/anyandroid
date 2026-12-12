@@ -43,30 +43,50 @@ export PYTHONPATH="$work/py:${PYTHONPATH:-}"
 . scripts/llvm-tool.sh
 objdump=$(llvm_tool llvm-objdump) || exit 1
 
-# The words of one assembled file, as `0x<word> <mnemonic>`.
+# The words of one assembled file, from its disassembly, with data lines separated out. A fixture carries data in .text
+# as well as code (`.space`, `.asciz`, literal pools), and the disassembly is what separates the two.
+#
+# The guard that matters is the one this row lacked: if the disassembly carries no instruction line at all, the row must
+# say so rather than hand the census an empty set and call it a clean run of a shorter row - which is what happened on
+# the runner (docs/DECISIONS.md entry 299). Reading .text directly instead is the better source, and it is not done
+# here: the fixtures put data in .text on purpose, so a raw read counts data as encodings the layer must execute, and
+# moving that data out is a change to the fixtures rather than to this row.
 words_of() {
   local obj=$1 out=$2
-  "$objdump" -d "$obj" | python3 -c '
+  local script=$work/words.py
+  # Written every call rather than cached: a cached copy made an edited script look like an unchanged row.
+  if true; then
+    cat > "$script" <<'WORDS'
 import re, sys
+
+obj, out = sys.argv[1], sys.argv[2]
 pat = re.compile(r"\s+([0-9a-f]+):\s+((?:[0-9a-f]{2} ){4})\s*(\S+)?")
-data = 0
+words, data, bare = [], 0, 0
 for line in sys.stdin:
     m = pat.match(line)
     if not m:
         continue
-    mnemonic = m.group(3) or "?"
-    # A line the disassembler prints as a directive is data, not an instruction: a fixture may carry a word in an
-    # executable section (b1a carries `.word 0xdeadbeef`), and which section an assembler puts a data word in is a
-    # property of the assembler, not of this layer. Counting those as instructions made this row answer differently
-    # on clang 14 and clang 21 (docs/DECISIONS.md entry 297).
+    mnemonic = m.group(3)
+    if not mnemonic:
+        bare += 1
+        continue
     if mnemonic.startswith("."):
         data += 1
         continue
-    word = "0x" + "".join(reversed(m.group(2).split()))
-    print(word, mnemonic)
-if data:
-    print("arm64 refusals: %d data word(s) in the disassembly were skipped, not instructions" % data, file=sys.stderr)
-' > "$out"
+    words.append("0x" + "".join(reversed(m.group(2).split())))
+if bare:
+    sys.exit("arm64 refusals: %s: %d line(s) in the disassembly carried no mnemonic" % (obj, bare))
+if not words:
+    sys.exit("arm64 refusals: %s: the disassembly carried no instruction line at all, so this row would compare an "
+             "empty set and call it clean" % obj)
+open(out, "w").write("\n".join(words) + "\n")
+print("arm64 refusals: %s: %d instructions, %d data words skipped"
+      % (obj.rsplit("/", 1)[-1], len(words), data))
+WORDS
+  fi
+  # The script is a file rather than a heredoc on the python command line: a heredoc takes stdin, and stdin here is
+  # the disassembly.
+  "$objdump" -d "$obj" | python3 "$script" "$obj" "$out"
 }
 
 cargo build --quiet --release -p anyandroid-arm64 --example census
@@ -80,6 +100,9 @@ for fixture in fixtures/arm64/*/cases.s; do
   cat "$work/$name.words" >> "$work/fixture-words.txt"
 done
 sort -u "$work/fixture-words.txt" -o "$work/fixture-words.txt"
+# An input that silently became empty must not reach the census as a normal empty case: this row already failed once
+# in a way that looked like a clean run of a shorter row (docs/DECISIONS.md entry 299).
+[ -s "$work/fixture-words.txt" ] || { echo "arm64 refusals: the fixtures produced no words at all"; exit 1; }
 ./target/release/examples/census "$work/fixture-words.txt" > "$work/fixture-census.txt"
 total=$(wc -l < "$work/fixture-words.txt")
 ran=$(grep -c '^EXECUTED' "$work/fixture-census.txt" || true)

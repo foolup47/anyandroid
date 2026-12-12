@@ -7,15 +7,23 @@
 //! inside the shim would be a question about which object the symbol resolves to rather than about the trap. The
 //! report goes straight to descriptor 2.
 
-use std::ffi::{c_char, c_void, CStr};
+#[cfg(unix)]
+use std::ffi::c_void;
+#[cfg(unix)]
+use std::ffi::{c_char, CStr};
 
 use crate::forward::host_write;
 
+// Symbolization is the host's: `backtrace` and `dladdr` are glibc's. On Windows there is no dladdr and no backtrace,
+// and this shim does not fabricate a name for a frame it cannot resolve - a frame with no name is honest, a made-up
+// name is not (docs/DECISIONS.md entry 299). The trap still prints the call's own name and still stops.
+#[cfg(unix)]
 extern "C" {
     fn backtrace(buffer: *mut *mut c_void, size: i32) -> i32;
     fn dladdr(addr: *const c_void, info: *mut DlInfo) -> i32;
 }
 
+#[cfg(unix)]
 #[repr(C)]
 struct DlInfo {
     dli_fname: *const c_char,
@@ -38,6 +46,7 @@ pub fn trap(name: &str) -> ! {
 }
 
 /// The load address of this shim, resolved once from a function in it.
+#[cfg(unix)]
 fn own_base() -> *mut c_void {
     static BASE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     let base = *BASE.get_or_init(|| {
@@ -59,6 +68,7 @@ fn own_base() -> *mut c_void {
 
 /// The first frame that is not this shim's own trap machinery, as an address and, when the symbol table has it, a
 /// name. A number with no symbol is still a place to look, which is why both are printed.
+#[cfg(unix)]
 fn caller_frame() -> String {
     let mut frames = [std::ptr::null_mut::<c_void>(); 16];
     let n = unsafe { backtrace(frames.as_mut_ptr(), frames.len() as i32) };
@@ -98,4 +108,10 @@ fn caller_frame() -> String {
         return format!("{} in {} ({})", *frame as usize, file, symbol);
     }
     "unknown".to_string()
+}
+
+/// On a host with no `dladdr` and no `backtrace`, the trap says so rather than inventing a frame.
+#[cfg(not(unix))]
+fn caller_frame() -> String {
+    "unknown (this host has no symbolization: no dladdr, no backtrace)".to_string()
 }

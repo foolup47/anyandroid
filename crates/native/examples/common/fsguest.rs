@@ -144,9 +144,9 @@ mod handler {
                 ),
                 _ => ("unread", "this row did not read the fixture's phase"),
             };
-            let _ = write!(
+            let _ = writeln!(
                 buffer,
-                "fsguest: the faulting instruction is 0x{offset:x} into the object loaded at 0x{base:x}, and the fixture's phase is {text}: {meaning}\n"
+                "fsguest: the faulting instruction is 0x{offset:x} into the object loaded at 0x{base:x}, and the fixture's phase is {text}: {meaning}"
             );
         }
         let bytes = buffer.as_bytes();

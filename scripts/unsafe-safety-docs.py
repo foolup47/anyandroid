@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Every public unsafe function documents its safety contract.
+"""Every public unsafe function documents its safety contract, or is on the checked-in baseline.
+
+A ratchet rather than a wall: `scripts/unsafe-safety-baseline.txt` lists the functions that lacked a contract when the
+row was introduced, and this fails when the population grows - a new function without a contract, or a new file joining
+the baseline - and also when a baseline entry has been resolved and not removed, so the number only moves one way
+(docs/DECISIONS.md entry 298).
 
     scripts/unsafe-safety-docs.py [tree root]
 
@@ -49,6 +54,21 @@ def scan(path):
     return bad
 
 
+BASELINE = os.path.join("scripts", "unsafe-safety-baseline.txt")
+
+
+def load_baseline(root):
+    path = os.path.join(root, BASELINE)
+    if not os.path.exists(path):
+        return set()
+    out = set()
+    for line in open(path):
+        line = line.strip()
+        if line and not line.startswith("#"):
+            out.add(line)
+    return out
+
+
 def main(argv):
     root = argv[1] if len(argv) > 1 else "."
     total = 0
@@ -72,13 +92,22 @@ def main(argv):
                     hidden += n
                     print("unsafe safety docs: %s keeps %d public unsafe function(s) out of this check with an allow"
                           % (os.path.relpath(os.path.join(dirpath, name), root), n))
-    for path, lineno, fn, why in findings:
-        print("unsafe safety docs: %s:%d pub unsafe fn %s has %s" % (path, lineno, fn, why))
-    if findings:
-        print("unsafe safety docs: %d of %d files carry a public unsafe function without a contract"
-              % (len(findings), total))
+    baseline = load_baseline(root)
+    now = {"%s\t%s" % (path, fn) for path, _lineno, fn, _why in findings}
+    new = [f for f in findings if "%s\t%s" % (f[0], f[2]) not in baseline]
+    resolved = sorted(baseline - now)
+    for path, lineno, fn, why in new:
+        print("unsafe safety docs: %s:%d pub unsafe fn %s has %s, and is not on the baseline"
+              % (path, lineno, fn, why))
+    for entry in resolved:
+        print("unsafe safety docs: %s has a contract now and is still on the baseline; remove it in this commit"
+              % entry.replace("\t", " "))
+    if new or resolved:
+        print("unsafe safety docs: %d new finding(s), %d resolved baseline entr(ies), baseline %d, tree %d"
+              % (len(new), len(resolved), len(baseline), len(now)))
         return 1
-    print("unsafe safety docs: %d Rust files, every public unsafe function documents `# Safety`" % total)
+    print("unsafe safety docs: %d Rust files, %d public unsafe function(s) without a contract, all on the baseline "
+          "of %d - no new one" % (total, len(now), len(baseline)))
     return 0
 
 
