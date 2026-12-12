@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
-cargo build -q -p anyandroid-shim
+bash scripts/build-shim.sh > /dev/null
 shim=target/debug/libanyandroid_shim.so
 [ -f "$shim" ] || { echo "shim trap: the shim was not built"; exit 1; }
 

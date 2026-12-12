@@ -23,6 +23,19 @@ int main(int argc, char **argv) {
     if (ours == (void *)stderr) { printf("stdio: the shim's stderr is glibc's stderr\n"); return 1; }
     if (fileno_fn(ours) != 2) { printf("stdio: the shim's stderr does not name descriptor 2\n"); return 1; }
 
+    /* bionic's headers reach the standard streams as __sF[2], and this shim's stderr pointer has to be the same
+       object or a guest that mixes the two writes to two objects on one descriptor. */
+    void *sf = dlsym(h, "__sF");
+    if (!sf) { printf("stdio: the shim exports no __sF array\n"); return 1; }
+    /* The stride comes from the compiler, not from a literal: the row has to fail because the identity broke,
+       not because a number in this fixture went stale. */
+    unsigned long (*size_fn)(void) = (unsigned long (*)(void))dlsym(h, "shim_file_size");
+    if (!size_fn) { printf("stdio: the shim does not report its FILE size\n"); return 1; }
+    unsigned long stride = size_fn();
+    void *sf2 = (char *)sf + 2 * stride;
+    if (sf2 != ours) { printf("stdio: stderr is not __sF[2]\n"); return 1; }
+    if (fileno_fn(sf2) != 2) { printf("stdio: __sF[2] does not name descriptor 2\n"); return 1; }
+
     const char *line = "stdio: a guest's write to the shim's stderr reached descriptor 2\n";
     unsigned long wrote = fwrite_fn(line, 1, strlen(line), ours);
     if (wrote != strlen(line)) { printf("stdio: fwrite wrote %lu of %lu bytes\n", wrote, (unsigned long)strlen(line)); return 1; }

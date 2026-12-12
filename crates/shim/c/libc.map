@@ -1,0 +1,6 @@
+/* The version node bionic's symbols carry. Only the names listed here exist at this version; everything else the
+ * shim exports keeps whatever version the linker gives it. */
+LIBC {
+  global:
+    malloc; calloc; realloc; free; memcpy; memmove; memset; memcmp; strlen; strcmp; strcpy; abort; exit; write;
+};

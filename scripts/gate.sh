@@ -298,7 +298,7 @@ step bash scripts/row-shim-pthread.sh
 step bash scripts/row-shim-stdio.sh
 step bash scripts/row-shim-linked.sh
 step python3 scripts/entry-fence-coverage.py --strict
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 271 --entry 273 --entry 274
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 271 --entry 273 --entry 274 --entry 276
 # The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
 # (docs/DECISIONS.md entry 140). This tree is not a repository, so the row prints how many it did not check and why;

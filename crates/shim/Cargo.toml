@@ -9,6 +9,9 @@ license.workspace = true
 # dependency on the VM would make the shim's correctness depend on the VM's build.
 [dependencies]
 
+# A static library, not a cdylib: the final shared object is linked by scripts/build-shim.sh so this crate can carry
+# bionic's version node. A Rust cdylib passes its own --version-script for the export list, and a second one from the
+# crate does not apply, so the versioned aliases would be dropped (docs/NATIVE_SHIM_PLAN.md, section 6b).
 [lib]
 name = "anyandroid_shim"
-crate-type = ["cdylib", "rlib"]
+crate-type = ["staticlib", "rlib"]

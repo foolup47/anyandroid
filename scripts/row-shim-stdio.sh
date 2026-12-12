@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
-cargo build -q -p anyandroid-shim
+bash scripts/build-shim.sh > /dev/null
 shim=target/debug/libanyandroid_shim.so
 [ -f "$shim" ] || { echo "shim stdio: the shim was not built"; exit 1; }
 
@@ -24,4 +24,4 @@ if [ "$rc" != 0 ]; then
 fi
 grep -q "stdio: a guest's write to the shim's stderr reached descriptor 2" "$out" || {
   echo "shim stdio: the write did not reach descriptor 2"; head -5 "$out"; exit 1; }
-echo "shim stdio: the shim's stderr is not glibc's, it names descriptor 2, and a write through it lands there"
+echo "shim stdio: the shim's stderr is not glibc's, it is __sF[2], it names descriptor 2, and a write through it lands there"

@@ -55,17 +55,19 @@ impl File {
     }
 }
 
-static mut S_IN: File = File::stream(0);
-static mut S_OUT: File = File::stream(1);
-static mut S_ERR: File = File::stream(2);
+/// bionic's static stream array: `FILE __sF[3]`, which is what a guest that was compiled against bionic's headers
+/// actually reaches, and the reason a guest passed a stream this shim did not recognise. The three named streams
+/// point into this array, so there is one object per descriptor and no second one to write through.
+#[no_mangle]
+pub static mut __sF: [File; 3] = [File::stream(0), File::stream(1), File::stream(2)];
 
 /// The three stream objects, exported as data so a copy relocation resolves to something real.
 #[no_mangle]
-pub static mut stdin: *mut File = &raw mut S_IN;
+pub static mut stdin: *mut File = &raw mut __sF as *mut File;
 #[no_mangle]
-pub static mut stdout: *mut File = &raw mut S_OUT;
+pub static mut stdout: *mut File = unsafe { &raw mut __sF[1] };
 #[no_mangle]
-pub static mut stderr: *mut File = &raw mut S_ERR;
+pub static mut stderr: *mut File = unsafe { &raw mut __sF[2] };
 
 /// The descriptor a stream stands for, or -1 when this is not one of our objects.
 unsafe fn fd_of(stream: *mut File) -> i32 {
@@ -73,12 +75,13 @@ unsafe fn fd_of(stream: *mut File) -> i32 {
         return -1;
     }
     let f = &*stream;
-    if std::ptr::eq(stream, &raw mut S_IN)
-        || std::ptr::eq(stream, &raw mut S_OUT)
-        || std::ptr::eq(stream, &raw mut S_ERR)
-    {
-        return f.file as i32;
+    for i in 0..3 {
+        let slot: *mut File = unsafe { (&raw mut __sF).cast::<File>().add(i) };
+        if std::ptr::eq(stream, slot) {
+            return i as i32;
+        }
     }
+    let _ = &f;
     // Not one of ours: a guest's own object. We cannot know its descriptor, and guessing one would be a plausible
     // wrong value, so this is a trap rather than a fallback.
     let _ = f;
@@ -148,11 +151,6 @@ pub unsafe extern "C" fn fflush(stream: *mut File) -> i32 {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn fileno(stream: *mut File) -> i32 {
-    fd_of(stream)
-}
-
-#[no_mangle]
 pub unsafe extern "C" fn feof(_stream: *mut File) -> i32 {
     0
 }
@@ -162,26 +160,14 @@ pub unsafe extern "C" fn ferror(_stream: *mut File) -> i32 {
     0
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn fclose(stream: *mut File) -> i32 {
-    if stream.is_null() {
-        return -1;
-    }
-    if std::ptr::eq(stream, &raw mut S_IN)
-        || std::ptr::eq(stream, &raw mut S_OUT)
-        || std::ptr::eq(stream, &raw mut S_ERR)
-    {
-        // The standard streams are not closable.
-        return -1;
-    }
-    let fd = fd_of(stream);
-    if fd < 0 {
-        return -1;
-    }
-    crate::forward::host_close(fd)
-}
-
 /// The layout a guest sees, for the row that asserts it.
 #[allow(dead_code)]
 pub const VISIBLE_FIELDS: [(&str, usize, usize); 4] =
     [("p", 0, 8), ("r", 8, 4), ("flags", 16, 2), ("file", 18, 2)];
+
+/// The size of the object this shim calls a `FILE`, for the row that compares `&__sF[2]` against `stderr`. The row
+/// reads the stride from here rather than from a literal so a layout change fails it for the right reason.
+#[no_mangle]
+pub extern "C" fn shim_file_size() -> usize {
+    std::mem::size_of::<File>()
+}

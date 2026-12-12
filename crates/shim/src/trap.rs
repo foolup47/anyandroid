@@ -37,6 +37,26 @@ pub fn trap(name: &str) -> ! {
     std::process::abort()
 }
 
+/// The load address of this shim, resolved once from a function in it.
+fn own_base() -> *mut c_void {
+    static BASE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let base = *BASE.get_or_init(|| {
+        let mut info = DlInfo {
+            dli_fname: std::ptr::null(),
+            dli_fbase: std::ptr::null_mut(),
+            dli_sname: std::ptr::null(),
+            dli_saddr: std::ptr::null_mut(),
+        };
+        let ok = unsafe { dladdr(own_base as *const c_void, &mut info) };
+        if ok != 0 {
+            info.dli_fbase as usize
+        } else {
+            0
+        }
+    });
+    base as *mut c_void
+}
+
 /// The first frame that is not this shim's own trap machinery, as an address and, when the symbol table has it, a
 /// name. A number with no symbol is still a place to look, which is why both are printed.
 fn caller_frame() -> String {
@@ -63,7 +83,9 @@ fn caller_frame() -> String {
         } else {
             String::new()
         };
-        if file.contains("anyandroid_shim") {
+        // Skip this shim's own frames by the object's load base, not by its file name: the shim is loaded under
+        // several names (libc.so, libm.so, ...) and a name filter let its own frame through once already.
+        if ok != 0 && info.dli_fbase == own_base() {
             continue;
         }
         let symbol = if ok != 0 && !info.dli_sname.is_null() {

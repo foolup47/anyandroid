@@ -20,7 +20,6 @@ pub unsafe fn resolve(name: &'static str) -> *mut c_void {
         "read" => &READ,
         "malloc" => &MALLOC,
         "free" => &FREE,
-        "close" => &CLOSE,
         _ => return std::ptr::null_mut(),
     };
     let mut p = cell.load(Ordering::Relaxed);
@@ -36,7 +35,6 @@ static WRITE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static READ: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static MALLOC: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static FREE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static CLOSE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 type WriteFn = unsafe extern "C" fn(i32, *const c_void, usize) -> isize;
 
@@ -48,16 +46,4 @@ pub unsafe fn host_write(fd: i32, buf: *const u8, len: usize) -> isize {
     }
     let f: WriteFn = std::mem::transmute(p);
     f(fd, buf as *const c_void, len)
-}
-
-type CloseFn = unsafe extern "C" fn(i32) -> i32;
-
-/// Close a descriptor through the host.
-pub unsafe fn host_close(fd: i32) -> i32 {
-    let p = resolve("close");
-    if p.is_null() {
-        return -1;
-    }
-    let f: CloseFn = std::mem::transmute(p);
-    f(fd)
 }

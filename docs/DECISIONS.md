@@ -9391,6 +9391,12 @@ The seven cases are: SQSHL at 32- and 16-bit lanes, SLI at 32-bit lanes, SRSHR a
 64-bit lanes, ADDP at the byte width, and ADDV at 16 bits. Two of the seven reach the saturation bound from
 both signs (`case_sqshl_sat` returns `02468ace80000000 fdb975307fffffff`).
 
+### Where it died, and what it needs next
+
+The fault is attributed: address 0, in `_ZN7porting14osSpecificInitEv` in `./libluanti.so`, so the guest dereferenced a null inside its own initialisation, after two log lines about a missing JavaVM.
+
+That is not the end of the path, and the objects say why. `libluanti.so` exports `JNI_OnLoad` and SDL's `Java_org_libsdl_app_*` entry points, and imports nothing JNI-shaped - no `JNI_GetCreatedJavaVMs`, no `JNI_CreateJavaVM`. A library shaped that way expects a runtime to hand it a `JavaVM` through `JNI_OnLoad`, which is what ART does and what this harness does not: it loads the library and calls `main`. Measured: calling `JNI_OnLoad(NULL, 0x10006)` faults at once, because the first thing the function does with the VM is dereference it. So the next step is a real VM behind that call, and the tree has built one before - the TLS spike entered `JNI_OnLoad` with a JavaVM and an indexed JNIEnv, on the Windows harness.
+
 ### What this entry does not establish
 
 - Nothing about SRI, which is refused and tested as refused only.
@@ -15635,3 +15641,54 @@ The last one is the row the previous entry said it did not have: the copy-reloca
 - That 389 trapped names is the right set. It is the set the host's tables do not answer, which is a mechanical fact about this host, not a judgement about what a guest needs.
 - That the host's symbol tables are the right authority on another host. The list is read from `/lib/x86_64-linux-gnu` and `/usr/lib/x86_64-linux-gnu`; a host that keeps its libraries elsewhere would produce a different set, and the build does not fail in that case, it just traps more.
 - Anything about the contended futex path, which still has no thread to exercise it, and nothing about a device.
+
+## 276. The shim answers a real guest's load and its entry point, and the guest dies in its own code
+
+The crate built in entries 274 and 275 now answers the guest the spike was built for, and this entry records how far that goes: both libraries load, the entry point is found, `main` runs, and it stops inside the guest's own code.
+
+### What it takes for a bionic guest to load against this shim
+
+Three things had to be measured rather than assumed.
+
+**The version node.** `readelf -V` on both objects shows one node, `LIBC`, required from `libc.so`, `libdl.so` and `libm.so`, and no other node anywhere. 378 distinct names are undefined at that node (160 in `libc++_shared.so`, 319 in `libluanti.so`), and a versioned reference cannot be satisfied by a symbol of another version: glibc answers `free@GLIBC_2.2.5` and the guest asks for `free@LIBC`. So the names the host answers have to be re-exported at bionic's node.
+
+**The mechanism.** A Rust cdylib cannot carry them: `rustc` passes its own `--version-script` for the export list and a second one from the crate is dropped, which `nm -D` showed by exporting nothing. The crate now builds a static library and `scripts/build-shim.sh` links the shared object, with our version script and the C aliases in one link. The aliases are tail jumps (`jmp name@PLT`), so they are signature-agnostic and pass every argument through untouched, and they bind to the host because our definition is a non-default version while the jump is an unversioned reference.
+
+**The partition, over every undefined name in both objects** (`readelf --dyn-syms`, split by the version index each reference carries):
+
+| set | names | implemented here | forwarded | trapped |
+|---|---|---|---|---|
+| referenced at `LIBC` | 378 | 46 | 332 | 0 |
+| referenced unversioned only | 440 | 2 | 1 | 437 |
+| all undefined names | 818 | 48 | 333 | 437 |
+
+The number that matters is 437 traps, not the zero in the first row: the first thing the guest did on being called was hit one (`__android_log_print`, referenced unversioned), and a trap is a stop.
+
+### What had to be ours rather than forwarded
+
+- **The streams.** bionic's headers reach the standard streams as `__sF[2]`, and a guest that was compiled against them passes that object to `fwrite`. The array is ours, `stdin`/`stdout`/`stderr` are pointers into it, and every FILE-taking function is ours too (`fwrite`, `fputs`, `fputc`, `fflush`, `fgetc`, `fread`, `fprintf`, `fopen`, `fclose`, `fileno`, `feof`, `ferror`), because a host `FILE*` handed to glibc's stdio would have glibc reading our object as its own `_IO_FILE`. `fopen` returns objects from a pool of ours, and its exhaustion is a null rather than a guess. The row asserts the identity: the exported `stderr` is `__sF[2]`, compared with the stride the shim reports rather than a literal, it names descriptor 2, and a write through it lands there.
+- **`__errno` and the `__cxa_atexit`/`__cxa_finalize` pair.** `__errno` is the thread's errno pointer, which the host already has behind `__errno_location()`. The cxa pair are forwarded together and never split, because glibc keys its list on the caller's `__dso_handle`: a registration through one implementation and a finalisation through the other would never run the destructor.
+- **The property store.** `__system_property_get` answers `ro.build.version.sdk` = "34", the API level the tree already records for the `android-34.jar` the signature audit checks, and `ro.product.cpu.abi` and `ro.product.cpu.abilist` from the build's own target (`x86_64` here), because the shim is compiled for the guest's architecture and a constant would be a value the guest branches on and is wrong. Everything else returns the empty string and length 0, which is what a device does for a property it does not have. No Google- or GMS-shaped property is answered.
+- **The logger.** `__android_log_print`, `__android_log_write`, `__android_log_vprint` and `__android_log_assert`, the four the objects reference, writing to the process's own stderr in Android's line format. This is not logcat: no buffers, no daemon, no timestamps but ours.
+
+### The run
+
+`LD_LIBRARY_PATH` pointed nine bionic sonames (`libc`, `libm`, `libdl`, `liblog`, `libandroid`, `libz`, `libGLESv2`, `libOpenSLES`, `libGLESv1_CM`) at this shim, and a harness loaded the guest by digest - `libluanti.so` `23c24e3181557f2281ffeb6e3a83a834fcf46eeb33992cdf16d19da8162d20b2`, `libc++_shared.so` `39faf2d59346e65a18980f207794fab2f1faff8a8de3f087b8319a181fa16fbd` - and then called `main` with `--version`:
+
+```
+load libc++_shared: ok
+load libluanti: ok
+dlsym main: found
+E/SDL: Failed, there is no JavaVM
+E/SDL: Failed, there is no JavaVM
+```
+
+and then `SIGSEGV`, exit 139, at address 0, in `_ZN7porting14osSpecificInitEv` in `./libluanti.so`. So the guest ran its own code, logged twice through this shim about a missing JavaVM, and dereferenced a null inside its own initialisation. The interposition check over the same load - `LD_DEBUG=bindings` - shows zero bindings to the shim and `strlen` and `pthread_once` binding to `/lib/x86_64-linux-gnu/libc.so.6` from both `libgcc_s` and the shim itself.
+
+### What this entry does not establish
+
+- Why `porting::osSpecificInit` faulted. The address and the object are attributed; the cause is not, and the two log lines about a missing JavaVM are consistent with it without proving it.
+- That anything past that function would work. The guest never got past its own initialisation.
+- That 437 traps is the right set. It is the set the host's tables do not answer, which is a fact about this host, not a judgement about what the guest needs.
+- Anything about logcat behaviour, about a device, about Windows, or about a second APK.
+- That the shim's `FILE` matches bionic's on a target whose layout differs: the stride is read from the shim in the row, so a change fails the row rather than passing silently, but no device has been asked.
