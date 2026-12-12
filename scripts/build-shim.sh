@@ -31,4 +31,12 @@ cc -shared -o "$out" \
   -Wl,--version-script=crates/shim/c/libc.map \
   -ldl -lm -lpthread -lrt
 
-echo "build-shim: guest $guest, $out"
+# One limit, two languages: the C pool and the Rust table must agree, or a guest gets a stream the table cannot record.
+pool_c=$(sed -n 's/^#define SHIM_FOPEN_POOL \([0-9]*\)$/\1/p' crates/shim/c/versions.c)
+pool_rs=$(sed -n 's/^const SHIM_FOPEN_POOL: usize = \([0-9]*\);$/\1/p' crates/shim/src/stdio.rs)
+if [ "$pool_c" != "$pool_rs" ] || [ -z "$pool_c" ]; then
+  echo "build-shim: the fopen pool is $pool_c in versions.c and $pool_rs in stdio.rs; one limit, one number"
+  exit 1
+fi
+
+echo "build-shim: guest $guest, $out, fopen pool $pool_c"

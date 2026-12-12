@@ -22,6 +22,9 @@ if [ "$rc" != 0 ]; then
   head -5 "$out"
   exit 1
 fi
+grep -q "stdio: 64 streams held at once, the next fopen returned NULL with EMFILE, and a closed slot came back" "$out" || {
+  echo "shim stdio: the fopen limit is not the one the table records"; head -5 "$out"; exit 1; }
 grep -q "stdio: a guest's write to the shim's stderr reached descriptor 2" "$out" || {
   echo "shim stdio: the write did not reach descriptor 2"; head -5 "$out"; exit 1; }
 echo "shim stdio: the shim's stderr is not glibc's, it is __sF[2], it names descriptor 2, and a write through it lands there"
+echo "shim stdio: fopen holds 64 streams at once and returns NULL with EMFILE for the 65th"

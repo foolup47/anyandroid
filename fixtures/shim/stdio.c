@@ -2,6 +2,7 @@
    relocation would reach it: the object must be ours, and the write must land on the descriptor it names. */
 #define _GNU_SOURCE 1
 #include <dlfcn.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -39,6 +40,32 @@ int main(int argc, char **argv) {
     const char *line = "stdio: a guest's write to the shim's stderr reached descriptor 2\n";
     unsigned long wrote = fwrite_fn(line, 1, strlen(line), ours);
     if (wrote != strlen(line)) { printf("stdio: fwrite wrote %lu of %lu bytes\n", wrote, (unsigned long)strlen(line)); return 1; }
+
+    /* The one limit: the three static streams plus one per pool slot. A guest that opens more than the pool holds
+       gets NULL and EMFILE, not a stream every later call would refuse, and closing one gives the slot back. */
+    void *(*fopen_fn)(const char *, const char *) =
+        (void *(*)(const char *, const char *))dlsym(h, "fopen");
+    int (*fclose_fn)(void *) = (int (*)(void *))dlsym(h, "fclose");
+    if (!fopen_fn || !fclose_fn) { printf("stdio: the shim exports no fopen or fclose\n"); return 1; }
+    enum { LIMIT = 64 };
+    void *held[LIMIT];
+    for (int i = 0; i < LIMIT; i++) {
+        held[i] = fopen_fn("/dev/null", "w");
+        if (!held[i]) { printf("stdio: fopen refused stream %d of %d\n", i + 1, LIMIT); return 1; }
+    }
+    errno = 0;
+    void *over = fopen_fn("/dev/null", "w");
+    if (over) { printf("stdio: fopen handed out a %dth stream past a limit of %d\n", LIMIT + 1, LIMIT); return 1; }
+    if (errno != EMFILE) { printf("stdio: fopen past the limit set errno %d, not EMFILE\n", errno); return 1; }
+    if (fclose_fn(held[LIMIT / 2]) != 0) { printf("stdio: fclose on a pool stream failed\n"); return 1; }
+    void *again = fopen_fn("/dev/null", "w");
+    if (!again) { printf("stdio: a freed pool slot was not reusable\n"); return 1; }
+    if (fclose_fn(again) != 0) { printf("stdio: fclose on the reused slot failed\n"); return 1; }
+    for (int i = 0; i < LIMIT; i++) {
+        if (i != LIMIT / 2 && fclose_fn(held[i]) != 0) { printf("stdio: fclose on stream %d failed\n", i); return 1; }
+    }
+    printf("stdio: %d streams held at once, the next fopen returned NULL with EMFILE, and a closed slot came back\n",
+           LIMIT);
 
     /* A stream this shim does not own must trap rather than be guessed at: a plausible wrong descriptor is worse
        than a stop. That is checked in its own run, because the trap ends the process. */

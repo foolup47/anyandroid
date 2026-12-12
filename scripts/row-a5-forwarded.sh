@@ -88,7 +88,6 @@ int main(int argc, char **argv) {
     if (wrote <= 0) { printf("a5 forwarded: BIO_printf returned %d\n", wrote); bad++; }
     if (freed != 1) { printf("a5 forwarded: BIO_free returned %d\n", freed); bad++; }
 
-    printf("a5 forwarded: CRYPTO_malloc/CRYPTO_free moved 64 bytes and freed, then allocated and freed 4096 more\n");
     printf("a5 forwarded: BIO_new_file opened /dev/null, BIO_printf wrote %d bytes, BIO_free returned %d\n", wrote, freed);
     printf("a5 forwarded: %s\n", bad ? "a forwarded name behaved wrongly" : "every forwarded name did what the call asked");
     return bad ? 1 : 0;

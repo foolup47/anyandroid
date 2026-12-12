@@ -78,7 +78,14 @@ pub static mut stderr: *mut File = unsafe { &raw mut __sF[2] };
 // The table is here because the static streams are here; the C side calls these three functions.
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-const OWNED_MAX: usize = 64;
+/* One limit, stated once. The shim owns the three static streams plus one entry per slot of the C side's fopen
+ * pool, and that pool is the same number: a guest can hold SHIM_FOPEN_POOL open streams at once, and the next
+ * `fopen` returns NULL with EMFILE the way a real libc reports a full descriptor table. The two constants live one
+ * per language because the pool is a static array in C and this is the table in Rust; build-shim.sh fails the build
+ * if they disagree, so the limit cannot drift the way the two ownership rules did (docs/DECISIONS.md entry 287). */
+const SHIM_STATIC_STREAMS: usize = 3;
+const SHIM_FOPEN_POOL: usize = 64;
+const OWNED_MAX: usize = SHIM_STATIC_STREAMS + SHIM_FOPEN_POOL;
 static mut OWNED_PTR: [*mut core::ffi::c_void; OWNED_MAX] = [core::ptr::null_mut(); OWNED_MAX];
 static mut OWNED_FD: [i32; OWNED_MAX] = [0; OWNED_MAX];
 static OWNED_LEN: AtomicUsize = AtomicUsize::new(0);

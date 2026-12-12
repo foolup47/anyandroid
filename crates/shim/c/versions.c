@@ -8,6 +8,7 @@
 #include <dlfcn.h>
 #include <stdarg.h>
 #include <string.h>
+#include <errno.h>
 #include <stddef.h>
 
 /* __errno is the thread's errno pointer, and the host already has exactly that behind __errno_location(). It is the
@@ -167,7 +168,10 @@ int fprintf(void *stream, const char *fmt, ...) {
  * trap here would abort an app for running out of handles, which is a condition a real libc reports. The comment
  * this replaces said "a trap, not a null" while the code returned NULL, and a comment that disagrees with its code
  * is the same defect as two ownership rules (docs/DECISIONS.md entry 287). */
-#define SHIM_FOPEN_POOL 16
+/* Must equal SHIM_FOPEN_POOL in crates/shim/src/stdio.rs: that table is three static streams plus one entry per slot
+ * here, so the number is the whole limit and a guest holds at most this many streams open at once. build-shim.sh
+ * fails the build when the two disagree. */
+#define SHIM_FOPEN_POOL 64
 #define SHIM_FILE_BYTES 152
 static unsigned char open_pool[SHIM_FOPEN_POOL][SHIM_FILE_BYTES] __attribute__((aligned(8)));
 static int open_used[SHIM_FOPEN_POOL];
@@ -196,12 +200,21 @@ void *fopen(const char *path, const char *mode) {
                  * Close it and report the failure the way a full descriptor table does. */
                 int (*cl)(int) = (int (*)(int))dlsym(RTLD_NEXT, "close");
                 if (cl) cl(fd);
+                errno = EMFILE;
                 return NULL;
             }
             open_used[i] = 1;
             return open_pool[i];
         }
     }
+    /* The pool is the whole limit: three static streams plus one per slot. A full pool is EMFILE, the same answer a
+     * real libc gives a process that runs out of descriptors, and the descriptor this call opened is closed first so
+     * the failure does not leak one. */
+    {
+        int (*cl)(int) = (int (*)(int))dlsym(RTLD_NEXT, "close");
+        if (cl) cl(fd);
+    }
+    errno = EMFILE;
     return NULL;
 }
 

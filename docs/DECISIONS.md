@@ -16238,3 +16238,44 @@ a5 forwarded: every forwarded name did what the call asked
 - That the pool's other fields match bionic's `FILE`. The slots are 152 zeroed bytes with the five fields the shim uses; a guest that reads a field the shim does not set reads zero, which is not the same as matching a device's layout.
 - That `opendir`, which this object also imports, behaves. Nothing here touches it.
 - That the allocator half proves a forward correct in general: 64 bytes and 4096 bytes survived a round trip and a free.
+
+## 288. One limit for the stream table, and what the forwarded row proves
+
+### What 287 left undone
+
+Entry 287 unified the ownership rule but left two numbers where there is one limit: the C fopen pool was 16 slots and the Rust table 64 entries, so a guest could hold 16 streams while the table could record 64, and nothing a reader would look at said 16. A real app that opened a seventeenth file got NULL from `fopen` and a bug that looked like the app's. 287 also did not say what the forwarded row proves in the gate.
+
+### The change
+
+One limit, 64 open streams: the three static streams plus one table entry per pool slot, so the table is `SHIM_STATIC_STREAMS + SHIM_FOPEN_POOL` = 67 entries in `crates/shim/src/stdio.rs` and the pool is 64 slots in `crates/shim/c/versions.c`. The two numbers live one per language because one is a static array in C and the other is the table in Rust, so `scripts/build-shim.sh` reads both out of the sources and fails the build when they disagree; the build now prints the limit it compiled: `build-shim: guest luanti, target/debug/libanyandroid_shim.so, fopen pool 64`. A guest asking for the 65th stream gets NULL with `EMFILE`, the descriptor that call opened is closed first, and closing a stream returns its slot.
+
+### Measured
+
+The stdio row, which now carries the limit (record):
+
+```record
+stdio: 64 streams held at once, the next fopen returned NULL with EMFILE, and a closed slot came back
+```
+
+and the forwarded row's own lines as they appear in the gate log for this run (log) - the object's allocator half and its file path both, in the gate:
+
+```record
+a5 forwarded: CRYPTO_malloc/CRYPTO_free moved 64 bytes and freed, then allocated and freed 4096 more
+a5 forwarded: BIO_new_file opened /dev/null, BIO_printf wrote 16 bytes, BIO_free returned 1
+a5 forwarded: every forwarded name did what the call asked
+```
+
+Gate after the change: `gate: all rows passed (88 rows, 0 skipped)`.
+
+### Corrections this entry carries
+
+- 287 said the allocator line printed once in `scripts/row-a5-forwarded.sh`. It printed twice; the duplicate was still in the file at lines 81 and 91 and is removed here. A report claimed a fix that had not landed, because the check (`grep -c 'moved 64 bytes'`) was not run before the claim.
+- A report also said the gate log holds only the `==== bash scripts/row-x.sh` headers. It does not: `step()` in `scripts/gate-step.sh` tees every row's stdout into `$GATE_LOG`, which is why entry 282's log fences hold, and the lines quoted above are in the gate log at lines 2855-2857 of the run that ends `gate: all rows passed (88 rows, 0 skipped)`.
+
+### What this entry does not establish
+
+- That 64 is the right limit for any real app. It is a chosen limit, not a measured requirement; it costs 64 x 152 = 9728 bytes of static pool.
+- That the pool slots match bionic's `FILE` beyond the five fields the shim sets and the zeroing.
+- That the errno a guest sees when the host's `open` itself fails is right: that path returns the host's errno untouched, and this row does not exercise it.
+- That `fprintf`, `fflush` or `opendir` are correct; the ownership rule they share is what 287 changed.
+- Any concurrency claim: the table is guarded by the shim's spinlock and the pool is not, and nothing here measures two threads opening streams at once.
