@@ -44,7 +44,7 @@ step() {
 # run deciding what the run says. The list below is every directory or file a row downloads rather than builds,
 # and it is a property of this script so that nobody has to remember it.
 if [ "${1:-}" = "--cold" ]; then
-  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b5i target/arm64-b5j target/arm64-b5k target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi
+  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b5i target/arm64-b5j target/arm64-b5k target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi target/native-dispatch-row
   rm -f target/editor-198.apk
   rm -f assets/fonts/Roboto.ttf assets/fonts/NotoSansArabic.ttf assets/fonts/NotoEmoji.ttf assets/fonts/RobotoMono.ttf
   echo "gate: cold run, fetched inputs deleted"
@@ -275,6 +275,9 @@ step bash scripts/row-elf-run.sh
 # Rung B7's first slice (docs/DECISIONS.md entry 189): walking the frame chain and recovering each frame's
 # return address and stack pointer, checked against addresses computed from the fixture's own symbols.
 step bash scripts/row-arm64-b7a.sh
+# The native dispatch path (docs/DECISIONS.md entry 270): a DEX-declared native method reached from Java,
+# both call paths, and the two causes of UnsatisfiedLinkError kept apart.
+step bash scripts/row-vm-native-dispatch.sh
 # B3 groundwork (docs/DECISIONS.md entry 190): unwinding a frame with no frame pointer out of the assembler's own
 # .eh_frame, with the recovered addresses checked against the fixture's symbols.
 step bash scripts/row-arm64-b3cfi.sh

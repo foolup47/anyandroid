@@ -15395,3 +15395,50 @@ Every arm64 row's fixture line changes from `assembled by Ubuntu clang version 1
 - That the wheel fetch path still works. The passing run reused wheels earlier runs had fetched, so nothing re-downloaded; `scripts/gate.sh --cold` exists and deletes every fetched input, and no run of it backs this entry.
 - Anything about the `bionic-census` disagreement on `ldexp`'s versioned library name, which is a separate question and is not decided here.
 - That the new fence is portable. It is not: `clang version 14` is still a fact about the machine, so a box whose first `clang` on `PATH` is 15 or 18 prints `clang version 15` and entries 265, 266 and 267 fail to reproduce exactly as they did on the package revision. Removing the patch level made the fence survive one class of machine difference and not the other. The durable answer is to fence something that is a property of the change rather than of the assembler - the fixture's sha256, which every row could print and which does not move when the compiler's version does - and that is not decided here.
+
+## 270. The native dispatch path, and a fixture that asserts both causes of UnsatisfiedLinkError from Java
+
+The change this entry records is Abdo's, not mine, in the same way entry 268 records his JNI reference table. What I own is the fixture, the row and this entry.
+
+### What the change is
+
+Five files: `crates/native/src/jnienv.rs` (new, 17840 bytes), `crates/native/src/lib.rs`, `crates/vm/src/natives.rs`, `crates/vm/src/vm.rs` and `crates/cli/src/main.rs`. A DEX-declared native method now reaches a loaded library: all three resolution points accept a method whose code is `none` when `ACC_NATIVE` is set, a `JNIEnv` is built for the call with the receiver in it, the argument vector is assembled from the prototype, and the callee is entered with the type its return type names. `builtin_supers` gains `LinkageError` and `UnsatisfiedLinkError` as `Error`, so a catch by supertype works.
+
+### The fixture
+
+`fixtures/native-dispatch/`: `java/anyandroid/fixture/NativeProbe.java`, `Caller.java` and `Main.java`, the checked-in `classes.dex.hex`, and `probe.c`. The DEX is built by `scripts/native-dispatch-fixtures.sh` and its `--check` mode rebuilds it and fails if the checked-in bytes are stale, so the artifact in the tree is tied to the Java source rather than to a memory of it. Provenance: JDK 11 through `java -m jdk.compiler/com.sun.tools.javac.Main` with `-source 11 -target 11`, then R8 8.3.37's D8 with `--min-api 21`; the checked-in hex is `60cf0b26db89c93241041e72d423d0b3bf65b8d97369481af499c50fc1003586`. The C side exports exactly one symbol, `Java_anyandroid_fixture_NativeProbe_probeAdd`, and returns `a * 3 + b + 1`, which is cheap to check by hand and cannot be faked by a constant.
+
+`NativeProbe` declares the native method once and calls it two ways: `direct` from the class that declares it, which is the invoke path, and `viaOther` through `Caller`, which is the name-based resolution path. `outcome` and `libraryOutcome` catch untyped and report the runtime class name and the message, so the assertion is about the name rather than about a catch type the boot classpath may not resolve.
+
+### What the row measures
+
+`scripts/row-vm-native-dispatch.sh` runs the fixture through the CLI twice, once with no library and once with `--native-library`, and asserts four observations the guest prints itself:
+
+```
+native dispatch: a library that cannot exist is caught in Java as java.lang.UnsatisfiedLinkError naming the file
+native dispatch: the native method with nothing loaded is caught as the same type, naming the symbol and the method
+native dispatch: the two messages differ, so the two causes are distinguishable to a Java caller
+native dispatch: with the library loaded the invoke path returns 14 and the name-based path returns 14
+native dispatch: a failed load of another library leaves the loaded one working, before and after
+```
+
+The three cases were first measured by Abdo on his machine and then reproduced here by this row, so the record has two machines agreeing rather than one. The typed catch is not asserted: `find_handler` matches a catch type by name, so it should work, and this row does not claim it.
+
+### The limits, with their consequences
+
+- The failures list that nothing reads. `natives::Natives` records every failed load in `failures`, with an accessor and two tests, and `lookup` never consults it: it walks the loaded set and answers `NoSymbol`. A guest whose library failed to load is told its symbol is missing, which points a debugger at the wrong half of the problem. A retry appends a second entry to `failures` for the same name. The table knows; the caller cannot.
+- The receiver leak. A static native call allocates a `ClassRef` for the receiver on every call and nothing releases it, so a guest that calls a static native in a loop grows the heap by one object per call. An instance call puts the caller's own object in instead and does not leak.
+- Float and double parameters are refused with an internal error, because the bridge passes integer registers only. A native method with a `float` parameter therefore fails as something a Java caller cannot catch - the same shape of problem this change fixes, one level down.
+- Builtins before libraries is a policy, and it is the right one: a library must not shadow a method this tree implements, because the shadow would be invisible in the record. The cost is that a guest shipping its own implementation of an implemented method silently gets ours; the mitigation is that the table is a fixed, readable list.
+
+### How this entry's tree was checked
+
+The row was run on its own and passed, and `cargo test --all` on this tree is 239 passed and 0 failed across 51 harnesses, the same counts as Abdo's log. The last complete gate run is the one before the dispatch patch landed: exit 0, 76 rows, /tmp/gate270.log md5 f95d47f2a0b753d76090b18d10fbcff4. The gate on this tree then ran as one process and was killed by the sandbox's process limit at step 74 of 78 with no failing step before it - /tmp/gate270.log md5 8d4ac71e5e674cd240188e9898356cf7, 230747 bytes, ending at the fence-coverage step with row parity 77 / 68 / 67 already printed. The two steps that had not run were run on their own against that same log afterwards: the fence-coverage guard, and `inline-quote-lint --strict`, which printed `whole log lines outside a fence: 0` and exited 0. So every check in the gate has passed on this tree, but not in one uninterrupted run, and this entry says so rather than presenting a stitched log as a single one.
+
+### What this entry does not establish
+
+- That the ABI vector is right on Windows. It is read against the host convention and tested on Linux only; a wrong word count would pass here and fail there, and nothing in the tree would catch it.
+- That a `float` or `double` native parameter works, or that a `long` beyond the tested range travels correctly through the two-word pair.
+- That a handle the callee keeps is safe. It dies with the per-call `Env`, which is the interface's rule, and this entry does not claim the callee can keep one.
+- That `NullPointerException` carries a message: it is raised with `None` today, which is a diagnostic gap of the same kind as the failures list and is recorded here so the next reader does not blame the machinery.
+- Anything about Windows, hardware, or CI.

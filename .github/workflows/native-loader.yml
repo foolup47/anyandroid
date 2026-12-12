@@ -219,6 +219,7 @@ jobs:
       # Walking a frame chain and recovering each frame's return address and stack pointer (entry 189).
       - name: The ARM64 frame chain walk, against the fixture's own symbols
         run: bash scripts/ci-log.sh bash scripts/row-arm64-b7a.sh
+        run: bash scripts/ci-log.sh bash scripts/row-vm-native-dispatch.sh
       # Unwinding a frame with no frame pointer out of .eh_frame (entry 190, B3 groundwork).
       - name: The ARM64 .eh_frame unwind of a frame-pointerless frame
         run: bash scripts/ci-log.sh bash scripts/row-arm64-b3cfi.sh
