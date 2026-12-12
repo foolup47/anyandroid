@@ -38,6 +38,10 @@ import sys
 
 CI_LOG = "bash scripts/ci-log.sh "
 JOB = "fixture"
+# Every job in the workflow is read, not only the fixture job. The shim rows went into the probe-guard job and this
+# comparator, which looked only at the fixture job, reported them as rows no job runs - a checker that names rows and
+# a list that does not look where the rows went, the same defect class as the entry-270 fence
+# (docs/DECISIONS.md entry 279). A row added to any job is now covered by construction.
 WORKFLOWS = ".github/workflows"
 
 # A job step that is not a row: it prepares the runner and prints no line an entry quotes. Declared here
@@ -109,6 +113,28 @@ def job_rows(path: str, job: str = JOB) -> list:
     return rows
 
 
+def all_jobs(path: str) -> dict:
+    """Every job in the workflow file, by name, with the rows each one runs."""
+    lines = open(path, encoding="utf-8").read().splitlines()
+    names = []
+    in_jobs = False
+    for line in lines:
+        if re.match(r"^jobs:\s*$", line):
+            in_jobs = True
+            continue
+        if in_jobs and re.match(r"^[A-Za-z]", line):
+            in_jobs = False
+        if not in_jobs:
+            continue
+        match = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+        if match:
+            names.append(match.group(1))
+    jobs = {}
+    for name in names:
+        jobs[name] = job_rows(path, name)
+    return jobs
+
+
 def other_workflows(job_path: str) -> dict:
     """Every workflow file except the one holding the job, by path, so a gate row can be looked for."""
     found = {}
@@ -156,10 +182,25 @@ def main() -> int:
         position = at + 1
 
     elsewhere = other_workflows(workflow_path)
+    jobs = all_jobs(workflow_path)
+    every_job_row = set()
+    for name, rows in jobs.items():
+        every_job_row.update(rows)
+    # A job this comparator cannot see is a failure, not a silence: a job with no rows it can read is either a job
+    # that runs no rows (and should be declared) or a shape this parser does not understand.
+    for name, rows in jobs.items():
+        if not rows:
+            print(
+                "row parity: the `{}` job of {} runs no rows this comparator can see, so a row in it would be "
+                "invisible".format(name, workflow_path)
+            )
+            return 1
     gate_only = [row for index, row in enumerate(gate) if index not in matched]
     for row in gate_only:
+        if row in every_job_row:
+            continue
         if not any(row in text for text in elsewhere.values()):
-            print("row parity: the gate runs a row no other workflow runs: {}".format(row))
+            print("row parity: the gate runs a row no job of any workflow runs: {}".format(row))
             return 1
 
     print(
@@ -169,8 +210,8 @@ def main() -> int:
         + "".join(": {}".format(row) for row in declared)
     )
     print(
-        "row parity: the gate's other {} rows are each found in another workflow, so no row runs only in the "
-        "gate".format(len(gate_only))
+        "row parity: the gate's other {} rows are each found in a job of {} or in another workflow, so no row runs "
+        "only in the gate".format(len(gate_only), workflow_path)
     )
     print("row parity: the same rows in the same order")
     return 0

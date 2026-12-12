@@ -15774,3 +15774,69 @@ No framework class is implemented, vendored, generated or fetched here - not `an
 - Which class `getLanguage`'s handle actually names. The origin is measured as "an object the probe did not create"; the class behind that object is not, and the probe cannot see it because the object came from a table entry that answers everything with a default.
 - The size of the framework surface. That is the open question the boundary above leaves to the user, and nothing here narrows it beyond showing that class lookups alone do not measure it.
 - That the placement decision changes anything about the guest's behaviour: nothing in this tree changed for it. The shim's four rows and the load are exactly as entry 276 left them.
+
+## 279. A checker that looked in one job, and an `nm` whose failure would have been read as an answer
+
+Both were found by the independent verifier's cold run on `411cedf`, which stopped at row 73 of 81. Neither is a defect of his machine, and both are the same class this record has been collecting all day: a check that names things and a list that does not look where they went.
+
+### The first stop: row parity could not see two thirds of the workflow
+
+The gate has 81 rows; the fixture job has 68. The four shim rows added in entries 274 to 276 live in the `probe-guard` job of the same workflow, and `scripts/row-parity.py` compared the gate against the fixture job alone - so it reported every shim row as a row no job runs, and stopped. The gate was green here because the same comparator looked in the same one place.
+
+The fix is structural rather than a second list: the comparator now reads **every job in the workflow** and requires each gate row to appear in one of them (or, as before, in another workflow), and a job whose rows it cannot see is a failure with the job's name rather than a silence. A row added to any job is covered by construction, and a fifth job cannot reintroduce the hole.
+
+```
+row parity: rows in scripts/gate.sh 82, in the fixture job of .github/workflows/native-loader.yml 68, compared one for one 67, declared job-only 1: rustup target add x86_64-pc-windows-msvc
+row parity: the gate's other 15 rows are each found in a job of .github/workflows/native-loader.yml or in another workflow, so no row runs only in the gate
+row parity: the same rows in the same order
+```
+
+### The second: `nm`'s exit status was not read in the component that computes the trap set
+
+His reading of the code was right, and my first version of this entry said something false about it. In `scripts/build-shim.sh` the generator did check `run.returncode`. In `crates/shim/build.rs` it did not: `host_symbols()` matched on `.output()` and sent every `Err` to `continue`, which catches only a spawn failure. An `nm` that runs and exits non-zero returns `Ok` with empty stdout, so the loop read zero symbols, the function returned a smaller set, and names the host really provides were classified as trapped - while the link still succeeded and the guest trapped on `free` with the record saying the host does not answer `free`. That is the misclassification this row exists to prevent, in the one component that computes the trap set. The reviewer found it by grepping the file after the bundle was cut, the bundle was returned, and nothing shipped: this paragraph is the correction, made in place.
+
+`host_symbols()` now checks `out.status.success()` and panics with the path, the exit status and the stderr, in the same shape the wrapper uses. The spawn-failure arm stays, but it is no longer the only guard.
+
+The row proves the two calls **separately**, and that is the point rather than a formality: run through `scripts/build-shim.sh`, the crate's build script fails first, so the generator's check is never reached and a row that only ran the wrapper would pass while testing one of its two claims. The generator therefore moved into its own file, `scripts/shim-versions.py`, which the wrapper calls and the row runs on its own:
+
+```
+shim nm status: the build script fails naming the nm command and its stderr, exit 101
+shim nm status: the version generator fails naming its nm command and stderr, exit 1
+```
+
+`exports-report.txt` now also carries one line per candidate library saying what came out of it, because the absence of that line is what made the defect hard to see: a host that keeps its libraries somewhere else would report "the host answers nothing" and look exactly like a host whose `nm` failed. Absence is legitimate and does not fail the build, but it is never silent:
+
+```
+host library /lib/x86_64-linux-gnu/libc.so.6: read 3006 names
+host library /lib/x86_64-linux-gnu/libm.so.6: read 1195 names
+host library /lib/x86_64-linux-gnu/libdl.so.2: read 6 names
+host library /lib/x86_64-linux-gnu/libpthread.so.0: read 24 names
+host library /lib/x86_64-linux-gnu/librt.so.1: read 10 names
+host library /lib/x86_64-linux-gnu/libgcc_s.so.1: read 170 names
+host library /usr/lib/x86_64-linux-gnu/libstdc++.so.6: read 5981 names
+```
+
+Writing that report turned up a third thing, which is a record defect rather than a code defect, and it is measured here rather than argued. Entry 276 records the census as 818 names, 48 implemented, 333 left to the host, 437 trapped. The tree's own code now reports **40 implemented, 405 left to the host, 373 trapped** for the same 818. Two changes account for it, and neither was followed by a re-measurement when it landed:
+
+- the eight names that are both in `RUNTIME_SYMBOLS` and in `implemented.txt` are counted as host rather than implemented, because the guard that keeps the runtime's own names out of the trap set was added after 276 wrote the table;
+- `host_symbols()` has read **seven** candidate libraries since entry 275, not four, and the three extra ones move **64** census names from trapped to forwarded.
+
+Those 64 are C++ ABI names from `libstdc++` - `_ZNSt11logic_errorC1EPKc`, `_ZSt17__throw_bad_allocv`, `_ZTIPKc` and their family - and the measured effect on the built object is that it defines **3045** dynamic symbols with the four original candidates against **2981** with the seven. They are the guest's `libc++_shared` surface, so forwarding them to the host's `libstdc++` hands a guest call to an implementation whose objects are not ours, which is the rule the shim entries above state. The candidate list is left exactly as it stands, because changing it changes the built object and that choice is not this window's; it is reported instead.
+
+### Cross-host evidence, which this work had none of before
+
+From his run, on his host:
+
+- the link produced a shared object carrying the `LIBC` node and **349 `@LIBC` dynamic symbols**, with `cc` 11.4.0;
+- his census reports **378 requested at `LIBC`, 46 implemented, 332 forwarded to the host, 0 trapped among those requested**, using `/lib/x86_64-linux-gnu` - the same numbers this tree produces, which is the first time the trap derivation has been reproduced on a machine that is not ours;
+- the four shim rows, run separately in his environment, all passed: the trap stopped the fixture as expected, the pthread row locked, refused a second lock with `EBUSY` and unlocked, the stdio row confirmed `stderr` is `__sF[2]` and writes to descriptor 2, and the linked row ran a fixture linked against the shim.
+
+Those are separate claims from the stopped end-to-end run, and they are recorded as separate: his gate did not finish, and nothing in this entry says it did.
+
+### What this entry does not establish
+
+- That the gate passes end to end anywhere. It stopped at row 73 on his machine, and the fix has been run here as the comparator and the row it now covers, not as a complete gate.
+- That 349 `@LIBC` symbols on his host and 348 here are the same object. The two numbers differ, the censuses agree, and the difference is not explained here.
+- That the `nm` rule covers every way a symbol table can be unreadable: it covers a non-zero exit, which is what `nm` reports for the cases measured, and not a truncated but successful read.
+- That the census table in entry 276 is corrected. This entry records what the tree measures now and names the two changes that moved it; the table itself stays as it was written, and a reader comparing the two has to read both.
+- That the seven-library candidate list is right. The 64 names it moves from trapped to forwarded are `libstdc++` C++ ABI names, and whether a guest should reach the host's C++ runtime at all is open.
