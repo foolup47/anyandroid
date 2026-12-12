@@ -247,6 +247,9 @@ jobs:
       # on each (docs/DECISIONS.md entry 316).
       - name: The relocation kinds the fixture and the pinned object carry
         run: bash scripts/ci-log.sh bash scripts/row-a1-relocations.sh
+      # Where a PLT slot whose symbol nothing provides fails (docs/DECISIONS.md entry 320).
+      - name: Where a PLT slot whose symbol nothing provides fails
+        run: bash scripts/ci-log.sh bash scripts/row-a1-pltslot.sh
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
       - name: Every entry that carries a fence is named by a guard list of that kind

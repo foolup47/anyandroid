@@ -21012,3 +21012,28 @@ A YAML-subset parser with no dependency is the more hermetic answer, and this tr
 - That the Windows row is green now. The install has not run there; the next run is the measurement, and the printed version line will say which PyYAML parsed the workflows on that host.
 - That PyYAML 6.0.1 has a wheel for the runner's interpreter. If it does not, the step fails with the pip error and the message above, and that failure is the decision point about a stdlib parser.
 - That pinning the version in the workflow keeps the local gate's parse identical. This host has 5.4.1 and the runner will have 6.0.1; the two agree on duplicate-key rejection here, and nothing checks that they agree in general.
+
+## 320. A PLT slot whose symbol nothing provides fails at load, measured, and the Android default is still uncited
+
+### The measurement
+
+A new fixture, `crates/loader/fixture/pltslot.c`, imports one function through the PLT and defines nothing by that name. `crates/loader/examples/pltslot.rs` loads it twice through the real `map::load`:
+
+    pltslot: with nothing providing the symbol, the load failed: the object imports a1_absent and it was not resolved
+    pltslot: with a resolver that answers, the load succeeded and the call returned 43
+
+So in this loader a missing symbol for a PLT slot fails at load, not at the first call, and with a resolver the slot holds the resolver's address - the guest's own function was called through it and returned `43` for an input of `21` with a doubling resolver. The row also prints the census line that proves the fixture carries the relocation the claim is about: `a1 pltslot: the fixture carries R_X86_64_JUMP_SLOT 1 in .rela.plt`.
+
+`scripts/row-a1-pltslot.sh` is in `scripts/gate.sh` and in the fixture job's steps. It skips with a named reason where no ELF can be built, and it fails if the failure does not land at load, if the message does not name the symbol, if the resolved call does not return `43`, or if the fixture carries no `JUMP_SLOT` - that last one because a fixture without the relocation would make the row pass without measuring anything.
+
+### What this does not claim, and why the entry is written this way
+
+Eager binding is a divergence a guest can observe: a missing symbol fails at load rather than at first call. Whether it is a divergence *from Android* depends on the flags bionic is given on the `System.loadLibrary` path, and that is not cited. Four attempts to read it failed: googlesource's `?format=TEXT` endpoint truncates the base64 so the decode is incomplete; the `aosp-mirror/platform_art` raw paths I tried return `CRAWL_NOT_FOUND`; bionic's `linker/README.md` came back empty; and the one file that did arrive, `libc/include/dlfcn.h` at `android-14.0.0_r1`, defines `RTLD_LAZY 0x00001` and `RTLD_NOW 0x00002` and says nothing about which the linker honours. A definition of a flag is not evidence of its use, so nothing here says what Android does.
+
+The routes to try next are named so the next run does not repeat these: `linker/dlfcn.cpp` and `linker/linker.cpp` for what a plain `dlopen` defaults to, and `runtime/native/java_lang_Runtime.cc` for the flags `System.loadLibrary` actually passes, since libcore reaches the linker through Runtime rather than through a plain `dlopen`. "What a plain dlopen defaults to" and "what System.loadLibrary passes" are two different facts and only the second is about an APK's library.
+
+### What this entry does not establish
+
+- What bionic does. Not cited, not claimed, and the sentence that would compare us to it stays unwritten until it is.
+- That the failure point is the same for every kind of missing symbol. This measures a `JUMP_SLOT` in `.rela.plt`; a missing `R_X86_64_GLOB_DAT`, a missing weak symbol and a missing data import are not measured here.
+- That the resolver path is exercised under concurrency, which is one of the failure modes a lazy-binding design would have had and this one does not.
