@@ -243,6 +243,10 @@ jobs:
       # The rows this job runs and the rows scripts/gate.sh runs have to be the same rows in the same order. A row
       # that runs in one place and not the other prints its lines into a log the guard does not read, which is
       # what made this job red at c890ef1 (docs/DECISIONS.md entry 106).
+      # A1's relocation half, first slice: the kinds the fixture and the pinned object carry, and the loader's verdict
+      # on each (docs/DECISIONS.md entry 316).
+      - name: The relocation kinds the fixture and the pinned object carry
+        run: bash scripts/ci-log.sh bash scripts/row-a1-relocations.sh
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
       - name: Every entry that carries a fence is named by a guard list of that kind

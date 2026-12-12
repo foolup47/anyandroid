@@ -20892,3 +20892,41 @@ exit 1, and the file was restored afterwards. With the retag in place the same g
 - That the rule now covers the class. It is five patterns, each chosen because it is certainly host- or tree-dependent; a line whose dependence is a sort order, a runner-relative path or a locale's date format still passes.
 - That the three retagged blocks are checked against the run they name. They are not: the record check asks only whether the text was in this file at some commit, which is weaker than the log check they had.
 - That entry 280's numbers are the ones entry 299 replaced in every place. 299 is named as the source of the current numbers; whether every later entry that repeats a census figure was updated is not checked here.
+
+## 316. A1's relocation half, first slice: what kinds the objects carry, and the loader's verdict on each
+
+### What it measures
+
+Two populations, printed side by side. The A1 fixture is what we emit; the pinned Dolphin object, already fetched and verified by `scripts/android-object.sh`, is what a released APK carries. For every relocation kind either object carries the census prints its count, the sections it sits in, and what the loader does with it - applied, or refused by name.
+
+The disposition is the loader's own answer and never this script's: `crates/loader/examples/relocation_verdict.rs` parses the object with the real parser and prints `parsed <N> relocations` or `refused kind <K> at <offset> name <name>`, and the census is handed that line. A second copy of the kind-to-application mapping in Python would be two rules over one population.
+
+Two readings of the same file are compared for the counts - the relocation sections by their headers, and the dynamic table by its `DT_RELA`/`DT_RELASZ`/`DT_JMPREL`/`DT_PLTRELSZ` tags - and the row fails if they disagree.
+
+### What it found on this host
+
+    relocation-census: target/loader-fixture/liba1fixture.so 14304 bytes sha256 7752c15c39a6739543dc7d5f99ceb524fc117841362cf990e0171bd7e99b517b
+    relocation-census:   section .rela.dyn (SHT_RELA) 4 entries
+    relocation-census:   R_X86_64_GLOB_DAT 2 in .rela.dyn: applied (the loader parsed the whole object)
+    relocation-census:   R_X86_64_RELATIVE 2 in .rela.dyn: applied (the loader parsed the whole object)
+    relocation-census: target/android-object/libmain.so 15285456 bytes sha256 3c9999b9aedf6af505ff7b3fd28ad2f86b80d6a0c958608b1399e8e56b151c81
+    relocation-census:   section .rela.dyn (SHT_RELA) 48985 entries
+    relocation-census:   section .rela.plt (SHT_RELA) 944 entries
+    relocation-census:   R_X86_64_64 3728 in .rela.dyn: applied (the loader parsed the whole object)
+    relocation-census:   R_X86_64_GLOB_DAT 230 in .rela.dyn: applied (the loader parsed the whole object)
+    relocation-census:   R_X86_64_JUMP_SLOT 944 in .rela.plt: applied (the loader parsed the whole object)
+    relocation-census:   R_X86_64_RELATIVE 45027 in .rela.dyn: applied (the loader parsed the whole object)
+    relocation-census: kinds in target/android-object/libmain.so that target/loader-fixture/liba1fixture.so does not carry: R_X86_64_64, R_X86_64_JUMP_SLOT
+
+So the released object carries four kinds in two sections and the loader takes all four; the fixture carries two of them and never produces `R_X86_64_64` or a `.rela.plt` `R_X86_64_JUMP_SLOT`. That list is the stage's output: those two kinds are what the rest of A1 has to measure, and the fixture has to grow a case for each.
+
+### The row
+
+`scripts/row-a1-relocations.sh`, in `scripts/gate.sh` and in the fixture job's steps, fails when the two readings of a file disagree, when the loader refuses the pinned object, when a population is measured with no verdict, and when the comparison line is missing. It skips with a named reason where no ELF can be built, the way the granule row does.
+
+### What this entry does not establish
+
+- That a relocation being applied means it was applied *correctly*. The census asks whether the parser took the kind, not whether the value it wrote at that address is right; a value check for each kind is the appliers' work, not this slice's.
+- That the four kinds are the whole population a real APK needs. It is one released object, the app's main library, and the other libraries in the same APK are not censused here.
+- That `R_X86_64_64` and `R_X86_64_JUMP_SLOT` are the only gaps. The fixture's two kinds are the ones we emit today; a fixture that grew a kind the loader refuses would show up in this row, but nothing here proves the loader handles every kind in the ABI.
+- That lazy binding is exercised. `R_X86_64_JUMP_SLOT` in `.rela.plt` is applied eagerly here, which is one of the decisions named for a later bundle rather than settled in this one.

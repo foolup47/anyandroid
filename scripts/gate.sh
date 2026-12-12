@@ -291,6 +291,8 @@ step bash scripts/row-arm64-b3frames.sh
 # The rows this script runs and the rows the fixture job runs have to be the same rows in the same order: a row
 # that runs only here prints its lines into a log the guard never reads, so a block quoted from it fails in CI
 # while this gate is green, which is what happened at c890ef1 (docs/DECISIONS.md entry 106).
+# A1's relocation half, first slice: what kinds the objects carry and whether the loader takes every one (entry 316).
+step bash scripts/row-a1-relocations.sh
 step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
