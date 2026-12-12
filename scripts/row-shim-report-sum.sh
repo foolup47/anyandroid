@@ -8,6 +8,8 @@
 # the body's own lines counted by prefix agree with the header, and the check itself fails when it should - the last
 # one run against a doctored copy of the report, so the row proves its own teeth on every run rather than once.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "shim report sum" "builds the shim as a Linux static library and sums a census whose host column comes from the host's own shared objects, so there is no host column to sum on Windows until the Windows census exists"
 cd "$(dirname "$0")/.."
 
 bash scripts/build-shim.sh >/dev/null

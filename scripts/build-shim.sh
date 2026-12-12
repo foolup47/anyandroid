@@ -13,8 +13,11 @@ out=${1:-target/debug/libanyandroid_shim.so}
 mkdir -p "$(dirname "$out")" target/shim-build
 
 cargo build -q -p anyandroid-shim
-static=$(ls -t target/debug/libanyandroid_shim.a | head -1)
-[ -f "$static" ] || { echo "build-shim: the crate produced no static library"; exit 1; }
+static=target/debug/libanyandroid_shim.a
+# The missing-artifact case says so here, in the script that knows the path and the target, rather than leaving a
+# bare `ls` error from a caller that sent this script's stdout to /dev/null: a reader who saw only that error went
+# looking in the row for a fault that was in this line (docs/DECISIONS.md entry 324).
+[ -f "$static" ] || { echo "build-shim: the crate produced no static library at $static for the ${CARGO_BUILD_TARGET:-host} target; the cargo build's own output is above"; exit 1; }
 
 objdir=$(mktemp -d)
 trap 'rm -rf "$objdir"' EXIT

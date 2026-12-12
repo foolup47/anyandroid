@@ -21102,3 +21102,30 @@ The mutation was reverted and the row is green again in the same session; the tr
 - That `R_X86_64_GLOB_DAT` is applied. It shares a match arm with `JUMP_SLOT` in `elf.rs` and no fixture here carries one, so the arm is only half measured.
 - Anything about more than one object, about symbol interposition between two objects, or about the order of two objects' relocations.
 - Anything about concurrency or memory ordering. The slots are written once, before any thread exists, and nothing here says what a second thread would see.
+
+## 324. The report-sum row is guarded, and build-shim says what is missing in its own words
+
+### The guard
+
+`scripts/row-shim-report-sum.sh` was the last row in the tree that ran on a host its mechanism does not exist on. It now calls `require_linux` with the reason named: it builds the shim as a Linux static library and sums a census whose host column comes from the host's own shared objects, so there is no host column to sum on Windows until the Windows census exists. On this host the row is unchanged and prints its own arithmetic, `report sum: census 818 = implemented 48 + guest 313 + host 333 + trap 124, and the body lines agree`, and with `ANYANDROID_PLATFORM=Windows` it prints the skip and exits 0.
+
+The guard is not the whole answer, and the entry says so rather than leaving it implied: this row returns to Windows in the bundle that gives the shim a Windows build and the census a real platform column. If that bundle does not make `scripts/build-shim.sh` work on Windows, this row stays Linux-only on purpose and that entry will say so - a skip with a named reason is a hole with a label, and a label is not a fix.
+
+### The line that made the failure unreadable
+
+The row's first command is `bash scripts/build-shim.sh >/dev/null`, and `build-shim.sh` line 16 read `static=$(ls -t target/debug/libanyandroid_shim.a | head -1)`. Under `set -euo pipefail` an `ls` that fails exits the script immediately, so a missing artifact surfaced as `ls: cannot access 'target/debug/libanyandroid_shim.a': No such file or directory` with exit 2, from a row that had not started, with the line 17 check never reached. That is what a reader saw, and the fault was one line above the message.
+
+The line now names the path and the target in the script that knows both:
+
+    build-shim: the crate produced no static library at target/debug/absent.a for the host target; the cargo build's own output is above
+
+That output is the line exercised directly with the path absent, not a run of the whole script: the real path exists on this host, so the failing branch cannot be reached here without breaking the build deliberately, and a message is not worth breaking a build to print. What is measured is the line's own text and its exit status, `rc=1`.
+
+`ls -t ... | head -1` is also gone rather than wrapped, because there is exactly one static library at that path and picking the newest of one file is a habit that hides the case where there are two.
+
+### What this entry does not establish
+
+- That the row works on Windows. It does not run there, by design, and the Windows census is what would change that.
+- That `build-shim.sh` works on Windows. It builds with `cc -shared`, `-Wl,--whole-archive` and a version script, which are ELF mechanisms; nothing in this bundle touches that, and 323's entry is where it is answered.
+- That the missing-artifact message is reached in the real script. It is reached by the same line with a path that does not exist; the script's own run of that branch is unmeasured here.
+- Anything about the census numbers themselves. They are printed by the row and the row's own arithmetic check is what this entry is about.
