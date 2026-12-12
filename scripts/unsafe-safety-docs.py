@@ -57,20 +57,39 @@ def scan(path):
 BASELINE = os.path.join("scripts", "unsafe-safety-baseline.txt")
 
 
-def load_baseline(root):
-    path = os.path.join(root, BASELINE)
+def norm(path):
+    """One spelling for a path, on both sides of the comparison.
+
+    `os.path.relpath` returns `crates\\shim\\src\\stdio.rs` on Windows and the baseline holds
+    `crates/shim/src/stdio.rs`, so without this the two sides name the same 72 functions and compare as 72 new
+    findings plus 72 resolved entries - which is what the first Windows run of this row reported (docs/DECISIONS.md
+    entry 326). The walk and the baseline both go through here, so a baseline written on either host compares.
+    """
+    return path.replace("\\", "/")
+
+
+def load_baseline(root, path=None, normalise=True):
+    path = path or os.path.join(root, BASELINE)
     if not os.path.exists(path):
-        return set()
+        return set(), 0
     out = set()
+    rewritten = 0
     for line in open(path):
         line = line.strip()
-        if line and not line.startswith("#"):
-            out.add(line)
-    return out
+        if not line or line.startswith("#"):
+            continue
+        entry = norm(line) if normalise else line
+        if entry != line:
+            rewritten += 1
+        out.add(entry)
+    return out, rewritten
 
 
 def main(argv):
-    root = argv[1] if len(argv) > 1 else "."
+    root = argv[1] if len(argv) > 1 and not argv[1].startswith("--") else "."
+    baseline_path = None
+    if "--baseline" in argv:
+        baseline_path = argv[argv.index("--baseline") + 1]
     total = 0
     findings = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -91,14 +110,28 @@ def main(argv):
                 if n:
                     hidden += n
                     print("unsafe safety docs: %s keeps %d public unsafe function(s) out of this check with an allow"
-                          % (os.path.relpath(os.path.join(dirpath, name), root), n))
-    baseline = load_baseline(root)
-    now = {"%s\t%s" % (path, fn) for path, _lineno, fn, _why in findings}
-    new = [f for f in findings if "%s\t%s" % (f[0], f[2]) not in baseline]
+                          % (norm(os.path.relpath(os.path.join(dirpath, name), root)), n))
+    baseline, rewritten = load_baseline(root, baseline_path)
+    if rewritten:
+        print("unsafe safety docs: %d baseline entr(ies) were written with a different path separator and were "
+              "normalised before comparing" % rewritten)
+    now = {"%s\t%s" % (norm(path), fn) for path, _lineno, fn, _why in findings}
+    new = [f for f in findings if "%s\t%s" % (norm(f[0]), f[2]) not in baseline]
     resolved = sorted(baseline - now)
+    # A ratchet whose message cannot tell "the tree grew" from "the two sides spell a path differently" costs a run
+    # every time it happens, and the first Windows run of this row is what that cost (docs/DECISIONS.md entry 326).
+    # When a new finding and a resolved entry share a file name and a function name, they are probably one entry the
+    # two sides spell differently, and the row says so before the reader reads it as a finding.
+    if new and resolved:
+        shared = sorted({(os.path.basename(f[0]), f[2]) for f in new}
+                        & {(os.path.basename(entry.split("\t", 1)[0]), entry.split("\t", 1)[1]) for entry in resolved})
+        if shared:
+            print("unsafe safety docs: %d of the new findings and the resolved entries share a file name and a function "
+                  "name, so the two sides may be spelling the same path differently rather than describing a change in "
+                  "the tree. First shared: %s in %s" % (len(shared), shared[0][1], shared[0][0]))
     for path, lineno, fn, why in new:
         print("unsafe safety docs: %s:%d pub unsafe fn %s has %s, and is not on the baseline"
-              % (path, lineno, fn, why))
+              % (norm(path), lineno, fn, why))
     for entry in resolved:
         print("unsafe safety docs: %s has a contract now and is still on the baseline; remove it in this commit"
               % entry.replace("\t", " "))

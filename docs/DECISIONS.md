@@ -21149,3 +21149,39 @@ Nothing else in the comment changed. The line it describes, the fact that the li
 - That every other citation in the tree is correct. This row found one; it says nothing about the ones it resolved.
 - That the comment is accurate about the code as it stands today. Entry 60 documents the line when it was added; whether the pump still prints it for the same reason is what the key rows measure, not what this entry checked.
 - Why the number was wrong. A mis-typed number and a number written before the entry it meant were renumbered look the same from here, and the entries either side of 60 do not say.
+
+## 326. The safety-docs ratchet compared two spellings of the same path, and now says which difference it found
+
+### The red, and what it was
+
+The first Windows run of `scripts/row-unsafe-safety-docs.sh` failed with
+
+    unsafe safety docs: 72 new finding(s), 72 resolved baseline entr(ies), baseline 72, tree 72
+
+Seventy-two on both sides, baseline equal to tree: not one function had changed. `os.path.relpath` returns `crates\shim\src\stdio.rs` on Windows and `scripts/unsafe-safety-baseline.txt` holds `crates/shim/src/stdio.rs`, so every entry was simultaneously a new finding and a resolved one. The row was not measuring the tree; it was measuring the separator. Entry 325's run printed a backslashed path from the citation row on the same job, which is the same walk, and nothing here noticed the two rows disagree about how a path is spelled.
+
+### The fix
+
+One function, `norm(path)`, replaces `\` with `/`, and both sides go through it: the walk normalises each relative path, and `load_baseline` normalises every entry before comparing. A baseline written on either host therefore compares, and the count of entries that needed it is printed rather than applied silently:
+
+    unsafe safety docs: 72 baseline entr(ies) were written with a different path separator and were normalised before comparing
+
+### The part that matters more: the message distinguishes the two failures
+
+A ratchet whose message cannot tell "the tree grew" from "the two sides spell a path differently" costs a run every time it happens. Three sentences now separate the cases, and the row exercises all of them on every invocation rather than once:
+
+- the separator case passes and says how many entries it normalised, quoted above;
+- a spelling difference that is not a separator prints `unsafe safety docs: 1 of the new findings and the resolved entries share a file name and a function name, so the two sides may be spelling the same path differently rather than describing a change in the tree. First shared: <fn> in <file>`, and the row runs it against a baseline whose entries carry a leading `./`;
+- a genuine new finding prints `unsafe safety docs: spike/fsgate/src/gate.rs:152 pub unsafe fn __tls_get_addr has no `# Safety` section, and is not on the baseline` and exits 1, with `unsafe safety docs: 1 new finding(s), 0 resolved baseline entr(ies), baseline 71, tree 72` under it;
+- a genuine resolved entry prints `unsafe safety docs: crates/absent.rs absent_fn has a contract now and is still on the baseline; remove it in this commit` and exits 1, with `unsafe safety docs: 0 new finding(s), 1 resolved baseline entr(ies), baseline 73, tree 72`.
+
+The row's last line is `unsafe safety docs: the ratchet passes, the other separator is normalised and said so, a spelling difference is named as one, and both directions of drift fail`.
+
+The tool takes `--baseline PATH` so those four cases can be run against doctored copies of the real baseline without touching it, and one walk produces one population: the normalised keys and the raw keys both come from the same findings list, because two expressions over one population is the defect class this tree keeps finding.
+
+### What this entry does not establish
+
+- That the row passes on Windows. It is normalised for that case and the case is reproduced on Linux by flipping the separator in a copy of the baseline, which is a measurement of the comparison and not of a Windows run. The next Windows run is what closes it.
+- That case differences in paths are handled. Windows paths are case-insensitive and this normalises separators only, so a tree whose files differ from the baseline by case would still read as drift; nothing here measured that.
+- That the four cases cover every way the two sides can disagree. They cover a separator, a leading `./`, a missing entry and an extra entry.
+- Anything about the 72 functions themselves. This entry is about how the two sides are compared, not about which functions lack a contract.
