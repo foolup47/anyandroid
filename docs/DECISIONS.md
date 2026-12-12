@@ -20696,3 +20696,38 @@ Nothing else moved: the fixture was not touched, no tolerance was widened, and n
 - That the runner's failure is gone for the right reason. It is gone because the comparison it failed on no longer exists; the live capture and the walk agree here, and the runner's next run is what shows they agree there.
 - That three call sites is what the fixture always has. The count is read from the object each run; a fixture with a different call structure would print a different number and the row would compare against that number rather than against three.
 - That the `bl` scan sees every call. It reads 4-byte-aligned words in the extracted `.text` and nothing else, so a call reached through a register, a tail call, or code outside `.text` is not in the set - and the row's claim is about this fixture's three direct calls, not about calls in general.
+
+## 310. One way to build an ELF on any host, so a Windows row measures instead of refusing
+
+### The failure this answers
+
+`bash scripts/tls-census.sh` on Windows picks up MinGW's `cc` 15.2.0, builds the three control objects, and then `scripts/tls-census.py` refuses them with `not an ELF file`, exit 2. The granule row had the same gap from the other side: it skipped on Windows because `cc` there produces a PE. Two rows, one cause: a row that needs an ELF fixture and a host whose default C compiler does not produce one. The gate-windows job already installs LLVM, so the missing piece was never a compiler, it was a command line.
+
+### What was added
+
+`scripts/elf-cc.sh OUT SRC [flags...]` builds the object through the first candidate that produces an ELF, in this order: the host `cc`, then `clang --target=x86_64-unknown-linux-gnu -fuse-ld=lld`, then plain `clang`, then `gcc`. It prints every command line it tries before running it, prints the compiler's own error when a candidate fails, prints the four bytes an output starts with when a candidate succeeds and they are not the ELF magic, and it distinguishes three outcomes:
+
+- exit 0: `OUT` is an ELF, and the command line and compiler version that produced it are printed;
+- exit 3: no compiler on this host can produce an ELF at all, which the caller reports as a named skip;
+- exit 1: a compiler was there and refused, or produced something that is not an ELF - the error is the fix, so the row goes red and the log carries it.
+
+### What uses it
+
+- `scripts/loader-fixture.sh` builds the A1 fixture through it and keeps `elf-cc.log` beside the object, so the compiler line in `loader-fixture-compiler.txt` is the one the run actually used. On exit 3 it prints `loader-fixture: skipped, no C compiler on this host can produce an ELF` and exits 3.
+- `scripts/row-a1-granule.sh` treats that 3 as a skip with the log printed, and any other failure as a failure, so the row no longer says "the fixture could not be built with cc" for a reason it has not established.
+- `scripts/tls-census.sh` builds all three control objects - initial-exec, global-dynamic and the local-exec executable - through it, and skips with a named reason only on exit 3.
+
+On this host the helper takes the first candidate, and both rows are unchanged in what they measure:
+
+    elf-cc: trying: cc -shared -fPIC -nostdlib -O2 -Wl,-z,relro -Wl,--hash-style=sysv -Wl,--build-id=none -o /tmp/t.so crates/loader/fixture/a1_fixture.c
+    elf-cc: /tmp/t.so is an ELF, built by: cc -shared -fPIC -nostdlib -O2 -Wl,-z,relro -Wl,--hash-style=sysv -Wl,--build-id=none -o /tmp/t.so crates/loader/fixture/a1_fixture.c
+    elf-cc: compiler cc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+and the granule row still reports `a1 granule: 5 named page(s), 0 where the hardware protection is not the one the ELF asked for`.
+
+### What this entry does not establish
+
+- That the clang cross command line works on Windows. It has not been run on Windows: no Windows host was available to this bundle, so what is established here is that the command is tried, that its exact text is printed, and that its failure is reported as a failure rather than as a skip. The next gate-windows run is the measurement, and if lld needs a different flag the log will name it.
+- That the fixture built by a cross clang is byte-identical to the one built by Linux's cc. The granule row compares pages, protection and bytes against the file it was given, so it stays meaningful either way, but the two objects are different artifacts and this entry does not claim they match.
+- That every row needing an ELF goes through the helper. The rows that build AArch64 fixtures still select their own clang (`row-arm64-b3cfi.sh` and its neighbours do it inline), and they are Linux-only by `require_linux`; folding them into this helper is not done here.
+- That the skip path was exercised. `elf-cc.sh` exit 3 needs a host with no compiler at all, which this host is not.

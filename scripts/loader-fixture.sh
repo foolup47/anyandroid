@@ -17,17 +17,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DIR=${1:-target/loader-fixture}
-CC=${CC:-cc}
-command -v "$CC" >/dev/null || {
-  echo "loader-fixture: no C compiler at $CC" >&2
-  exit 1
-}
+# The compiler is whatever scripts/elf-cc.sh finds that can produce an ELF: the host cc on Linux, and on Windows
+# clang with an explicit linux-gnu target and lld, because MinGW's cc builds a PE and every row that reads this object
+# refuses it (docs/DECISIONS.md entry 310).
+DIR=${1:-target/loader-fixture}
 mkdir -p "$DIR"
-COMPILER="$(command -v "$CC") $("$CC" --version | head -1)"
-echo "loader-fixture: compiler $COMPILER"
-printf '%s\n' "$COMPILER" > "$DIR/loader-fixture-compiler.txt"
 SRC=crates/loader/fixture/a1_fixture.c
 OUT="$DIR/liba1fixture.so"
-"$CC" -shared -fPIC -nostdlib -O2 -Wl,-z,relro -Wl,--hash-style=sysv -Wl,--build-id=none \
-  "$SRC" -o "$OUT"
+set +e
+bash scripts/elf-cc.sh "$OUT" "$SRC" -shared -fPIC -nostdlib -O2 -Wl,-z,relro -Wl,--hash-style=sysv -Wl,--build-id=none > "$DIR/elf-cc.log" 2>&1
+rc=$?
+set -e
+cat "$DIR/elf-cc.log"
+if [ "$rc" = 3 ]; then
+  echo "loader-fixture: skipped, no C compiler on this host can produce an ELF"
+  exit 3
+fi
+[ "$rc" = 0 ] || { echo "loader-fixture: no compiler produced the object; see the log above"; exit 1; }
+sed -n 's/^elf-cc: compiler //p' "$DIR/elf-cc.log" > "$DIR/loader-fixture-compiler.txt"
+echo "loader-fixture: compiler $(cat "$DIR/loader-fixture-compiler.txt")"
 echo "loader-fixture: $OUT $(wc -c <"$OUT") bytes sha256 $(sha256sum "$OUT" | cut -d' ' -f1)"

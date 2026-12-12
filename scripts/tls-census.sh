@@ -15,11 +15,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DIR=target/tls-census
 APK=${1:-target/android-object/org.dolphinemu.dolphinemu_42460.apk}
-CC=${CC:-cc}
-command -v "$CC" >/dev/null || {
-  echo "tls-census: no C compiler at $CC, so the counter cannot be proved and nothing is counted" >&2
-  exit 1
-}
 # The pinned object is fetched and verified here rather than assumed to be on disk from an earlier row: a row that
 # only passes because of the order the gate runs in fails on a cold runner (docs/DECISIONS.md entry 307).
 if [ ! -f "$APK" ]; then
@@ -33,15 +28,26 @@ fi
   exit 1
 }
 mkdir -p "$DIR"
-COMPILER="$(command -v "$CC") $("$CC" --version | head -1)"
-echo "tls-census: compiler $COMPILER"
 SRC=crates/native/tests/fixture/tls_census_control.c
-"$CC" -shared -fPIC -O2 -ftls-model=initial-exec -o "$DIR/libtls-initial-exec.so" "$SRC"
-"$CC" -shared -fPIC -O2 -ftls-model=global-dynamic -o "$DIR/libtls-global-dynamic.so" "$SRC"
+# Built through scripts/elf-cc.sh so the row measures an ELF on every host: on Windows the host cc is MinGW and builds
+# a PE, which the counter then refused with "not an ELF file" (docs/DECISIONS.md entry 310).
+elf_build() {
+  set +e
+  bash scripts/elf-cc.sh "$1" "$SRC" "${@:2}"
+  rc=$?
+  set -e
+  if [ "$rc" = 3 ]; then
+    echo "tls-census: skipped, no C compiler on this host can produce an ELF, so the counter cannot be proved"
+    exit 0
+  fi
+  [ "$rc" = 0 ] || { echo "tls-census: the control object $1 was not built; the compiler's error is above"; exit 1; }
+}
+elf_build "$DIR/libtls-initial-exec.so" -shared -fPIC -O2 -ftls-model=initial-exec
+elf_build "$DIR/libtls-global-dynamic.so" -shared -fPIC -O2 -ftls-model=global-dynamic
 # The third model is built as an executable, not a shared object: local-exec resolves the offset at link
 # time, and a shared object would need an R_X86_64_TPOFF32 the linker refuses in one. What that build must
 # show is the absence of a dynamic TLS relocation while the object plainly uses the thread pointer.
-"$CC" -no-pie -O2 -ftls-model=local-exec -o "$DIR/tls-local-exec" "$SRC"
+elf_build "$DIR/tls-local-exec" -no-pie -O2 -ftls-model=local-exec
 python3 scripts/tls-census.py --expect initial-exec "$DIR/libtls-initial-exec.so"
 python3 scripts/tls-census.py --expect global-dynamic "$DIR/libtls-global-dynamic.so"
 python3 scripts/tls-census.py --expect local-exec "$DIR/tls-local-exec"

@@ -14,10 +14,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
-bash scripts/loader-fixture.sh target/loader-fixture > /dev/null || {
-  echo "a1 granule: skipped, the fixture could not be built with cc - this row needs an ELF-producing C compiler"
+set +e
+bash scripts/loader-fixture.sh target/loader-fixture > /tmp/a1-granule-fixture.log 2>&1
+rc=$?
+set -e
+if [ "$rc" = 3 ]; then
+  echo "a1 granule: skipped, no C compiler on this host can produce an ELF (the compilers it tried are in the log above)"
+  cat /tmp/a1-granule-fixture.log
   exit 0
-}
+fi
+[ "$rc" = 0 ] || { echo "a1 granule: the fixture was not built; the compiler's own error is above"; cat /tmp/a1-granule-fixture.log; exit 1; }
 obj=target/loader-fixture/liba1fixture.so
 [ -f "$obj" ] || { echo "a1 granule: the fixture was not built"; exit 1; }
 if [ "$(head -c 4 "$obj" | od -An -c | tr -d ' \n')" != '177ELF' ]; then
