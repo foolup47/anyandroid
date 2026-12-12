@@ -245,7 +245,9 @@ fn index(
 ) {
     let names = read_census(census);
     let started = std::time::Instant::now();
-    let mut index: BTreeMap<String, String> = BTreeMap::new();
+    // Every provider of a name, not the first one the walk met: msvcr120.dll sorts before ucrtbase.dll, and a name
+    // ucrtbase exports was being attributed to msvcr120 and then counted as unrouted (docs/DECISIONS.md entry 333).
+    let mut index: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut read = 0usize;
     let mut without_exports = 0usize;
     let mut unreadable = 0usize;
@@ -290,7 +292,10 @@ fn index(
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 for name in names {
-                    index.entry(name).or_insert_with(|| module.clone());
+                    let providers = index.entry(name).or_default();
+                    if !providers.contains(&module) {
+                        providers.push(module.clone());
+                    }
                 }
             }
             None => without_exports += 1,
@@ -311,19 +316,49 @@ fn index(
     let routed_set = routed_path.map(read_routed).unwrap_or_default();
     let mut provided: Vec<String> = Vec::new();
     let mut unrouted: Vec<String> = Vec::new();
+    let mut absent = 0usize;
     let mut per_library: BTreeMap<String, usize> = BTreeMap::new();
     for name in &names {
-        if let Some(module) = index.get(name) {
-            *per_library.entry(module.clone()).or_insert(0) += 1;
-            let routed = routed_set.is_empty() || routed_set.contains(&module.to_ascii_lowercase());
-            if routed {
-                println!("host-resolve: {} provided by {}", name, module);
+        let providers = match index.get(name) {
+            Some(providers) => providers,
+            None => {
+                absent += 1;
+                continue;
+            }
+        };
+        for provider in providers {
+            *per_library.entry(provider.clone()).or_insert(0) += 1;
+        }
+        let routed: Vec<&String> = providers
+            .iter()
+            .filter(|provider| {
+                routed_set.is_empty() || routed_set.contains(&provider.to_ascii_lowercase())
+            })
+            .collect();
+        let elsewhere: Vec<&String> = providers
+            .iter()
+            .filter(|provider| {
+                !routed_set.is_empty() && !routed_set.contains(&provider.to_ascii_lowercase())
+            })
+            .collect();
+        match routed.first() {
+            Some(provider) => {
+                println!("host-resolve: {} provided by {}", name, provider);
                 provided.push(name.clone());
-            } else {
-                println!(
-                    "host-resolve: {} provided by {}, which this port does not route to",
-                    name, module
-                );
+                for other in &elsewhere {
+                    println!(
+                        "host-resolve: {} is also exported by {}, which this port does not route to",
+                        name, other
+                    );
+                }
+            }
+            None => {
+                for other in &elsewhere {
+                    println!(
+                        "host-resolve: {} provided by {}, which this port does not route to",
+                        name, other
+                    );
+                }
                 unrouted.push(name.clone());
             }
         }
@@ -337,12 +372,12 @@ fn index(
     provided.sort();
     unrouted.sort();
     println!(
-        "host-resolve: {} census name(s), platform provides {}, routed {}, not routed {}, not provided {}",
+        "host-resolve: {} census name(s): routed {}, provided only by libraries this port does not route to {}, \
+         provided by nothing {}",
         names.len(),
-        provided.len() + unrouted.len(),
         provided.len(),
         unrouted.len(),
-        names.len() - provided.len() - unrouted.len()
+        absent
     );
     println!("host-resolve: routed-begin");
     for name in &provided {

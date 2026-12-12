@@ -21475,3 +21475,41 @@ The 37480 ms is reported and left alone: a gate that spends 37 seconds on a real
 - That the three libraries are the right set. They are justified per line in the file, and a guest surface that needs another library will show up as names in the "does not route to" column rather than as a silent zero.
 - That a forwarded export or an API set's redirection is attributed correctly. The index reads export tables, so a name reachable only by forwarding may be missed or attributed to the forwarder; the per-image `libraries` subcommand is the check on that and the two have not been compared on a real system.
 - That `windows-provided.txt` is right. It is still the human file.
+
+## 333. Every provider, not the first, and a runner's System32 is not Microsoft's
+
+### What the counts said
+
+The first run with the routed set printed nine provider lines, and two of them were the tell: `msvcr120.dll answers 143`, `ucrtbase.dll answers 1`. ucrtbase exports `printf` and `malloc`; msvcr120 simply sorts earlier in the walk. So `routed 17` was never "the routed libraries provide 17 names" - it was "17 names happened to be answered by a routed library first", and 143 CRT names were reported as not routed when at least one routed library exports them.
+
+### The fix
+
+The index now records every provider of a name rather than the first. A name is routed if any library on `crates/shim/windows-routed-libraries.txt` exports it; the row prints the routed provider, and separately every non-routed provider:
+
+    host-resolve: Sleep provided by KERNEL32.dll
+    host-resolve: Sleep is also exported by MSVCR120.dll, which this port does not route to
+    host-resolve: printf provided by MSVCR120.dll, which this port does not route to
+    host-resolve: provider KERNEL32.dll answers 2 census name(s)
+    host-resolve: provider MSVCR120.dll answers 2 census name(s)
+    host-resolve: 3 census name(s): routed 2, provided only by libraries this port does not route to 1, provided by nothing 0
+
+Those lines are from this host, against a synthetic system directory holding two libraries that both export `Sleep`; they are the case that would have been wrong before this entry. The per-provider counts are per name, so a library that exports a name another library also exports is still counted for it - the numbers add up to more than the census, deliberately, because suppressing the duplicate is what produced the wrong reading in the first place.
+
+### What the run also showed about the directory
+
+`msvcr120.dll`, `msvcp60.dll` and `libcrypto.dll` live in that runner's `System32` and are not Windows system libraries: they are what the image happens to carry. That is a second and independent reason the population had to be declared rather than taken as the directory - a census over `System32` is a census over a machine's contents, not over a platform, and a reader would otherwise assume `System32` means Microsoft.
+
+### The baseline is not regenerated here
+
+The file must be built from a run that already has this fix, because the fix changes which names are routed: the block from the previous run is the product of the defect. `crates/shim/windows-provided.txt` stays the human file in this bundle, the row keeps printing the content it would write between `host-resolve: file-begin` and `host-resolve: file-end`, and the next bundle checks that block in and quotes the log lines it came from, including the cost line and the routed count.
+
+### Measured here
+
+`scripts/row-windows-pe-reader.sh` now builds a second library that exports a name the routed library also exports, and asserts `host-resolve: Sleep is also exported by MSVCR120.dll, which this port does not route to`, `host-resolve: provider MSVCR120.dll answers 2 census name(s)` and the new summary line; the unrouted-only case asserts `routed 0, provided only by libraries this port does not route to 3, provided by nothing 0`, and an empty routed block is still refused. That is the multi-provider rule on files this tree wrote. It is not a measurement of Windows.
+
+### What this entry does not establish
+
+- The new numbers on Windows. The routed count should be far larger than 17; it has not been measured.
+- That the routed set is complete. A name that only `msvcr120.dll` exports is reported as not routed, and whether the port should route there is a decision for the next bundle rather than an assumption here.
+- That a forwarded export is attributed to the forwarder or to the target. The index reads export tables and does not follow forwards; nothing here measured that case.
+- That `windows-provided.txt` is right. It is still the human file, and it will be replaced by a measurement rather than by a reading of one.

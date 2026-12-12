@@ -16,6 +16,9 @@ mkdir -p "$work/sys" "$work/empty"
 
 python3 scripts/make-synthetic-pe.py import "$work/image.exe" KERNEL32.dll Sleep GetLastError > /dev/null
 python3 scripts/make-synthetic-pe.py export "$work/sys/KERNEL32.dll" Sleep GetLastError CloseHandle > /dev/null
+# A second provider of a name the routed library also exports: the attribution has to keep both, or a name ucrtbase
+# provides gets counted as unrouted because a library earlier in the walk answered it first (entry 333).
+python3 scripts/make-synthetic-pe.py export "$work/sys/MSVCR120.dll" Sleep printf > /dev/null
 printf 'Sleep\nGetLastError\nprintf\n' > "$work/guest.txt"
 
 echo "$(python3 scripts/windows-pe.py imports "$work/image.exe")"
@@ -105,12 +108,16 @@ out=$(cargo run -q -p anyandroid-native --example hostresolve -- index "$work/gu
         --system-dir "$work/sys" --routed "$work/routed.txt") || {
   echo "windows-pe reader: the index over the synthetic system directory failed:"; echo "$out"; exit 1; }
 echo "$out" | grep -v ' provided by ' || true
-grep -q 'host-resolve: index read 1 DLL(s) from ' <<< "$out" || {
+grep -q 'host-resolve: index read 2 DLL(s) from ' <<< "$out" || {
   echo "windows-pe reader: the index did not report what it read"; echo "$out"; exit 1; }
 grep -qxF 'host-resolve: Sleep provided by KERNEL32.dll' <<< "$out" || {
   echo "windows-pe reader: the index did not attribute Sleep to the library that exports it"; echo "$out"; exit 1; }
-grep -qxF 'host-resolve: 3 census name(s), platform provides 2, routed 2, not routed 0, not provided 1' <<< "$out" || {
+grep -qxF 'host-resolve: 3 census name(s): routed 2, provided only by libraries this port does not route to 1, provided by nothing 0' <<< "$out" || {
   echo "windows-pe reader: the index counted the wrong number of provided names"; echo "$out"; exit 1; }
+grep -qxF 'host-resolve: Sleep is also exported by MSVCR120.dll, which this port does not route to' <<< "$out" || {
+  echo "windows-pe reader: a name exported by both a routed and an unrouted library lost its second provider"; echo "$out"; exit 1; }
+grep -qxF 'host-resolve: provider MSVCR120.dll answers 2 census name(s)' <<< "$out" || {
+  echo "windows-pe reader: the per-provider count suppressed a duplicate"; echo "$out"; exit 1; }
 
 # A library outside the routed set: the same names are found and reported as not routed, which is the difference
 # between "the platform exports this" and "this port would forward a guest's call to it" (docs/DECISIONS.md entry 332).
@@ -120,7 +127,7 @@ out=$(cargo run -q -p anyandroid-native --example hostresolve -- index "$work/gu
   echo "windows-pe reader: the index failed with a routed list that excludes the provider:"; echo "$out"; exit 1; }
 grep -qxF 'host-resolve: Sleep provided by KERNEL32.dll, which this port does not route to' <<< "$out" || {
   echo "windows-pe reader: a name from an unrouted library was not reported as unrouted"; echo "$out"; exit 1; }
-grep -qxF 'host-resolve: 3 census name(s), platform provides 2, routed 0, not routed 2, not provided 1' <<< "$out" || {
+grep -qxF 'host-resolve: 3 census name(s): routed 0, provided only by libraries this port does not route to 3, provided by nothing 0' <<< "$out" || {
   echo "windows-pe reader: the routed and unrouted counts are wrong"; echo "$out"; exit 1; }
 # With every provided name outside the routed set the block is empty, and an empty block is refused rather than read as
 # a census that found nothing.
@@ -133,7 +140,7 @@ grep -q 'the block is empty' <<< "$blocked" || { echo "windows-pe reader: an emp
 # The block reader the Windows row uses, and the defect it was written for: the index's own summary line used to be
 # read as a name because the row parsed the prose (docs/DECISIONS.md entry 332).
 cat > "$work/block.log" <<'BLOCK'
-host-resolve: index read 1 DLL(s) from x in 1 ms, holding 3 name(s)
+host-resolve: index read 2 DLL(s) from x in 1 ms, holding 3 name(s)
 host-resolve: Sleep provided by KERNEL32.dll
 host-resolve: 3 census name(s), platform provides 2, routed 2, not routed 0, not provided 1
 host-resolve: routed-begin
