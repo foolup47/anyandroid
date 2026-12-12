@@ -71,3 +71,7 @@ path = "examples/chain.rs"
 [[example]]
 name = "jni"
 path = "examples/jni.rs"
+
+[[example]]
+name = "hostresolve"
+path = "examples/hostresolve.rs"

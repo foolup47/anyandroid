@@ -21355,3 +21355,41 @@ Left alone, and why. Fixture and work directories the rows create themselves (`t
 - That the shim's harness is under `OUT_DIR` on Windows too. It is cargo's report either way, which is why the row no longer depends on the answer, but the Windows path has not been seen.
 - That `cargo-artifact.py` picks the right artifact when a package emits several of a kind. It takes the last matching artifact cargo reports and prints it, which was right for these three callers and is not a general rule.
 - That the remaining fixed paths listed above are correct under a configured target. They are not, and they were left as they were on purpose.
+
+## 330. The platform answers which names it provides, because API sets are not files
+
+### What the row found
+
+With entry 329's fix the census row got a path, opened the image and listed what it imports. Six of those imports are not files:
+
+    api-ms-win-core-synch-l1-2-0.dll, api-ms-win-crt-heap-l1-1-0.dll, api-ms-win-crt-locale-l1-1-0.dll,
+    api-ms-win-crt-math-l1-1-0.dll, api-ms-win-crt-runtime-l1-1-0.dll, api-ms-win-crt-stdio-l1-1-0.dll
+
+Those are API sets. Windows resolves them through the API set schema to a real host library - the CRT ones land in `ucrtbase`, the core ones in `kernelbase` or `kernel32` - so a reader that resolves each import as `System32\<name>` is asking the filesystem a question the filesystem does not answer. That is a fact about Windows, not a defect in the reader.
+
+### The design: stop being the resolver
+
+The reader keeps the half it is good at: what the image asks for, read out of the image, no side effects, ours. The other half comes from the platform's own loader, which is the thing whose answer the trap table should be compared against.
+
+`crates/native/examples/hostresolve.rs` is that half. It is given the guest census and the libraries the reader found, calls `LoadLibraryA` for each, `GetProcAddress` for each name, and prints what resolved, what did not, and - through `GetModuleFileNameA` - the module each library actually became, which is where an API set's resolution becomes visible. Off Windows it prints `host-resolve: skipped, asks the Windows loader which names resolve - this needs Windows` and exits 3, so "not asked" cannot be read as "provided nothing".
+
+`scripts/windows-pe.py` gained a `compare` mode: a provided list against a baseline, naming each direction of drift, with the zero refusal entry 321 asked for. `scripts/row-shim-windows-census.sh` is now three steps - the reader for the import list, the loader helper for the answer, `compare` for the ratchet - and prints the library list it fed to the loader.
+
+### Why not read the schema ourselves
+
+The API set schema is a binary in the system that changes between Windows versions. A copy of this tree's reading of it would be a second rule over the same population as the loader's answer, and the two would disagree exactly on the case that matters - a name one Windows build resolves and another does not. The loader is already the authority for that question, so it is asked.
+
+Loading a library in a CI job is a side effect, and it is one this row accepts deliberately: `LoadLibraryA` runs the library's `DllMain`, and the libraries here are the platform's own, named by the image under test. Nothing is unloaded that the process needs afterwards, and `FreeLibrary` is called for each. The alternative - reading export directories by hand and mapping API sets with a schema parser of our own - is the thing this entry is refusing to build.
+
+### Measured here, and what is not
+
+Measured on this host: the helper compiles and prints its skip with exit 3; `compare` names drift in both directions and refuses a zero, exercised in `scripts/row-windows-pe-reader.sh` alongside the synthetic PE cases; and the census row, run with `ANYANDROID_PLATFORM=Windows` on this Linux host, now reaches the reader and stops there with `windows-pe: <path>: no PE signature at 0x29002b` followed by `shim windows census: the reader could not read <path> (exit 1); its line above says why`.
+
+Not measured anywhere yet: the platform's answer. No `LoadLibrary` has run, no name has resolved, and `crates/shim/windows-provided.txt` has never been compared against a measurement. That file is still what a human typed, and this entry says so rather than implying otherwise.
+
+### What this entry does not establish
+
+- That the census passes on Windows, or that `windows-provided.txt` is right. Neither has been compared to anything.
+- That every library the image imports will load in the runner's environment. A library that fails to load is printed as `did not load` and the row fails on `not one of the image's libraries loaded` only when none did; a partial failure would still be compared, and this entry does not claim that case is handled well.
+- That `GetProcAddress` is the same question the guest's own resolution asks. It answers for a name in a library the image imports; a guest that reaches a name through a different library, or through a forwarded export, is not covered here.
+- That the module path printed for an API set is stable text. It is whatever `GetModuleFileNameA` returns on that machine, and no entry quotes it.

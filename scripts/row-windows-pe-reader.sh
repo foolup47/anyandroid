@@ -72,4 +72,29 @@ set -e
 grep -q 'the platform provides none of the census.s names' <<< "$out" || {
   echo "windows-pe reader: a zero-provided census was not called out"; echo "$out"; exit 1; }
 
+# The comparison the Windows row uses, exercised here: the loader's answer against the baseline, both directions and
+# the zero refusal. On Windows the names come from the platform's own LoadLibrary and GetProcAddress, and this is the
+# half of that row that can run anywhere.
+printf 'Sleep\nGetLastError\n' > "$work/provided.txt"
+out=$(python3 scripts/windows-pe.py compare --provided "$work/provided.txt" --baseline "$work/baseline.txt") || {
+  echo "windows-pe reader: a provided list the baseline agrees with failed:"; echo "$out"; exit 1; }
+grep -qxF 'windows-pe: the baseline and the measurement agree on 2 name(s)' <<< "$out" || {
+  echo "windows-pe reader: the comparison did not say it agreed"; echo "$out"; exit 1; }
+
+printf 'Sleep\n' > "$work/provided-short.txt"
+set +e
+out=$(python3 scripts/windows-pe.py compare --provided "$work/provided-short.txt" --baseline "$work/baseline.txt"); rc=$?
+set -e
+[ "$rc" = 1 ] || { echo "windows-pe reader: a provided list missing a baseline name passed with exit $rc"; exit 1; }
+grep -qxF 'windows-pe: the baseline lists GetLastError and the measurement does not find it provided' <<< "$out" || {
+  echo "windows-pe reader: the comparison did not name the unsupported baseline entry"; echo "$out"; exit 1; }
+
+printf '' > "$work/provided-none.txt"
+set +e
+out=$(python3 scripts/windows-pe.py compare --provided "$work/provided-none.txt" --baseline "$work/baseline.txt"); rc=$?
+set -e
+[ "$rc" = 1 ] || { echo "windows-pe reader: a provided list with nothing in it passed with exit $rc"; exit 1; }
+grep -q 'the loader provided none of the census.s names' <<< "$out" || {
+  echo "windows-pe reader: a zero-provided comparison was not called out"; echo "$out"; exit 1; }
+
 echo "windows-pe reader: the import and export directories are read, drift is named in both directions, and both failures fail"

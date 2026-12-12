@@ -4,6 +4,7 @@
     python3 scripts/windows-pe.py imports IMAGE [--json]
     python3 scripts/windows-pe.py exports LIBRARY [--json]
     python3 scripts/windows-pe.py census IMAGE --system-dir DIR [--guest FILE] [--json]
+    python3 scripts/windows-pe.py compare --provided FILE --baseline FILE
 
 The three modes read the PE headers themselves rather than calling a tool: the shim's Linux census uses nm, and nm does
 not exist on Windows, which is the whole reason this file exists (docs/DECISIONS.md entry 321). A PE reader here is not a
@@ -183,6 +184,25 @@ def main(argv):
         raise SystemExit("usage: windows-pe.py imports|exports|census ...")
     mode = argv[1]
     as_json = "--json" in argv
+    if mode == "compare":
+        provided_path = baseline_path = None
+        index = 2
+        while index < len(argv):
+            if argv[index] == "--provided":
+                provided_path = argv[index + 1]; index += 2
+            elif argv[index] == "--baseline":
+                baseline_path = argv[index + 1]; index += 2
+            else:
+                index += 1
+        if provided_path is None or baseline_path is None:
+            raise SystemExit("windows-pe: compare needs --provided and --baseline")
+        with open(provided_path) as handle:
+            provided = sorted({line.strip() for line in handle if line.strip()})
+        if not provided:
+            print("windows-pe: the loader provided none of the census's names, which is the state entry 321 found and "
+                  "not a measurement of a real platform")
+            return 1
+        return compare_baseline(baseline_path, provided)
     path = argv[2]
     with open(path, "rb") as handle:
         data = handle.read()

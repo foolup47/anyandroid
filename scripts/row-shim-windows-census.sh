@@ -30,12 +30,31 @@ image=$(python3 scripts/cargo-artifact.py --executable -- cargo test -p anyandro
 [ -f "$image" ] || { echo "shim windows census: cargo named $image and it is not there"; exit 1; }
 echo "shim windows census: the image read is $image, the shim's own test binary"
 
-system_dir="${SystemRoot:-C:\\Windows}/System32"
+# What the image asks for, read out of the image by this tree's own reader: no side effects, no system directory, just
+# the import table (docs/DECISIONS.md entry 330).
 set +e
-out=$(python3 scripts/windows-pe.py census "$image" --system-dir "$system_dir" --guest "$census" \
-        --baseline crates/shim/windows-provided.txt 2>&1)
+imports=$(python3 scripts/windows-pe.py imports "$image" --json 2>&1)
+rc=$?
+set -e
+[ "$rc" = 0 ] || { echo "$imports"; echo "shim windows census: the reader could not read $image (exit $rc); its line above says why"; exit 1; }
+libraries=$(python3 -c 'import json,sys; print(" ".join(entry["library"] for entry in json.loads(sys.argv[1])))' "$imports") || {
+  echo "shim windows census: the reader's output was not the JSON this row expects: $imports"; exit 1; }
+[ -n "$libraries" ] || { echo "shim windows census: the reader found no import libraries in $image"; exit 1; }
+echo "shim windows census: the image imports from: $libraries"
+
+# The other half is the platform's answer, not our inference: LoadLibrary and GetProcAddress in a helper that does
+# nothing else. An import like api-ms-win-crt-stdio-l1-1-0.dll is not a file, and asking the filesystem about it is
+# asking a question the filesystem does not answer (docs/DECISIONS.md entry 330).
+set +e
+out=$(cargo run -q -p anyandroid-native --example hostresolve -- "$census" $libraries 2>&1)
 rc=$?
 set -e
 echo "$out"
-[ "$rc" = 0 ] || { echo "shim windows census: the census did not pass; the reader's own line above says which of the four it was - no image, no PE at that path, a library the system directory does not hold, or nothing provided"; exit 1; }
+[ "$rc" = 0 ] || { echo "shim windows census: the loader helper did not complete (exit $rc); the lines above say whether a library failed to load"; exit 1; }
+
+provided=$(mktemp)
+trap 'rm -f "$provided"' EXIT
+sed -n 's/^host-resolve: \(.*\) provided$/\1/p' <<< "$out" > "$provided"
+
+python3 scripts/windows-pe.py compare --provided "$provided" --baseline crates/shim/windows-provided.txt
 echo "shim windows census: the platform's own libraries provide the names on the baseline, measured from the image and System32"
