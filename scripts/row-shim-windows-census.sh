@@ -30,11 +30,17 @@ provided=$(mktemp)
 trap 'rm -f "$provided"' EXIT
 
 set +e
-out=$(cargo run -q -p anyandroid-native --example hostresolve -- index "$census" --system-dir "$system_dir" 2>&1)
+out=$(cargo run -q -p anyandroid-native --example hostresolve -- index "$census" --system-dir "$system_dir" \
+        --routed crates/shim/windows-routed-libraries.txt --print-file 2>&1)
 rc=$?
 set -e
-echo "$out" | grep -v ' provided by ' || true
-sed -n 's/^host-resolve: \(.*\) provided by .*$/\1/p' <<< "$out" > "$provided"
+# The whole log, including the block the file would be written from: the numbers in crates/shim/windows-provided.txt
+# have to be traceable to a run, and a run's log is the only place that survives (docs/DECISIONS.md entry 332).
+echo "$out"
 [ "$rc" = 0 ] || { echo "shim windows census: the index did not complete (exit $rc); its own line above says which part failed"; exit 1; }
+
+# The names come out of the marked block and nowhere else. Parsing the prose is how the summary line became a name.
+python3 scripts/routed-block.py <<< "$out" > "$provided" || {
+  echo "shim windows census: the routed block could not be read; its own line above says why"; exit 1; }
 
 python3 scripts/windows-pe.py compare --provided "$provided" --baseline crates/shim/windows-provided.txt

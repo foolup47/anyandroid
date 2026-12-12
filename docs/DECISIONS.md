@@ -21438,3 +21438,40 @@ The index path itself: `scripts/row-windows-pe-reader.sh` builds a synthetic sys
 - That the scan of a real `System32` is fast enough for the gate. The cost line exists to answer that, and no number from a real directory exists yet; if it is too slow, the alternatives are a cached index with a stated staleness rule or a fixed, justified library set, and this entry does not pick one.
 - That the index resolves API sets the way the loader does. It reads export tables, so a name that exists only through a forwarded export or an API set's redirection may be missed; the per-image `libraries` subcommand is the check on that, and the two have not been compared on a real system.
 - That `windows-provided.txt` is right. It is still the human file, and the two directions of the last comparison were both partly wrong.
+
+## 332. The routed set is declared, the block is marked, and the row cannot read prose as a name
+
+### Three things the first widened run showed
+
+The census ran on Windows with the index and answered the socket question: 0 names the baseline claims and the measurement does not support, `socket` in the provided list, `ws2_32` answering through the index. The index cost 37480 ms for 3432 DLLs, 265 without a readable export table, holding 82839 names. Then three defects, in the order they matter.
+
+**The compare step read a sentence as a name.** It parsed lines of the form `host-resolve: <name> provided by <dll>`, and the index's own summary - `823 census name(s), provided by the platform 200, not provided 623` - matched it, producing `the platform provides 823 census name(s), and the baseline does not list it`. That is why the totals were 201 and 214 instead of 200 and 213. The row no longer parses prose: the index prints its names between `host-resolve: routed-begin` and `host-resolve: routed-end`, `scripts/routed-block.py` reads only that block, and it refuses a line inside the block that is not a C identifier, a block that never closes, and a block that is empty.
+
+**The attribution was missing.** `provided` meant "some DLL in that directory exports it", which is not the same statement as "the platform provides it to a guest". The index now prints, for every name, the DLL that answered it, and a per-library count - `host-resolve: provider KERNEL32.dll answers 2 census name(s)` - and the row prints the whole log, so the attribution is in the record.
+
+**The population was every DLL in System32, and that was a decision nobody had made.** A guest that calls `getuid` should not be told the platform provides it because a mingw DLL on the runner image exports that name. `crates/shim/windows-routed-libraries.txt` now declares the set this port routes a guest call into, one line per library with the reason:
+
+    kernel32.dll    the Windows base API: memory, files, processes, threads, synchronisation and time
+    ucrtbase.dll    the C runtime: the wide-character and printf families, and the largest block of names the first census found
+    ws2_32.dll      Winsock, which is where every socket call in the guest's bionic surface lands
+
+A name is "provided by the platform" for the purposes of `crates/shim/windows-provided.txt` only if a library on that list exports it. A name exported elsewhere is printed as `host-resolve: <name> provided by <dll>, which this port does not route to` and counted in its own column, so the difference is visible instead of silently counted.
+
+The set is declared rather than derived, and the reason is evidence this tree already has: deriving it from the shim's own imports gives the eleven libraries one test binary links, which is how the socket names went missing from the first census (entry 331). Deriving it from the API-set targets needs a Windows run to observe the resolution, and a set that changes with the runner image is not a decision anyone can review. A later bundle can add the derivation as a check against this list; it cannot replace it.
+
+### The file, and how its numbers become traceable
+
+The row runs the index with `--print-file`, which prints the exact content `--write` would produce between `host-resolve: file-begin` and `host-resolve: file-end`, and the whole log is echoed into the gate's log. `crates/shim/windows-provided.txt` is therefore still the file a human typed in this bundle; the next bundle takes the block from the run's log and checks it in, with its entry quoting the lines it came from.
+
+### Measured here
+
+`scripts/row-windows-pe-reader.sh` runs the index against a synthetic system directory on every host, and now covers: attribution to the library that exports the name; the routed counts `routed 2, not routed 0`; a routed list that excludes the provider, giving `Sleep provided by KERNEL32.dll, which this port does not route to` and `routed 0, not routed 2`; an empty routed block refused; a prose line inside the block refused with `is inside the block and is not a name`; and an unclosed block refused. That is the block reader, the attribution and the routing rule, on files this tree wrote. It is not a measurement of Windows.
+
+The 37480 ms is reported and left alone: a gate that spends 37 seconds on a real measurement is fine while it is one row. If it becomes a habit, the cache with a stated staleness rule is the next step, and this entry says that rather than pre-emptively caching.
+
+### What this entry does not establish
+
+- That the widened census agrees with the baseline. It has not been run since the routed set was introduced; the three libraries are a decision, not a measurement.
+- That the three libraries are the right set. They are justified per line in the file, and a guest surface that needs another library will show up as names in the "does not route to" column rather than as a silent zero.
+- That a forwarded export or an API set's redirection is attributed correctly. The index reads export tables, so a name reachable only by forwarding may be missed or attributed to the forwarder; the per-image `libraries` subcommand is the check on that and the two have not been compared on a real system.
+- That `windows-provided.txt` is right. It is still the human file.

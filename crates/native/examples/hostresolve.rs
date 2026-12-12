@@ -1,7 +1,7 @@
 //! Which names the Windows platform provides, asked of the platform (docs/DECISIONS.md entries 330 and 331).
 //!
 //!     hostresolve libraries <guest census file> <library> [<library> ...]
-//!     hostresolve index <guest census file> [--system-dir DIR] [--write FILE]
+//!     hostresolve index <guest census file> [--system-dir DIR] [--routed FILE] [--write FILE] [--print-file]
 //!
 //! `libraries` asks the loader about the libraries one image imports: LoadLibraryA each, GetProcAddress each name. That
 //! is the right question for "does this binary's call resolve", and it was the first measurement here.
@@ -215,7 +215,34 @@ fn libraries(census: &str, libraries: &[String]) {
     }
 }
 
-fn index(census: &str, system_dir: &Path, write: Option<&str>) {
+/// The libraries this port routes a guest call into, read from the tree's own list: one `dll<TAB>reason` per line.
+fn read_routed(path: &str) -> Vec<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .filter_map(|line| line.split('\t').next())
+            .map(|name| name.trim().to_ascii_lowercase())
+            .filter(|name| !name.is_empty())
+            .collect(),
+        Err(error) => {
+            println!(
+                "host-resolve: the routed-library list {} could not be read: {}",
+                path, error
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+fn index(
+    census: &str,
+    system_dir: &Path,
+    routed_path: Option<&str>,
+    write: Option<&str>,
+    print_file: bool,
+) {
     let names = read_census(census);
     let started = std::time::Instant::now();
     let mut index: BTreeMap<String, String> = BTreeMap::new();
@@ -281,20 +308,54 @@ fn index(census: &str, system_dir: &Path, write: Option<&str>) {
         index.len()
     );
 
+    let routed_set = routed_path.map(read_routed).unwrap_or_default();
     let mut provided: Vec<String> = Vec::new();
+    let mut unrouted: Vec<String> = Vec::new();
+    let mut per_library: BTreeMap<String, usize> = BTreeMap::new();
     for name in &names {
         if let Some(module) = index.get(name) {
-            println!("host-resolve: {} provided by {}", name, module);
-            provided.push(name.clone());
+            *per_library.entry(module.clone()).or_insert(0) += 1;
+            let routed = routed_set.is_empty() || routed_set.contains(&module.to_ascii_lowercase());
+            if routed {
+                println!("host-resolve: {} provided by {}", name, module);
+                provided.push(name.clone());
+            } else {
+                println!(
+                    "host-resolve: {} provided by {}, which this port does not route to",
+                    name, module
+                );
+                unrouted.push(name.clone());
+            }
         }
     }
+    for (module, count) in &per_library {
+        println!(
+            "host-resolve: provider {} answers {} census name(s)",
+            module, count
+        );
+    }
     provided.sort();
+    unrouted.sort();
     println!(
-        "host-resolve: {} census name(s), provided by the platform {}, not provided {}",
+        "host-resolve: {} census name(s), platform provides {}, routed {}, not routed {}, not provided {}",
         names.len(),
+        provided.len() + unrouted.len(),
         provided.len(),
-        names.len() - provided.len()
+        unrouted.len(),
+        names.len() - provided.len() - unrouted.len()
     );
+    println!("host-resolve: routed-begin");
+    for name in &provided {
+        println!("{}", name);
+    }
+    println!("host-resolve: routed-end");
+    if print_file {
+        println!("host-resolve: file-begin");
+        for name in &provided {
+            println!("{}", name);
+        }
+        println!("host-resolve: file-end");
+    }
     if let Some(path) = write {
         let mut text = String::new();
         text.push_str("# Written by crates/native/examples/hostresolve.rs, from the export tables of the DLLs in the\n");
@@ -314,7 +375,10 @@ fn index(census: &str, system_dir: &Path, write: Option<&str>) {
             }
         }
     }
-    if provided.is_empty() {
+    // Zero means the platform answered nothing at all. Names found in libraries outside the routed set are a routing
+    // decision, not a platform answer, and the row refuses an empty routed block on its own (docs/DECISIONS.md entry
+    // 332) - so this refusal is about the platform, and stays about the platform.
+    if provided.is_empty() && unrouted.is_empty() {
         println!("host-resolve: the platform provides none of the census's names, which is the state entry 321 found");
         std::process::exit(1);
     }
@@ -340,6 +404,8 @@ fn main() {
                 .map(|root| PathBuf::from(root).join("System32"))
                 .unwrap_or_else(|_| PathBuf::from("C:\\Windows\\System32"));
             let mut write = None;
+            let mut routed = None;
+            let mut print_file = false;
             let mut position = 1;
             while position < arguments.len() {
                 match arguments[position].as_str() {
@@ -351,6 +417,14 @@ fn main() {
                         write = Some(arguments[position + 1].as_str());
                         position += 2;
                     }
+                    "--routed" => {
+                        routed = Some(arguments[position + 1].as_str());
+                        position += 2;
+                    }
+                    "--print-file" => {
+                        print_file = true;
+                        position += 1;
+                    }
                     other => {
                         census = Some(other.to_string());
                         position += 1;
@@ -358,10 +432,10 @@ fn main() {
                 }
             }
             let census = census.unwrap_or_else(|| {
-                eprintln!("usage: hostresolve index <census> [--system-dir DIR] [--write FILE]");
+                eprintln!("usage: hostresolve index <census> [--system-dir DIR] [--routed FILE] [--write FILE] [--print-file]");
                 std::process::exit(2);
             });
-            index(&census, &system_dir, write);
+            index(&census, &system_dir, routed, write, print_file);
         }
         other => {
             eprintln!("hostresolve: unknown subcommand {}", other);

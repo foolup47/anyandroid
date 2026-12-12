@@ -1,0 +1,15 @@
+# The platform libraries this port routes a guest call into (docs/DECISIONS.md entry 332).
+#
+# One per line: the DLL, a tab, and the reason it is here. A name is "provided by the platform" for the purposes of
+# crates/shim/windows-provided.txt only if a library on this list exports it. A name exported by something else in
+# System32 is reported as provided but not routed, because a guest that calls getuid is not served by a mingw DLL on a
+# runner image that happens to export that name.
+#
+# The set is declared, not derived, and this is why: deriving it from the shim's own imports gives the eleven libraries
+# one test binary links, which is a fact about that binary and not about the guest's surface - it is exactly how the
+# socket names went missing from the first census (entry 331). Deriving it from the API-set targets needs a Windows run
+# to observe the resolution, and a set that changes with the runner image is not a decision anyone can review. A future
+# bundle can add the derivation as a check against this list; it cannot replace the list.
+kernel32.dll	the Windows base API: memory, files, processes, threads, synchronisation and time, which is where a bionic guest's file, thread and clock calls land
+ucrtbase.dll	the C runtime: the wide-character and printf families the guest's bionic surface forwards to a CRT, and the largest block of names the first census found
+ws2_32.dll	Winsock, which is where every socket call in the guest's bionic surface lands

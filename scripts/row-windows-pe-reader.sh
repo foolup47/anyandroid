@@ -100,14 +100,64 @@ grep -q 'the loader provided none of the census.s names' <<< "$out" || {
 # The index the Windows row uses, against a system directory built here: the Rust helper reads export tables from
 # files, so it can be measured on any host with a PE in it (docs/DECISIONS.md entry 331).
 export PATH="$HOME/.cargo/bin:$PATH"
-out=$(cargo run -q -p anyandroid-native --example hostresolve -- index "$work/guest.txt" --system-dir "$work/sys") || {
+printf 'kernel32.dll\tthe provider this test builds\n' > "$work/routed.txt"
+out=$(cargo run -q -p anyandroid-native --example hostresolve -- index "$work/guest.txt" \
+        --system-dir "$work/sys" --routed "$work/routed.txt") || {
   echo "windows-pe reader: the index over the synthetic system directory failed:"; echo "$out"; exit 1; }
 echo "$out" | grep -v ' provided by ' || true
 grep -q 'host-resolve: index read 1 DLL(s) from ' <<< "$out" || {
   echo "windows-pe reader: the index did not report what it read"; echo "$out"; exit 1; }
 grep -qxF 'host-resolve: Sleep provided by KERNEL32.dll' <<< "$out" || {
   echo "windows-pe reader: the index did not attribute Sleep to the library that exports it"; echo "$out"; exit 1; }
-grep -qxF 'host-resolve: 3 census name(s), provided by the platform 2, not provided 1' <<< "$out" || {
+grep -qxF 'host-resolve: 3 census name(s), platform provides 2, routed 2, not routed 0, not provided 1' <<< "$out" || {
   echo "windows-pe reader: the index counted the wrong number of provided names"; echo "$out"; exit 1; }
+
+# A library outside the routed set: the same names are found and reported as not routed, which is the difference
+# between "the platform exports this" and "this port would forward a guest's call to it" (docs/DECISIONS.md entry 332).
+printf 'someother.dll\ta library this test does not route to\n' > "$work/routed-none.txt"
+out=$(cargo run -q -p anyandroid-native --example hostresolve -- index "$work/guest.txt" \
+        --system-dir "$work/sys" --routed "$work/routed-none.txt") || {
+  echo "windows-pe reader: the index failed with a routed list that excludes the provider:"; echo "$out"; exit 1; }
+grep -qxF 'host-resolve: Sleep provided by KERNEL32.dll, which this port does not route to' <<< "$out" || {
+  echo "windows-pe reader: a name from an unrouted library was not reported as unrouted"; echo "$out"; exit 1; }
+grep -qxF 'host-resolve: 3 census name(s), platform provides 2, routed 0, not routed 2, not provided 1' <<< "$out" || {
+  echo "windows-pe reader: the routed and unrouted counts are wrong"; echo "$out"; exit 1; }
+# With every provided name outside the routed set the block is empty, and an empty block is refused rather than read as
+# a census that found nothing.
+set +e
+blocked=$(python3 scripts/routed-block.py <<< "$out"); rc=$?
+set -e
+[ "$rc" = 1 ] || { echo "windows-pe reader: an empty routed block passed with exit $rc"; exit 1; }
+grep -q 'the block is empty' <<< "$blocked" || { echo "windows-pe reader: an empty block was not named as empty"; exit 1; }
+
+# The block reader the Windows row uses, and the defect it was written for: the index's own summary line used to be
+# read as a name because the row parsed the prose (docs/DECISIONS.md entry 332).
+cat > "$work/block.log" <<'BLOCK'
+host-resolve: index read 1 DLL(s) from x in 1 ms, holding 3 name(s)
+host-resolve: Sleep provided by KERNEL32.dll
+host-resolve: 3 census name(s), platform provides 2, routed 2, not routed 0, not provided 1
+host-resolve: routed-begin
+GetLastError
+Sleep
+host-resolve: routed-end
+BLOCK
+python3 scripts/routed-block.py < "$work/block.log" > "$work/block-names.txt" || {
+  echo "windows-pe reader: a well-formed block was refused"; exit 1; }
+grep -qxF 'Sleep' "$work/block-names.txt" || { echo "windows-pe reader: the block reader lost a name"; exit 1; }
+
+sed 's/^host-resolve: routed-begin$/host-resolve: routed-begin\nthe platform provides 823 census name(s),/' \
+  "$work/block.log" > "$work/block-bad.log"
+set +e
+out=$(python3 scripts/routed-block.py < "$work/block-bad.log"); rc=$?
+set -e
+[ "$rc" = 1 ] || { echo "windows-pe reader: a prose line inside the block passed with exit $rc"; exit 1; }
+grep -q 'is inside the block and is not a name' <<< "$out" || {
+  echo "windows-pe reader: a prose line inside the block was not named"; echo "$out"; exit 1; }
+
+sed '/routed-end/d' "$work/block.log" > "$work/block-open.log"
+set +e
+out=$(python3 scripts/routed-block.py < "$work/block-open.log"); rc=$?
+set -e
+[ "$rc" = 1 ] || { echo "windows-pe reader: an unclosed block passed with exit $rc"; exit 1; }
 
 echo "windows-pe reader: the import and export directories are read, drift is named in both directions, and both failures fail"
