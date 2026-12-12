@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The stream table and the slot pool are one owner under one lock. A row that only ever runs single-threaded cannot see
-# the window that used to exist between taking a pool slot and recording it, so this row opens from eight threads at
-# once and counts what came back: distinct streams, distinct descriptors, every slot returned.
+# the window that used to exist between taking a pool slot and recording it, so this row calls the slot allocator from
+# 64 threads released together by a barrier, then opens through fopen from the same 64, and counts what came back:
+# distinct streams, distinct descriptors, every slot returned.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"

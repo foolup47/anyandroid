@@ -16315,3 +16315,29 @@ That is the row doing what a concurrency row has to do: it fails on the version 
 - That a guest's own threads are safe when one closes a stream while another writes through it. `fd_of` and `shim_stream_release` are separate critical sections, so a close racing a write is a caller error the shim does not detect.
 - That 64 slots is the right number for OpenVPN or Luanti. It is the limit 288 chose, now 64 x 152 = 9728 bytes of static pool in the shim.
 - That anything else in the shim is thread-safe. The table and the pool are what this row covers.
+
+## 290. The comments that outlived their code, swept in the files this work touched
+
+### What was stale
+
+289 moved the pool into `crates/shim/src/stdio.rs` and left three statements behind that described the arrangement it replaced, all in the file whose subject is the ownership rule:
+
+- the block above the constants still said the pool was "a static array in C", that "the two constants live one per language", and named `SHIM_STATIC_STREAMS`, which no longer exists anywhere in the tree;
+- the line above the table still said "the C side calls these three functions" when the C side calls four (`shim_stream_fd`, `shim_stream_alloc`, `shim_stream_release`, `shim_stream_free_slots`);
+- `shim_stream_register` was still exported, still declared in `crates/shim/c/versions.c`, and no longer called by anything: `fopen` reaches the table through `shim_stream_alloc` now, so the function and its doc comment described a path that no longer exists. Both are removed.
+- `scripts/row-shim-stdio-threads.sh`'s header said "eight threads" where the fixture and its assertions are 64.
+
+That is the same defect family as 287 and 288 - a statement that disagrees with the thing it describes - sitting in the file that had just been fixed for it.
+
+### The sweep
+
+Rather than the named lines only, both files and every file this work touched were searched for a name, a number, a language or a path that no longer matches: `grep -rn 'SHIM_STATIC_STREAMS|static array in C|one per language|open_pool|open_used|eight threads|8 threads|16 slots|a trap, not a null'` over `*.rs`, `*.c`, `*.sh`, `*.yml`, `*.md` outside `docs/DECISIONS.md`. What it found beyond the two named lines was the dead `shim_stream_register` and its C declaration. What it deliberately left is history that says so in the past tense: `versions.c`'s note that the comment it replaced said "a trap, not a null", and `stdio.rs`'s note that the C side's pool "had its own `open_used` array". A comment that records what changed is not stale; a comment that describes the present as if nothing had is.
+
+### Measured
+
+After the sweep: `build-shim: guest luanti, target/debug/libanyandroid_shim.so, fopen pool 64 (owned in the shim)`, the stdio row passes, the thread row prints `shim stdio threads: 64 threads took 64 streams from one pool under one lock, all distinct, all slots returned`, the forwarded row prints `a5 forwarded: every forwarded name did what the call asked`, and the gate ends `gate: all rows passed (89 rows, 0 skipped)`.
+
+### What this entry does not establish
+
+- That every comment in the tree is accurate. This swept the files this work touched and searched for the names and numbers those changes invalidated; a stale comment naming something older than 287 is not in scope and would not have been caught by that search.
+- That removing the `shim_stream_register` export breaks nothing. It is unexported from the shim, so a guest that resolved it by name would now get nothing; no guest this tree builds does, and the linked and census rows pass.

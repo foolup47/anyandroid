@@ -102,7 +102,6 @@ struct shim_file { unsigned char *p; int r; int w; short flags; short file; };
 /* One ownership rule, in one place: the Rust side's table knows the three static streams and every stream fopen hands
  * out, and this side asks it rather than reading a descriptor out of a pointer it has not established as its own. */
 extern int shim_stream_fd(void *stream);
-extern int shim_stream_register(void *stream, int fd);
 extern int shim_stream_release(void *stream);
 static int fd_of(void *stream) { return shim_stream_fd(stream); }
 

@@ -75,14 +75,15 @@ pub static mut stderr: *mut File = unsafe { &raw mut __sF[2] };
 // whatever pointer it was handed without checking ownership at all. A stream the shim's own fopen returned was then a
 // trap on the Rust path and a silent success on the C path (docs/DECISIONS.md entry 287).
 //
-// The table is here because the static streams are here; the C side calls these three functions.
+// The table is here because the static streams are here; the C side calls shim_stream_fd, shim_stream_alloc,
+// shim_stream_release and shim_stream_free_slots, and nothing else touches the table.
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-/* One limit, stated once. The shim owns the three static streams plus one entry per slot of the C side's fopen
- * pool, and that pool is the same number: a guest can hold SHIM_FOPEN_POOL open streams at once, and the next
- * `fopen` returns NULL with EMFILE the way a real libc reports a full descriptor table. The two constants live one
- * per language because the pool is a static array in C and this is the table in Rust; build-shim.sh fails the build
- * if they disagree, so the limit cannot drift the way the two ownership rules did (docs/DECISIONS.md entry 287). */
+/* One limit, stated once, in the one place that owns the pool: the shim holds SHIM_FOPEN_POOL streams at once, the
+ * three static streams included in that table's separate path, and the next `fopen` returns NULL with EMFILE the way
+ * a real libc reports a full descriptor table. `scripts/build-shim.sh` reads this constant and the fixture's `LIMIT`
+ * and refuses to build when they disagree, so the row cannot test a different number than the shim holds
+ * (docs/DECISIONS.md entries 287 to 290). */
 const SHIM_FOPEN_POOL: usize = 64;
 const OWNED_MAX: usize = SHIM_FOPEN_POOL;
 /// One slot is bionic's 152-byte FILE. The pool lives here rather than in C so that slot allocation and the table
@@ -178,25 +179,6 @@ pub extern "C" fn shim_stream_free_slots() -> i32 {
     let free = (OWNED_MAX - OWNED_LEN.load(Ordering::Relaxed)) as i32;
     unlock();
     free
-}
-
-/// Enter a stream this shim hands out. Returns 0, or -1 when the table is full - a caller that cannot be recorded must
-/// not hand the stream out, because an unrecorded stream is one every stream call would refuse.
-#[no_mangle]
-pub extern "C" fn shim_stream_register(stream: *mut core::ffi::c_void, fd: i32) -> i32 {
-    let mut rc = -1;
-    unsafe {
-        lock();
-        let n = OWNED_LEN.load(Ordering::Relaxed);
-        if n < OWNED_MAX {
-            OWNED_PTR[n] = stream;
-            OWNED_FD[n] = fd;
-            OWNED_LEN.store(n + 1, Ordering::Relaxed);
-            rc = 0;
-        }
-        unlock();
-    }
-    rc
 }
 
 /// Remove a stream that was closed. Returns 0 when it was ours, -1 when it was not.
