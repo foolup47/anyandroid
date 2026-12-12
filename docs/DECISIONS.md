@@ -20960,3 +20960,34 @@ Entry 306 fixed one script's comparison and left the same shape in a second scri
 - That the Windows row is green now. The change has not run there; what is established is that the rendering difference is a CRLF and that the decoded bytes agree.
 - That no other row compares a hex rendering with `cmp`. This was found because a runner failed, not because anything searched for the shape; no such search has been run.
 - That `dex-diff.py` covers this row's failure mode fully. It compares bytes and reports offsets; a row that *writes* the hex differently but decodes the same passes, which is intended.
+
+## 318. `malloc(): corrupted top size` was the fixture copying 92 bytes into a 32-byte allocation
+
+### What the runner saw
+
+The probe-guard job ran for the first time and `scripts/row-shim-linked.sh` failed with `malloc(): corrupted top size`, raised by glibc's allocator with the linked guest aborting at exit 134. That is not a missing symbol and not a trap: something wrote past the end of a host allocation.
+
+### Reproduced and named
+
+The row passes on this host, which is glibc 2.35; the runner is glibc 2.39, whose top-size check catches the same corruption. Valgrind is not installed here and the guest under `-fsanitize=address` hangs on this host with no output, so the reproduction was made with the fixture's own numbers in a standalone program, which ASan reports exactly:
+
+    ERROR: AddressSanitizer: heap-buffer-overflow on address 0x503000000060
+    WRITE of size 92 at 0x503000000060 thread T0
+        #0 __interceptor_memcpy
+        #1 main /tmp/corrupt.c:7
+    0x503000000060 is located 0 bytes to the right of 32-byte region [0x503000000040,0x503000000060)
+    allocated by thread T0 here:
+        #0 __interceptor_malloc
+        #1 main /tmp/corrupt.c:6
+
+The writer is `fixtures/shim/linked.c` itself, not the shim: `char *buf = malloc(32);` and then `memcpy(buf, text, strlen(text) + 1)` with a 92-byte string - 0x5c bytes into 0x20. The write is in `main`, the allocation is `main`'s, and no shim frame appears in either stack. The stdio pool and the four-byte mutex were the right places to look and are not involved.
+
+### The fix, and why it is the fixture's
+
+The allocation is now sized from the text it copies, `malloc(strlen(text) + 1)`, with the string defined before the allocation. Nothing about the shim changed, no assertion in this row or in the trap row's two deliberate aborts changed, and the row still prints `shim linked: a linked guest runs, its malloc is the host's, and the bionic-only names are the shim's`.
+
+### What this entry does not establish
+
+- That the runner's abort is gone. It has not run there since the change; what is established is that the write was 92 bytes into 32 and that the fixture no longer does it.
+- That the guest runs under ASan at all. It hangs on this host with no output and no error, and why is not established - so the ASan evidence here is the standalone reproduction, not the real guest.
+- That no other fixture writes past an allocation. Only `fixtures/shim/*.c` were searched for `malloc(`, and this was found by a runner failing rather than by a tool run over the tree.

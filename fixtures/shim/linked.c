@@ -29,7 +29,10 @@ static const char *which(const void *p) {
 }
 
 int main(void) {
-    char *buf = (char *)malloc(32);
+    /* Sized from the text it copies, not from a constant: the first version asked for 32 bytes and copied 92, which
+     * glibc 2.35 tolerated as heap slack and glibc 2.39 caught as `malloc(): corrupted top size` (entry 318). */
+    const char *text = "linked: a linked guest gets its C runtime from the host and the bionic names from the shim\n";
+    char *buf = (char *)malloc(strlen(text) + 1);
     if (!buf) { say("linked: malloc returned nothing\n"); return 1; }
     /* The C runtime is the host's on purpose: this shim does not export malloc, so the call lands on glibc's,
        which is a real allocator, and the loader's own allocation path is not interposed on. */
@@ -44,7 +47,6 @@ int main(void) {
         say("linked: the shim does not export a bionic-only name\n");
         return 1;
     }
-    const char *text = "linked: a linked guest gets its C runtime from the host and the bionic names from the shim\n";
     memcpy(buf, text, strlen(text) + 1);
     if (strlen(buf) != strlen(text)) { say("linked: the copied text is not the text\n"); return 1; }
     say(buf);
