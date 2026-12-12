@@ -21513,3 +21513,40 @@ The file must be built from a run that already has this fix, because the fix cha
 - That the routed set is complete. A name that only `msvcr120.dll` exports is reported as not routed, and whether the port should route there is a decision for the next bundle rather than an assumption here.
 - That a forwarded export is attributed to the forwarder or to the target. The index reads export tables and does not follow forwards; nothing here measured that case.
 - That `windows-provided.txt` is right. It is still the human file, and it will be replaced by a measurement rather than by a reading of one.
+
+## 334. The baseline is the measurement now, and the numbers that are not in it
+
+### What replaced the hand-typed file
+
+`crates/shim/windows-provided.txt` was thirteen Winsock names a person wrote from memory. It is now the block the gate-windows run of commit `2c748bf` printed, taken verbatim from that job's log: sha256 `400a2f6dfee8ca575c111f5a643a74fb09cad76237f78662033581c6e81af998`, 161 lines, first three `_Exit`, `abort`, `acos`, last three `wcstoul`, `wcstoull`, `wctob`. The names are unchanged from the block - the file adds a header that `build.rs` skips, because `read_lines` drops `#` lines, and the 161 name lines compare equal to the block line for line.
+
+The run it came from, quoted:
+
+    host-resolve: 823 census name(s): routed 161, provided only by libraries this port does not route to 52, provided by nothing 610
+
+    host-resolve: index read 3431 DLL(s) from C:\Windows/System32 in 25636 ms, 265 without a readable export table, 0 unreadable, holding 82839 name(s)
+
+    windows-pe: 148 name(s) the baseline lacks, 0 name(s) it claims and the measurement does not support, baseline 13, measurement 161
+
+### Why 161 and not 13, and what the other two numbers are
+
+The file answers one question: which names the platform provides that this shim would otherwise trap. Thirteen was what one person knew of; 161 is what the platform's export tables say when the question is asked of the three libraries this port routes into. The 148 that arrived are almost entirely the CRT: the wide-character family (`wcstoul`, `wctoull`, `wctob` are the tail of it), `printf`, `malloc`, `abort`, `_Exit`. A hand-written list was never going to contain them, and the shim would have trapped every one.
+
+The other two numbers in the census line are not names in this file, and a reader should know why a number that measures routing sits beside them:
+
+- **52 provided only by libraries this port does not route to.** These are names something in that machine's `System32` exports and none of `kernel32`, `ucrtbase` or `ws2_32` does. The run's own per-provider lines say what those libraries are: `msvcr120.dll` 150, `msvcr120_clr0400.dll` 150, `msvcrt.dll` 136, `ucrtbase_clr0400.dll` 135, `ucrtbased.dll` 145, `libcrypto.dll` 8, `msvcp60.dll` 6, and others. They are the runner image's contents, not the platform's surface as this port defines it, and routing to them would mean routing a guest's `getuid` to a library that happens to be installed. They are reported, counted, and deliberately not in the baseline.
+- **610 provided by nothing.** No DLL in that `System32` exports them at all. Those are the names the shim keeps trapping, which is the state entry 321 found and the reason the census exists.
+
+### The attribution change is the whole of the movement
+
+`routed` went from 17 to 161 with `provided by nothing` unchanged at 610, and the per-provider counts show why: `ucrtbase.dll` now answers 145 where it answered 1, `msvcr120.dll` 150 where it answered 143. A name several libraries export is counted for each of them instead of for whichever the walk met first, which is entry 333's fix and nothing else. The 610 not moving is the check that the change was about attribution rather than about discovery.
+
+### Measured here, and what is not
+
+Measured here: the file's content against the attached block, line for line, and the gate that builds with it. Not measured here: the next Windows comparison. The row will compare a fresh index against this file, and the expectation is `0 name(s) the baseline lacks, 0 name(s) it claims and the measurement does not support`; that has not run.
+
+### What this entry does not establish
+
+- That the baseline is complete. It is complete for the three routed libraries on one runner image; a fourth routed library changes it, and a name only `msvcr120.dll` exports stays out of it by design.
+- That 161 names is the right size for the trap table's host column on Windows. The file says what the platform provides; what the shim does with that is the build script's business and this entry did not run it on Windows.
+- That the routed set is right. That decision is entry 332's and this entry inherits it rather than re-arguing it.

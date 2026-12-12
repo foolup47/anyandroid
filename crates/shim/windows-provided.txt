@@ -1,24 +1,178 @@
-# Names this platform's own libraries define, which the shim therefore cannot also define (docs/DECISIONS.md entry 299).
+# Names the Windows platform provides, measured rather than typed (docs/DECISIONS.md entry 334).
 #
-# On Windows the linker refuses a second definition of a name an import library already carries - LNK2005 - and the
-# refusal is right: two definitions of one ABI name is the defect this whole tree hunts. On Linux the same names are
-# the shim's to trap, because bionic's libc owns them and glibc does not export them.
+# Written by crates/native/examples/hostresolve.rs from the export tables of the DLLs in System32, and cut down to the
+# libraries this port routes a guest call into (crates/shim/windows-routed-libraries.txt): a name is here only if a
+# routed library exports it. The measurement behind this file is the gate-windows run of commit 2c748bf, whose block
+# this is verbatim, sha256 400a2f6dfee8ca575c111f5a643a74fb09cad76237f78662033581c6e81af998, 161 names.
 #
-# Every name here is Winsock's (ws2_32.lib). The shim's table refuses them because a socket call needs the host's
-# handle type and its own address structs: a descriptor on one host and a SOCKET on the other. So on Windows these
-# names are NOT refused - a guest that calls one reaches Winsock's ABI, which is a wrong answer, not a trap. That is
-# recorded rather than hidden: sockets are unimplemented on this platform, and the day one is implemented it is
-# implemented behind these names with the bionic layout, not forwarded through them.
+# The census it answers was 823 names: routed 161, provided only by libraries this port does not route to 52, provided
+# by nothing 610. The 13 Winsock names entry 299 typed by hand are in this list because ws2_32 answers them; the file is
+# no longer a hand-written set, it is what the platform's own export tables say, filtered by a decision about routing.
+#
+# The shim cannot define a name this file holds: on Windows the linker refuses a second definition an import library
+# already carries (LNK2005), and it is right to. Regenerate with:
+#
+#   cargo run -q -p anyandroid-native --example hostresolve -- index \
+#     crates/shim/census/luanti.symbols.txt --routed crates/shim/windows-routed-libraries.txt \
+#     --write crates/shim/windows-provided.txt
+_Exit
+abort
+acos
+acosf
+acosh
+asin
+asinf
+asinh
+atan
+atan2
+atan2f
+atanf
+atanh
+atof
+atoi
+atol
 bind
+bsearch
+btowc
+calloc
+cbrtf
+clearerr
+clock
 connect
+cos
+cosf
+cosh
+exit
+exp
+exp2f
+expf
+fclose
+feof
+ferror
+fflush
+fgets
+fmod
+fmodf
+fopen
+fputc
+fputs
+fputwc
+fread
+free
 freeaddrinfo
+frexp
+fseek
+ftell
+fwrite
 getaddrinfo
+getc
+getenv
 getpeername
 getsockname
 getsockopt
+getwc
+inet_ntop
+inet_pton
+iswalnum
+iswcntrl
+iswpunct
+iswspace
+ldexp
+localeconv
+log
+log10
+log10f
+log2
+log2f
+logf
+longjmp
+lround
+lroundf
+malloc
+mbrlen
+mbrtowc
+mbsrtowcs
+mbstowcs
+mbtowc
+memchr
+memcmp
+memcpy
+memmove
+memset
+modf
+modff
+pow
+powf
+putc
+putchar
+puts
+qsort
+raise
+rand
+realloc
 recv
 recvfrom
+remove
+rename
+scalbn
+scalbnf
 select
 send
 sendto
+setbuf
+setjmp
+setlocale
 setsockopt
+setvbuf
+signal
+sin
+sinf
+sinh
+sinhf
+socket
+sqrt
+srand
+strcat
+strchr
+strcmp
+strcpy
+strcspn
+strerror
+strftime
+strlen
+strncmp
+strncpy
+strpbrk
+strrchr
+strspn
+strstr
+strtod
+strtof
+strtol
+strtold
+strtoll
+strtoul
+strtoull
+system
+tan
+tanf
+tanh
+tmpfile
+towupper
+trunc
+ungetc
+ungetwc
+wcrtomb
+wcscmp
+wcslen
+wcsncmp
+wcsncpy
+wcsstr
+wcstod
+wcstof
+wcstol
+wcstold
+wcstoll
+wcstoul
+wcstoull
+wctob
