@@ -20827,3 +20827,42 @@ The guard fails on any entry that is not in that file, so the next block written
 - That the seven declared entries are wrong to be `log`. They may be retagged or they may be right as they are; the file records that the guard saw them, and nothing more.
 - That a `record` block is checked against the run it names. It is not: the guard cannot see a past log. A `record` fence is checked only for having been in this file at some commit, which is a much weaker statement than the `log` check it replaced, and the loss is real for the five blocks retagged here.
 - That the run-dependent rule is complete. It is four patterns chosen because they are certainly host- or tree-dependent; a line whose dependence is subtler - a sorting order, a path relative to the runner's workspace, a locale's date format - passes it.
+
+## 314. For the local-exec control, zero is the prediction
+
+### What the runner hit
+
+On Windows, the cross-built ELF made the first two controls measurable: the initial-exec shared object counted `TPOFF64 1` with no `DTPMOD64` or `DTPOFF64`, and the global-dynamic one counted `DTPMOD64 1, DTPOFF64 1` with no `TPOFF64`. The third stopped the row: `target/tls-census/tls-local-exec: no relocations at all were found, and a counter that finds none is not measuring`, exit 2.
+
+The guard is right in general and wrong for this control. A local-exec access in a non-PIE executable is resolved at link time: the thread-pointer offset is a constant baked into the instruction, so there is no dynamic relocation for a linker to make, and zero dynamic TLS relocations is what the model predicts rather than a counter that saw nothing.
+
+### What the control asserts now
+
+For the two shared objects the "found none is not measuring" guard stays exactly where it was: there, a TLS relocation is the whole point. For the executable the prediction is encoded instead, and the prediction is printed beside the count so the log line says which of the two it is:
+
+    tls-census:   the local-exec model predicts no dynamic TLS relocation, the offset being a link-time constant, a TLS symbol, and a %fs: access at a constant offset in the code: counted TLS relocations 0, TLS symbols 1, %fs: accesses 5 at offsets 0x0 1, 0xfffffffffffffffc 4: ok
+
+Three things have to hold: no dynamic TLS relocation, a TLS symbol present, and at least one `%fs:` access at a constant offset in the code. A run that finds no `%fs:` access at all fails, because that is the case where the counter would genuinely be blind. The control can still fail, shown once here by giving it the wrong object - an initial-exec shared object expected as local-exec:
+
+    tls-census:   the local-exec model predicts ...: counted TLS relocations 1, TLS symbols 2, %fs: accesses 1 at offsets 0x0 1: WRONG
+
+exit 1.
+
+On a host with no `objdump` the control cannot be measured at all, and it says so and skips rather than passing: `tls-census: skipped, the local-exec control cannot be measured on this host: no objdump on PATH, so the %fs: access it predicts cannot be counted`.
+
+### Where else in the gate this shape could appear
+
+Asked for, and answered from the rows that run after `tls-census.sh` in `scripts/gate.sh`, without changing any of them:
+
+- `scripts/row-shim-report-sum.sh` is the closest relative: it reads a census whose `left to the host` count is the host's own libraries, and entry 279's own text says absence there is legitimate and does not fail the build. A Windows runner where the host answers nothing would be a zero that is the right answer.
+- `scripts/bionic-census.sh` counts imports per library in the pinned APK, which is the same artifact everywhere, so a zero there would be a defect rather than a prediction.
+- The ARM64 rows (`row-elf-aarch64.sh`, `row-elf-image.sh`, `row-elf-run.sh`, `row-arm64-b7a.sh`, `row-vm-native-dispatch.sh`, `row-arm64-b3cfi.sh`, `row-arm64-b3frames.sh`) are `require_linux` and skip on Windows, so they cannot hit it there.
+- The shim rows other than the report-sum read counts that come from the tree's own tables, which do not vary by host.
+
+So one candidate, not a class: `row-shim-report-sum.sh`, and it is not changed here.
+
+### What this entry does not establish
+
+- That the local-exec control passes on Windows now. It has not been run there since the change; what is established is that the prediction is the model's and that the check can fail.
+- That `objdump` on the Windows runner can read an ELF at all. If it cannot, the control takes the named-skip path, and the row's Windows evidence for that model is a skip rather than a measurement.
+- That the `%fs:` access it counts is the local-exec one. The count is of `%fs:` reads by offset in the disassembly, which is the same instrument the other two controls use; it does not say the access was produced by the local-exec model rather than by something else the compiler emitted, and the offset values are what a reader has to judge that by.

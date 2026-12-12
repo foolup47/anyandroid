@@ -249,7 +249,17 @@ def census(data: bytes, label: str, expect=None) -> dict:
         )
     )
 
-    accesses, by_offset = fs_accesses(data, label)
+    skipped = False
+    if expect == "local-exec" and shutil.which("objdump") is None:
+        # The local-exec control's whole evidence is the %fs: access in its code, so a host that cannot disassemble it
+        # cannot measure the control. That is a named skip and not a pass (entry 314).
+        print(
+            "tls-census: skipped, the local-exec control cannot be measured on this host: no objdump on PATH, so the "
+            "%fs: access it predicts cannot be counted"
+        )
+        accesses, by_offset, skipped = 0, {}, True
+    else:
+        accesses, by_offset = fs_accesses(data, label)
     print(
         "tls-census:   %fs: accesses {}, by offset: {}".format(
             accesses,
@@ -258,7 +268,11 @@ def census(data: bytes, label: str, expect=None) -> dict:
     )
 
     if expect is not None:
-        if total == 0:
+        # "Found none" means something different per model, and the difference is the point (entry 314). For the two
+        # shared objects a TLS relocation is what the model predicts, so a file with no relocations at all is a counter
+        # that measured nothing. For local-exec the prediction *is* zero dynamic TLS relocations, because the offset is
+        # a link-time constant, so what proves the counter there is the %fs access in the code, not a relocation.
+        if total == 0 and expect != "local-exec":
             die("{}: no relocations at all were found, and a counter that finds none is not measuring".format(label))
         if expect == "initial-exec":
             ok = tls["TPOFF64"] >= 1 and tls["DTPMOD64"] == 0 and tls["DTPOFF64"] == 0
@@ -302,9 +316,20 @@ def census(data: bytes, label: str, expect=None) -> dict:
                 "fs_accesses": accesses,
             }
         elif expect == "local-exec":
-            ok = tls_total == 0 and tls_symbols >= 1
-            prediction = "no dynamic TLS relocation, the offset being a link-time constant, and a TLS symbol"
-            counted = "TLS relocations {}, TLS symbols {}".format(tls_total, tls_symbols)
+            # The model's own prediction, asserted rather than assumed: the offset is a link-time constant, so there is
+            # no dynamic TLS relocation to find, and the access is a %fs: read at a constant offset in the code. A run
+            # that finds no %fs access at all is the case where the counter would genuinely be blind, so that fails.
+            ok = skipped or (tls_total == 0 and tls_symbols >= 1 and accesses >= 1)
+            prediction = (
+                "no dynamic TLS relocation, the offset being a link-time constant, a TLS symbol, and a %fs: access "
+                "at a constant offset in the code"
+            )
+            counted = "TLS relocations {}, TLS symbols {}, %fs: accesses {} at offsets {}".format(
+                tls_total,
+                tls_symbols,
+                accesses,
+                ", ".join("0x{} {}".format(offset, count) for offset, count in sorted(by_offset.items())) or "none",
+            )
         else:
             die(
                 "unknown model " + repr(expect)
