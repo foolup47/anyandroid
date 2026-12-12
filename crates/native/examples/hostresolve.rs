@@ -1,17 +1,21 @@
-//! Which names the Windows loader resolves, asked of the loader itself (docs/DECISIONS.md entry 330).
+//! Which names the Windows platform provides, asked of the platform (docs/DECISIONS.md entries 330 and 331).
 //!
-//!     hostresolve <guest census file> <library> [<library> ...]
+//!     hostresolve libraries <guest census file> <library> [<library> ...]
+//!     hostresolve index <guest census file> [--system-dir DIR] [--write FILE]
 //!
-//! The shim's Linux census reads the host's shared objects with nm. On Windows the same question - does the platform
-//! provide this name - has an answer the platform already owns: LoadLibrary the library, GetProcAddress the name. This
-//! asks that question and prints what came back, including the module an API set resolved to, because an import like
-//! `api-ms-win-crt-stdio-l1-1-0.dll` is not a file and the filesystem cannot answer for it. Reimplementing the API set
-//! schema here would be a second rule over the same population, and the schema is a binary that changes between
-//! Windows versions.
+//! `libraries` asks the loader about the libraries one image imports: LoadLibraryA each, GetProcAddress each name. That
+//! is the right question for "does this binary's call resolve", and it was the first measurement here.
 //!
-//! Nothing here decides whether a name is trapped: it reports what resolved and what did not, and the row compares that
-//! against the baseline. Off Windows it prints one line and exits 3, so a caller cannot mistake "not asked" for
-//! "provided nothing".
+//! It is the wrong question for "does the platform provide this name", which is the question `windows-provided.txt`
+//! answers and the one build.rs consults: a guest calls `socket` whether or not this particular test binary links
+//! ws2_32. So `index` reads the export directory of every DLL in the system directory once, builds a name to library
+//! map, and answers for every name in the census. Reading files rather than loading them keeps the scan free of DllMain
+//! side effects for several thousand libraries, and the cost of the scan is printed.
+//!
+//! Off Windows both subcommands print one line and exit 3, so "not asked" cannot be read as "provided nothing".
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
 mod loader {
@@ -61,45 +65,122 @@ mod loader {
     }
 }
 
-fn main() {
-    let mut arguments = std::env::args().skip(1);
-    let census = arguments.next().unwrap_or_else(|| {
-        eprintln!("usage: hostresolve <guest census file> <library> [<library> ...]");
-        std::process::exit(2)
-    });
-    let libraries: Vec<String> = arguments.collect();
-    if libraries.is_empty() {
-        eprintln!("usage: hostresolve <guest census file> <library> [<library> ...]");
-        std::process::exit(2)
+/// The names a PE file exports, read out of its export directory. Enough of the format for that one table: the DOS
+/// header's `e_lfanew`, the section table, the optional header's data directories, the export directory's name table.
+mod pe {
+    fn word(data: &[u8], at: usize) -> Option<u32> {
+        let bytes = data.get(at..at.checked_add(4)?)?;
+        Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
     }
 
+    fn half(data: &[u8], at: usize) -> Option<u16> {
+        let bytes = data.get(at..at.checked_add(2)?)?;
+        Some(u16::from_le_bytes([bytes[0], bytes[1]]))
+    }
+
+    fn cstring(data: &[u8], at: usize) -> Option<String> {
+        let rest = data.get(at..)?;
+        let end = rest.iter().position(|b| *b == 0)?;
+        Some(String::from_utf8_lossy(&rest[..end]).into_owned())
+    }
+
+    /// One section: virtual address, raw offset, raw size.
+    type Section = (u32, u32, u32);
+
+    /// Where the data directories start, and every section of the image.
+    type Layout = (usize, Vec<Section>);
+
+    fn sections(data: &[u8]) -> Option<Layout> {
+        let pe = word(data, 0x3c)? as usize;
+        if data.get(pe..pe + 4)? != b"PE\0\0" {
+            return None;
+        }
+        let count = half(data, pe + 6)? as usize;
+        let optional_size = half(data, pe + 20)? as usize;
+        let optional = pe + 24;
+        let magic = half(data, optional)?;
+        let directories = match magic {
+            0x20b => optional + 112,
+            0x10b => optional + 96,
+            _ => return None,
+        };
+        let mut table = Vec::with_capacity(count);
+        for index in 0..count {
+            let at = optional + optional_size + index * 40;
+            table.push((
+                word(data, at + 12)?,
+                word(data, at + 20)?,
+                word(data, at + 16)?,
+            ));
+        }
+        Some((directories, table))
+    }
+
+    fn offset_of(table: &[Section], rva: u32) -> Option<usize> {
+        for (vaddr, raw, size) in table {
+            if *vaddr <= rva && rva < vaddr.saturating_add(*size) {
+                return Some((*raw + (rva - *vaddr)) as usize);
+            }
+        }
+        None
+    }
+
+    pub fn exports(data: &[u8]) -> Option<Vec<String>> {
+        let (directories, table) = sections(data)?;
+        let rva = word(data, directories)?;
+        if rva == 0 {
+            return Some(Vec::new());
+        }
+        let at = offset_of(&table, rva)?;
+        let count = word(data, at + 24)? as usize;
+        let names_rva = word(data, at + 32)?;
+        if names_rva == 0 {
+            return Some(Vec::new());
+        }
+        let names_at = offset_of(&table, names_rva)?;
+        let mut names = Vec::with_capacity(count);
+        for index in 0..count {
+            let name_rva = word(data, names_at + index * 4)?;
+            let name_at = offset_of(&table, name_rva)?;
+            if let Some(name) = cstring(data, name_at) {
+                names.push(name);
+            }
+        }
+        Some(names)
+    }
+}
+
+fn read_census(path: &str) -> Vec<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_string)
+            .collect(),
+        Err(error) => {
+            println!(
+                "host-resolve: the census {} could not be read: {}",
+                path, error
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+fn libraries(census: &str, libraries: &[String]) {
+    let names = read_census(census);
     #[cfg(not(windows))]
     {
-        let _ = &census;
+        let _ = (names, libraries);
         println!("host-resolve: skipped, asks the Windows loader which names resolve - this needs Windows");
         std::process::exit(3);
     }
-
     #[cfg(windows)]
     {
-        let names: Vec<String> = match std::fs::read_to_string(&census) {
-            Ok(text) => text
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .map(str::to_string)
-                .collect(),
-            Err(error) => {
-                println!(
-                    "host-resolve: the census {} could not be read: {}",
-                    census, error
-                );
-                std::process::exit(1);
-            }
-        };
         let mut provided: Vec<String> = Vec::new();
         let mut loaded = 0usize;
-        for library in &libraries {
+        for library in libraries {
             match loader::load(library) {
                 Some(module) => {
                     loaded += 1;
@@ -130,6 +211,161 @@ fn main() {
         if loaded == 0 {
             println!("host-resolve: not one of the image's libraries loaded, so nothing here is a measurement");
             std::process::exit(1);
+        }
+    }
+}
+
+fn index(census: &str, system_dir: &Path, write: Option<&str>) {
+    let names = read_census(census);
+    let started = std::time::Instant::now();
+    let mut index: BTreeMap<String, String> = BTreeMap::new();
+    let mut read = 0usize;
+    let mut without_exports = 0usize;
+    let mut unreadable = 0usize;
+    let mut entries: Vec<PathBuf> = match std::fs::read_dir(system_dir) {
+        Ok(dir) => dir
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .collect(),
+        Err(error) => {
+            println!(
+                "host-resolve: the system directory {} could not be read: {}",
+                system_dir.display(),
+                error
+            );
+            std::process::exit(1);
+        }
+    };
+    entries.sort();
+    for path in entries {
+        let is_dll = path
+            .extension()
+            .map(|ext| ext.eq_ignore_ascii_case("dll"))
+            .unwrap_or(false);
+        if !is_dll {
+            continue;
+        }
+        let data = match std::fs::read(&path) {
+            Ok(data) => data,
+            Err(_) => {
+                unreadable += 1;
+                continue;
+            }
+        };
+        read += 1;
+        match pe::exports(&data) {
+            Some(names) => {
+                if names.is_empty() {
+                    without_exports += 1;
+                }
+                let module = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                for name in names {
+                    index.entry(name).or_insert_with(|| module.clone());
+                }
+            }
+            None => without_exports += 1,
+        }
+    }
+    let elapsed = started.elapsed().as_millis();
+    println!(
+        "host-resolve: index read {} DLL(s) from {} in {} ms, {} without a readable export table, {} unreadable, \
+         holding {} name(s)",
+        read,
+        system_dir.display(),
+        elapsed,
+        without_exports,
+        unreadable,
+        index.len()
+    );
+
+    let mut provided: Vec<String> = Vec::new();
+    for name in &names {
+        if let Some(module) = index.get(name) {
+            println!("host-resolve: {} provided by {}", name, module);
+            provided.push(name.clone());
+        }
+    }
+    provided.sort();
+    println!(
+        "host-resolve: {} census name(s), provided by the platform {}, not provided {}",
+        names.len(),
+        provided.len(),
+        names.len() - provided.len()
+    );
+    if let Some(path) = write {
+        let mut text = String::new();
+        text.push_str("# Written by crates/native/examples/hostresolve.rs, from the export tables of the DLLs in the\n");
+        text.push_str("# system directory. One name per line: a name the platform provides that this shim would\n");
+        text.push_str("# otherwise trap. Regenerate with:\n");
+        text.push_str("#   cargo run -q -p anyandroid-native --example hostresolve -- index \\\n");
+        text.push_str("#     crates/shim/census/luanti.symbols.txt --write crates/shim/windows-provided.txt\n");
+        for name in &provided {
+            text.push_str(name);
+            text.push('\n');
+        }
+        match std::fs::write(path, text) {
+            Ok(()) => println!("host-resolve: wrote {} name(s) to {}", provided.len(), path),
+            Err(error) => {
+                println!("host-resolve: {} could not be written: {}", path, error);
+                std::process::exit(1);
+            }
+        }
+    }
+    if provided.is_empty() {
+        println!("host-resolve: the platform provides none of the census's names, which is the state entry 321 found");
+        std::process::exit(1);
+    }
+}
+
+fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments.is_empty() {
+        eprintln!("usage: hostresolve libraries <census> <library>... | index <census> [--system-dir DIR] [--write FILE]");
+        std::process::exit(2);
+    }
+    match arguments[0].as_str() {
+        "libraries" => {
+            if arguments.len() < 3 {
+                eprintln!("usage: hostresolve libraries <census> <library> [<library> ...]");
+                std::process::exit(2);
+            }
+            libraries(&arguments[1], &arguments[2..]);
+        }
+        "index" => {
+            let mut census = None;
+            let mut system_dir = std::env::var("SystemRoot")
+                .map(|root| PathBuf::from(root).join("System32"))
+                .unwrap_or_else(|_| PathBuf::from("C:\\Windows\\System32"));
+            let mut write = None;
+            let mut position = 1;
+            while position < arguments.len() {
+                match arguments[position].as_str() {
+                    "--system-dir" => {
+                        system_dir = PathBuf::from(&arguments[position + 1]);
+                        position += 2;
+                    }
+                    "--write" => {
+                        write = Some(arguments[position + 1].as_str());
+                        position += 2;
+                    }
+                    other => {
+                        census = Some(other.to_string());
+                        position += 1;
+                    }
+                }
+            }
+            let census = census.unwrap_or_else(|| {
+                eprintln!("usage: hostresolve index <census> [--system-dir DIR] [--write FILE]");
+                std::process::exit(2);
+            });
+            index(&census, &system_dir, write);
+        }
+        other => {
+            eprintln!("hostresolve: unknown subcommand {}", other);
+            std::process::exit(2);
         }
     }
 }

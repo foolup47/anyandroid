@@ -21393,3 +21393,48 @@ Not measured anywhere yet: the platform's answer. No `LoadLibrary` has run, no n
 - That every library the image imports will load in the runner's environment. A library that fails to load is printed as `did not load` and the row fails on `not one of the image's libraries loaded` only when none did; a partial failure would still be compared, and this entry does not claim that case is handled well.
 - That `GetProcAddress` is the same question the guest's own resolution asks. It answers for a name in a library the image imports; a guest that reaches a name through a different library, or through a forwarded export, is not covered here.
 - That the module path printed for an API set is stable text. It is whatever `GetModuleFileNameA` returns on that machine, and no entry quotes it.
+
+## 331. The census asks the platform, not the image, and both sides of the first comparison were half right
+
+### What the first real census showed
+
+823 census names, 11 libraries loaded of 11, 148 provided by the platform and 675 not, with the API sets resolving the way Windows resolves them - five of them into `ucrtbase`, the synch one into `KERNELBASE`. And then the two directions of the ratchet disagreed:
+
+- The 13 names `crates/shim/windows-provided.txt` claims and the measurement did not support are the Winsock names, and `ws2_32.dll` is not among the eleven libraries the image imports, so the helper never loaded it. The baseline was right about those names and the measurement could not see them.
+- The 148 names the baseline lacks are wide-character CRT names, which is what a human typing from memory leaves out. The measurement was right about those and the baseline was written blind.
+
+Neither error would have been found without the other side to disagree with. The file was right where a person had looked and blind where nobody had; the measurement was right about what it looked at and could not look at what the image did not import.
+
+### The fix: widen the measurement
+
+The question `windows-provided.txt` answers is "does the platform provide this name", not "does this binary import it" - a guest calls `socket` whether or not our test binary links `ws2_32`. So `crates/native/examples/hostresolve.rs` gained a second subcommand:
+
+    hostresolve index <guest census file> [--system-dir DIR] [--write FILE]
+
+It reads the export directory of every DLL in the system directory once, builds a name to library index, and answers for every name in the census. The PE parse is in the helper - DOS header, section table, data directories, export name table - and it reads files rather than loading them, because `LoadLibrary` on several thousand libraries would run their `DllMain`s for no reason. The per-image question stays available as `hostresolve libraries`, which is what entry 330 built and what the eleven-library measurement used.
+
+The index prints its own cost:
+
+    host-resolve: index read 1 DLL(s) from target/windows-pe/sys in 0 ms, 0 without a readable export table, 0 unreadable, holding 3 name(s)
+
+That line is from this host, against the synthetic system directory the row builds, and it is the only measurement of the index that exists: the scan of a real `System32` has not run.
+
+### The ratchet, and how the file gets regenerated
+
+`scripts/row-shim-windows-census.sh` now runs the index and compares the result against the checked-in file with `scripts/windows-pe.py compare`, in both directions, with the zero refusal. The row never writes the file. Regenerating it is a deliberate act with its command printed in the file's own header and in the row:
+
+    cargo run -q -p anyandroid-native --example hostresolve -- index \
+      crates/shim/census/luanti.symbols.txt --write crates/shim/windows-provided.txt
+
+So the file is still the one a human typed. This entry does not regenerate it, because the measurement that would replace it can only run on Windows, and the next run is the first one where the widened census and the human file are compared with each other.
+
+### Measured here
+
+The index path itself: `scripts/row-windows-pe-reader.sh` builds a synthetic system directory and runs the helper against it on every host, asserting `host-resolve: index read 1 DLL(s) from `, `host-resolve: Sleep provided by KERNEL32.dll` and `host-resolve: 3 census name(s), provided by the platform 2, not provided 1`. That is the Rust export parse and the attribution, on a PE whose export table this tree wrote; it is not a measurement of Windows.
+
+### What this entry does not establish
+
+- What the widened census finds on Windows. It has not run.
+- That the scan of a real `System32` is fast enough for the gate. The cost line exists to answer that, and no number from a real directory exists yet; if it is too slow, the alternatives are a cached index with a stated staleness rule or a fixed, justified library set, and this entry does not pick one.
+- That the index resolves API sets the way the loader does. It reads export tables, so a name that exists only through a forwarded export or an API set's redirection may be missed; the per-image `libraries` subcommand is the check on that, and the two have not been compared on a real system.
+- That `windows-provided.txt` is right. It is still the human file, and the two directions of the last comparison were both partly wrong.

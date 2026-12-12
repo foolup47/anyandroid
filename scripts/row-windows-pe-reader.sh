@@ -97,4 +97,17 @@ set -e
 grep -q 'the loader provided none of the census.s names' <<< "$out" || {
   echo "windows-pe reader: a zero-provided comparison was not called out"; echo "$out"; exit 1; }
 
+# The index the Windows row uses, against a system directory built here: the Rust helper reads export tables from
+# files, so it can be measured on any host with a PE in it (docs/DECISIONS.md entry 331).
+export PATH="$HOME/.cargo/bin:$PATH"
+out=$(cargo run -q -p anyandroid-native --example hostresolve -- index "$work/guest.txt" --system-dir "$work/sys") || {
+  echo "windows-pe reader: the index over the synthetic system directory failed:"; echo "$out"; exit 1; }
+echo "$out" | grep -v ' provided by ' || true
+grep -q 'host-resolve: index read 1 DLL(s) from ' <<< "$out" || {
+  echo "windows-pe reader: the index did not report what it read"; echo "$out"; exit 1; }
+grep -qxF 'host-resolve: Sleep provided by KERNEL32.dll' <<< "$out" || {
+  echo "windows-pe reader: the index did not attribute Sleep to the library that exports it"; echo "$out"; exit 1; }
+grep -qxF 'host-resolve: 3 census name(s), provided by the platform 2, not provided 1' <<< "$out" || {
+  echo "windows-pe reader: the index counted the wrong number of provided names"; echo "$out"; exit 1; }
+
 echo "windows-pe reader: the import and export directories are read, drift is named in both directions, and both failures fail"
