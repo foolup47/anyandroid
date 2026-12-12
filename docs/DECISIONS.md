@@ -21302,3 +21302,56 @@ The first is the runner's line, reproduced by running the wrapper with the varia
 - That the gate-windows log is appended to rather than replaced between steps. The job-level path is fixed, and `ci-log.sh` appends with `tee -a`, so a re-used runner workspace would accumulate; the runner starts clean, and nothing here measured the second-run case.
 - That every other job's steps can reach `GATE_LOG`. `probe-guard` still sets it per step in the two steps that need it, which is a second way of doing the same thing in a different job; it works and this bundle did not touch it.
 - That a future step added to `gate-windows` will remember this. Nothing enforces it - a step that calls `ci-log.sh` without the variable fails loudly, which is how this was found, and that is the only guard there is.
+
+## 329. Artifacts are found by asking cargo, and the glob was wrong on this host too
+
+### What the red was
+
+    ==== bash scripts/row-shim-windows-census.sh
+    shim windows census: cargo built no test binary at target/debug/deps/anyandroid_shim-*.exe, so there is no image to read
+
+Cargo exited 0 and the glob matched nothing. This is the third script in the tree to guess where an artifact lives, after the r8 jar and the report-sum static library, and the guess was wrong for a reason none of the three had in mind.
+
+### The answers to the two questions
+
+**A target triple is not the cause here, but it is the live risk.** `.cargo/config.toml` sets no default target - it carries one `rustflags` line for `x86_64-unknown-linux-gnu` and nothing else - and the `gate-windows` job runs `scripts/gate.sh` with no `--target`, so its artifacts land in `target/debug`. The workflows that do pass a triple (`ci.yml`'s builds) get `target/x86_64-pc-windows-msvc/`, which is exactly the case a hardcoded `target/debug` would miss. That is why the fix reads cargo's report instead of composing a path.
+
+**`-q` with `--no-run` hid nothing: the build produced an executable, in a directory nobody would guess.** Measured on this host:
+
+    python3 scripts/cargo-artifact.py --executable -- cargo test -p anyandroid-shim --no-run
+    /downloads/tree/target/debug/build/anyandroid-shim/af501d99c02880f7/out/anyandroid_shim-af501d99c02880f7
+    -rwxr-xr-x 1 sandbox sandbox 7452960 ... out/anyandroid_shim-af501d99c02880f7
+    0 tests, 0 benchmarks
+
+The shim's test harness is written under the build script's `OUT_DIR`, not under `target/debug/deps/`. So the glob was wrong on this host as well as on Windows - it was not a guess that happened to work here and fail there, which is what I had assumed when I wrote it. The correction to my own account matters more than the fix: a row that never found its image on any host has never measured anything, and the Windows run is the first time it was asked to.
+
+### The fix
+
+`scripts/cargo-artifact.py` runs the cargo command it is given with `--message-format=json` and prints one path from cargo's own report: an artifact filtered by kind and extension, an artifact's `executable`, or a package's build-script `out_dir`. With no match it exits non-zero and prints every artifact cargo did report, because a glob that matches nothing and a build that produced nothing look identical and only one of them is a defect.
+
+Three callers, each of which printed nothing about its path before and prints it now:
+
+- `scripts/build-shim.sh` - `build-shim: the static library is /downloads/tree/target/debug/libanyandroid_shim.a`
+- `scripts/row-shim-report-sum.sh` - `report sum: the report read is /downloads/tree/target/debug/build/anyandroid-shim/2fb8ba1f6e0b5860/out/exports-report.txt`
+- `scripts/row-shim-windows-census.sh` - `shim windows census: the image read is /downloads/tree/target/debug/build/anyandroid-shim/af501d99c02880f7/out/anyandroid_shim-af501d99c02880f7, the shim's own test binary`
+
+On this host the census row then stops one step further on, with `windows-pe: <path>: no PE signature at 0x29002b` - the path is real and the image is an ELF, which is the right answer off Windows and the first time that row has got past its artifact step at all.
+
+### The list, before and after
+
+Before, in `scripts/`:
+
+    row-shim-report-sum.sh:16   ls -t target/debug/build/anyandroid-shim/*/out/exports-report.txt | head -1
+    row-shim-windows-census.sh:26   ls -t target/debug/deps/anyandroid_shim-*.exe | head -1
+    build-shim.sh:16   static=target/debug/libanyandroid_shim.a      (a fixed path, not a glob, and the same guess)
+
+After: no glob of a `target/` path remains in `scripts/`; `grep -rn "target/[^ \"']*\*" scripts/` finds only the comment in the census row that explains what it replaced.
+
+Left alone, and why. Fixture and work directories the rows create themselves (`target/b3-linked`, `target/editor`, `target/tools`, `target/native-fixture` and the rest) are not artifacts and are correct by construction. The fixed paths `target/debug/anyandroid` (through an `ANYANDROID_BIN` default) in `boot-dex-spike.sh`, `diff-test.sh`, `editor-first-screen.sh`, `editor-frame-bands.sh`, `editor-key-delivery.sh` and `java-lib-test.sh`, and `target/debug/examples/elfrun` in `b3-linked.sh`, `b7-prep.sh`, `jniref-lifetime.sh` and `row-arm64-b2contend.sh`, are host builds with no `--target`; each is overridable by an environment variable or is a row that only runs where that path is right. They would break under a configured target, and this entry does not claim otherwise - the fix is available to them the day one of them runs under a triple.
+
+### What this entry does not establish
+
+- Anything about the census. No image was read, so there are still no libraries, no names and no baseline comparison; the row has never run on Windows.
+- That the shim's harness is under `OUT_DIR` on Windows too. It is cargo's report either way, which is why the row no longer depends on the answer, but the Windows path has not been seen.
+- That `cargo-artifact.py` picks the right artifact when a package emits several of a kind. It takes the last matching artifact cargo reports and prints it, which was right for these three callers and is not a general rule.
+- That the remaining fixed paths listed above are correct under a configured target. They are not, and they were left as they were on purpose.

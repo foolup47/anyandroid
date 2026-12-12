@@ -22,9 +22,12 @@ census=crates/shim/census/$guest.symbols.txt
 # The shim is a static library (crates/shim/Cargo.toml, crate-type staticlib and rlib), so there is no shim image whose
 # imports could be read: the imports are those of the binary that links it. The shim's own test binary is that binary
 # today, and the step says so rather than leaving a reader to guess which PE was measured.
-cargo test -q -p anyandroid-shim --no-run
-image=$(ls -t target/debug/deps/anyandroid_shim-*.exe 2>/dev/null | head -1 || true)
-[ -n "$image" ] || { echo "shim windows census: cargo built no test binary at target/debug/deps/anyandroid_shim-*.exe, so there is no image to read"; exit 1; }
+# The image is the one cargo says it wrote, not one this row guessed at. The pattern this replaced -
+# target/debug/deps/anyandroid_shim-*.exe - was wrong on every host, not only on Windows: cargo writes the shim's test
+# harness under target/debug/build/anyandroid-shim/<hash>/out/ (docs/DECISIONS.md entry 329).
+image=$(python3 scripts/cargo-artifact.py --executable -- cargo test -p anyandroid-shim --no-run) || {
+  echo "shim windows census: cargo did not report a test binary for anyandroid-shim; its own report is above"; exit 1; }
+[ -f "$image" ] || { echo "shim windows census: cargo named $image and it is not there"; exit 1; }
 echo "shim windows census: the image read is $image, the shim's own test binary"
 
 system_dir="${SystemRoot:-C:\\Windows}/System32"
@@ -34,5 +37,5 @@ out=$(python3 scripts/windows-pe.py census "$image" --system-dir "$system_dir" -
 rc=$?
 set -e
 echo "$out"
-[ "$rc" = 0 ] || { echo "shim windows census: the census and the baseline do not agree, or the platform provides nothing"; exit 1; }
+[ "$rc" = 0 ] || { echo "shim windows census: the census did not pass; the reader's own line above says which of the four it was - no image, no PE at that path, a library the system directory does not hold, or nothing provided"; exit 1; }
 echo "shim windows census: the platform's own libraries provide the names on the baseline, measured from the image and System32"

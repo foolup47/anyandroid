@@ -12,12 +12,13 @@ export SHIM_GUEST="$guest"
 out=${1:-target/debug/libanyandroid_shim.so}
 mkdir -p "$(dirname "$out")" target/shim-build
 
-cargo build -q -p anyandroid-shim
-static=target/debug/libanyandroid_shim.a
-# The missing-artifact case says so here, in the script that knows the path and the target, rather than leaving a
-# bare `ls` error from a caller that sent this script's stdout to /dev/null: a reader who saw only that error went
-# looking in the row for a fault that was in this line (docs/DECISIONS.md entry 324).
-[ -f "$static" ] || { echo "build-shim: the crate produced no static library at $static for the ${CARGO_BUILD_TARGET:-host} target; the cargo build's own output is above"; exit 1; }
+# Where the library is comes from cargo, not from a pattern (docs/DECISIONS.md entry 329). The pattern this replaced
+# was `target/debug/libanyandroid_shim.a`, which is right only when no target is configured; cargo's own report names
+# the path it actually wrote, under a triple directory when there is one.
+static=$(python3 scripts/cargo-artifact.py --kind staticlib --extension .a -- cargo build -p anyandroid-shim) || {
+  echo "build-shim: cargo did not report a static library for anyandroid-shim; its own report is above"; exit 1; }
+[ -f "$static" ] || { echo "build-shim: cargo named $static and it is not there for the ${CARGO_BUILD_TARGET:-host} target"; exit 1; }
+echo "build-shim: the static library is $static"
 
 objdir=$(mktemp -d)
 trap 'rm -rf "$objdir"' EXIT

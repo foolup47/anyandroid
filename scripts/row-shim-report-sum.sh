@@ -13,8 +13,13 @@ require_linux "shim report sum" "builds the shim as a Linux static library and s
 cd "$(dirname "$0")/.."
 
 bash scripts/build-shim.sh >/dev/null
-report=$(ls -t target/debug/build/anyandroid-shim/*/out/exports-report.txt | head -1)
-[ -n "$report" ] || { echo "report sum: no exports-report.txt was written"; exit 1; }
+# The report is written by the shim's build script into its OUT_DIR, and which hash directory that is is cargo's
+# answer, not a glob's (docs/DECISIONS.md entry 329).
+out_dir=$(python3 scripts/cargo-artifact.py --out-dir anyandroid-shim -- cargo build -p anyandroid-shim) || {
+  echo "report sum: cargo did not report a build-script output directory for anyandroid-shim; its own report is above"; exit 1; }
+report=$out_dir/exports-report.txt
+[ -f "$report" ] || { echo "report sum: no exports-report.txt was written in $out_dir"; exit 1; }
+echo "report sum: the report read is $report"
 
 check() {
   local path=$1 header census impl guest host trap sum
