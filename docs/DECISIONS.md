@@ -16442,3 +16442,52 @@ It goes in now because the repository is public as of 10:18 EET and standard Git
 - That the skip list on Windows is exactly entry 292's list. A row classified as portable that turns out to need Linux stops instead of skipping, and that is the answer the first run gives.
 - That the runner's LLVM, Rust and bash versions match the ones the gate was developed against. The job names no versions beyond the stable toolchain.
 - That the workflow's path filters fire on this push: the job runs when `scripts/**`, `crates/native/**`, `docs/DECISIONS.md` or the workflow itself changes, and this push changes two of those.
+
+## 294. The workflow GitHub refused, and the check that would have caught it
+
+### What was wrong
+
+The first push after the repository went public ran CI, and `native-loader` failed at the workflow level with zero jobs:
+
+```record
+Invalid workflow file: .github/workflows/native-loader.yml#L1
+(Line: 183, Col: 9): 'run' is already defined, (Line: 184, Col: 9): 'run' is already defined, (Line: 185, Col: 9): 'run' is already defined, (Line: 222, Col: 9): 'run' is already defined, (Line: 241, Col: 9): 'run' is already defined
+```
+
+Five sites where one step carried several `run:` keys: rung B5's `b5h` step held `b5i`, `b5j` and `b5k`; `b7a` held `vm-native-dispatch`; and the A5 entry-block step held the `--kind log` entry-block check. GitHub rejects the whole file, so those four rows and that one check had never run in CI, and the workflow had been invalid since the commit that pasted the lines. Nobody could see it because from 9 December every run was rejected for billing before the file was parsed.
+
+Every `run:` is now its own step, named the way the rows beside it are named and in the order `scripts/gate.sh` runs them.
+
+### What they do when they run in CI for the first time
+
+Nothing new: they are the same scripts the local gate runs, and they pass here. This run, locally:
+
+```record
+arm64 b5i: every register and the flags equal to the oracle's, bit for bit
+arm64 b5j: every register and the flags equal to the oracle's, bit for bit
+arm64 b5k: every register and the flags equal to the oracle's, bit for bit
+native dispatch: a failed load of another library leaves the loaded one working, before and after
+```
+
+The difference CI makes is the log they print into, which the entry-block guard then reads. That is why an invalid workflow mattered: those lines were never in that log.
+
+### The check
+
+`scripts/workflow-dup-keys.py` loads every file under `.github/workflows` with a `yaml.SafeLoader` subclass whose mapping constructor raises on a repeated key, so the file is read the way GitHub reads it: a duplicate is a rejection, not a last-one-wins. `scripts/row-workflow-yaml.sh` is the gate row around it, and prints how many files it loaded, so a green line is a count rather than silence.
+
+It fails on the file that was pushed:
+
+```record
+workflow dup keys: /tmp/wfdup/native-loader.yml:183: the key 'run' is already defined at line 182
+workflow dup keys: 1 of 1 files would be rejected by GitHub
+```
+
+and passes on the file in this tree: `workflow dup keys: 3 workflow files load with no duplicate key`.
+
+`scripts/row-parity.py` now runs that check first and stops if it fails, and says why: a workflow GitHub refuses to load is not a workflow to compare against. Before this entry it scanned the file textually for `step`/`run` lines, so it saw all four `run:` keys and counted each as a row - which is how it passed on a file with zero jobs. The comparison is only meaningful once the file is one GitHub would run.
+
+### What this entry does not establish
+
+- That the workflow now runs to completion in CI. It has never had a parsed run.
+- That the new row is the only check needed for a workflow file: it rejects duplicate keys, not every YAML or GitHub-schema error. A `run:` under a step that has no `name`, a missing `on:`, or an unknown action version would still be rejected by GitHub and pass here.
+- That PyYAML is installed on every runner this row will run on. It fails loudly when it is missing rather than skipping, which is the honest failure, but it is a dependency the gate did not have before.

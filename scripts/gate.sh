@@ -300,17 +300,18 @@ step bash scripts/row-shim-nm-status.sh
 step bash scripts/row-shim-report-sum.sh
 step bash scripts/row-shim-fortify.sh
 step bash scripts/row-a5-sha256.sh
+step bash scripts/row-workflow-yaml.sh
 step bash scripts/row-gate-skip-count.sh
 step bash scripts/row-a5-forwarded.sh
 step bash scripts/row-guest-surface.sh
 step python3 scripts/entry-fence-coverage.py --strict
-step_linux "checks entry blocks against a log the Linux rows produced" bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 282 --entry 283 --entry 285 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292
+step_linux "checks entry blocks against a log the Linux rows produced" bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 282 --entry 283 --entry 285 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294
 step_linux "checks entry blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 271 --entry 273 --entry 279 --entry 280
 # The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
 # (docs/DECISIONS.md entry 140). This tree is not a repository, so the row prints how many it did not check and why;
 # CI has the repository and fails there instead, including on a sha that does not resolve.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284 --entry 286 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284 --entry 286 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294
 # Every entry that carries a fence has to be named by a guard list of that kind. The guard reads only the entries it
 # is handed, so an entry in no list is checked by nothing and the run prints green anyway: entries 93 to 106 and 136
 # carried 47 blocks between them and 25 of those no longer reproduced (docs/DECISIONS.md entry 140).
