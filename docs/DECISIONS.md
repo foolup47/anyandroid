@@ -15482,3 +15482,37 @@ The symbol message is user-visible, so a guest or a test that pinned the old exa
 - That the cap and the count are right for a case with more than four distinct failures and a retry among them. The tests cover one past the bound and a repeated omitted pair; a larger mix is not measured.
 - That the cache is safe if class unloading arrives. It is not claimed to be; it is the place that would have to change.
 - Anything about Windows, hardware, or a cold gate: the cold run on this tip is the verifier's, and this entry is written before it lands.
+
+## 272. A1: the compatibility members the M5 table asks for, and what they still cannot do
+
+Abdo's work again, and this entry is in his voice about his change; what is mine is the checking.
+
+### What the change is
+
+Five files: four Java sources in `tests/java-lib/src` (`android/content/Intent.java`, `android/os/Bundle.java`, `android/view/MenuInflater.java`, `android/view/MenuItem.java`) and the regenerated `crates/vm/boot/classes.dex.hex`. The members are `Intent(Context, Class)`, `getPackage`, `describeClassName`, `putExtra`, `getStringExtra`, the `Bundle` getters with defaults, `MenuInflater`'s null-menu refusal, and on `MenuItem` the `isActionViewExpanded`, `getSubMenu` and `getActionView` defaults.
+
+### The boot DEX, checked here rather than taken on report
+
+Before the change, `scripts/build-boot-dex.sh --check` reproduced the checked-in DEX byte for byte: 147608 bytes, sha256 `2f53278f0f360a8cbc8472ffe4d8408b2cf5a14d2d85f9bc910e1a223c17fb55`. That baseline is what makes the later number a property of his change rather than of his toolchain. After it, the regenerated DEX is 148692 bytes, sha256 `d71195dcd34a3e1e6cf8bacb17366c14571668f594814d9902f32e1c086b50c1`, and `--check` passes against it. Regenerated under JDK 11 (`java -m jdk.compiler` is not needed here: `javac` is on PATH in this tree's image, and the script prints `JDK major version: 11`) with R8 8.3.37.
+
+### The Java suites
+
+`scripts/java-lib-test.sh` on this tree: `result: PASS (10 ok, 0 FAIL, 0 skip)`. With his standalone `A1Test.java` placed in `tests/java-lib/` it is `11 ok, 0 FAIL, 0 skip`. Both run each test on a real JVM as the oracle and on the interpreter with the boot DEX, and require the two outputs to match. The eleventh test file is not in this change - it is his, it sits outside the patch, and the tree's checked-in suite is the ten.
+
+### What was read rather than tested
+
+The members were read for the failure this project keeps finding: a member that returns a plausible wrong answer instead of doing what the framework does. `Intent(Context, Class)` throws `NullPointerException` with a message for each of its two arguments, which is what the framework does and what the three-state discipline asks for. `getStringExtra` answers `null` when the bundle has nothing, which is the framework's answer and not a default. The `Bundle` getters take the framework's default through the two-argument form. `getSubMenu` answers `this` when the item is a submenu, which is what a real `MenuItemImpl` does, and `null` otherwise.
+
+`isActionViewExpanded` and `getActionView` answer `false` and `null` because nothing in this tree can set an action view - there is no `setActionView` anywhere in the Java library, so no item can have one. That makes them correct rather than stubs today, and it is also the trap for later: the day `setActionView` is added, these two must learn about it or they become the silent wrong answer this entry just checked for.
+
+### What it does not do
+
+- It does not make the editor launch. His report is careful about this and so is this entry: the compatibility members are now present and behave, and the editor still does not start.
+- `MenuInflater` keeps its exception, with the resource id and the reason in the message, rather than inflating a menu nobody asked for.
+- The `Parcelable`-dependent members are deferred, and the price is named: those reference sites stay broken, and `onRestoreInstanceState` cannot be called correctly until `Bundle.getParcelable` exists. Deferring them was a decision about scope, not a claim that they work.
+
+### What this entry does not establish
+
+- That the A1 table is now empty. It is smaller; the members this change adds are the ones listed above, and the deferred `Parcelable` members are the ones still missing.
+- That any of it is exercised by a real APK. The suites are the Java library's own tests, run on the JVM and the interpreter.
+- Anything about Windows, hardware, or a cold gate: the cold run on this line of work is the verifier's.

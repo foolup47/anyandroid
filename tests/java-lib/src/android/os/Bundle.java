@@ -59,6 +59,11 @@ public final class Bundle {
         return o instanceof String ? (String) o : null;
     }
 
+    /** The stored boolean, or false when the key is absent or holds something else. */
+    public boolean getBoolean(String key) {
+        return getBoolean(key, false);
+    }
+
     public String getString(String key, String defaultValue) {
         String s = getString(key);
         return s == null ? defaultValue : s;
@@ -71,6 +76,11 @@ public final class Bundle {
     public int getInt(String key, int defaultValue) {
         Object o = map.get(key);
         return o instanceof Integer ? ((Integer) o).intValue() : defaultValue;
+    }
+
+    /** The stored long, or 0 when the key is absent or holds something else. */
+    public long getLong(String key) {
+        return getLong(key, 0L);
     }
 
     public long getLong(String key, long defaultValue) {

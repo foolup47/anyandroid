@@ -55,6 +55,27 @@ public interface MenuItem {
 
     MenuItem setIntent(android.content.Intent intent);
 
+    /**
+     * Whether an action view is expanded. Nothing in this tree sets an action view, so no item has one
+     * to expand and the answer is false; a real item answers for the view it was given.
+     */
+    default boolean isActionViewExpanded() {
+        return false;
+    }
+
+    /**
+     * The submenu this item holds, or null when it holds none. An item that is a submenu is its own
+     * submenu, which is what a real MenuItemImpl answers with the SubMenu it was built for.
+     */
+    default SubMenu getSubMenu() {
+        return this instanceof SubMenu ? (SubMenu) this : null;
+    }
+
+    /** The action view this item was given, or null. Nothing in this tree sets one yet. */
+    default View getActionView() {
+        return null;
+    }
+
     android.content.Intent getIntent();
 
     MenuItem setOnMenuItemClickListener(OnMenuItemClickListener menuItemClickListener);
