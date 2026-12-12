@@ -135,9 +135,6 @@ pub struct Loaded {
     pub init: Option<u64>,
     pub init_array: Vec<u64>,
     pub protections: Tracker,
-    /// Every region the load widened beyond what its pages asked for, in the order they were widened. Printed
-    /// on every load, because a load that widens silently is the failure entry 119 named.
-    pub widenings: Vec<protect::Widening>,
 }
 
 /// Map the object's `PT_LOAD` segments at their `p_vaddr`, apply every relocation, then make `PT_GNU_RELRO`
@@ -158,15 +155,6 @@ fn signed(base: u64, addend: i64) -> Result<u64, Error> {
         base.checked_sub(addend.unsigned_abs())
     };
     sum.ok_or(Error::AddendOverflow { base, addend })
-}
-
-/// One widening line per region per load, not one per segment that happens to land in it.
-fn collect(widenings: &mut Vec<protect::Widening>, found: Vec<protect::Widening>) {
-    for widening in found {
-        if !widenings.iter().any(|seen| seen.region == widening.region) {
-            widenings.push(widening);
-        }
-    }
 }
 
 pub fn load(
@@ -204,12 +192,11 @@ pub fn load(
     let base = memory.reserve(span.max(0x10000))?;
 
     let mut protections = Tracker::new();
-    let mut widenings: Vec<protect::Widening> = Vec::new();
     // The protections are applied after the copy and the relocations, not as each segment is placed: the first
-    // `PT_LOAD` of an ordinary object is read-only, its neighbour in the same 64 KB region is writable, and a
-    // platform call taken in segment order would make the region read-only before the next segment was copied
-    // into it. The tracker is asked as each segment is placed, so the intent and the widening are recorded in
-    // the order they happen; only the platform calls wait.
+    // `PT_LOAD` of an ordinary object is read-only, its neighbour is writable, and a platform call taken in
+    // segment order would make a page read-only before the next segment was copied into it. The tracker is
+    // asked as each segment is placed, so the intent per page is recorded in the order it happens; only the
+    // platform calls wait.
     let mut changes: Vec<(u64, Protect)> = Vec::new();
     for segment in &loads {
         let from = segment.offset as usize;
@@ -227,9 +214,8 @@ pub fn load(
         let at = bias(base, segment.vaddr)?;
         memory.write(at, bytes)?;
         let outcome = protections.want(at, segment.memsz, segment.protect())?;
-        collect(&mut widenings, outcome.widenings);
         for change in outcome.changes {
-            changes.push((change.region, change.protect));
+            changes.push((change.page, change.protect));
         }
     }
 
@@ -269,22 +255,24 @@ pub fn load(
             });
         }
         let outcome = protections.want(bias(base, relro.vaddr)?, relro.memsz, Protect::ReadOnly)?;
-        collect(&mut widenings, outcome.widenings);
         for change in outcome.changes {
-            changes.push((change.region, change.protect));
+            changes.push((change.page, change.protect));
         }
     }
 
-    // One call per region, with the protection that region ended at: the last change the tracker reported for it.
+    // One call per page, with the protection that page ended at: the last change the tracker reported for it.
+    // The unit is `PAGE` on both hosts - `mprotect`'s range and `VirtualProtect`'s region are both page-granular
+    // inside a 64 KB reservation (docs/DECISIONS.md entry 305) - so a page the ELF makes read-only is read-only
+    // even when the page beside it is writable and executable.
     let mut final_changes: Vec<(u64, Protect)> = Vec::new();
-    for (region, protect) in changes {
-        match final_changes.iter_mut().find(|(seen, _)| *seen == region) {
+    for (page, protect) in changes {
+        match final_changes.iter_mut().find(|(seen, _)| *seen == page) {
             Some(slot) => slot.1 = protect,
-            None => final_changes.push((region, protect)),
+            None => final_changes.push((page, protect)),
         }
     }
-    for (region, protect) in final_changes {
-        memory.protect(region, protect::GRANULARITY, protect)?;
+    for (page, protect) in final_changes {
+        memory.protect(page, protect::PAGE, protect)?;
     }
 
     let init = object.init().map(|at| base + at);
@@ -305,7 +293,6 @@ pub fn load(
         init,
         init_array,
         protections,
-        widenings,
     })
 }
 
@@ -428,7 +415,7 @@ mod tests {
     /// A shared object with two `PT_LOAD` segments, a RELRO page inside the writable one, one RELATIVE, one
     /// JUMP_SLOT and one RELATIVE on a constructor slot, one defined and one imported symbol, and two
     /// constructors. Its text and its data are in the same 64 KB region, which is the shape that measured the
-    /// refusal in entry 119 and the widening in entry 120.
+    /// refusal in entry 119 and the region-wide widening entries 120 and 304 recorded; entry 305 is the fix.
     fn sample() -> Vec<u8> {
         let mut bytes = vec![0u8; 0x2400];
         header(&mut bytes, 4);
@@ -519,7 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn the_relro_page_keeps_its_intent_while_its_region_stays_writable() {
+    fn the_relro_page_is_read_only_while_its_region_holds_a_writable_page() {
         let object = Object::parse(sample()).expect("the sample parses");
         let mut memory = Fake::new();
         let loaded = load(&object, &mut memory, &resolve_external).expect("the sample loads");
@@ -527,24 +514,24 @@ mod tests {
         assert_eq!(loaded.protections.intended(relro), Some(Protect::ReadOnly));
         assert_eq!(
             loaded.protections.hardware(relro),
-            Some(Protect::ExecuteReadWrite),
-            "the text segment is four pages above it in the same region, so the union is read-write-execute"
+            Some(Protect::ReadOnly),
+            "the relro page is told read-only, and the writable page beside it does not change that"
         );
         assert_eq!(
-            loaded.widenings.len(),
-            1,
-            "the widening is returned, not left to be asked for"
-        );
-        assert_eq!(
-            loaded.widenings[0].to_string(),
-            "region 0x10000000 widened to read-write-execute: page 0x10001000 asked for read-execute and page 0x10002000 asked for read-write"
-        );
-        assert!(
-            !memory
+            memory
                 .protects
                 .iter()
-                .any(|(at, size, _)| *at == relro && *size == crate::protect::GRANULARITY),
-            "the relro page is never handed to the platform on its own; its region is"
+                .filter(|(at, _, _)| *at == relro)
+                .count(),
+            1,
+            "the relro page is handed to the platform on its own, once"
+        );
+        assert!(
+            memory
+                .protects
+                .iter()
+                .all(|(_, size, _)| *size == crate::protect::PAGE),
+            "every protection change names one page, never a region"
         );
     }
 
@@ -591,17 +578,24 @@ mod tests {
              written, which is the fault the first real load produced: {:?}",
             memory.ops
         );
+        assert!(
+            memory.protects.len() > 1,
+            "one call per page, not one per region: a region-wide call is what entry 304 measured"
+        );
+        let mut pages: Vec<u64> = memory.protects.iter().map(|(at, _, _)| *at).collect();
+        pages.sort_unstable();
+        pages.dedup();
         assert_eq!(
+            pages.len(),
             memory.protects.len(),
-            1,
-            "one call per region, with the protection that region ended at"
+            "a page is protected once, with the protection it ended at"
         );
-        assert_eq!(
-            memory.protects[0].2,
-            loaded
-                .protections
-                .hardware(BASE)
-                .expect("the region was protected")
-        );
+        for (at, _, protect) in &memory.protects {
+            assert_eq!(
+                Some(*protect),
+                loaded.protections.hardware(*at),
+                "page 0x{at:x} was told {protect} and the tracker records something else"
+            );
+        }
     }
 }

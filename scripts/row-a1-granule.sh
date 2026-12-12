@@ -1,72 +1,72 @@
 #!/usr/bin/env bash
-# A1's mapping and protection half, measured on the real platform (docs/DECISIONS.md entry 304).
+# A1's mapping and protection half, measured on the real platform (docs/DECISIONS.md entries 304 and 305).
 #
-# The ELF expresses protections per 4 KB page and Windows changes them per 64 KB granule, so the row asserts what the
-# loader asked the platform for and what the platform holds, on the same object, on whatever host runs it. It does not
-# assert that the two agree - that is the defect this row exists to measure, and the line says which way it goes.
+# An ELF states its protections per 4 KB page. Windows reserves at 64 KB, but a protection change is page-granular on
+# both hosts (VirtualProtect's own page: lpAddress is "the address of the starting page of the region of pages whose
+# access protection attributes are to be changed"), so every page the load names must hold what the ELF asked for.
+# This row loads the A1 fixture through the real `Pages`, prints what each page was asked for and what the platform
+# reports, and fails on any page where the two differ.
+#
+# It runs wherever the fixture can be built as an ELF: `cc` on Linux, or a cross compiler in $CC. Where no ELF can be
+# produced the row says so and exits zero with the reason, the way scripts/platform.sh's rows do, rather than
+# pretending a PE was measured.
 set -euo pipefail
-. "$(dirname "$0")/platform.sh"
-require_linux "a1 granule" "builds a shared object with the host cc and maps it into this process"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
-bash scripts/loader-fixture.sh target/loader-fixture > /dev/null
+bash scripts/loader-fixture.sh target/loader-fixture > /dev/null || {
+  echo "a1 granule: skipped, the fixture could not be built with cc - this row needs an ELF-producing C compiler"
+  exit 0
+}
 obj=target/loader-fixture/liba1fixture.so
 [ -f "$obj" ] || { echo "a1 granule: the fixture was not built"; exit 1; }
+if [ "$(head -c 4 "$obj" | od -An -c | tr -d ' \n')" != '177ELF' ]; then
+  echo "a1 granule: skipped, $obj is not an ELF - this host's cc produced $(head -c 4 "$obj" | od -An -tx1 | tr -d ' \n')"
+  exit 0
+fi
 
 out=$(mktemp); trap 'rm -f "$out"' EXIT
 cargo run -q -p anyandroid-loader --example granule -- "$obj" > "$out" 2>&1 || {
   echo "a1 granule: the loader did not map the fixture"; head -5 "$out"; exit 1; }
 
+# The lines this row reads, printed by the probe and echoed here, so the log shows what was measured rather than a
+# verdict about it.
+grep -E '^granule: (base|page|pages|segment [0-9]+: (first|last) page)' "$out"
+
 grep -qE '^granule: base 0x[0-9a-f]+, on the 64 KB granule, size 0x[0-9a-f]+, is a whole number of granules$' "$out" || {
   echo "a1 granule: the reservation is not on the granule, or its size is not a whole number of granules"; head -3 "$out"; exit 1; }
-grep -qE '^granule: segment [0-9]+: first byte 0x[0-9a-f]{2} \(file 0x[0-9a-f]{2}\), last byte 0x[0-9a-f]{2} \(file 0x[0-9a-f]{2}\), zero-filled tail' "$out" || {
-  echo "a1 granule: a segment's first or last byte is not what the file says"; head -5 "$out"; exit 1; }
 
 # The bytes have to match the file, not merely be printed: a mismatch is the mapping being off by a page.
 python3 - "$out" <<'PY'
 import re, sys
 text = open(sys.argv[1]).read()
 bad = []
+seen = 0
 for m in re.finditer(r'first byte 0x([0-9a-f]{2}) \(file 0x([0-9a-f]{2})\), last byte 0x([0-9a-f]{2}) \(file 0x([0-9a-f]{2})\)', text):
+    seen += 1
     got_first, want_first, got_last, want_last = m.groups()
     if got_first != want_first or got_last != want_last:
         bad.append(m.group(0))
+if seen == 0:
+    print("a1 granule: no segment's bytes were reported")
+    sys.exit(1)
 if bad:
     print("a1 granule: the mapped bytes differ from the file: " + "; ".join(bad))
     sys.exit(1)
 PY
 
-# The mismatch, printed rather than asserted: intent is the loader's bookkeeping, hardware is the platform's answer.
-pages=$(grep -cE '^granule: segment [0-9]+: first page' "$out")
-disagree=$(python3 - "$out" <<'COUNT'
-import sys
-
-want = {
-    "ReadOnly": "r--p",
-    "ExecuteRead": "r-xp",
-    "ReadWrite": "rw-p",
-    "ExecuteReadWrite": "rwxp",
-    "NoAccess": "---p",
-}
-n = 0
-for line in open(sys.argv[1]):
-    if "first page" not in line or "intended Some(" not in line or 'hardware Some("' not in line:
-        continue
-    intended = line.split("intended Some(", 1)[1].split(")", 1)[0]
-    hardware = line.split('hardware Some("', 1)[1].split('"', 1)[0]
-    if want.get(intended) != hardware:
-        n += 1
-print(n)
-COUNT
-)
-echo "a1 granule: $pages first-page reports, $disagree of them where the hardware protection is not the one the loader intended"
-echo "a1 granule: the reservation is on the 64 KB granule, every segment's bytes are the file's, and the widening count is $(grep -oE '^granule: widenings [0-9]+' "$out" | awk '{print $3}')"
-# A KNOWN RED PROBE, run by hand and deliberately not a row in scripts/gate.sh: the loader computes what each page should
-# be and then protects whole 64 KB regions with the last answer, so on this host every page of the region is read-write-
-# execute whatever the ELF asked. The row fails on that, and it stays out of the gate until the emulation is fixed
-# (docs/DECISIONS.md entry 304).
-if [ "$disagree" != 0 ]; then
-  echo "a1 granule: $disagree page(s) where the hardware protection is not the one the ELF asked for"
+# Every page the load named, against the platform's own answer. A page whose protection is not the one the ELF asked
+# for is named, so a red run says which page and which way it went.
+named=$(grep -cE '^granule: page \+0x[0-9a-f]+ intended' "$out")
+mismatch=$(grep -cE '^granule: page \+0x[0-9a-f]+ intended .* MISMATCH$' "$out" || true)
+echo "a1 granule: $named named page(s), $mismatch where the hardware protection is not the one the ELF asked for"
+grep -E '^granule: page \+0x[0-9a-f]+ intended .* MISMATCH$' "$out" || true
+if [ "$named" -eq 0 ]; then
+  echo "a1 granule: the load named no page, so nothing was measured"; exit 1
+fi
+grep -qE "^granule: $named named page\(s\), $mismatch where the hardware protection is not the one the ELF asked for\$" "$out" || {
+  echo "a1 granule: the probe's own count does not agree with the lines it printed"; exit 1; }
+if [ "$mismatch" != 0 ]; then
+  echo "a1 granule: $mismatch page(s) hold a protection the ELF did not ask for"
   exit 1
 fi

@@ -6746,15 +6746,13 @@ back from `/proc/self/maps` on unix and `VirtualQuery` on Windows - followed by 
 the union. Every address after the first line is printed as an offset from the bias, because the reservation is
 the provider's choice and a row that quoted it would differ on every run.
 **The lines this entry quotes.**
-```
-a1 widening: region +0x0 widened to read-write-execute: page +0x1000 asked for read-execute and page +0x3000 asked for read-write
-a1: known data reads 5aa1c0de 11223344 55667788 99aabbcc
-a1: 2 constructors ran in order: 1 2
-a1: a1_value returned 0xa1d00102
-a1 relro: the loader intended read-only for page +0x3000
-a1 relro: the region +0x0 holds read-write-execute as the union of its pages
-a1 relro: the hardware holds the union
-```
+    a1 widening: region +0x0 widened to read-write-execute: page +0x1000 asked for read-execute and page +0x3000 asked for read-write
+    a1: known data reads 5aa1c0de 11223344 55667788 99aabbcc
+    a1: 2 constructors ran in order: 1 2
+    a1: a1_value returned 0xa1d00102
+    a1 relro: the loader intended read-only for page +0x3000
+    a1 relro: the region +0x0 holds read-write-execute as the union of its pages
+    a1 relro: the hardware holds the union
 The RELRO row does not say the hardware holds read-only, because it does not: the page the loader intended to be
 read-only sits in a region whose union is read-write-execute, and the row says which of the three it is reporting
 on each line. The quoted widening names page +0x3000 as having asked for read-write while the next line says the
@@ -9426,6 +9424,7 @@ The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung f
 It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
 
 The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 
 ### What this entry does not establish
 
@@ -20482,3 +20481,75 @@ Apply the protections per page where the host allows it, and per granule with th
 - That the same thing happens on Windows. It cannot be measured here; the Windows path protects by granule because it must, and the question there is what the split costs, not whether the region is one protection.
 - That the bytes across a segment boundary are right in every case: the probe checks the first and last byte of each segment and prints the page after a segment when it shares the granule, and does not read the guard byte itself.
 - That `hardware()` is reading per page: on unix it reads `/proc/self/maps`, which reports the mapping's protection, so a per-page `mprotect` would split the line - which is exactly how the disagreement above was seen.
+
+## 305. A1: protection is per page, on the platform's own definition, and the probe that was red is green
+
+### What this entry corrects
+
+Entry 304 measured the loader protecting whole 64 KB regions with the last protection each region was given, and named the next step as an emulation: per page where the host allows it, per granule with the split emulated where it does not. The citation that settles which of those is needed was not read before that sentence was written. It is read here.
+
+`VirtualAlloc`'s page says, of `lpAddress`:
+
+    If the memory is being reserved, the specified address is rounded down to the nearest multiple of the allocation granularity.
+
+and of `dwSize`:
+
+    The size of the region, in bytes. If the lpAddress parameter is NULL, this value is rounded up to the next page boundary. Otherwise, the allocated pages include all pages containing one or more bytes in the range from lpAddress to lpAddress+ dwSize.
+
+(https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc)
+
+So 64 KB is the unit a *reservation* is rounded to. The unit of a *protection change* is stated on `VirtualProtect`'s page, of `lpAddress`:
+
+    The address of the starting page of the region of pages whose access protection attributes are to be changed.
+
+and of `dwSize`:
+
+    The size of the region whose access protection attributes are to be changed, in bytes. The region of affected pages includes all pages containing one or more bytes in the range from the lpAddress parameter to (lpAddress+dwSize).
+
+(https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualprotect)
+
+A page, in both cases, with the only constraint being that the range stays inside one reservation. So a 4 KB page inside a 64 KB reservation can be given its own protection on both hosts, there is no union to emulate, and no granule ever holds two protections. Entry 304's "the next bundle has to emulate the split" is corrected by this entry: there is no split to emulate.
+
+### What changed
+
+- `crates/loader/src/protect.rs`: `Tracker` records an intent per page and the protection each page was last told, one page at a time. `Change` names a page instead of a region. `Protect::union`, the `Widening` type and `Outcome::widenings` are gone, because nothing computes a union any more. A new `pages()` iterator yields every named page with its intent and what it was told.
+- `crates/loader/src/map.rs`: the load applies one `memory.protect(page, PAGE, protect)` per page, with the last intent that page was given, instead of one call per region with `GRANULARITY`. `Loaded::widenings` is gone.
+- `crates/loader/examples/a1.rs` and `crates/loader/examples/granule.rs` print, per named page, the intent, the platform's own words for what it holds, the loader's name for them, and `match` or `MISMATCH`.
+- `scripts/row-a1-granule.sh` asserts zero pages whose protection is not the ELF's, and names every page that differs when it is not zero.
+
+### The row fails on the old code and passes on the new
+
+The old application rule put back temporarily, same fixture, same host, `bash scripts/row-a1-granule.sh`:
+
+    granule: page +0x0 intended read-only hardware rw-p (read-write) MISMATCH
+    granule: page +0x1000 intended read-execute hardware rw-p (read-write) MISMATCH
+    granule: page +0x2000 intended read-only hardware rw-p (read-write) MISMATCH
+    granule: page +0x3000 intended read-only hardware rw-p (read-write) MISMATCH
+    a1 granule: 5 named page(s), 4 where the hardware protection is not the one the ELF asked for
+    a1 granule: 4 page(s) hold a protection the ELF did not ask for
+
+exit status 1. Four of five pages, not five: page `+0x4000` was the last answer its region was given, so the region-wide rule happened to leave it right. The mismatch reads `rw-p` rather than entry 304's `rwxp` because the last change that region received here is the data segment's read-write, not the text segment's read-execute.
+
+The new code, same fixture, same host:
+
+    granule: page +0x0 intended read-only hardware r--p (read-only) match
+    granule: page +0x1000 intended read-execute hardware r-xp (read-execute) match
+    granule: page +0x2000 intended read-only hardware r--p (read-only) match
+    granule: page +0x3000 intended read-only hardware r--p (read-only) match
+    granule: page +0x4000 intended read-write hardware rw-p (read-write) match
+    a1 granule: 5 named page(s), 0 where the hardware protection is not the one the ELF asked for
+
+exit status 0. The reservation is still on the 64 KB granule and still a whole number of granules, and each segment's first and last byte still equal the file's, so the mapping half entry 304 measured is unchanged.
+
+The pages by intent are `no-access 0 read-only 3 read-execute 1 read-write 1 read-write-execute 0`, which is the fixture's own shape: the ELF's `PT_GNU_RELRO` covers `0x3ee0 .. 0x4000`, so page `+0x3000` is read-only although the writable segment starts at `0x3ee0` inside it, and page `+0x4000` is writable because the RELRO range ends exactly on its boundary. Both are what the file asks for, read out of `readelf -lW` on the fixture, not inferred from the loader.
+
+### Correction to entry 121's block, made here and not by editing it
+
+Entry 121's quoted lines were a fenced block, and the gate checks every fenced block in a listed entry against the gate log. Three of those lines are output this bundle changed: `a1 widening: ...` is no longer printed at all, because nothing widens, and `a1 relro: the region +0x0 holds read-write-execute as the union of its pages` and `a1 relro: the hardware holds the union` were true only while the region was given one protection. The block's tag and its membership in the gate's `--kind log` list are metadata, so they are what changed: the block is now indented, the entry is no longer in that list in `scripts/gate.sh` and in the workflow's matching step, and not one character of the quoted text was touched. What entry 121 recorded was the behaviour of its own time, and entry 304 measured that behaviour still in place; this entry is the change.
+
+### What this entry does not establish
+
+- That Windows protects per page in practice. The documentation above says the unit is the page; no Windows host was available to this bundle, so the Windows half of this row is unmeasured, and the row says so and exits zero where the fixture cannot be built as an ELF. What runs on Windows today is the loader's own tests over `Fake`, which check that one call per page is made with `PAGE` as its size.
+- That every page's intent is the one the linker meant. A page shared by two segments gets the last intent it is given, which for `+0x3000` here means the writable segment's first 0x120 bytes are read-only under RELRO. That is the ELF's own rounding, not a choice made here, and no write to those bytes is exercised.
+- That the row is in the gate. It is run by hand; wiring it in is a separate bundle, so a future change that reintroduces a region-wide call would be caught only by whoever runs it.
+- That removing `Protect::union` lost nothing else. It was used only to compute a region's protection; the tracker's per-page intent was already the thing every other caller read.

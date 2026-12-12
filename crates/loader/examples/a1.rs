@@ -1,7 +1,7 @@
 //! A1's acceptance lines, printed by a program rather than asserted in a test: a `.so` we build with a known
 //! data layout loads, its constructors run in order, a function in it returns a value only it could produce, and
-//! the RELRO page reports what the loader intended, what the hardware holds and the widening between them
-//! (docs/PLAN-M6.md's A1, docs/DECISIONS.md entry 121).
+//! the RELRO page reports what the loader intended and what the hardware holds, which are the same thing now
+//! that protection is applied per page (docs/PLAN-M6.md's A1, docs/DECISIONS.md entries 121 and 305).
 //!
 //! Why a program and not a test: the rows in `scripts/gate.sh` and in the native-loader workflow read this
 //! output, so the lines have to be printed by something that runs on both the Linux job and the Windows job with
@@ -26,20 +26,6 @@ fn symbol(object: &Object, base: u64, name: &str) -> u64 {
             eprintln!("a1: the fixture does not export {name}");
             std::process::exit(2)
         })
-}
-
-/// A widening with every address stated as an offset from the load bias, so the line is the same on every run
-/// and on both platforms while still naming the region, both protections and both pages that produced them.
-fn relative(widening: &protect::Widening, base: u64) -> String {
-    format!(
-        "region +0x{:x} widened to {}: page +0x{:x} asked for {} and page +0x{:x} asked for {}",
-        widening.region - base,
-        widening.protect,
-        widening.left.0 - base,
-        widening.left.1,
-        widening.right.0 - base,
-        widening.right.1
-    )
 }
 
 /// What a protection the platform reported means in the loader's own terms, so the hardware's answer can be
@@ -89,10 +75,24 @@ fn main() {
         symbol(&object, loaded.base, "a1_value") - loaded.base
     );
 
-    // Every widening the load made, printed from the load's own return value rather than asked for afterwards.
-    for widening in &loaded.widenings {
-        println!("a1 widening: {}", relative(widening, loaded.base));
+    // Every page the load named, checked against what it was told: a page whose platform protection is not the
+    // one the ELF asked for is printed by address, and the count is printed either way so a reader can see the
+    // check ran (entry 304 measured four of four pages wrong here; entry 305 is the fix).
+    let mut named = 0usize;
+    let mut wrong = 0usize;
+    for (page, intended, told) in loaded.protections.pages() {
+        named += 1;
+        if told != Some(intended) {
+            wrong += 1;
+            println!(
+                "a1 page: +0x{:x} asked for {} and was told {:?}",
+                page - loaded.base,
+                intended,
+                told
+            );
+        }
     }
+    println!("a1 pages: {named} named pages, {wrong} of them told something other than what they asked for");
 
     // The known data layout, read back through the reservation the loader wrote into.
     let mut data = [0u8; 32];
@@ -154,30 +154,18 @@ fn main() {
         .protections
         .intended(page)
         .expect("the relro page was named by the load");
-    let union = loaded
+    let told = loaded
         .protections
         .hardware(page)
-        .expect("the relro page's region was protected");
+        .expect("the relro page was protected");
     println!(
         "a1 relro: the loader intended {} for page +0x{:x}",
         intent,
         page - loaded.base
     );
     println!(
-        "a1 relro: the region +0x{:x} holds {} as the union of its pages",
-        region - loaded.base,
-        union
-    );
-    let widening = loaded
-        .widenings
-        .iter()
-        .find(|widening| widening.region == region);
-    println!(
-        "a1 relro: the widening that produced it is {}",
-        match widening {
-            Some(widening) => relative(widening, loaded.base),
-            None => "none: the region holds what its pages asked for".to_string(),
-        }
+        "a1 relro: the region +0x{:x} holds {told} at that page",
+        region - loaded.base
     );
     let reported = match pages.hardware(page) {
         Some(reported) => reported,
@@ -195,11 +183,13 @@ fn main() {
         page - loaded.base
     );
     match held(&reported) {
-        Some(actual) if actual == union => println!("a1 relro: the hardware holds the union"),
+        Some(actual) if actual == intent => {
+            println!("a1 relro: the hardware holds what the loader intended")
+        }
         Some(actual) => {
             eprintln!(
-                "a1 relro: the hardware holds {} and the union says {}",
-                actual, union
+                "a1 relro: the hardware holds {} and the loader intended {}",
+                actual, intent
             );
             std::process::exit(1);
         }

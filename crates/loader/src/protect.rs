@@ -1,35 +1,33 @@
-//! Per-page protection over a 64 KB allocation granularity.
+//! Per-page protection, which is the unit both hosts change protection in.
 //!
-//! An ELF states its protections per page: `PT_LOAD` flags on 4 KB segment boundaries, `PT_GNU_RELRO` as a
-//! page range to make read-only after relocation, and W^X as a rule about which pages may be both writable
-//! and executable. Windows commits and protects memory at 64 KB allocation granularity, and a
-//! `VirtualProtect` call that does not name a whole 64 KB region either fails or changes the protection of
-//! pages the caller never named. So the loader keeps the intended protection of every 4 KB page and gives
-//! the hardware the union of the pages in each 64 KB region, which is the emulation docs/PLAN-M6.md's A1
-//! asks for rather than a rounding-down that would silently widen what a page allows.
+//! An ELF states its protections per page: `PT_LOAD` flags on 4 KB segment boundaries, `PT_GNU_RELRO` as a page
+//! range to make read-only after relocation, and W^X as a rule about which pages may be both writable and
+//! executable. Windows reserves at 64 KB, and that figure is the *allocation* granularity, not the unit of a
+//! protection change: `VirtualAlloc`'s page says a reserved address "is rounded down to the nearest multiple of
+//! the allocation granularity" while the pages a commit allocates "include all pages containing one or more bytes
+//! in the range" (https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualalloc), and
+//! `VirtualProtect`'s page names `lpAddress` as "the address of the starting page of the region of pages whose
+//! access protection attributes are to be changed" and `dwSize` "in bytes", the affected region being "all pages
+//! containing one or more bytes in the range from the lpAddress parameter to (lpAddress+dwSize)"
+//! (https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualprotect). So a 4 KB page
+//! inside a 64 KB reservation can be given its own protection on both hosts, and this module no longer computes a
+//! union per region: it records one intent per page and hands the platform one change per page.
 //!
-//! What the union costs is stated here so a caller cannot miss it: a read-only page next to a writable one
-//! in the same region is readable *and writable* at the hardware, because the hardware has one protection
-//! per region. The intent is kept per page so the loader's own answer to "what should this page be" is
-//! right, and so a probe can compare the two and print both.
-//!
-//! A region that needs both write and execute is widened to read-write-execute and the widening is returned,
-//! because that is what the union is and because every real object has text and data within one region: a
-//! refusal there would be a loader that cannot load (docs/DECISIONS.md entry 120). What the caller must not do
-//! is widen silently, so a widening is part of `want`'s return value rather than something to ask for
-//! afterwards.
+//! What it used to do, and what it cost, is measured rather than argued: entry 304's probe found every page of a
+//! region read-write-execute whatever the ELF asked, because the loader protected whole regions with the last
+//! answer that region was given. Entry 305 records the change and the measurement that the pages now hold what
+//! the ELF asked for.
 
 use std::collections::BTreeMap;
 
-/// The page size an ELF's protections are expressed in.
+/// The page size an ELF's protections are expressed in, and the unit of a protection change on both hosts.
 pub const PAGE: u64 = 0x1000;
-/// Windows allocation granularity: the unit a protection change has to name.
+/// Windows allocation granularity: the unit a *reservation* is rounded to. Not the unit of a protection change.
 pub const GRANULARITY: u64 = 0x10000;
 /// Pages per allocation-granularity region.
 pub const PAGES_PER_REGION: usize = (GRANULARITY / PAGE) as usize;
 
-/// The protection of a page or a region, named the way the question is asked rather than the way the
-/// platform numbers it.
+/// The protection of a page, named the way the question is asked rather than the way the platform numbers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Protect {
     /// Nothing may be read, written or executed.
@@ -57,64 +55,6 @@ impl std::fmt::Display for Protect {
     }
 }
 
-impl Protect {
-    fn readable(self) -> bool {
-        self != Protect::NoAccess
-    }
-
-    fn writable(self) -> bool {
-        matches!(self, Protect::ReadWrite | Protect::ExecuteReadWrite)
-    }
-
-    fn executable(self) -> bool {
-        matches!(self, Protect::ExecuteRead | Protect::ExecuteReadWrite)
-    }
-
-    /// The union of two pages' intents: the least protection that allows both. `ReadWrite` with `ExecuteRead`
-    /// is `ExecuteReadWrite`, which is the widening a 64 KB region pays for holding text and data.
-    pub fn union(self, other: Protect) -> Protect {
-        if self == other {
-            return self;
-        }
-        if !self.readable() || !other.readable() {
-            return if self.readable() { self } else { other };
-        }
-        match (
-            self.writable() || other.writable(),
-            self.executable() || other.executable(),
-        ) {
-            (false, false) => Protect::ReadOnly,
-            (false, true) => Protect::ExecuteRead,
-            (true, false) => Protect::ReadWrite,
-            (true, true) => Protect::ExecuteReadWrite,
-        }
-    }
-}
-
-/// A region that holds a protection neither of its pages asked for, with the pages that forced it. This is
-/// printed on every load, because a load that widens silently is the failure entry 119 named.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Widening {
-    /// The 64 KB region's base address.
-    pub region: u64,
-    /// One page that forced it, and what it asked for.
-    pub left: (u64, Protect),
-    /// The other page that forced it.
-    pub right: (u64, Protect),
-    /// What the region is given as a result.
-    pub protect: Protect,
-}
-
-impl std::fmt::Display for Widening {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "region 0x{:x} widened to {}: page 0x{:x} asked for {} and page 0x{:x} asked for {}",
-            self.region, self.protect, self.left.0, self.left.1, self.right.0, self.right.1
-        )
-    }
-}
-
 /// Why a protection request was refused. The only refusal left is the range, and it names nothing: it is
 /// checked before a page is touched, so the tracker is unchanged by definition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,79 +79,40 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// What one `want` call did: the hardware changes it needs, and every widening it produced.
+/// What one `want` call did: the platform changes it needs, one per page whose protection moved.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
     pub changes: Vec<Change>,
-    pub widenings: Vec<Widening>,
 }
 
-/// One protection change the hardware has to be told about.
+/// One protection change the platform has to be told about: a page, and what to give it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Change {
-    /// The 64 KB region's base address.
-    pub region: u64,
-    /// The protection to give the whole region.
+    /// The page's address, aligned to `PAGE`.
+    pub page: u64,
+    /// The protection to give that page alone.
     pub protect: Protect,
 }
 
-/// One 64 KB region's bookkeeping.
+/// One 64 KB region's bookkeeping: what each page was asked for, and what each page was last told.
 #[derive(Debug, Clone)]
 struct Region {
     /// What each page in the region was asked for. `None` means the page was never named.
     pages: [Option<Protect>; PAGES_PER_REGION],
-    /// What the hardware was last told for the region.
-    hardware: Option<Protect>,
+    /// What the platform was last told for each page, one page at a time.
+    told: [Option<Protect>; PAGES_PER_REGION],
 }
 
 impl Region {
     fn new() -> Region {
         Region {
             pages: [None; PAGES_PER_REGION],
-            hardware: None,
+            told: [None; PAGES_PER_REGION],
         }
-    }
-
-    fn union(&self, region_base: u64) -> (Option<Protect>, Vec<Widening>) {
-        let mut merged: Option<Protect> = None;
-        // The lowest-addressed page that asked for write and the lowest-addressed one that asked for execute,
-        // each with its own intent. Naming them from the array rather than from the running union is the point:
-        // the running union is what the region ends up with, and a page printed with it would be told it asked
-        // for something it did not ask for.
-        let mut writable: Option<(u64, Protect)> = None;
-        let mut executable: Option<(u64, Protect)> = None;
-        for (index, page) in self.pages.iter().enumerate() {
-            let Some(protect) = *page else { continue };
-            let address = region_base + index as u64 * PAGE;
-            merged = Some(match merged {
-                None => protect,
-                Some(union) => union.union(protect),
-            });
-            if protect.writable() && writable.is_none() {
-                writable = Some((address, protect));
-            }
-            if protect.executable() && executable.is_none() {
-                executable = Some((address, protect));
-            }
-        }
-        let mut widenings = Vec::new();
-        if let (Some(protect), Some(left), Some(right)) = (merged, executable, writable) {
-            // Neither page asked for the region's protection on its own, so the region holds one nobody asked
-            // for and the two pages that forced it are named with what each of them did ask for.
-            if left.1 != protect && right.1 != protect {
-                widenings.push(Widening {
-                    region: region_base,
-                    left,
-                    right,
-                    protect,
-                });
-            }
-        }
-        (merged, widenings)
     }
 }
 
-/// The intended protection of every 4 KB page the loader has named, and what each 64 KB region was told.
+/// The intended protection of every 4 KB page the loader has named, and what each page was told.
 #[derive(Debug, Default)]
 pub struct Tracker {
     regions: BTreeMap<u64, Region>,
@@ -222,9 +123,9 @@ impl Tracker {
         Tracker::default()
     }
 
-    /// Record that `address .. address + size` should have `protect`, and return the hardware changes that
-    /// makes true. An unaligned range covers only the pages it touches, which is the point of keeping the
-    /// intent per page: the pages outside the range keep what they were given.
+    /// Record that `address .. address + size` should have `protect`, and return the page changes that makes
+    /// true. An unaligned range covers only the pages it touches: the pages outside the range keep what they
+    /// were given, and the pages inside it are changed one at a time rather than as a region.
     pub fn want(&mut self, address: u64, size: u64, protect: Protect) -> Result<Outcome, Error> {
         if size == 0 {
             return Ok(Outcome::default());
@@ -237,36 +138,16 @@ impl Tracker {
             .ok_or(Error::RangeOverflow { address, size })?;
         let first = address / PAGE;
         let last = (end - 1) / PAGE;
-        let mut touched: Vec<u64> = Vec::new();
+        let mut outcome = Outcome::default();
         for page in first..=last {
             let region_base = page * PAGE / GRANULARITY * GRANULARITY;
             let index = (page * PAGE % GRANULARITY / PAGE) as usize;
-            let entry = self.regions.entry(region_base).or_insert_with(Region::new);
-            entry.pages[index] = Some(protect);
-            if !touched.contains(&region_base) {
-                touched.push(region_base);
-            }
-        }
-        let mut outcome = Outcome::default();
-        for region_base in &touched {
-            let region = self
-                .regions
-                .get(region_base)
-                .expect("the region was just inserted");
-            let (union, widenings) = region.union(*region_base);
-            outcome.widenings.extend(widenings);
-            if let Some(union) = union {
-                if Some(union) != region.hardware {
-                    outcome.changes.push(Change {
-                        region: *region_base,
-                        protect: union,
-                    });
-                }
-            }
-        }
-        for change in &outcome.changes {
-            if let Some(region) = self.regions.get_mut(&change.region) {
-                region.hardware = Some(change.protect);
+            let at = page * PAGE;
+            let region = self.regions.entry(region_base).or_insert_with(Region::new);
+            region.pages[index] = Some(protect);
+            if region.told[index] != Some(protect) {
+                region.told[index] = Some(protect);
+                outcome.changes.push(Change { page: at, protect });
             }
         }
         Ok(outcome)
@@ -278,18 +159,23 @@ impl Tracker {
         region.pages[(address % GRANULARITY / PAGE) as usize]
     }
 
-    /// What the hardware was last told for the region containing `address`.
+    /// What the platform was last told for the page containing `address`.
     pub fn hardware(&self, address: u64) -> Option<Protect> {
-        self.regions
-            .get(&(address / GRANULARITY * GRANULARITY))?
-            .hardware
+        let region = self.regions.get(&(address / GRANULARITY * GRANULARITY))?;
+        region.told[(address % GRANULARITY / PAGE) as usize]
     }
 
-    /// Every region the tracker knows about, with the protection the hardware holds there.
-    pub fn regions(&self) -> impl Iterator<Item = (u64, Protect)> + '_ {
-        self.regions
-            .iter()
-            .filter_map(|(base, region)| region.hardware.map(|protect| (*base, protect)))
+    /// Every page the tracker has named, with what it was asked for and what it was told.
+    pub fn pages(&self) -> impl Iterator<Item = (u64, Protect, Option<Protect>)> + '_ {
+        self.regions.iter().flat_map(|(base, region)| {
+            region
+                .pages
+                .iter()
+                .enumerate()
+                .filter_map(move |(index, page)| {
+                    page.map(|protect| (base + index as u64 * PAGE, protect, region.told[index]))
+                })
+        })
     }
 }
 
@@ -298,60 +184,63 @@ mod tests {
     use super::{Protect, Tracker, GRANULARITY, PAGE};
 
     #[test]
-    fn two_pages_in_one_region_get_the_union_and_keep_their_own_intent() {
+    fn two_pages_in_one_region_each_get_what_they_asked_for() {
         let mut tracker = Tracker::new();
         let outcome = tracker.want(0x1000, PAGE, Protect::ReadOnly).unwrap();
         assert_eq!(outcome.changes.len(), 1);
-        assert!(
-            outcome.widenings.is_empty(),
-            "read-only and read-write need no protection neither asked for"
-        );
+        assert_eq!(outcome.changes[0].page, 0x1000);
         assert_eq!(tracker.hardware(0x1000), Some(Protect::ReadOnly));
         let outcome = tracker.want(0x2000, PAGE, Protect::ReadWrite).unwrap();
         assert_eq!(outcome.changes.len(), 1);
-        assert!(outcome.widenings.is_empty());
-        assert_eq!(tracker.hardware(0x1000), Some(Protect::ReadWrite));
+        assert_eq!(
+            outcome.changes[0].page, 0x2000,
+            "the change names the page it is for, not the region the page is in"
+        );
+        assert_eq!(
+            tracker.hardware(0x1000),
+            Some(Protect::ReadOnly),
+            "the neighbour's change does not move this page"
+        );
         assert_eq!(tracker.intended(0x1000), Some(Protect::ReadOnly));
         assert_eq!(tracker.intended(0x2000), Some(Protect::ReadWrite));
-    }
-
-    #[test]
-    fn text_and_data_in_one_region_widen_it_and_the_widening_names_both_pages() {
-        let mut tracker = Tracker::new();
-        let first = tracker.want(0x1000, PAGE, Protect::ExecuteRead).unwrap();
-        assert!(first.widenings.is_empty());
-        let second = tracker.want(0x2000, PAGE, Protect::ReadWrite).unwrap();
-        assert_eq!(second.changes.len(), 1);
-        assert_eq!(second.changes[0].protect, Protect::ExecuteReadWrite);
-        assert_eq!(second.widenings.len(), 1);
-        let widening = second.widenings[0];
-        assert_eq!(widening.region, 0);
-        assert_eq!(widening.left, (0x1000, Protect::ExecuteRead));
-        assert_eq!(widening.right, (0x2000, Protect::ReadWrite));
-        assert_eq!(widening.protect, Protect::ExecuteReadWrite);
-        assert_eq!(
-            widening.to_string(),
-            "region 0x0 widened to read-write-execute: page 0x1000 asked for read-execute and page 0x2000 asked for read-write"
-        );
-        assert_eq!(
-            tracker.intended(0x1000),
-            Some(Protect::ExecuteRead),
-            "the intent is not widened with the region"
-        );
-        assert_eq!(tracker.hardware(0x1000), Some(Protect::ExecuteReadWrite));
-    }
-
-    #[test]
-    fn a_relro_page_keeps_its_intent_while_the_region_is_writable() {
-        let mut tracker = Tracker::new();
-        tracker.want(0x1000, PAGE, Protect::ReadWrite).unwrap();
-        tracker.want(0x2000, PAGE, Protect::ReadOnly).unwrap();
-        assert_eq!(tracker.intended(0x2000), Some(Protect::ReadOnly));
         assert_eq!(tracker.hardware(0x2000), Some(Protect::ReadWrite));
     }
 
     #[test]
-    fn a_second_call_over_the_same_region_reports_no_change_when_the_union_holds() {
+    fn text_and_data_in_one_region_keep_their_own_protections() {
+        let mut tracker = Tracker::new();
+        tracker.want(0x1000, PAGE, Protect::ExecuteRead).unwrap();
+        let second = tracker.want(0x2000, PAGE, Protect::ReadWrite).unwrap();
+        assert_eq!(second.changes.len(), 1);
+        assert_eq!(second.changes[0].page, 0x2000);
+        assert_eq!(second.changes[0].protect, Protect::ReadWrite);
+        assert_eq!(tracker.hardware(0x1000), Some(Protect::ExecuteRead));
+        assert_eq!(tracker.hardware(0x2000), Some(Protect::ReadWrite));
+        for (at, intended, told) in tracker.pages() {
+            assert_eq!(
+                Some(intended),
+                told,
+                "page 0x{at:x} was asked for {intended} and told {told:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_relro_page_is_read_only_while_the_page_beside_it_stays_writable() {
+        let mut tracker = Tracker::new();
+        tracker.want(0x1000, PAGE, Protect::ReadWrite).unwrap();
+        tracker.want(0x2000, PAGE, Protect::ReadOnly).unwrap();
+        assert_eq!(tracker.intended(0x2000), Some(Protect::ReadOnly));
+        assert_eq!(
+            tracker.hardware(0x2000),
+            Some(Protect::ReadOnly),
+            "the relro page is told read-only, and its neighbour being writable does not change that"
+        );
+        assert_eq!(tracker.hardware(0x1000), Some(Protect::ReadWrite));
+    }
+
+    #[test]
+    fn a_repeated_request_for_what_a_page_already_holds_reports_no_change() {
         let mut tracker = Tracker::new();
         assert_eq!(
             tracker
@@ -363,29 +252,29 @@ mod tests {
         );
         assert!(
             tracker
-                .want(0x2000, PAGE, Protect::ReadOnly)
+                .want(0x1000, PAGE, Protect::ReadWrite)
                 .unwrap()
                 .changes
                 .is_empty(),
-            "the union did not move, so the hardware is not called"
+            "the page already holds it, so the platform is not called again"
         );
         let outcome = tracker
             .want(GRANULARITY, PAGE, Protect::ExecuteRead)
             .unwrap();
         assert_eq!(outcome.changes.len(), 1);
-        assert_eq!(outcome.changes[0].region, GRANULARITY);
+        assert_eq!(outcome.changes[0].page, GRANULARITY);
         assert_eq!(outcome.changes[0].protect, Protect::ExecuteRead);
     }
 
     #[test]
-    fn a_range_that_crosses_a_region_boundary_yields_one_change_per_region() {
+    fn a_range_that_crosses_a_region_boundary_yields_one_change_per_page() {
         let mut tracker = Tracker::new();
         let outcome = tracker
             .want(GRANULARITY - PAGE, 2 * PAGE, Protect::ExecuteRead)
             .unwrap();
         assert_eq!(outcome.changes.len(), 2);
-        assert_eq!(outcome.changes[0].region, 0);
-        assert_eq!(outcome.changes[1].region, GRANULARITY);
+        assert_eq!(outcome.changes[0].page, GRANULARITY - PAGE);
+        assert_eq!(outcome.changes[1].page, GRANULARITY);
         assert_eq!(
             tracker.intended(GRANULARITY - PAGE),
             Some(Protect::ExecuteRead)
@@ -395,13 +284,14 @@ mod tests {
     }
 
     #[test]
-    fn a_no_access_page_does_not_widen_its_neighbour() {
+    fn a_no_access_page_does_not_change_its_neighbour() {
         let mut tracker = Tracker::new();
         tracker.want(0x1000, PAGE, Protect::ReadOnly).unwrap();
         let outcome = tracker.want(0x2000, PAGE, Protect::NoAccess).unwrap();
-        assert!(outcome.changes.is_empty());
-        assert!(outcome.widenings.is_empty());
-        assert_eq!(tracker.hardware(0x2000), Some(Protect::ReadOnly));
+        assert_eq!(outcome.changes.len(), 1);
+        assert_eq!(outcome.changes[0].protect, Protect::NoAccess);
+        assert_eq!(tracker.hardware(0x1000), Some(Protect::ReadOnly));
+        assert_eq!(tracker.hardware(0x2000), Some(Protect::NoAccess));
     }
 
     #[test]
@@ -430,22 +320,15 @@ mod tests {
     }
 
     #[test]
-    fn a_widening_names_each_page_by_what_it_asked_for_and_not_by_the_running_union() {
+    fn every_named_page_is_told_exactly_what_it_was_asked_for() {
         let mut tracker = Tracker::new();
-        tracker
-            .want(0x1000, 0x1000, Protect::ExecuteRead)
-            .expect("execute-read is allowed");
-        tracker
-            .want(0x2000, 0x1000, Protect::ReadOnly)
-            .expect("read-only is allowed");
-        let outcome = tracker
-            .want(0x3000, 0x1000, Protect::ReadWrite)
-            .expect("read-write is allowed");
-        assert_eq!(outcome.widenings.len(), 1, "one region, one widening");
-        assert_eq!(
-            outcome.widenings[0].to_string(),
-            "region 0x0 widened to read-write-execute: page 0x1000 asked for read-execute and page 0x3000 asked for read-write",
-            "the middle page asked for read-only and is not named as if it had asked for execute"
-        );
+        tracker.want(0x1000, PAGE, Protect::ExecuteRead).unwrap();
+        tracker.want(0x2000, PAGE, Protect::ReadOnly).unwrap();
+        tracker.want(0x3000, PAGE, Protect::ReadWrite).unwrap();
+        let pages: Vec<_> = tracker.pages().collect();
+        assert_eq!(pages.len(), 3);
+        for (at, intended, told) in pages {
+            assert_eq!(Some(intended), told, "page 0x{at:x}");
+        }
     }
 }
