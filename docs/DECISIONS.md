@@ -20359,3 +20359,23 @@ The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so t
 - That sockets work. Nothing in this entry implements one.
 - That the declared ranges are complete: they cover the data a fixture writes with a directive, and the `movz`/`movk` rewrite removed the one source of data no directive could mark. A future fixture that reintroduces a literal pool would fail this row loudly rather than quietly.
 - That `movz`/`movk` and the literal load are interchangeable for every case in `b1a`: they put the same 64-bit value in the same register, which is all any of those cases reads, and the 26 rung rows pass - but that is evidence about the cases, not a proof about the instruction.
+
+## 301. The literal load the rewrite took out, put back with its pool declared
+
+### The coverage gap 300 left
+
+300 removed every `ldr xN, =0x...` from the fixtures, because the assembler emits a literal pool entry that no source directive can mark and the row counted those words as encodings. That was right for the row and it narrowed the fixture set: after 300 no fixture contained a literal load at all, so the encoding path was untested while the row that measures the instruction set got stronger. Both facts belong in one place, and this is it.
+
+### Putting one back
+
+One case in `fixtures/arm64/b1a/cases.s` (`case_simd_sri`) has its literal load back - `ldr x10, =0x123456789abcdef0` - and its pool is declared: `.ltorg` sits inside an `AA_DATA b1a_pool` / `AA_DATA_END b1a_pool` pair, so the assembler emits the pending literal exactly there and the row treats those eight bytes as data. The declaration covers what the assembler generates, which is what 300 said the declarations could not do for a pool the assembler places on its own; here the placement is the fixture's, so the pair brackets it.
+
+Measured, the row: `b1a.o: .text 11960 bytes, 12 data range(s) totalling 1956 bytes, 2501 words handed to the census`, up from 11 ranges and 1948 bytes with the load rewritten; and `arm64 refusals: 1104 distinct words in the rung fixtures, 1103 executed`, the one refused word being the declared `svc` fixture exit. The `ldr` encoding itself is in the census and executes.
+
+The gate with it: `gate: all rows passed (93 rows, 0 skipped)`.
+
+### What this entry does not establish
+
+- That one literal load covers the family. It exercises the encoding and the pool boundary; a load of a different width or at a different distance from its pool is not measured by it.
+- That a fixture can declare a pool the assembler places for itself without a `.ltorg`. It cannot, and 300's rewrite stands for every other site.
+- That the row would catch a pool that reappeared undeclared in a fixture whose data is otherwise declared: it would, as a refused word rather than a named one - the guard names the object, not the cause.

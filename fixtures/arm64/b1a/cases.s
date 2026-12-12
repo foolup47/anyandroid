@@ -372,10 +372,7 @@ case_fp_round_denorm:
 case_simd_sri:
     adr x9, scratch
     add x9, x9, #96
-    movz x10, #0xdef0
-    movk x10, #0x9abc, lsl #16
-    movk x10, #0x5678, lsl #32
-    movk x10, #0x1234, lsl #48
+    ldr x10, =0x123456789abcdef0
     str x10, [x9]
     movz x10, #0x4321
     movk x10, #0x8765, lsl #16
@@ -405,6 +402,13 @@ case_simd_sri:
     ushr v5.8h, v1.8h, #5
     fmov x4, d5
     ret
+
+// The one literal load in the fixtures, and the pool it needs: `.ltorg` emits the pending literal here, inside the
+// AA_DATA pair, so the refusals row knows those eight bytes are data and the `ldr` encoding itself stays in the
+// instruction set the row measures (docs/DECISIONS.md entry 301). Removing it would leave the encoding path untested.
+    AA_DATA b1a_pool
+    .ltorg
+    AA_DATA_END b1a_pool
 
 // Widening forms: the add and multiply that produce lanes twice as wide, in the low and the high half of the
 // source, unsigned and signed, on lanes whose top bit is set so the two readings differ (entry 220).
