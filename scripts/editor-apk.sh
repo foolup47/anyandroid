@@ -12,13 +12,13 @@ URL=https://f-droid.org/repo/org.billthefarmer.editor_198.apk
 SHA=343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9
 if [ ! -f "$OUT" ]; then
   mkdir -p "$(dirname "$OUT")"
-  echo "editor-apk: fetching $URL" >&2
-  if ! curl -fsSL --retry 3 -o "$OUT.part" "$URL"; then
-    rm -f "$OUT.part"
-    echo "editor-apk: could not fetch the pinned APK from F-Droid" >&2
+  # scripts/fetch.sh prints the downloader's own exit status and stderr per attempt, and tells a downloader error apart
+  # from no bytes and from the wrong bytes (docs/DECISIONS.md entry 335).
+  . scripts/fetch.sh
+  if ! fetch_pinned "editor-apk" "$URL" "$OUT" "$SHA"; then
+    echo "editor-apk: could not fetch the pinned APK from F-Droid; the attempts' own words are above" >&2
     exit 1
   fi
-  mv "$OUT.part" "$OUT"
 fi
 if ! echo "$SHA  $OUT" | sha256sum -c - >/dev/null; then
   echo "editor-apk: $OUT is not the pinned APK (sha256 mismatch, expected $SHA)" >&2

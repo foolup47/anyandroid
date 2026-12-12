@@ -14,14 +14,15 @@ R8_SHA256=59753e70a74f918389cc87f1b7d66b5c0862932559167425708ded159e3de439
 R8_JAR=target/tools/r8-$R8_VERSION.jar
 mkdir -p target/tools
 if [ ! -f "$R8_JAR" ]; then
-  echo "fetch-r8: fetching r8-$R8_VERSION.jar from Google's Maven mirror" >&2
-  if ! curl -fsSL --retry 2 --max-time 300 -o "$R8_JAR.part" \
-      "https://dl.google.com/android/maven2/com/android/tools/r8/$R8_VERSION/r8-$R8_VERSION.jar"; then
-    rm -f "$R8_JAR.part"
+  # scripts/fetch.sh prints the downloader's own exit status and stderr per attempt, and tells a downloader error apart
+  # from no bytes and from the wrong bytes (docs/DECISIONS.md entry 335).
+  . scripts/fetch.sh
+  if ! fetch_pinned "fetch-r8" \
+      "https://dl.google.com/android/maven2/com/android/tools/r8/$R8_VERSION/r8-$R8_VERSION.jar" \
+      "$R8_JAR" "$R8_SHA256"; then
     echo "fetch-r8: could not fetch r8-$R8_VERSION.jar; every row that runs D8 measures nothing without it" >&2
     exit 1
   fi
-  mv "$R8_JAR.part" "$R8_JAR"
 fi
 if ! echo "$R8_SHA256  $R8_JAR" | sha256sum -c - >/dev/null 2>&1; then
   echo "fetch-r8: $R8_JAR is not the pinned jar (expected sha256 $R8_SHA256, found $(sha256sum "$R8_JAR" | cut -d' ' -f1))" >&2

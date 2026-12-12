@@ -29,25 +29,21 @@ sum() { sha256sum "$1" | cut -d' ' -f1; }
 if [ -f "$DIR/$APK" ] && [ "$(sum "$DIR/$APK")" = "$APK_SHA256" ]; then
   echo "android-object: using the copy already at $DIR/$APK"
 else
-  # F-Droid moves an older version out of /repo into /archive; either location, same pinned bytes.
+  # F-Droid moves an older version out of /repo into /archive; either location, same pinned bytes. Each location is
+  # tried through scripts/fetch.sh, which prints the downloader's own exit status and stderr per attempt and tells a
+  # downloader error apart from no bytes and from the wrong bytes (docs/DECISIONS.md entry 335).
+  . scripts/fetch.sh
   fetched=""
   for url in "https://f-droid.org/repo/$APK" "https://f-droid.org/archive/$APK"; do
-    echo "android-object: fetching $url"
-    if curl -fsSL --retry 2 --max-time 300 -o "$DIR/$APK.part" "$url"; then
-      if [ "$(sum "$DIR/$APK.part")" = "$APK_SHA256" ]; then
-        mv "$DIR/$APK.part" "$DIR/$APK"
-        fetched=$url
-        break
-      fi
-      echo "android-object: $url gave bytes with sha256 $(sum "$DIR/$APK.part"), not the pinned bytes" >&2
+    if fetch_pinned "android-object" "$url" "$DIR/$APK" "$APK_SHA256"; then
+      fetched=$url
+      break
     fi
   done
-  rm -f "$DIR/$APK.part"
   if [ -z "$fetched" ]; then
     echo "android-object: could not fetch the pinned apk from either location; this row measures nothing" >&2
     exit 1
   fi
-  echo "android-object: fetched from $fetched"
 fi
 
 echo "android-object: apk $(wc -c <"$DIR/$APK") bytes sha256 $(sum "$DIR/$APK")"

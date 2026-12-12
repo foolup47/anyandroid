@@ -21530,7 +21530,7 @@ The run it came from, quoted:
 
 ### Why 161 and not 13, and what the other two numbers are
 
-The file answers one question: which names the platform provides that this shim would otherwise trap. Thirteen was what one person knew of; 161 is what the platform's export tables say when the question is asked of the three libraries this port routes into. The 148 that arrived are almost entirely the CRT: the wide-character family (`wcstoul`, `wctoull`, `wctob` are the tail of it), `printf`, `malloc`, `abort`, `_Exit`. A hand-written list was never going to contain them, and the shim would have trapped every one.
+The file answers one question: which names the platform provides that this shim would otherwise trap. Thirteen was what one person knew of; 161 is what the platform's export tables say when the question is asked of the three libraries this port routes into. The 148 that arrived are almost entirely the CRT: the wide-character family (`wcstoul`, `wcstoull`, `wctob` are the tail of it), `printf`, `malloc`, `abort`, `_Exit`. A hand-written list was never going to contain them, and the shim would have trapped every one.
 
 The other two numbers in the census line are not names in this file, and a reader should know why a number that measures routing sits beside them:
 
@@ -21550,3 +21550,55 @@ Measured here: the file's content against the attached block, line for line, and
 - That the baseline is complete. It is complete for the three routed libraries on one runner image; a fourth routed library changes it, and a name only `msvcr120.dll` exports stays out of it by design.
 - That 161 names is the right size for the trap table's host column on Windows. The file says what the platform provides; what the shim does with that is the build script's business and this entry did not run it on Windows.
 - That the routed set is right. That decision is entry 332's and this entry inherits it rather than re-arguing it.
+
+## 335. A fetch failure says which of three things happened, and says it twice
+
+### What the cold run printed
+
+    android-object: fetching https://f-droid.org/repo/org.dolphinemu.dolphinemu_42460.apk
+    sha256sum: target/android-object/org.dolphinemu.dolphinemu_42460.apk.part: No such file or directory
+    android-object: https://f-droid.org/repo/org.dolphinemu.dolphinemu_42460.apk gave bytes with sha256 , not the pinned bytes
+    android-object: fetching https://f-droid.org/archive/org.dolphinemu.dolphinemu_42460.apk
+    curl: (22) The requested URL returned error: 404
+    android-object: could not fetch the pinned apk from either location; this row measures nothing
+
+Two defects in six lines. The row said "gave bytes with sha256 , not the pinned bytes" about a file that was never created - an empty digest in a sentence that asserts bytes arrived - and it said nothing about why the first download failed, because its `if curl ...` shape discarded the downloader's status the moment it was non-zero. A reader could not tell a 404 from a rate limit from a TLS failure without rerunning the thing.
+
+### The fix
+
+`scripts/fetch.sh` holds one function, `fetch_pinned <label> <url> <output> <sha256>`, and three fetchers use it: `android-object.sh`, `editor-apk.sh` and `fetch-r8.sh`. It makes two attempts, and each attempt prints the URL, curl's exit status and curl's own stderr:
+
+    test: attempt 1 from https://f-droid.org/archive/definitely-not-here-404.bin failed: curl exit 22, and curl said: curl: (22) The requested URL returned error: 404
+    test: attempt 2 from https://f-droid.org/archive/definitely-not-here-404.bin failed: curl exit 22, and curl said: curl: (22) The requested URL returned error: 404
+    test: could not fetch the pinned bytes from https://f-droid.org/archive/definitely-not-here-404.bin in 2 attempts; each attempt's own words are above
+
+Three failures now have three different sentences, each measured on this host:
+
+    test: attempt 1 from file:///dev/null produced no bytes: curl exited 0 and /tmp/y2.bin.part is missing or empty
+    test: attempt 1 from https://f-droid.org/ gave 13288 bytes with sha256 b638ef324083d6032aab39d7189c711ff855fcf4b7deec2484da589f1b931e4d, not the pinned deadbeef
+
+with the first block above being the downloader-error case. A downloader error carries curl's words; no bytes says curl exited zero and left nothing; wrong bytes carries the size and the digest it actually got.
+
+The retry is deliberate rather than a bare second attempt: the same call makes it, it prints its own words, and a failure after both attempts says so and names the URL. `curl --retry` is gone from these three scripts, because a retry inside curl records nothing.
+
+### A correction to entry 334, folded in here
+
+Entry 334's "Why 161 and not 13" paragraph listed the wide-character tail as `wcstoul`, `wctoull`, `wctob`. The third
+name is `wcstoull`; `wctoull` is in neither the baseline nor the block. It was a typo in prose - nothing quoted and
+nothing counted was affected - and it is corrected in place here rather than in an entry of its own, because an entry
+whose whole content is one letter is not a record, it is noise.
+
+### A bug this bundle introduced and the cold run caught
+
+The first version of `fetch_pinned` printed its success line on standard output. `scripts/build-boot-dex.sh` runs
+`R8_JAR=$(bash scripts/fetch-r8.sh)`, so that line became part of the classpath and the next step died with
+`Error: Could not find or load main class com.android.tools.r8.D8` - on a jar whose sha256 matched the pin. Both cold runs
+of this bundle failed there. The function now writes every progress line to standard error and leaves standard output for
+the path alone, which is the rule for any script a caller runs in a command substitution, and the same failure would have
+been waiting for the next cold run if this one had not been run twice.
+
+### What this entry does not establish
+
+- That the f-droid fetch that failed was a rate limit, a 5xx or something else. The run lost curl's words for the first URL, and this bundle makes that impossible next time rather than reconstructing it now.
+- That the two-attempt policy is right for every fetcher. It is what these three do; `fetch-fonts.sh` still uses a bare `curl` with no digest, and this entry did not touch it.
+- That a cold run passes. It has to be run again, with its exit status captured this time, and that is the next thing this task does.
