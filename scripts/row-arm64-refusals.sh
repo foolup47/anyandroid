@@ -38,11 +38,13 @@ if [ ! -d "$work/py/unicorn" ]; then
     --target "$work/py" unicorn==2.0.1.post1
 fi
 export PYTHONPATH="$work/py:${PYTHONPATH:-}"
+. scripts/llvm-tool.sh
+objdump=$(llvm_tool llvm-objdump) || exit 1
 
 # The words of one assembled file, as `0x<word> <mnemonic>`.
 words_of() {
   local obj=$1 out=$2
-  llvm-objdump-14 -d "$obj" | python3 -c '
+  "$objdump" -d "$obj" | python3 -c '
 import re, sys
 pat = re.compile(r"\s+([0-9a-f]+):\s+((?:[0-9a-f]{2} ){4})\s*(\S+)?")
 for line in sys.stdin:

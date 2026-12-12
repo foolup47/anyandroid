@@ -25,13 +25,8 @@ cargo check --workspace --all-targets --target "$target"
 echo "windows-build: cargo build -p anyandroid-native --lib --target $target: this assembles the stub macro, and it cannot link on this host"
 cargo build -p anyandroid-native --lib --target "$target"
 rlib=target/$target/debug/libanyandroid_native.rlib
-nm_tool=""
-for candidate in llvm-nm llvm-nm-14 llvm-nm-15 llvm-nm-16 llvm-nm-17 llvm-nm-18; do
-  if command -v "$candidate" >/dev/null 2>&1; then
-    nm_tool=$candidate
-    break
-  fi
-done
+. scripts/llvm-tool.sh
+nm_tool=$(llvm_tool llvm-nm) || exit 1
 if [ -z "$nm_tool" ]; then
   # No symbol-table reader here, so the names are looked for in the object's own bytes rather than in its
   # symbol table: weaker evidence, and the row says which one it is giving.

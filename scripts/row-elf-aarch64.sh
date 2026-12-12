@@ -13,6 +13,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+. scripts/llvm-tool.sh
+readelf=$(llvm_tool llvm-readelf) || exit 1
 DIR=target/elf-aarch64
 APK=${1:-target/android-object/org.dolphinemu.dolphinemu_42460.apk}
 [ -f "$APK" ] || {
@@ -42,12 +44,12 @@ undefined=$(awk '$1=="symbols"{print $4}' "$DIR/ours.txt")
 relocations=$(awk '$1=="relocations"{print $2}' "$DIR/ours.txt")
 needed=$(awk '$1=="needed"{$1="";$2="";print}' "$DIR/ours.txt" | sed 's/^ *//')
 
-headers=$(llvm-readelf-14 -l "$DIR/libmain.so" | sed -n 's/There are \([0-9]*\) program headers.*/\1/p')
-want_loads=$(llvm-readelf-14 -l "$DIR/libmain.so" | grep -c '^  LOAD')
-want_symbols=$(llvm-readelf-14 -s "$DIR/libmain.so" | grep -cE '^ +[0-9]+:')
-want_undefined=$(llvm-readelf-14 -s "$DIR/libmain.so" | grep -c ' UND ')
-want_relocations=$(llvm-readelf-14 -r "$DIR/libmain.so" | grep -c 'R_AARCH64')
-want_needed=$(llvm-readelf-14 -d "$DIR/libmain.so" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | tr '\n' ' ' | sed 's/ *$//')
+headers=$("$readelf" -l "$DIR/libmain.so" | sed -n 's/There are \([0-9]*\) program headers.*/\1/p')
+want_loads=$("$readelf" -l "$DIR/libmain.so" | grep -c '^  LOAD')
+want_symbols=$("$readelf" -s "$DIR/libmain.so" | grep -cE '^ +[0-9]+:')
+want_undefined=$("$readelf" -s "$DIR/libmain.so" | grep -c ' UND ')
+want_relocations=$("$readelf" -r "$DIR/libmain.so" | grep -c 'R_AARCH64')
+want_needed=$("$readelf" -d "$DIR/libmain.so" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | tr '\n' ' ' | sed 's/ *$//')
 
 echo "elf-aarch64: readelf says $headers program headers, $want_loads of them LOAD, $want_symbols symbols, $want_undefined undefined, $want_relocations AArch64 relocations"
 status=0
@@ -79,3 +81,28 @@ if ! grep -q 'Machine(183)' "$DIR/strict.txt"; then
   exit 1
 fi
 echo "elf-aarch64: the strict x86_64-only entry point still refuses it by machine, Machine(183)"
+
+# The helper's failure path, measured rather than asserted: a tool that is on PATH and cannot load its library
+# must stop the row with a setup line, not let its silence become a verdict about the code (entry 273).
+d=$(mktemp -d)
+printf '#!/bin/sh\necho "llvm-nm: error while loading shared libraries: libLLVM-14.so.1: cannot open shared object file: No such file or directory" >&2\nexit 127\n' > "$d/llvm-nm"
+chmod +x "$d/llvm-nm"
+set +e
+probe_out=$(PATH="$d:$PATH" bash -c '. scripts/llvm-tool.sh; llvm_tool llvm-nm' 2>&1)
+probe_rc=$?
+set -e
+rm -rf "$d"
+if [ "$probe_rc" != 1 ]; then
+  echo "elf-aarch64: the helper accepted a tool that cannot load its library (exit $probe_rc)"
+  exit 1
+fi
+case "$probe_out" in
+  *"does not run, so nothing can be concluded"*) ;;
+  *) echo "elf-aarch64: the helper did not say the tool could not be concluded from"; printf '%s\n' "$probe_out"; exit 1 ;;
+esac
+case "$probe_out" in
+  *"apt install libllvm-14"*) ;;
+  *) echo "elf-aarch64: the helper did not name the package to install"; printf '%s\n' "$probe_out"; exit 1 ;;
+esac
+printf '%s\n' "$probe_out"
+echo "elf-aarch64: a tool that cannot load its library stops the row with a setup line, exit 1"
