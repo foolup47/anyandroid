@@ -7,8 +7,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 log=$1
+shift
 if grep -q '^a5 sha256: skipped,' "$log"; then
   echo "entry blocks 282: not checked, the A5 row skipped and said why in this log"
   exit 0
 fi
-python3 scripts/entry-blocks.py docs/DECISIONS.md "$log" --kind log --entry 282
+python3 scripts/entry-blocks.py docs/DECISIONS.md "$log" "$@"

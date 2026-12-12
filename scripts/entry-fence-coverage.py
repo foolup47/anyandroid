@@ -67,7 +67,7 @@ def lists_in():
         except OSError:
             continue
         for line in text.splitlines():
-            if "entry-blocks.py" not in line or "--kind" not in line:
+            if "entry-blocks" not in line or "--kind" not in line:
                 continue
             kind = line.split("--kind", 1)[1].split()[0]
             numbers = set()

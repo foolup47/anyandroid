@@ -27,9 +27,29 @@ if ! bash scripts/linklibs.sh > target/linklibs.log 2>&1; then
   echo "gate: scripts/linklibs.sh could not make libfreetype and libfontconfig linkable; the cargo test row will fail:" >&2
   tail -3 target/linklibs.log >&2
 fi
+# Rows and skips, counted by the step function itself rather than by a list kept beside it. A row declares a skip by
+# printing one line of the form "<row name>: skipped, <reason>", which is the contract scripts/row-a5-sha256.sh keeps;
+# the summary line then says how many rows skipped and which, so a green gate cannot be read as "everything measured"
+# when a row said it did not (docs/DECISIONS.md entry 284).
+rows=0
+skipped=0
+skipped_names=""
 step() {
+  rows=$((rows + 1))
   echo "==== $*" | tee -a "$GATE_LOG"
-  "$@" 2>&1 | tee -a "$GATE_LOG"
+  local out rc names
+  out=$(mktemp)
+  set +e
+  "$@" 2>&1 | tee -a "$GATE_LOG" > "$out"
+  rc=${PIPESTATUS[0]}
+  set -e
+  names=$(sed -n 's/^\([a-z0-9][a-z0-9 _-]*\): skipped,.*/\1/p' "$out" | sort -u | paste -sd', ' -)
+  if [ -n "$names" ]; then
+    skipped=$((skipped + 1))
+    skipped_names="${skipped_names:+$skipped_names, }$names"
+  fi
+  rm -f "$out"
+  return "$rc"
 }
 # Every row script parses, first, because a script that does not parse kills the row it is in and every row
 # after it (docs/DECISIONS.md entry 99: an apostrophe in ci-log.sh's message stopped the CI job before a single
@@ -302,17 +322,21 @@ step bash scripts/row-shim-report-sum.sh
 step bash scripts/row-shim-fortify.sh
 step bash scripts/row-a5-sha256.sh
 step python3 scripts/entry-fence-coverage.py --strict
-step bash scripts/entry-blocks-a5.sh "$GATE_LOG"
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 271 --entry 273 --entry 279 --entry 280 --entry 282 --entry 283
+step bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 282 --entry 283
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 271 --entry 273 --entry 279 --entry 280
 # The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
 # (docs/DECISIONS.md entry 140). This tree is not a repository, so the row prints how many it did not check and why;
 # CI has the repository and fails there instead, including on a sha that does not resolve.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284
 # Every entry that carries a fence has to be named by a guard list of that kind. The guard reads only the entries it
 # is handed, so an entry in no list is checked by nothing and the run prints green anyway: entries 93 to 106 and 136
 # carried 47 blocks between them and 25 of those no longer reproduced (docs/DECISIONS.md entry 140).
 # A printed line written inline in a paragraph, where the block guard cannot read it, and the counts of the shapes
 # this row does not fail on, so the gap between the rule and the row stays visible (docs/DECISIONS.md entry 140).
 step python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
-echo "gate: all rows passed"
+if [ "$skipped" -eq 0 ]; then
+  echo "gate: all rows passed ($rows rows, 0 skipped)"
+else
+  echo "gate: all rows passed ($rows rows, $skipped skipped: $skipped_names)"
+fi

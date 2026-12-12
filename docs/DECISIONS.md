@@ -16096,3 +16096,26 @@ Entry 282's A5 fence moved from `record` to `log` once the gate could reproduce 
 - That a cached APK is the published one. The cache is checked against the pinned digest every run, so a stale or tampered cache fails; that the digest itself is F-Droid's published hash for this version is a fact from entry 282's record, not re-derived here.
 - That the object's other exports work, or that any of this holds on Windows. The row runs on this host, against a shim built for this host.
 - That the row's SHA-256 is correct beyond agreeing with the object: two independent implementations agreeing on two vectors is evidence, and both vectors are the ones named in 282.
+
+## 284. The gate's last line counts the rows that skipped
+
+"gate: all rows passed" was the line every commit message and every entry quoted, and it said nothing about how many rows had skipped. A green gate over a skipped A5 row read exactly like a green gate where the object's own digest had been reproduced, which is the difference this milestone turns on.
+
+The step function now counts both. Every row is counted as it starts, and a row declares a skip by printing one line of the form `<row name>: skipped, <reason>` - the contract `scripts/row-a5-sha256.sh` keeps - which the step function reads from that row's own output. The last line therefore cannot drift from the rows: there is no list of skips beside the run, only the rows' own words.
+
+Two runs, both here:
+
+```record
+gate: all rows passed (86 rows, 0 skipped)
+gate: all rows passed (86 rows, 1 skipped: a5 sha256)
+```
+
+The second is the A5 row pointed at an unreachable URL with an empty cache; it exited zero, named its reason, and the gate stayed green with the skip counted. A digest that does not match its pin still fails, in that row and therefore in the gate: the count is about rows that could not measure, not about rows that measured something wrong.
+
+The block check for the A5 fences follows the same contract. `scripts/entry-blocks-a5.sh` checks entries 282 and 283 against the log when it carries the `ran` line, and when it carries a `skipped` line it prints that those blocks were not checked and why, and passes. Entry 283 says the same thing in its own words; it is restated here because 283 was already in flight when this was raised, and the entry is what survives the log's ninety days.
+
+### What this entry does not establish
+
+- That a skipped row is harmless. It establishes that the gate says so, not that the measurement can be dispensed with.
+- That every row keeps the contract. A row that skips without printing the line is counted as a row that ran, so the count is only as good as the rows' own discipline; the A5 row is the only one that skips today.
+- That the Windows job's summary is the same. It runs the same `scripts/gate.sh` through `scripts/ci-log.sh`, and that is the only reason to expect it to be.
