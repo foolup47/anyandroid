@@ -5,6 +5,7 @@
 // destination, so the destination is loaded with a pattern first and the difference between adding and
 // subtracting the product is visible in the answer.
 
+    .include "data-ranges.inc"
     .text
     .global _start
 
@@ -86,12 +87,26 @@ case_mls_4s:
 
     .align 3
 in:
+    AA_DATA b5j_1
     .quad 0xffffffffffffffff   // 0: every lane all ones, so every product wraps
+    AA_DATA_END b5j_1
+    AA_DATA b5j_2
     .quad 0x0000000100000002   // 8
+    AA_DATA_END b5j_2
+    AA_DATA b5j_3
     .quad 0xffffffffffffffff   // 16: the second operand, also all ones
+    AA_DATA_END b5j_3
+    AA_DATA b5j_4
     .quad 0x0000000300000004   // 24
+    AA_DATA_END b5j_4
+    AA_DATA b5j_5
     .quad 0x0000000000000005   // 32: the destination for MLA and MLS
+    AA_DATA_END b5j_5
+    AA_DATA b5j_6
     .quad 0x0000000000000006   // 40
+    AA_DATA_END b5j_6
 
 vec:
+    AA_DATA b5j_7
     .space 64
+    AA_DATA_END b5j_7

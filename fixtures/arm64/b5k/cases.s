@@ -5,6 +5,7 @@
 // not repeated here. What is left of the family is REV16, REV32, REV64 and EXT, and each case puts a distinct
 // pattern in both sources so a wrong lane order cannot come out looking right.
 
+    .include "data-ranges.inc"
     .text
     .global _start
 
@@ -76,12 +77,26 @@ case_ext_8b:
 
     .align 3
 in:
+    AA_DATA b5k_1
     .quad 0x0123456789abcdef   // 0
+    AA_DATA_END b5k_1
+    AA_DATA b5k_2
     .quad 0xfedcba9876543210   // 8
+    AA_DATA_END b5k_2
+    AA_DATA b5k_3
     .quad 0x0f1e2d3c4b5a6978   // 16
+    AA_DATA_END b5k_3
+    AA_DATA b5k_4
     .quad 0x8796a5b4c3d2e1f0   // 24
+    AA_DATA_END b5k_4
+    AA_DATA b5k_5
     .quad 0x1122334455667788   // 32: the destination, so a partial write is visible
+    AA_DATA_END b5k_5
+    AA_DATA b5k_6
     .quad 0x99aabbccddeeff00   // 40
+    AA_DATA_END b5k_6
 
 vec:
+    AA_DATA b5k_7
     .space 64
+    AA_DATA_END b5k_7

@@ -117,9 +117,9 @@ mod handler {
                 core::str::from_utf8(unsafe { core::slice::from_raw_parts(name as *const u8, len) })
                     .unwrap_or("a call this row did not name")
             };
-            let _ = write!(
+            let _ = writeln!(
                 buffer,
-                "fsguest: the write the last call was made under, for {what}: asked for 0x{:x}, read back 0x{:x}\n",
+                "fsguest: the write the last call was made under, for {what}: asked for 0x{:x}, read back 0x{:x}",
                 LAST_BLOCK.load(Ordering::Relaxed),
                 read_back
             );

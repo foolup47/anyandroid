@@ -43,51 +43,94 @@ export PYTHONPATH="$work/py:${PYTHONPATH:-}"
 . scripts/llvm-tool.sh
 objdump=$(llvm_tool llvm-objdump) || exit 1
 
-# The words of one assembled file, from its disassembly, with data lines separated out. A fixture carries data in .text
-# as well as code (`.space`, `.asciz`, literal pools), and the disassembly is what separates the two.
-#
-# The guard that matters is the one this row lacked: if the disassembly carries no instruction line at all, the row must
-# say so rather than hand the census an empty set and call it a clean run of a shorter row - which is what happened on
-# the runner (docs/DECISIONS.md entry 299). Reading .text directly instead is the better source, and it is not done
-# here: the fixtures put data in .text on purpose, so a raw read counts data as encodings the layer must execute, and
-# moving that data out is a change to the fixtures rather than to this row.
+# The words of one assembled file: every four bytes of .text that is not inside a declared data range. The fixture says
+# which bytes are data with AA_DATA/AA_DATA_END (fixtures/arm64/data-ranges.inc), this reads the object's own symbol
+# table to find those ranges, and the census gets the rest. No disassembly, no mnemonic, no directive: the row's input
+# is the same on every host, which is what it was not while it asked objdump (docs/DECISIONS.md entry 300).
 words_of() {
   local obj=$1 out=$2
-  local script=$work/words.py
-  # Written every call rather than cached: a cached copy made an edited script look like an unchanged row.
-  if true; then
-    cat > "$script" <<'WORDS'
-import re, sys
+  python3 "$work/words.py" "$obj" "$out"
+}
+
+cat > "$work/words.py" <<'WORDS'
+import struct, sys
 
 obj, out = sys.argv[1], sys.argv[2]
-pat = re.compile(r"\s+([0-9a-f]+):\s+((?:[0-9a-f]{2} ){4})\s*(\S+)?")
-words, data, bare = [], 0, 0
-for line in sys.stdin:
-    m = pat.match(line)
-    if not m:
-        continue
-    mnemonic = m.group(3)
-    if not mnemonic:
-        bare += 1
-        continue
-    if mnemonic.startswith("."):
-        data += 1
-        continue
-    words.append("0x" + "".join(reversed(m.group(2).split())))
-if bare:
-    sys.exit("arm64 refusals: %s: %d line(s) in the disassembly carried no mnemonic" % (obj, bare))
+d = open(obj, "rb").read()
+if d[:4] != b"\x7fELF" or d[4] != 2:
+    sys.exit("arm64 refusals: %s is not a 64-bit ELF object" % obj)
+endian = "<" if d[5] == 1 else ">"
+e_shoff = struct.unpack_from(endian + "Q", d, 0x28)[0]
+e_shentsize = struct.unpack_from(endian + "H", d, 0x3A)[0]
+e_shnum = struct.unpack_from(endian + "H", d, 0x3C)[0]
+e_shstrndx = struct.unpack_from(endian + "H", d, 0x3E)[0]
+shstr_off = struct.unpack_from(endian + "Q", d, e_shoff + e_shstrndx * e_shentsize + 0x18)[0]
+sections = {}
+for i in range(e_shnum):
+    base = e_shoff + i * e_shentsize
+    name_off = struct.unpack_from(endian + "I", d, base)[0]
+    off = struct.unpack_from(endian + "Q", d, base + 0x18)[0]
+    size = struct.unpack_from(endian + "Q", d, base + 0x20)[0]
+    end = d.index(b"\0", shstr_off + name_off)
+    sections[d[shstr_off + name_off:end].decode()] = (i, off, size)
+for need in (".text", ".symtab", ".strtab"):
+    if need not in sections:
+        sys.exit("arm64 refusals: %s has no %s section" % (obj, need))
+text_index, text_off, text_size = sections[".text"]
+if text_size == 0:
+    sys.exit("arm64 refusals: %s has an empty .text section" % obj)
+
+# The declared data ranges, paired by name.
+_, sym_off, sym_size = sections[".symtab"]
+_, str_off, str_size = sections[".strtab"]
+begins, ends = {}, {}
+for i in range(0, sym_size, 24):
+    name_off, info, other, shndx, value, size = struct.unpack_from(endian + "IBBHQQ", d, sym_off + i)
+    end = d.index(b"\0", str_off + name_off)
+    name = d[str_off + name_off:end].decode()
+    if name.startswith("__aa_data_begin_"):
+        begins[name[len("__aa_data_begin_"):]] = (value, shndx)
+    elif name.startswith("__aa_data_end_"):
+        ends[name[len("__aa_data_end_"):]] = (value, shndx)
+
+ranges = []
+for name, (start, shndx) in sorted(begins.items()):
+    if name not in ends:
+        sys.exit("arm64 refusals: %s declares AA_DATA %s with no AA_DATA_END" % (obj, name))
+    stop, end_shndx = ends[name]
+    if shndx != text_index or end_shndx != text_index:
+        sys.exit("arm64 refusals: %s: the data range %s is not inside .text" % (obj, name))
+    if stop <= start:
+        sys.exit("arm64 refusals: %s: the data range %s ends at or before it begins" % (obj, name))
+    if stop > text_size:
+        sys.exit("arm64 refusals: %s: the data range %s runs past .text" % (obj, name))
+    ranges.append((start, stop, name))
+for name in sorted(set(ends) - set(begins)):
+    sys.exit("arm64 refusals: %s declares AA_DATA_END %s with no AA_DATA" % (obj, name))
+ranges.sort()
+for i in range(1, len(ranges)):
+    if ranges[i][0] < ranges[i - 1][1]:
+        sys.exit("arm64 refusals: %s: the data ranges %s and %s overlap"
+                 % (obj, ranges[i - 1][2], ranges[i][2]))
+
+data_bytes = sum(stop - start for start, stop, _ in ranges)
+if (text_size - data_bytes) % 4:
+    sys.exit("arm64 refusals: %s: .text is %d bytes and the declared data is %d, which leaves %d bytes that are not a "
+             "whole number of words" % (obj, text_size, data_bytes, text_size - data_bytes))
+words = []
+cursor = 0
+for start, stop, _name in ranges + [(text_size, text_size, None)]:
+    for at in range(cursor, start, 4):
+        words.append("0x%08x" % struct.unpack_from(endian + "I", d, text_off + at)[0])
+    cursor = stop
 if not words:
-    sys.exit("arm64 refusals: %s: the disassembly carried no instruction line at all, so this row would compare an "
-             "empty set and call it clean" % obj)
+    sys.exit("arm64 refusals: %s: every byte of .text is inside a declared data range, so there is nothing to measure"
+             % obj)
 open(out, "w").write("\n".join(words) + "\n")
-print("arm64 refusals: %s: %d instructions, %d data words skipped"
-      % (obj.rsplit("/", 1)[-1], len(words), data))
+print("arm64 refusals: %s: .text %d bytes, %d data range(s) totalling %d bytes, %d words handed to the census"
+      % (obj.rsplit("/", 1)[-1], text_size, len(ranges), data_bytes, len(words)))
+
 WORDS
-  fi
-  # The script is a file rather than a heredoc on the python command line: a heredoc takes stdin, and stdin here is
-  # the disassembly.
-  "$objdump" -d "$obj" | python3 "$script" "$obj" "$out"
-}
 
 cargo build --quiet --release -p anyandroid-arm64 --example census
 
@@ -95,7 +138,7 @@ cargo build --quiet --release -p anyandroid-arm64 --example census
 : > "$work/fixture-words.txt"
 for fixture in fixtures/arm64/*/cases.s; do
   name=$(basename "$(dirname "$fixture")")
-  "$cc" --target=aarch64-linux-gnu -march=armv8.2-a -c "$fixture" -o "$work/$name.o"
+  "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -march=armv8.2-a -I fixtures/arm64 -c "$fixture" -o "$work/$name.o"
   words_of "$work/$name.o" "$work/$name.words"
   cat "$work/$name.words" >> "$work/fixture-words.txt"
 done
@@ -125,7 +168,7 @@ if ! grep -q "REFUSED $declared " "$work/fixture-census.txt"; then
 fi
 
 # 2. Negative: every word of the unsupported list is refused.
-"$cc" --target=aarch64-linux-gnu -c fixtures/arm64/refusals/unsupported.s -o "$work/unsupported.o"
+"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/refusals/unsupported.s -o "$work/unsupported.o"
 words_of "$work/unsupported.o" "$work/unsupported.words"
 ./target/release/examples/census "$work/unsupported.words" > "$work/unsupported-census.txt"
 total=$(wc -l < "$work/unsupported.words")
@@ -138,7 +181,7 @@ if [ "$refused" -ne "$total" ]; then
 fi
 
 # 3. The collisions, against the oracle.
-"$cc" --target=aarch64-linux-gnu -c fixtures/arm64/refusals/collisions.s -o "$work/collisions.o"
+"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/refusals/collisions.s -o "$work/collisions.o"
 python3 scripts/arm64-obj.py "$work/collisions.o" "$work/collisions.text" "$work/collisions.syms"
 python3 scripts/arm64-oracle.py "$work/collisions.text" 0x0 "$work/collisions.syms" > "$work/collisions-oracle.txt"
 cargo run -q -p anyandroid-arm64 --example run -- "$work/collisions.text" 0x0 "$work/collisions.syms" > "$work/collisions-ours.txt"

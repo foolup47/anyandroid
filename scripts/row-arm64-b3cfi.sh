@@ -34,7 +34,7 @@ if [ -z "$cc" ]; then
   exit 1
 fi
 
-"$cc" --target=aarch64-linux-gnu -c fixtures/arm64/b3cfi/cfi.s -o "$work/cfi.o"
+"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b3cfi/cfi.s -o "$work/cfi.o"
 echo "arm64 b3cfi: fixture assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
 python3 scripts/arm64-ehframe.py "$work/cfi.o" "$work/eh_frame.bin" "$work/syms.txt" | tee "$work/ehframe.txt"
 python3 scripts/arm64-reloc.py "$work/cfi.o" "$work/cfi.text" "$work/code.syms" | tail -1
@@ -215,7 +215,7 @@ echo "arm64 b3cfi: the walk derives the second frame from the first frame's save
 # nest_entry calls level1 at +0xc, level1 calls level2 at +0x24, level2 calls level3 at +0x40, so the addresses to
 # recover are +0x10, +0x28 and +0x44 from the code base. Each frame is 16 bytes, so the frame addresses have to
 # climb by 16 and stay inside the stack window the harness mapped.
-clang --target=aarch64-linux-gnu -O1 -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -c \
+clang --target=aarch64-linux-gnu -I fixtures/arm64 -O1 -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer -c \
   fixtures/arm64/b3nest/nest.c -o "$work/nest.o"
 python3 scripts/arm64-elfsection.py "$work/nest.o" .text "$work/nest.text" > "$work/nest-text.txt" 2>&1
 python3 scripts/arm64-ehframe.py "$work/nest.o" "$work/nest.eh" "$work/nest.syms" > "$work/nest-eh.txt" 2>&1

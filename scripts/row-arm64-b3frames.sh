@@ -32,7 +32,7 @@ if [ -z "$cc" ]; then
   exit 1
 fi
 
-"$cc" --target=aarch64-linux-gnu -c -O2 fixtures/arm64/b3frames/frames.cpp -o "$work/frames.o"
+"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c -O2 fixtures/arm64/b3frames/frames.cpp -o "$work/frames.o"
 echo "arm64 b3frames: fixture compiled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
 echo "arm64 b3frames: object sha256 $(sha256sum "$work/frames.o" | cut -d' ' -f1)"
 python3 scripts/arm64-frames.py "$work/frames.o" --funcs "$work/funcs.txt" frames_outer frames_middle frames_inner | tee "$work/frames.txt"
@@ -49,7 +49,7 @@ esac
 # The negative control: the same source without the noinline attributes. The calls are gone and the row's own check
 # has to say so.
 sed 's/__attribute__((noinline)) //g' fixtures/arm64/b3frames/frames.cpp > "$work/inlined.cpp"
-"$cc" --target=aarch64-linux-gnu -c -O2 "$work/inlined.cpp" -o "$work/inlined.o"
+"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c -O2 "$work/inlined.cpp" -o "$work/inlined.o"
 if python3 scripts/arm64-frames.py "$work/inlined.o" frames_outer frames_middle frames_inner > "$work/inlined.txt" 2>&1; then
   echo "arm64 b3frames: the same source without noinline passed the frame check, so the check cannot fail"
   cat "$work/inlined.txt"

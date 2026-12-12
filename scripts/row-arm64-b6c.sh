@@ -52,7 +52,7 @@ fi
 
 echo "arm64 b6c: fixtures compiled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
 for m in a b; do
-  "$cc" --target=aarch64-linux-gnu -O2 -ffreestanding -fPIC -ftls-model=global-dynamic \
+  "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -O2 -ffreestanding -fPIC -ftls-model=global-dynamic \
     -c "fixtures/arm64/b6c/mod_$m.c" -o "$work/mod_$m.o"
 done
 python3 scripts/arm64-tlsdesc.py "$work/mod_a.o" 1 0x0000 0x2000 0x3000 "$work/a.text" "$work/a.syms" | tee "$work/tlsdesc.txt"

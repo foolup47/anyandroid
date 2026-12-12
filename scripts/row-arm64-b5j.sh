@@ -43,7 +43,7 @@ else
   echo "arm64 b5j: oracle unicorn $(python3 -c 'import unicorn; print(unicorn.__version__)') from an install this run did not fetch"
 fi
 
-"$cc" --target=aarch64-linux-gnu -c fixtures/arm64/b5j/cases.s -o "$work/cases.o"
+"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b5j/cases.s -o "$work/cases.o"
 python3 scripts/arm64-obj.py "$work/cases.o" "$work/cases.text" "$work/syms.txt"
 
 echo "arm64 b5j: fixture $(wc -c < "$work/cases.text") bytes of .text, assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"

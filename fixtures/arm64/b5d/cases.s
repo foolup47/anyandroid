@@ -1,6 +1,7 @@
 // Rung B5 fixture, fourth slice: the signed and unsigned compare and min/max families, and the shifts by
 // immediate. Each case loads two vectors from the table, runs one operation, and stores the result.
 
+    .include "data-ranges.inc"
     .text
     .global _start
 
@@ -66,14 +67,32 @@ case_ushr_b:
 
     .align 3
 in:
+    AA_DATA b5d_1
     .quad 0x0123456789abcdef
+    AA_DATA_END b5d_1
+    AA_DATA b5d_2
     .quad 0xfedcba9876543210
+    AA_DATA_END b5d_2
+    AA_DATA b5d_3
     .quad 0x0f0f0f0f0f0f0f0f
+    AA_DATA_END b5d_3
+    AA_DATA b5d_4
     .quad 0x00ff00ff00ff00ff
+    AA_DATA_END b5d_4
+    AA_DATA b5d_5
     .quad 0x0000000000000001
+    AA_DATA_END b5d_5
+    AA_DATA b5d_6
     .quad 0x8000000000000000
+    AA_DATA_END b5d_6
+    AA_DATA b5d_7
     .quad 0x7ff0000000000000
+    AA_DATA_END b5d_7
+    AA_DATA b5d_8
     .quad 0x3fd5555555555555
+    AA_DATA_END b5d_8
 
 vec:
+    AA_DATA b5d_9
     .space 64
+    AA_DATA_END b5d_9

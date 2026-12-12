@@ -9414,6 +9414,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about SRI, which is refused and tested as refused only.
@@ -9495,6 +9508,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -9588,6 +9614,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -9694,6 +9733,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about `__tls_get_addr` or the classic TLSGD pair. This clang emits the descriptor path for aarch64 and
@@ -9764,6 +9816,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -9850,6 +9915,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - The cold gate did not complete inside one shell call for this slice. A cold run deletes every fetched input
@@ -9917,6 +9995,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -9997,6 +10088,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -10090,6 +10194,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -10185,6 +10302,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about a real shared object. The fixture is our own writer's output: no linker produced it, it has no
@@ -10265,6 +10395,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -10348,6 +10491,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -10449,6 +10605,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -10555,6 +10724,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about execution. The census runs CFI programs, not guest code: no frame of this object was recovered,
@@ -10660,6 +10842,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about execution. No frame of the compiled object was recovered, no return address was read from a real
@@ -10759,6 +10954,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -10878,6 +11086,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about real execution. No guest code ran for the recovery, no ARM64 host exists here, and the stack is
@@ -10979,6 +11200,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about dispatch. No personality routine is called, no exception object exists, no type filter is compared
@@ -11071,6 +11305,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about dispatch or cleanup. No personality routine is called, no exception object exists, no type is
@@ -11162,6 +11409,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -11261,6 +11521,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about a live process or captured guest state. The stack and the innermost frame's registers are written
@@ -11357,6 +11630,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -11471,6 +11757,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -11627,6 +11926,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about AnyAndroid. The core is Unicorn, the imports are Python standing in for glibc, and the object is
@@ -11741,6 +12053,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -11867,6 +12192,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about dispatch, on any surface. The FDEs are read; no personality routine is called, no landing pad is
@@ -11967,6 +12305,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -12079,6 +12430,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -12200,6 +12564,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - The resolver is this loader's, not the runtime's: the image carries a two-instruction stub instead of glibc's
@@ -12299,6 +12676,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -12413,6 +12803,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about the eighteen imports the runner does not serve: they trap, and no behaviour is claimed for them.
@@ -12512,6 +12915,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -12620,6 +13036,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about unwinding. `__cxa_throw` is entered and the run stops in its prologue on an unimplemented store; no
@@ -12717,6 +13146,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about `dl_iterate_phdr`, which is where the run stops, and nothing about the FDE search behind it.
@@ -12809,6 +13251,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -12903,6 +13358,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -13015,6 +13483,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - No throw and no catch has been executed on AnyAndroid. Entering `__cxa_throw` and reaching the unwinder is not an
@@ -13124,6 +13605,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - This is the local loader and interpreter example against a third-party object. It is not Windows, not MSVC, and
@@ -13224,6 +13718,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - The run is the local loader and interpreter example against a third-party object. It is not Windows, not MSVC and
@@ -13300,6 +13807,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -13397,6 +13917,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Only the double add and subtract honour a directed mode. Single precision, multiply, divide, the conversions and
@@ -13481,6 +14014,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -13571,6 +14117,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - No APK acceptance. Nothing here starts an app, loads a DEX, enters a Java frame or runs on Windows. There is no
@@ -13653,6 +14212,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -13747,6 +14319,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - No APK acceptance and no game-native acceptance. Nothing here starts the app, loads a DEX, or runs Dolphin's own
@@ -13811,6 +14396,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -13883,6 +14481,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Two flags, two operations. Divide-by-zero and invalid operation are set for the double divide and the double add
@@ -13953,6 +14564,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -14034,6 +14658,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Two opcodes. UQADD and SQADD are the saturating adds; the saturating subtracts, the saturating shifts (SQSHL,
@@ -14114,6 +14751,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -14237,6 +14887,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Only the six opcode values ZIP, UZP and TRN use. The other two values in the group are refused, and whether the architecture allocates them is not established here.
@@ -14336,6 +14999,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Only the single-register table. The two-, three- and four-register tables are refused on `len`, and no case covers them.
@@ -14415,6 +15091,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -14500,6 +15189,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Nothing about launching the APK, about JNI reference semantics, or about native Windows. The probe calls one exported function with no JavaVM and no Android runtime; `NewGlobalRef` and the local-reference frames are still A3's surface, and the APK's own path is untouched.
@@ -14582,6 +15284,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That a deleted reference is refused on the ARM64 path. The table's delete path is written and unexercised: the pinned object never calls `DeleteLocalRef` or `DeleteGlobalRef` before it stops at index 113, and no guest fixture calls them yet. This is the gap the next stage should close, with an arm64 fixture that issues a local reference, promotes it, deletes the local, uses the global, deletes the global and then uses the deleted handle, so the live flag is measured in both directions.
@@ -14660,6 +15375,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the stale and wrong-kind paths work: no fixture has run them, and the only runs that touch the reference table are the real object's, which uses `NewGlobalRef` twice and never deletes.
@@ -14730,6 +15458,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -14810,6 +15551,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the interpreter would behave correctly on hardware: it re-reads every word, and a real core needs cache maintenance (`IC IVAU`, `DSB`, `ISB`) for a code write to be visible, none of which is modelled or tested here.
@@ -14871,6 +15625,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -14939,6 +15706,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the model's exclusive monitor is correct across threads: it is not, and the characterization says so every run.
@@ -14999,6 +15779,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -15087,6 +15880,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That divide, the conversions or the single-precision forms round in a directed mode: they still refuse a mode other than round-to-nearest, and the guard that does it is unchanged.
@@ -15166,6 +15972,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That divide, the conversions or single precision round in a directed mode: they still refuse anything but round-to-nearest.
@@ -15229,6 +16048,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -15299,6 +16131,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -15377,6 +16222,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -15467,6 +16325,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -15559,6 +16430,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the conversions handle a directed mode: `SCVTF`, `FCVTZS`, `FCVTNU` and their neighbours still refuse anything but round-to-nearest, at both widths. That is the next slice.
@@ -15636,6 +16520,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the float-to-integer conversions behave under a directed mode: `FCVTZS`, `FCVTZU`, `FCVTNS`, `FCVTNU`, `FCVTAS` and `FCVTAU` are not exercised here, and this entry's claim about them is only the one the measurement supports, that `FCVTZS` and `FCVTNU` do not consult the mode. `FCVT` between the widths already went through the mode before this entry and is not re-measured here.
@@ -15700,6 +16597,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That a declaration is honest in the cases the check cannot follow: only `case_fp_movi` is in that class here, and it is listed rather than proved.
@@ -15752,6 +16662,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -15831,6 +16754,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the single-precision fbits form works: it is implemented, and no case exercises it.
@@ -15894,6 +16830,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -15961,6 +16910,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -16030,6 +16992,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That entry 252's other claims are right: this entry corrects only the oracle claim. Its FCVTZU flags and its single-precision fbits case were measured and gated independently and are unchanged.
@@ -16086,6 +17061,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -16154,6 +17142,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the family's NaN and infinity handling is right: no case takes either, and FRINTX's new flag is set only for a finite input.
@@ -16217,6 +17218,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the family is complete: a signalling NaN, and a NaN through the single-precision forms, are not covered.
@@ -16275,6 +17289,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -16342,6 +17369,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That CI passes in the repository after this bundle: that needs a run there, and no CI has run anywhere in this sequence.
@@ -16384,6 +17424,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That CI passes in the repository: no CI has run there, and this entry is a record of a push, not of a green pipeline.
@@ -16425,6 +17478,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -16499,6 +17565,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That any of the thirty-six sites is used across threads: the count shows presence, not usage.
@@ -16562,6 +17641,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -16640,6 +17732,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That 128 bytes is the granule the architecture or any implementation uses. It is the smallest value that keeps `disjoint` true, chosen for that reason and no other.
@@ -16694,6 +17799,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the 78 declared fences are correct. None of them is checked, by construction, and this entry makes no claim about any of them.
@@ -16740,6 +17858,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -16789,6 +17920,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -16840,6 +17984,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -16895,6 +18052,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That anything calls these four functions. The module registers no name in `super::entries()`, so no loaded object can reach it yet; this is the table, not the interface.
@@ -16941,6 +18111,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -17005,6 +18188,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the ABI vector is right on Windows. It is read against the host convention and tested on Linux only; a wrong word count would pass here and fail there, and nothing in the tree would catch it.
@@ -17063,6 +18259,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the message wording is final. `no library was ever requested` appears only in the case where nothing was requested, and the failed-load case never uses it, so the pair reads correctly; whether the sentences are the ones to keep is a judgement nobody has tested against a person reading them.
@@ -17114,6 +18323,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -17177,6 +18399,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - `scripts/windows-build.sh` cannot run on this host, so its `llvm-nm` path is not measured here. What is measured is the helper, by the stand-in above.
@@ -17232,6 +18467,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the shim is usable by a real guest yet. Three families of the thirteen the spike measured are implemented; the eight that forwarded in the spike are not ported, and the guest would fail to resolve them at load.
@@ -17283,6 +18531,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -17351,6 +18612,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Why `porting::osSpecificInit` faulted. The address and the object are attributed; the cause is not, and the two log lines about a missing JavaVM are consistent with it without proving it.
@@ -17417,6 +18691,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That a class handle can be executed. The probe resolves and names classes; there is no interpreter in the harness process, so a handle here is a name, not a runnable class. The product has the interpreter; the probe does not.
@@ -17468,6 +18755,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -17549,6 +18849,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -17656,6 +18969,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the 313 guest-provided names resolve inside the guest at run time. Nothing here loads the shim under the guest and watches a call land in `libc++_shared.so`; the class is a statement about symbol tables and about what the built object leaves undefined.
@@ -17723,6 +19049,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -17820,6 +19159,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the object's whole code path works. One exported function was called, twice; the rest of its 7034 exports are unexercised.
@@ -17875,6 +19227,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the row ran. A green gate means the row ran or skipped, and its own output says which.
@@ -17915,6 +19280,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -17963,6 +19341,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -18020,6 +19411,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -18085,6 +19489,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That `fprintf` and `fflush` are correct. They were never reached on the object's path; the ownership rule they now share is the one thing this entry proves about them.
@@ -18142,6 +19559,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That 64 is the right limit for any real app. It is a chosen limit, not a measured requirement; it costs 64 x 152 = 9728 bytes of static pool.
@@ -18196,6 +19626,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - Any memory-ordering guarantee beyond the operations this lock uses. The row shows mutual exclusion on this machine; it is not a proof about weaker hardware.
@@ -18240,6 +19683,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -18299,6 +19755,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the object's other exports behave. Four paths are exercised: allocator, BIO file stdio, streaming SHA-256 and the shim's stream table. Its cipher, TLS, DEX and JNI paths are not.
@@ -18354,6 +19823,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the gate passes on Windows. Nothing here has run on Windows. The simulation shows the skip path and the counting; the first real run is the measurement, and its log is the deliverable.
@@ -18390,6 +19872,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -18458,6 +19953,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the workflow now runs to completion in CI. It has never had a parsed run.
@@ -18495,6 +20003,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -18543,6 +20064,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -18615,6 +20149,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the row now passes on the runner. It is fixed for the cause the log names; the next run is the measurement.
@@ -18668,6 +20215,19 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
 
 ### What this entry does not establish
 
@@ -18726,9 +20286,76 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
 ### What this entry does not establish
 
 - That the Windows link now succeeds. `cargo check` does not link, and the only linker that can answer is the runner's; the next run is the measurement.
 - That the thirteen are safe to leave to Winsock for a guest that uses them. They are not: they answer with the wrong ABI, and this entry records that as a defect of the platform port rather than a decision that the behaviour is right.
 - That no other name in the census collides on Windows. The list holds the thirteen the linker named; a name that collides only when some other library is linked in would not be in it.
 - That the trap's Windows message is useful. It names the call and stops, and it cannot say where from.
+
+## 300. The binding is ours: the socket names refused at the call on Windows
+
+### The question, answered from the code
+
+Entry 299 recorded that a Windows guest calling `getaddrinfo` would reach Winsock's ABI and get a wrong answer. That was wrong, and the loader says so: a guest's undefined name is resolved by `Loader::resolve` in `crates/native/src/lib.rs`, in three places and nowhere else - the object's own definition, the modules it names in `DT_NEEDED`, and the host table, which is `shim::table()` in `crates/native/src/shim.rs` and is built from this crate's own `entries()`. The process image is never consulted: there is no `dlsym`, no `GetProcAddress`, no link against `ws2_32` on the guest's behalf.
+
+So before this entry a Windows guest that imported one of the thirteen failed at **load**, with `getaddrinfo is undefined in the object and the host does not provide it` - a named refusal at the wrong moment, not a wrong answer at the call.
+
+### What changed
+
+`crates/native/src/shim/winrefuse.rs`, `#[cfg(windows)]`: the thirteen names, each a `sysv64` entry whose Rust symbol is mangled and whose table key is the ABI name, with a new `REFUSED_PLATFORM` shape saying why - the platform's import library defines the name, so the image cannot, and the loader binds the guest's import here instead. The call records the name and the stack and fails through the shim's own abort path, which is the same tolerance-at-load, refusal-at-call shape the platform stand-ins already use (entry 93). Nothing here implements a socket: a guest that reaches one stops with a message instead of being handed a layout that is not bionic's.
+
+The linker half stays as entry 299 left it: `crates/shim/windows-provided.txt` keeps the thirteen out of the image, and `build.rs` reports them in a column of their own on a Windows target.
+
+### What a Windows guest sees now, versus before
+
+- before: the load fails with a named undefined symbol, and nothing of the object runs;
+- after: the load completes, and the first call through one of the thirteen stops with `socket call: <name> is from the host's socket stack, which is not implemented on this platform ...`.
+
+Neither is support. The difference is that the object can now be loaded and measured up to the call, which is what the rest of this tree does with a name it cannot answer.
+
+### Measured
+
+- `cargo check --all-targets --target x86_64-pc-windows-msvc`: clean, which compiles the `#[cfg(windows)]` module and its table entries.
+- `cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings`: clean.
+- `cargo clippy --all-targets --all-features -- -D warnings` on this host: clean.
+- the gate: `gate: all rows passed (93 rows, 0 skipped)`.
+
+### The write_with_newline sweep, corrected
+
+Entry 299 said the sweep found no second call. It found one: `crates/native/examples/jni.rs:379` had the same `write!` with a trailing newline, and the msvc clippy run in this bundle is what showed it. Both are `writeln!` now, and the sweep was redone as a pattern over every `.rs` file in `crates/` rather than a grep for one call shape: 56 `write!(` calls remain, none with a format string ending in a newline, and msvc clippy is clean.
+
+
+### The refusals row stops using a disassembler
+
+The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
+
+Sixteen fixtures carry declarations. One thing the declarations could not cover, and it is the reason this is a fixture change as well as a row change: `ldr xN, =0x...` makes the assembler emit a literal pool entry of its own, at a place no source directive marks. On the first run of the new row those pool words arrived as encodings and 67 of them were refused - `0x1234567`, `0x02020202`, `0x000007e8` and their like, every one a constant from a `ldr` in `fixtures/arm64/b1a/cases.s`. There are 172 such loads, all in that fixture, and they are now `movz`/`movk` sequences that put the same value in the same register: the case semantics are unchanged, the pool entries are gone, and the row's input is instruction words only.
+
+The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung fixtures, 1107 executed`, the one refused word being the declared `svc` fixture exit; per object it prints `.text` bytes, declared ranges and their total, and the words handed to the census - for example `b1a.o: .text 11200 bytes, 11 data range(s) totalling 1948 bytes, 2313 words handed to the census`.
+
+It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
+
+The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
+
+### What this entry does not establish
+
+- That a Windows run behaves as described. The module compiles for that target; nothing here can run it.
+- That the thirteen are the only names the platform owns. The list is the one the linker named.
+- That a guest reaching one of these calls stops where the message says. The message names the call; the frame it came from is not symbolised on that host (entry 299).
+- That sockets work. Nothing in this entry implements one.
+- That the declared ranges are complete: they cover the data a fixture writes with a directive, and the `movz`/`movk` rewrite removed the one source of data no directive could mark. A future fixture that reintroduces a literal pool would fail this row loudly rather than quietly.
+- That `movz`/`movk` and the literal load are interchangeable for every case in `b1a`: they put the same 64-bit value in the same register, which is all any of those cases reads, and the 26 rung rows pass - but that is evidence about the cases, not a proof about the instruction.

@@ -12,6 +12,7 @@
 // little-endian bytes, which is the whole of the oracle's output: no libc, no formatting, nothing that
 // could differ between the two runners except the arithmetic.
 
+    .include "data-ranges.inc"
     .text
     .global _start
 
@@ -210,9 +211,11 @@ case_fp_regoffset:
 case_fp_round:
     adr x9, scratch
     add x9, x9, #192
-    ldr x10, =0x3ff0000000000000
+    movz x10, #0x0000
+    movk x10, #0x3ff0, lsl #48
     str x10, [x9]
-    ldr x10, =0x3c30000000000000
+    movz x10, #0x0000
+    movk x10, #0x3c30, lsl #48
     str x10, [x9, #8]
     ldr d0, [x9]
     ldr d1, [x9, #8]
@@ -246,9 +249,15 @@ case_fp_round:
 case_fp_round_ovf:
     adr x9, scratch
     add x9, x9, #64
-    ldr x10, =0x7fefffffffffffff
+    movz x10, #0xffff
+    movk x10, #0xffff, lsl #16
+    movk x10, #0xffff, lsl #32
+    movk x10, #0x7fef, lsl #48
     str x10, [x9]
-    ldr x10, =0xffefffffffffffff
+    movz x10, #0xffff
+    movk x10, #0xffff, lsl #16
+    movk x10, #0xffff, lsl #32
+    movk x10, #0xffef, lsl #48
     str x10, [x9, #8]
     ldr d0, [x9]
     ldr d1, [x9, #8]
@@ -284,11 +293,14 @@ case_fp_round_ovf:
 case_fp_round_zero:
     adr x9, scratch
     add x9, x9, #64
-    ldr x10, =0x3ff0000000000000
+    movz x10, #0x0000
+    movk x10, #0x3ff0, lsl #48
     str x10, [x9]
-    ldr x10, =0xbff0000000000000
+    movz x10, #0x0000
+    movk x10, #0xbff0, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x8000000000000000
+    movz x10, #0x0000
+    movk x10, #0x8000, lsl #48
     str x10, [x9, #16]
     ldr d0, [x9]
     ldr d1, [x9, #8]
@@ -324,9 +336,10 @@ case_fp_round_zero:
 case_fp_round_denorm:
     adr x9, scratch
     add x9, x9, #64
-    ldr x10, =0x0010000000000000
+    movz x10, #0x0000
+    movk x10, #0x0010, lsl #48
     str x10, [x9]
-    ldr x10, =0x0000000000000001
+    movz x10, #0x0001
     str x10, [x9, #8]
     ldr d0, [x9]
     ldr d1, [x9, #8]
@@ -359,11 +372,20 @@ case_fp_round_denorm:
 case_simd_sri:
     adr x9, scratch
     add x9, x9, #96
-    ldr x10, =0x123456789abcdef0
+    movz x10, #0xdef0
+    movk x10, #0x9abc, lsl #16
+    movk x10, #0x5678, lsl #32
+    movk x10, #0x1234, lsl #48
     str x10, [x9]
-    ldr x10, =0x0fedcba987654321
+    movz x10, #0x4321
+    movk x10, #0x8765, lsl #16
+    movk x10, #0xcba9, lsl #32
+    movk x10, #0x0fed, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0xffffffffffffffff
+    movz x10, #0xffff
+    movk x10, #0xffff, lsl #16
+    movk x10, #0xffff, lsl #32
+    movk x10, #0xffff, lsl #48
     str x10, [x9, #16]
     str x10, [x9, #24]
     ldr q1, [x9]
@@ -390,9 +412,15 @@ case_simd_sri:
 case_simd_widen:
     adr x9, scratch
     add x9, x9, #160
-    ldr x10, =0xfedcba9876543210
+    movz x10, #0x3210
+    movk x10, #0x7654, lsl #16
+    movk x10, #0xba98, lsl #32
+    movk x10, #0xfedc, lsl #48
     str x10, [x9]
-    ldr x10, =0x0123456789abcdef
+    movz x10, #0xcdef
+    movk x10, #0x89ab, lsl #16
+    movk x10, #0x4567, lsl #32
+    movk x10, #0x0123, lsl #48
     str x10, [x9, #8]
     ldr q1, [x9]
     uaddl v2.8h, v1.8b, v1.8b
@@ -421,9 +449,15 @@ case_simd_widen:
 case_simd_widen2:
     adr x9, scratch
     add x9, x9, #192
-    ldr x10, =0x0123456789abcdef
+    movz x10, #0xcdef
+    movk x10, #0x89ab, lsl #16
+    movk x10, #0x4567, lsl #32
+    movk x10, #0x0123, lsl #48
     str x10, [x9]
-    ldr x10, =0xfedcba9876543210
+    movz x10, #0x3210
+    movk x10, #0x7654, lsl #16
+    movk x10, #0xba98, lsl #32
+    movk x10, #0xfedc, lsl #48
     str x10, [x9, #8]
     ldr q1, [x9]
     ushll v2.8h, v1.8b, #1
@@ -448,9 +482,15 @@ case_simd_widen2:
 case_simd_widen3:
     adr x9, scratch
     add x9, x9, #192
-    ldr x10, =0x0123456789abcdef
+    movz x10, #0xcdef
+    movk x10, #0x89ab, lsl #16
+    movk x10, #0x4567, lsl #32
+    movk x10, #0x0123, lsl #48
     str x10, [x9]
-    ldr x10, =0xfedcba9876543210
+    movz x10, #0x3210
+    movk x10, #0x7654, lsl #16
+    movk x10, #0xba98, lsl #32
+    movk x10, #0xfedc, lsl #48
     str x10, [x9, #8]
     ldr q1, [x9]
     shl v2.8b, v1.8b, #1
@@ -470,11 +510,14 @@ case_simd_widen3:
 case_fp_fpsr_div:
     adr x9, scratch
     add x9, x9, #224
-    ldr x10, =0x3ff0000000000000
+    movz x10, #0x0000
+    movk x10, #0x3ff0, lsl #48
     str x10, [x9]
-    ldr x10, =0xbff0000000000000
+    movz x10, #0x0000
+    movk x10, #0xbff0, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x7ff0000000000000
+    movz x10, #0x0000
+    movk x10, #0x7ff0, lsl #48
     str x10, [x9, #16]
     ldr d0, [x9]
     ldr d1, [x9, #8]
@@ -504,11 +547,14 @@ case_fp_fpsr_div:
 case_fp_fpsr_invalid:
     adr x9, scratch
     add x9, x9, #224
-    ldr x10, =0x7ff0000000000000
+    movz x10, #0x0000
+    movk x10, #0x7ff0, lsl #48
     str x10, [x9]
-    ldr x10, =0xfff0000000000000
+    movz x10, #0x0000
+    movk x10, #0xfff0, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x4000000000000000
+    movz x10, #0x0000
+    movk x10, #0x4000, lsl #48
     str x10, [x9, #16]
     ldr d0, [x9]
     ldr d1, [x9, #8]
@@ -539,15 +585,19 @@ case_fp_fpsr_invalid:
 case_fp_uf:
     adr x9, scratch
     add x9, x9, #224
-    ldr x10, =0x0000000000000001
+    movz x10, #0x0001
     str x10, [x9]
-    ldr x10, =0x3fe0000000000000
+    movz x10, #0x0000
+    movk x10, #0x3fe0, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x3fe8000000000000
+    movz x10, #0x0000
+    movk x10, #0x3fe8, lsl #48
     str x10, [x9, #16]
-    ldr x10, =0x0010000000000000
+    movz x10, #0x0000
+    movk x10, #0x0010, lsl #48
     str x10, [x9, #24]
-    ldr x10, =0x4000000000000000
+    movz x10, #0x0000
+    movk x10, #0x4000, lsl #48
     str x10, [x9, #32]
     ldr d0, [x9]
     ldr d1, [x9, #8]
@@ -578,11 +628,20 @@ case_fp_uf:
 case_simd_sat:
     adr x9, scratch
     add x9, x9, #224
-    ldr x10, =0xffffffffffffffff
+    movz x10, #0xffff
+    movk x10, #0xffff, lsl #16
+    movk x10, #0xffff, lsl #32
+    movk x10, #0xffff, lsl #48
     str x10, [x9]
-    ldr x10, =0x0202020202020202
+    movz x10, #0x0202
+    movk x10, #0x0202, lsl #16
+    movk x10, #0x0202, lsl #32
+    movk x10, #0x0202, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x1010101010101010
+    movz x10, #0x1010
+    movk x10, #0x1010, lsl #16
+    movk x10, #0x1010, lsl #32
+    movk x10, #0x1010, lsl #48
     str x10, [x9, #16]
     ldr q1, [x9]
     ldr q2, [x9, #8]
@@ -610,15 +669,25 @@ case_simd_sat:
 case_simd_sat2:
     adr x9, scratch
     add x9, x9, #224
-    ldr x10, =0xffff000180007fff
+    movz x10, #0x7fff
+    movk x10, #0x8000, lsl #16
+    movk x10, #0x0001, lsl #32
+    movk x10, #0xffff, lsl #48
     str x10, [x9]
-    ldr x10, =0x00017fffffff0001
+    movz x10, #0x0001
+    movk x10, #0xffff, lsl #16
+    movk x10, #0x7fff, lsl #32
+    movk x10, #0x0001, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x800000007fffffff
+    movz x10, #0xffff
+    movk x10, #0x7fff, lsl #16
+    movk x10, #0x8000, lsl #48
     str x10, [x9, #16]
-    ldr x10, =0x0000000000000000
+    movz x10, #0x0000
     str x10, [x9, #24]
-    ldr x10, =0xffffffff00000001
+    movz x10, #0x0001
+    movk x10, #0xffff, lsl #32
+    movk x10, #0xffff, lsl #48
     str x10, [x9, #32]
     str x10, [x9, #40]
     ldr q1, [x9]
@@ -635,9 +704,12 @@ case_simd_sat2:
     fmov x3, d6
     mov x4, v6.d[1]
     mrs x5, fpsr
-    ldr x10, =0x101010101010107f
+    movz x10, #0x107f
+    movk x10, #0x1010, lsl #16
+    movk x10, #0x1010, lsl #32
+    movk x10, #0x1010, lsl #48
     str x10, [x9, #48]
-    ldr x10, =0x0000000000000001
+    movz x10, #0x0001
     str x10, [x9, #56]
     ldr q6, [x9, #48]
     ldr q7, [x9, #56]
@@ -654,13 +726,25 @@ case_simd_sat2:
 case_simd_permute:
     adr x9, scratch
     add x9, x9, #224
-    ldr x10, =0x0123456789abcdef
+    movz x10, #0xcdef
+    movk x10, #0x89ab, lsl #16
+    movk x10, #0x4567, lsl #32
+    movk x10, #0x0123, lsl #48
     str x10, [x9]
-    ldr x10, =0xfedcba9876543210
+    movz x10, #0x3210
+    movk x10, #0x7654, lsl #16
+    movk x10, #0xba98, lsl #32
+    movk x10, #0xfedc, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x1122334455667788
+    movz x10, #0x7788
+    movk x10, #0x5566, lsl #16
+    movk x10, #0x3344, lsl #32
+    movk x10, #0x1122, lsl #48
     str x10, [x9, #16]
-    ldr x10, =0x99aabbccddeeff00
+    movz x10, #0xff00
+    movk x10, #0xddee, lsl #16
+    movk x10, #0xbbcc, lsl #32
+    movk x10, #0x99aa, lsl #48
     str x10, [x9, #24]
     ldr q1, [x9]
     ldr q2, [x9, #8]
@@ -688,13 +772,25 @@ case_simd_permute:
 case_simd_permute2:
     adr x9, scratch
     add x9, x9, #224
-    ldr x10, =0x0123456789abcdef
+    movz x10, #0xcdef
+    movk x10, #0x89ab, lsl #16
+    movk x10, #0x4567, lsl #32
+    movk x10, #0x0123, lsl #48
     str x10, [x9]
-    ldr x10, =0xfedcba9876543210
+    movz x10, #0x3210
+    movk x10, #0x7654, lsl #16
+    movk x10, #0xba98, lsl #32
+    movk x10, #0xfedc, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x1122334455667788
+    movz x10, #0x7788
+    movk x10, #0x5566, lsl #16
+    movk x10, #0x3344, lsl #32
+    movk x10, #0x1122, lsl #48
     str x10, [x9, #16]
-    ldr x10, =0x99aabbccddeeff00
+    movz x10, #0xff00
+    movk x10, #0xddee, lsl #16
+    movk x10, #0xbbcc, lsl #32
+    movk x10, #0x99aa, lsl #48
     str x10, [x9, #24]
     ldr q1, [x9]
     ldr q2, [x9, #8]
@@ -719,15 +815,30 @@ case_simd_permute2:
 case_simd_tbl:
     adr x9, scratch
     add x9, x9, #288
-    ldr x10, =0x0706050403020100
+    movz x10, #0x0100
+    movk x10, #0x0302, lsl #16
+    movk x10, #0x0504, lsl #32
+    movk x10, #0x0706, lsl #48
     str x10, [x9]
-    ldr x10, =0x0f0e0d0c0b0a0908
+    movz x10, #0x0908
+    movk x10, #0x0b0a, lsl #16
+    movk x10, #0x0d0c, lsl #32
+    movk x10, #0x0f0e, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x0e01ff80100f0500
+    movz x10, #0x0500
+    movk x10, #0x100f, lsl #16
+    movk x10, #0xff80, lsl #32
+    movk x10, #0x0e01, lsl #48
     str x10, [x9, #16]
-    ldr x10, =0x0908070604030220
+    movz x10, #0x0220
+    movk x10, #0x0403, lsl #16
+    movk x10, #0x0706, lsl #32
+    movk x10, #0x0908, lsl #48
     str x10, [x9, #24]
-    ldr x10, =0xaaaaaaaaaaaaaaaa
+    movz x10, #0xaaaa
+    movk x10, #0xaaaa, lsl #16
+    movk x10, #0xaaaa, lsl #32
+    movk x10, #0xaaaa, lsl #48
     str x10, [x9, #32]
     str x10, [x9, #40]
     ldr q1, [x9]
@@ -757,7 +868,8 @@ case_smc:
     adr x9, smc_body
     mov x2, #0
     bl  smc_runner
-    ldr x10, =0xd2800062
+    movz x10, #0x0062
+    movk x10, #0xd280, lsl #16
     str w10, [x9]
     bl  smc_runner
     mov x3, x2
@@ -772,9 +884,11 @@ case_smc:
 case_fp_round_mul:
     adr x9, scratch
     add x9, x9, #224
-    ldr x10, =0x4008000000000000
+    movz x10, #0x0000
+    movk x10, #0x4008, lsl #48
     fmov d1, x10
-    ldr x10, =0x3ff0000000000001
+    movz x10, #0x0001
+    movk x10, #0x3ff0, lsl #48
     fmov d2, x10
     mov x10, #0x400000
     msr fpcr, x10
@@ -811,13 +925,17 @@ case_fp_round_mul:
 case_fp_round_mul_neg:
     adr x9, scratch
     add x9, x9, #224
-    ldr x10, =0xc008000000000000
+    movz x10, #0x0000
+    movk x10, #0xc008, lsl #48
     fmov d1, x10
-    ldr x10, =0x3ff0000000000001
+    movz x10, #0x0001
+    movk x10, #0x3ff0, lsl #48
     fmov d2, x10
-    ldr x10, =0x4008000000000000
+    movz x10, #0x0000
+    movk x10, #0x4008, lsl #48
     fmov d4, x10
-    ldr x10, =0x4000000000000000
+    movz x10, #0x0000
+    movk x10, #0x4000, lsl #48
     fmov d5, x10
     mov x10, #0
     msr fpcr, x10
@@ -853,13 +971,16 @@ case_fp_round_mul_neg:
 case_fp_round_sub:
     adr x9, scratch
     add x9, x9, #224
-    ldr x10, =0x0000000000000001
+    movz x10, #0x0001
     fmov d1, x10
-    ldr x10, =0x3fe0000000000000
+    movz x10, #0x0000
+    movk x10, #0x3fe0, lsl #48
     fmov d2, x10
-    ldr x10, =0x8000000000000001
+    movz x10, #0x0001
+    movk x10, #0x8000, lsl #48
     fmov d4, x10
-    ldr x10, =0x3ff0000000000000
+    movz x10, #0x0000
+    movk x10, #0x3ff0, lsl #48
     fmov d5, x10
     mov x10, #0
     msr fpcr, x10
@@ -900,11 +1021,18 @@ case_fp_round_sub:
 case_fp_round_overflow:
     adr x9, scratch
     add x9, x9, #224
-    ldr x10, =0x7fefffffffffffff
+    movz x10, #0xffff
+    movk x10, #0xffff, lsl #16
+    movk x10, #0xffff, lsl #32
+    movk x10, #0x7fef, lsl #48
     fmov d1, x10
-    ldr x10, =0xffefffffffffffff
+    movz x10, #0xffff
+    movk x10, #0xffff, lsl #16
+    movk x10, #0xffff, lsl #32
+    movk x10, #0xffef, lsl #48
     fmov d4, x10
-    ldr x10, =0x4000000000000000
+    movz x10, #0x0000
+    movk x10, #0x4000, lsl #48
     fmov d2, x10
     mov x10, #0
     msr fpcr, x10
@@ -946,11 +1074,14 @@ case_fp_round_overflow:
 // separates the negative ones (docs/DECISIONS.md entry 244).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_div:
-    ldr x10, =0x3ff0000000000000
+    movz x10, #0x0000
+    movk x10, #0x3ff0, lsl #48
     fmov d1, x10
-    ldr x10, =0x4008000000000000
+    movz x10, #0x0000
+    movk x10, #0x4008, lsl #48
     fmov d2, x10
-    ldr x10, =0xbff0000000000000
+    movz x10, #0x0000
+    movk x10, #0xbff0, lsl #48
     fmov d4, x10
     mov x10, #0
     msr fpcr, x10
@@ -989,11 +1120,14 @@ case_fp_round_div:
 // 244).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_div_exact:
-    ldr x10, =0x4018000000000000
+    movz x10, #0x0000
+    movk x10, #0x4018, lsl #48
     fmov d1, x10
-    ldr x10, =0x4000000000000000
+    movz x10, #0x0000
+    movk x10, #0x4000, lsl #48
     fmov d2, x10
-    ldr x10, =0xc018000000000000
+    movz x10, #0x0000
+    movk x10, #0xc018, lsl #48
     fmov d4, x10
     mov x10, #0
     msr fpcr, x10
@@ -1031,11 +1165,20 @@ case_fp_round_div_exact:
 // largest finite value of the same sign (docs/DECISIONS.md entry 244).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_div_overflow:
-    ldr x10, =0x7fe1ccf385ebc8a0
+    movz x10, #0xc8a0
+    movk x10, #0x85eb, lsl #16
+    movk x10, #0xccf3, lsl #32
+    movk x10, #0x7fe1, lsl #48
     fmov d1, x10
-    ldr x10, =0x000730d67819e8d2
+    movz x10, #0xe8d2
+    movk x10, #0x7819, lsl #16
+    movk x10, #0x30d6, lsl #32
+    movk x10, #0x0007, lsl #48
     fmov d2, x10
-    ldr x10, =0xffe1ccf385ebc8a0
+    movz x10, #0xc8a0
+    movk x10, #0x85eb, lsl #16
+    movk x10, #0xccf3, lsl #32
+    movk x10, #0xffe1, lsl #48
     fmov d4, x10
     mov x10, #0
     msr fpcr, x10
@@ -1074,13 +1217,22 @@ case_fp_round_div_overflow:
 // from toward zero (docs/DECISIONS.md entry 244).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_div_tiny:
-    ldr x10, =0x01a56e1fc2f8f359
+    movz x10, #0xf359
+    movk x10, #0xc2f8, lsl #16
+    movk x10, #0x6e1f, lsl #32
+    movk x10, #0x01a5, lsl #48
     fmov d1, x10
-    ldr x10, =0x4202a05f20000000
+    movz x10, #0x0000
+    movk x10, #0x2000, lsl #16
+    movk x10, #0xa05f, lsl #32
+    movk x10, #0x4202, lsl #48
     fmov d2, x10
-    ldr x10, =0x81a56e1fc2f8f359
+    movz x10, #0xf359
+    movk x10, #0xc2f8, lsl #16
+    movk x10, #0x6e1f, lsl #32
+    movk x10, #0x81a5, lsl #48
     fmov d4, x10
-    ldr x10, =0x00000000000007e8
+    movz x10, #0x07e8
     fmov d5, x10
     mov x10, #0
     msr fpcr, x10
@@ -1119,11 +1271,14 @@ case_fp_round_div_tiny:
 // (docs/DECISIONS.md entry 245).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp32_round_div:
-    ldr x10, =0x3f800000
+    movz x10, #0x0000
+    movk x10, #0x3f80, lsl #16
     fmov s1, w10
-    ldr x10, =0x40400000
+    movz x10, #0x0000
+    movk x10, #0x4040, lsl #16
     fmov s2, w10
-    ldr x10, =0xbf800000
+    movz x10, #0x0000
+    movk x10, #0xbf80, lsl #16
     fmov s4, w10
     mov x10, #0
     msr fpcr, x10
@@ -1161,11 +1316,14 @@ case_fp32_round_div:
 // no flag is set (docs/DECISIONS.md entry 245).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp32_round_div_exact:
-    ldr x10, =0x40c00000
+    movz x10, #0x0000
+    movk x10, #0x40c0, lsl #16
     fmov s1, w10
-    ldr x10, =0x40000000
+    movz x10, #0x0000
+    movk x10, #0x4000, lsl #16
     fmov s2, w10
-    ldr x10, =0xc0c00000
+    movz x10, #0x0000
+    movk x10, #0xc0c0, lsl #16
     fmov s4, w10
     mov x10, #0
     msr fpcr, x10
@@ -1203,11 +1361,14 @@ case_fp32_round_div_exact:
 // infinity and the largest finite value of the same sign (docs/DECISIONS.md entry 245).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp32_round_div_overflow:
-    ldr x10, =0x7f61b1e6
+    movz x10, #0xb1e6
+    movk x10, #0x7f61, lsl #16
     fmov s1, w10
-    ldr x10, =0x0da24260
+    movz x10, #0x4260
+    movk x10, #0x0da2, lsl #16
     fmov s2, w10
-    ldr x10, =0xff61b1e6
+    movz x10, #0xb1e6
+    movk x10, #0xff61, lsl #16
     fmov s4, w10
     mov x10, #0
     msr fpcr, x10
@@ -1245,11 +1406,14 @@ case_fp32_round_div_overflow:
 // negative one separates toward negative infinity from toward zero (docs/DECISIONS.md entry 245).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp32_round_div_tiny:
-    ldr x10, =0x0da24260
+    movz x10, #0x4260
+    movk x10, #0x0da2, lsl #16
     fmov s1, w10
-    ldr x10, =0x501502f9
+    movz x10, #0x02f9
+    movk x10, #0x5015, lsl #16
     fmov s2, w10
-    ldr x10, =0x8da24260
+    movz x10, #0x4260
+    movk x10, #0x8da2, lsl #16
     fmov s4, w10
     mov x10, #0
     msr fpcr, x10
@@ -1288,11 +1452,14 @@ case_fp32_round_div_tiny:
 // 245).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp32_round_mul:
-    ldr x10, =0x3f800001
+    movz x10, #0x0001
+    movk x10, #0x3f80, lsl #16
     fmov s1, w10
-    ldr x10, =0x7f61b1e6
+    movz x10, #0xb1e6
+    movk x10, #0x7f61, lsl #16
     fmov s4, w10
-    ldr x10, =0x41200000
+    movz x10, #0x0000
+    movk x10, #0x4120, lsl #16
     fmov s5, w10
     mov x10, #0
     msr fpcr, x10
@@ -1330,11 +1497,14 @@ case_fp32_round_mul:
 // beyond the range in the modes that can reach a finite value (docs/DECISIONS.md entry 245).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp32_round_add:
-    ldr x10, =0x3f800000
+    movz x10, #0x0000
+    movk x10, #0x3f80, lsl #16
     fmov s1, w10
-    ldr x10, =0x322bcc77
+    movz x10, #0xcc77
+    movk x10, #0x322b, lsl #16
     fmov s2, w10
-    ldr x10, =0x7f61b1e6
+    movz x10, #0xb1e6
+    movk x10, #0x7f61, lsl #16
     fmov s4, w10
     mov x10, #0
     msr fpcr, x10
@@ -1373,9 +1543,11 @@ case_fp32_round_add:
 // (docs/DECISIONS.md entry 246).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_sqrt:
-    ldr x10, =0x4000000000000000
+    movz x10, #0x0000
+    movk x10, #0x4000, lsl #48
     fmov d1, x10
-    ldr x10, =0x4010000000000000
+    movz x10, #0x0000
+    movk x10, #0x4010, lsl #48
     fmov d3, x10
     mov x10, #0
     msr fpcr, x10
@@ -1413,9 +1585,11 @@ case_fp_round_sqrt:
 // steps (docs/DECISIONS.md entry 246).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp32_round_sqrt:
-    ldr x10, =0x40000000
+    movz x10, #0x0000
+    movk x10, #0x4000, lsl #16
     fmov s1, w10
-    ldr x10, =0x40800000
+    movz x10, #0x0000
+    movk x10, #0x4080, lsl #16
     fmov s3, w10
     mov x10, #0
     msr fpcr, x10
@@ -1455,11 +1629,18 @@ case_fp32_round_sqrt:
 // 246).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_underflow_boundary:
-    ldr x10, =0x0010000000000000
+    movz x10, #0x0000
+    movk x10, #0x0010, lsl #48
     fmov d1, x10
-    ldr x10, =0x3fefffffffffffff
+    movz x10, #0xffff
+    movk x10, #0xffff, lsl #16
+    movk x10, #0xffff, lsl #32
+    movk x10, #0x3fef, lsl #48
     fmov d2, x10
-    ldr x10, =0x3feffffffffffffe
+    movz x10, #0xfffe
+    movk x10, #0xffff, lsl #16
+    movk x10, #0xffff, lsl #32
+    movk x10, #0x3fef, lsl #48
     fmov d3, x10
     mov x10, #0
     msr fpcr, x10
@@ -1497,11 +1678,14 @@ case_fp_round_underflow_boundary:
 // zero takes the largest subnormal, then the exact product one ulp below it (docs/DECISIONS.md entry 246).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp32_round_underflow_boundary:
-    ldr x10, =0x00800000
+    movz x10, #0x0000
+    movk x10, #0x0080, lsl #16
     fmov s1, w10
-    ldr x10, =0x3f7fffff
+    movz x10, #0xffff
+    movk x10, #0x3f7f, lsl #16
     fmov s2, w10
-    ldr x10, =0x3f7ffffe
+    movz x10, #0xfffe
+    movk x10, #0x3f7f, lsl #16
     fmov s3, w10
     mov x10, #0
     msr fpcr, x10
@@ -1539,9 +1723,13 @@ case_fp32_round_underflow_boundary:
 // the mode decides between the infinity and the largest finite value (docs/DECISIONS.md entry 246).
 // compare: x0 x1 x2 x3 x7
 case_fp_round_overflow_boundary:
-    ldr x10, =0x7fefffffffffffff
+    movz x10, #0xffff
+    movk x10, #0xffff, lsl #16
+    movk x10, #0xffff, lsl #32
+    movk x10, #0x7fef, lsl #48
     fmov d1, x10
-    ldr x10, =0x3ff0000000000001
+    movz x10, #0x0001
+    movk x10, #0x3ff0, lsl #48
     fmov d2, x10
     mov x10, #0
     msr fpcr, x10
@@ -1568,9 +1756,13 @@ case_fp_round_overflow_boundary:
 // 246).
 // compare: x0 x1 x2 x3 x7
 case_fp_round_negative_zero:
-    ldr x10, =0x80000000000007e8
+    movz x10, #0x07e8
+    movk x10, #0x8000, lsl #48
     fmov d1, x10
-    ldr x10, =0x4202a05f20000000
+    movz x10, #0x0000
+    movk x10, #0x2000, lsl #16
+    movk x10, #0xa05f, lsl #32
+    movk x10, #0x4202, lsl #48
     fmov d2, x10
     mov x10, #0
     msr fpcr, x10
@@ -1597,7 +1789,8 @@ case_fp_round_negative_zero:
 // step and the inexact flag is set (docs/DECISIONS.md entry 247).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_scvtf:
-    ldr x9, =0x0020000000000001
+    movz x9, #0x0001
+    movk x9, #0x0020, lsl #48
     mov x10, #0
     msr fpcr, x10
     msr fpsr, xzr
@@ -1615,7 +1808,8 @@ case_fp_round_scvtf:
     msr fpcr, x10
     scvtf d0, x9
     fmov x3, d0
-    ldr x9, =0x0000000001000001
+    movz x9, #0x0001
+    movk x9, #0x0100, lsl #16
     mov x10, #0
     msr fpcr, x10
     scvtf s0, x9
@@ -1635,7 +1829,8 @@ case_fp_round_scvtf:
 // integer register is representable in every mode and sets nothing (docs/DECISIONS.md entry 247).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_ucvtf:
-    ldr x9, =0x8000000000000001
+    movz x9, #0x0001
+    movk x9, #0x8000, lsl #48
     mov x10, #0
     msr fpcr, x10
     msr fpsr, xzr
@@ -1653,7 +1848,10 @@ case_fp_round_ucvtf:
     msr fpcr, x10
     ucvtf d0, x9
     fmov x3, d0
-    ldr x9, =0xfffffffffffffff9
+    movz x9, #0xfff9
+    movk x9, #0xffff, lsl #16
+    movk x9, #0xffff, lsl #32
+    movk x9, #0xffff, lsl #48
     mov x10, #0
     msr fpcr, x10
     scvtf d0, w9
@@ -1674,9 +1872,11 @@ case_fp_round_ucvtf:
 // (docs/DECISIONS.md entry 247).
 // compare: x0 x1 x2 x3 x7
 case_fp32_round_overflow_boundary:
-    ldr x10, =0x7f7fffff
+    movz x10, #0xffff
+    movk x10, #0x7f7f, lsl #16
     fmov s1, w10
-    ldr x10, =0x3f800001
+    movz x10, #0x0001
+    movk x10, #0x3f80, lsl #16
     fmov s2, w10
     mov x10, #0
     msr fpcr, x10
@@ -1702,9 +1902,12 @@ case_fp32_round_overflow_boundary:
 // and the other three modes keep the positive zero, at both widths (docs/DECISIONS.md entry 247).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_positive_zero:
-    ldr x10, =0x00000000000007e8
+    movz x10, #0x07e8
     fmov d1, x10
-    ldr x10, =0x4202a05f20000000
+    movz x10, #0x0000
+    movk x10, #0x2000, lsl #16
+    movk x10, #0xa05f, lsl #32
+    movk x10, #0x4202, lsl #48
     fmov d2, x10
     mov x10, #0
     msr fpcr, x10
@@ -1723,9 +1926,10 @@ case_fp_round_positive_zero:
     msr fpcr, x10
     fdiv d0, d1, d2
     fmov x3, d0
-    ldr x10, =0x00000001
+    movz x10, #0x0001
     fmov s1, w10
-    ldr x10, =0x4202a05f
+    movz x10, #0xa05f
+    movk x10, #0x4202, lsl #16
     fmov s2, w10
     mov x10, #0
     msr fpcr, x10
@@ -1747,7 +1951,8 @@ case_fp_round_positive_zero:
 // (docs/DECISIONS.md entry 250).
 // compare: x0 x1 x2 x3 x7
 case_fp32_round_ucvtf_max:
-    ldr x9, =0xffffffff
+    movz x9, #0xffff
+    movk x9, #0xffff, lsl #16
     mov x10, #0
     msr fpcr, x10
     msr fpsr, xzr
@@ -1773,7 +1978,10 @@ case_fp32_round_ucvtf_max:
 // and two and a half truncates to two in all four (docs/DECISIONS.md entry 250).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_fcvtzs_range:
-    ldr x10, =0x46293e5939a08cea
+    movz x10, #0x8cea
+    movk x10, #0x39a0, lsl #16
+    movk x10, #0x3e59, lsl #32
+    movk x10, #0x4629, lsl #48
     fmov d1, x10
     mov x10, #0
     msr fpcr, x10
@@ -1792,7 +2000,8 @@ case_fp_round_fcvtzs_range:
     msr fpcr, x10
     fcvtzs x8, d1
     mov x3, x8
-    ldr x10, =0x4004000000000000
+    movz x10, #0x0000
+    movk x10, #0x4004, lsl #48
     fmov d1, x10
     mov x10, #0
     msr fpcr, x10
@@ -1814,7 +2023,10 @@ case_fp_round_fcvtzs_range:
 // ignored the field could not produce both answers (docs/DECISIONS.md entry 250).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_scvtf_fbits:
-    ldr x9, =0x7ffffffffffffff9
+    movz x9, #0xfff9
+    movk x9, #0xffff, lsl #16
+    movk x9, #0xffff, lsl #32
+    movk x9, #0x7fff, lsl #48
     mov x10, #0
     msr fpcr, x10
     msr fpsr, xzr
@@ -1852,26 +2064,35 @@ case_fp_round_scvtf_fbits:
 // with a zero result (docs/DECISIONS.md entry 252).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_fcvtzu_flags:
-    ldr x10, =0x46293e5939a08cea
+    movz x10, #0x8cea
+    movk x10, #0x39a0, lsl #16
+    movk x10, #0x3e59, lsl #32
+    movk x10, #0x4629, lsl #48
     fmov d1, x10
     mov x10, #0
     msr fpcr, x10
     msr fpsr, xzr
     fcvtzu x8, d1
     mov x0, x8
-    ldr x10, =0xbff0000000000000
+    movz x10, #0x0000
+    movk x10, #0xbff0, lsl #48
     fmov d1, x10
     fcvtzu x8, d1
     mov x1, x8
-    ldr x10, =0x4004000000000000
+    movz x10, #0x0000
+    movk x10, #0x4004, lsl #48
     fmov d1, x10
     fcvtzu x8, d1
     mov x2, x8
-    ldr x10, =0x7ff8000000000000
+    movz x10, #0x0000
+    movk x10, #0x7ff8, lsl #48
     fmov d1, x10
     fcvtzs x8, d1
     mov x3, x8
-    ldr x10, =0x46293e5939a08cea
+    movz x10, #0x8cea
+    movk x10, #0x39a0, lsl #16
+    movk x10, #0x3e59, lsl #32
+    movk x10, #0x4629, lsl #48
     fmov d1, x10
     mov x10, #0x400000
     msr fpcr, x10
@@ -1893,7 +2114,8 @@ case_fp_round_fcvtzu_flags:
 // 252).
 // compare: x0 x1 x2 x3 x7
 case_fp32_round_scvtf_fbits:
-    ldr x9, =0x7ffffff9
+    movz x9, #0xfff9
+    movk x9, #0x7fff, lsl #16
     mov x10, #0
     msr fpcr, x10
     msr fpsr, xzr
@@ -1919,7 +2141,9 @@ case_fp32_round_scvtf_fbits:
 // (docs/DECISIONS.md entry 253).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_fcvt_int_fbits:
-    ldr x10, =0x4035800000000000
+    movz x10, #0x0000
+    movk x10, #0x8000, lsl #32
+    movk x10, #0x4035, lsl #48
     fmov d1, x10
     mov x10, #0
     msr fpcr, x10
@@ -1938,17 +2162,21 @@ case_fp_round_fcvt_int_fbits:
     msr fpcr, x10
     fcvtzs x8, d1, #4
     mov x3, x8
-    ldr x10, =0x41ac001a
+    movz x10, #0x001a
+    movk x10, #0x41ac, lsl #16
     fmov s1, w10
     mov x10, #0
     msr fpcr, x10
     fcvtzu w8, s1, #4
     mov x4, x8
-    ldr x10, =0x7149f2ca
+    movz x10, #0xf2ca
+    movk x10, #0x7149, lsl #16
     fmov s1, w10
     fcvtzu w8, s1, #4
     mov x5, x8
-    ldr x10, =0xc035800000000000
+    movz x10, #0x0000
+    movk x10, #0x8000, lsl #32
+    movk x10, #0xc035, lsl #48
     fmov d1, x10
     fcvtzs x8, d1, #4
     mov x6, x8
@@ -1960,9 +2188,11 @@ case_fp_round_fcvt_int_fbits:
 // (docs/DECISIONS.md entry 255).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_frint:
-    ldr x10, =0x4004000000000000
+    movz x10, #0x0000
+    movk x10, #0x4004, lsl #48
     fmov d1, x10
-    ldr x10, =0xc004000000000000
+    movz x10, #0x0000
+    movk x10, #0xc004, lsl #48
     fmov d2, x10
     mov x10, #0
     msr fpcr, x10
@@ -1993,9 +2223,11 @@ case_fp_round_frint:
 // 255).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_frintx:
-    ldr x10, =0x4004000000000000
+    movz x10, #0x0000
+    movk x10, #0x4004, lsl #48
     fmov d1, x10
-    ldr x10, =0x4000000000000000
+    movz x10, #0x0000
+    movk x10, #0x4000, lsl #48
     fmov d2, x10
     mov x10, #0
     msr fpcr, x10
@@ -2026,17 +2258,23 @@ case_fp_round_frintx:
 // (docs/DECISIONS.md entry 256).
 // compare: x0 x1 x2 x3 x4 x5 x6 x7
 case_fp_round_frint_edge:
-    ldr x10, =0x7ff0000000000000
+    movz x10, #0x0000
+    movk x10, #0x7ff0, lsl #48
     fmov d1, x10
-    ldr x10, =0xfff0000000000000
+    movz x10, #0x0000
+    movk x10, #0xfff0, lsl #48
     fmov d2, x10
-    ldr x10, =0x7ff8000000000000
+    movz x10, #0x0000
+    movk x10, #0x7ff8, lsl #48
     fmov d3, x10
-    ldr x10, =0x40200000
+    movz x10, #0x0000
+    movk x10, #0x4020, lsl #16
     fmov s4, w10
-    ldr x10, =0xc0200000
+    movz x10, #0x0000
+    movk x10, #0xc020, lsl #16
     fmov s5, w10
-    ldr x10, =0xbfd0000000000000
+    movz x10, #0x0000
+    movk x10, #0xbfd0, lsl #48
     fmov d6, x10
     mov x10, #0
     msr fpcr, x10
@@ -2071,13 +2309,25 @@ smc_body:
 case_simd_ext:
     adr x9, scratch
     add x9, x9, #288
-    ldr x10, =0x0706050403020100
+    movz x10, #0x0100
+    movk x10, #0x0302, lsl #16
+    movk x10, #0x0504, lsl #32
+    movk x10, #0x0706, lsl #48
     str x10, [x9]
-    ldr x10, =0x0f0e0d0c0b0a0908
+    movz x10, #0x0908
+    movk x10, #0x0b0a, lsl #16
+    movk x10, #0x0d0c, lsl #32
+    movk x10, #0x0f0e, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x1716151413121110
+    movz x10, #0x1110
+    movk x10, #0x1312, lsl #16
+    movk x10, #0x1514, lsl #32
+    movk x10, #0x1716, lsl #48
     str x10, [x9, #16]
-    ldr x10, =0x1f1e1d1c1b1a1918
+    movz x10, #0x1918
+    movk x10, #0x1b1a, lsl #16
+    movk x10, #0x1d1c, lsl #32
+    movk x10, #0x1f1e, lsl #48
     str x10, [x9, #24]
     ldr q1, [x9]
     ldr q2, [x9, #16]
@@ -2104,29 +2354,62 @@ case_simd_ext:
 case_simd_tbl2:
     adr x9, scratch
     add x9, x9, #352
-    ldr x10, =0x0706050403020100
+    movz x10, #0x0100
+    movk x10, #0x0302, lsl #16
+    movk x10, #0x0504, lsl #32
+    movk x10, #0x0706, lsl #48
     str x10, [x9]
-    ldr x10, =0x0f0e0d0c0b0a0908
+    movz x10, #0x0908
+    movk x10, #0x0b0a, lsl #16
+    movk x10, #0x0d0c, lsl #32
+    movk x10, #0x0f0e, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x1716151413121110
+    movz x10, #0x1110
+    movk x10, #0x1312, lsl #16
+    movk x10, #0x1514, lsl #32
+    movk x10, #0x1716, lsl #48
     str x10, [x9, #16]
-    ldr x10, =0x1f1e1d1c1b1a1918
+    movz x10, #0x1918
+    movk x10, #0x1b1a, lsl #16
+    movk x10, #0x1d1c, lsl #32
+    movk x10, #0x1f1e, lsl #48
     str x10, [x9, #24]
-    ldr x10, =0x2726252423222120
+    movz x10, #0x2120
+    movk x10, #0x2322, lsl #16
+    movk x10, #0x2524, lsl #32
+    movk x10, #0x2726, lsl #48
     str x10, [x9, #32]
-    ldr x10, =0x2f2e2d2c2b2a2928
+    movz x10, #0x2928
+    movk x10, #0x2b2a, lsl #16
+    movk x10, #0x2d2c, lsl #32
+    movk x10, #0x2f2e, lsl #48
     str x10, [x9, #40]
-    ldr x10, =0x3736353433323130
+    movz x10, #0x3130
+    movk x10, #0x3332, lsl #16
+    movk x10, #0x3534, lsl #32
+    movk x10, #0x3736, lsl #48
     str x10, [x9, #48]
-    ldr x10, =0x3f3e3d3c3b3a3938
+    movz x10, #0x3938
+    movk x10, #0x3b3a, lsl #16
+    movk x10, #0x3d3c, lsl #32
+    movk x10, #0x3f3e, lsl #48
     str x10, [x9, #56]
-    ldr x10, =0x1e11ff201f100f00
+    movz x10, #0x0f00
+    movk x10, #0x1f10, lsl #16
+    movk x10, #0xff20, lsl #32
+    movk x10, #0x1e11, lsl #48
     str x10, [x9, #64]
     str xzr, [x9, #72]
-    ldr x10, =0x3e403f3020100f00
+    movz x10, #0x0f00
+    movk x10, #0x2010, lsl #16
+    movk x10, #0x3f30, lsl #32
+    movk x10, #0x3e40, lsl #48
     str x10, [x9, #80]
     str xzr, [x9, #88]
-    ldr x10, =0xaaaaaaaaaaaaaaaa
+    movz x10, #0xaaaa
+    movk x10, #0xaaaa, lsl #16
+    movk x10, #0xaaaa, lsl #32
+    movk x10, #0xaaaa, lsl #48
     str x10, [x9, #96]
     str x10, [x9, #104]
     ldr q1, [x9]
@@ -2157,29 +2440,62 @@ case_simd_tbl2:
 case_simd_tbl3:
     adr x9, scratch
     add x9, x9, #352
-    ldr x10, =0x0706050403020100
+    movz x10, #0x0100
+    movk x10, #0x0302, lsl #16
+    movk x10, #0x0504, lsl #32
+    movk x10, #0x0706, lsl #48
     str x10, [x9]
-    ldr x10, =0x0f0e0d0c0b0a0908
+    movz x10, #0x0908
+    movk x10, #0x0b0a, lsl #16
+    movk x10, #0x0d0c, lsl #32
+    movk x10, #0x0f0e, lsl #48
     str x10, [x9, #8]
-    ldr x10, =0x1716151413121110
+    movz x10, #0x1110
+    movk x10, #0x1312, lsl #16
+    movk x10, #0x1514, lsl #32
+    movk x10, #0x1716, lsl #48
     str x10, [x9, #16]
-    ldr x10, =0x1f1e1d1c1b1a1918
+    movz x10, #0x1918
+    movk x10, #0x1b1a, lsl #16
+    movk x10, #0x1d1c, lsl #32
+    movk x10, #0x1f1e, lsl #48
     str x10, [x9, #24]
-    ldr x10, =0x2726252423222120
+    movz x10, #0x2120
+    movk x10, #0x2322, lsl #16
+    movk x10, #0x2524, lsl #32
+    movk x10, #0x2726, lsl #48
     str x10, [x9, #32]
-    ldr x10, =0x2f2e2d2c2b2a2928
+    movz x10, #0x2928
+    movk x10, #0x2b2a, lsl #16
+    movk x10, #0x2d2c, lsl #32
+    movk x10, #0x2f2e, lsl #48
     str x10, [x9, #40]
-    ldr x10, =0x3736353433323130
+    movz x10, #0x3130
+    movk x10, #0x3332, lsl #16
+    movk x10, #0x3534, lsl #32
+    movk x10, #0x3736, lsl #48
     str x10, [x9, #48]
-    ldr x10, =0x3f3e3d3c3b3a3938
+    movz x10, #0x3938
+    movk x10, #0x3b3a, lsl #16
+    movk x10, #0x3d3c, lsl #32
+    movk x10, #0x3f3e, lsl #48
     str x10, [x9, #56]
-    ldr x10, =0x1e11ff201f100f00
+    movz x10, #0x0f00
+    movk x10, #0x1f10, lsl #16
+    movk x10, #0xff20, lsl #32
+    movk x10, #0x1e11, lsl #48
     str x10, [x9, #64]
     str xzr, [x9, #72]
-    ldr x10, =0x3e403f3020100f00
+    movz x10, #0x0f00
+    movk x10, #0x2010, lsl #16
+    movk x10, #0x3f30, lsl #32
+    movk x10, #0x3e40, lsl #48
     str x10, [x9, #80]
     str xzr, [x9, #88]
-    ldr x10, =0xaaaaaaaaaaaaaaaa
+    movz x10, #0xaaaa
+    movk x10, #0xaaaa, lsl #16
+    movk x10, #0xaaaa, lsl #32
+    movk x10, #0xaaaa, lsl #48
     str x10, [x9, #96]
     str x10, [x9, #104]
     ldr q1, [x9]
@@ -2353,12 +2669,17 @@ case_fp_unaligned_q:
 // Load from a literal pool.
 // compare: x1 x2 x3
 case_ldstlit:
-    ldr x1, =0x1122334455667788
+    movz x1, #0x7788
+    movk x1, #0x5566, lsl #16
+    movk x1, #0x3344, lsl #32
+    movk x1, #0x1122, lsl #48
     ldr w2, lit32
     ldrsw x3, lit32
     b 1f
 lit32:
+    AA_DATA b1a_1
     .word 0xdeadbeef
+    AA_DATA_END b1a_1
 1:
     ret
 
@@ -2404,17 +2725,37 @@ case_dpreg_sp:
 
     .align 3
 in:
+    AA_DATA b1a_2
     .quad 0x0123456789abcdef
+    AA_DATA_END b1a_2
+    AA_DATA b1a_3
     .quad 0xffffffffffffffff
+    AA_DATA_END b1a_3
+    AA_DATA b1a_4
     .quad 7
+    AA_DATA_END b1a_4
+    AA_DATA b1a_5
     .quad 0x8000000000000000
+    AA_DATA_END b1a_5
+    AA_DATA b1a_6
     .quad 3
+    AA_DATA_END b1a_6
+    AA_DATA b1a_7
     .quad 0x00000000ffffffff
+    AA_DATA_END b1a_7
+    AA_DATA b1a_8
     .quad 0x000000007fffffff
+    AA_DATA_END b1a_8
+    AA_DATA b1a_9
     .quad 0xdeadbeefcafebabe
+    AA_DATA_END b1a_9
 
 out:
+    AA_DATA b1a_10
     .space 1368
+    AA_DATA_END b1a_10
 
 scratch:
+    AA_DATA b1a_11
     .space 512
+    AA_DATA_END b1a_11

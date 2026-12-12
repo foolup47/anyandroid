@@ -6,6 +6,7 @@
 // values sit on both saturation bounds at every lane width: a lane at the bottom of its signed range minus
 // one, a lane at zero minus one in the unsigned form, and a lane at the top of its range plus one.
 
+    .include "data-ranges.inc"
     .text
     .global _start
 
@@ -92,22 +93,56 @@ case_uqsub_4h:
 
     .align 3
 in:
+    AA_DATA b5i_1
     .quad 0x8080808080808080   // 0: sixteen bytes at the bottom of the signed byte range
+    AA_DATA_END b5i_1
+    AA_DATA b5i_2
     .quad 0x0101010101010101   // 8
+    AA_DATA_END b5i_2
+    AA_DATA b5i_3
     .quad 0x0101010101010101   // 16: the subtrahend
+    AA_DATA_END b5i_3
+    AA_DATA b5i_4
     .quad 0xffffffffffffffff   // 24
+    AA_DATA_END b5i_4
+    AA_DATA b5i_5
     .quad 0x8000800080008000   // 32: eight halfwords at the bottom of the signed range
+    AA_DATA_END b5i_5
+    AA_DATA b5i_6
     .quad 0x0001000100010001   // 40
+    AA_DATA_END b5i_6
+    AA_DATA b5i_7
     .quad 0x0001000100010001   // 48
+    AA_DATA_END b5i_7
+    AA_DATA b5i_8
     .quad 0xffffffffffffffff   // 56
+    AA_DATA_END b5i_8
+    AA_DATA b5i_9
     .quad 0x8000000080000000   // 64: four words at the bottom of the signed range
+    AA_DATA_END b5i_9
+    AA_DATA b5i_10
     .quad 0x0000000100000001   // 72
+    AA_DATA_END b5i_10
+    AA_DATA b5i_11
     .quad 0x0000000100000001   // 80
+    AA_DATA_END b5i_11
+    AA_DATA b5i_12
     .quad 0xffffffffffffffff   // 88
+    AA_DATA_END b5i_12
+    AA_DATA b5i_13
     .quad 0x8000000000000000   // 96: two doublewords at the bottom of the signed range
+    AA_DATA_END b5i_13
+    AA_DATA b5i_14
     .quad 0x0000000000000001   // 104
+    AA_DATA_END b5i_14
+    AA_DATA b5i_15
     .quad 0x0000000000000001   // 112
+    AA_DATA_END b5i_15
+    AA_DATA b5i_16
     .quad 0xffffffffffffffff   // 120
+    AA_DATA_END b5i_16
 
 vec:
+    AA_DATA b5i_17
     .space 64
+    AA_DATA_END b5i_17

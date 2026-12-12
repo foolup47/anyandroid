@@ -1,6 +1,7 @@
 // Rung B5 fixture, seventh slice: the compare aliases that the assembler writes as their swapped originals
 // (cmle, cmlt), and the rounding right shifts (srshr, urshr).
 
+    .include "data-ranges.inc"
     .text
     .global _start
 
@@ -47,14 +48,32 @@ case_urshr_b:
 
     .align 3
 in:
+    AA_DATA b5g_1
     .quad 0x0123456789abcdef
+    AA_DATA_END b5g_1
+    AA_DATA b5g_2
     .quad 0xfedcba9876543210
+    AA_DATA_END b5g_2
+    AA_DATA b5g_3
     .quad 0x0f0f0f0f0f0f0f0f
+    AA_DATA_END b5g_3
+    AA_DATA b5g_4
     .quad 0x00ff00ff00ff00ff
+    AA_DATA_END b5g_4
+    AA_DATA b5g_5
     .quad 0x0000000200000002
+    AA_DATA_END b5g_5
+    AA_DATA b5g_6
     .quad 0xfffffffe00000001
+    AA_DATA_END b5g_6
+    AA_DATA b5g_7
     .quad 0x7ff0000000000000
+    AA_DATA_END b5g_7
+    AA_DATA b5g_8
     .quad 0x3fd5555555555555
+    AA_DATA_END b5g_8
 
 vec:
+    AA_DATA b5g_9
     .space 64
+    AA_DATA_END b5g_9

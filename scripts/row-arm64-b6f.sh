@@ -48,9 +48,9 @@ else
 fi
 
 echo "arm64 b6f: fixtures built by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
-"$cc" --target=aarch64-linux-gnu -O2 -ffreestanding -fno-pic -c fixtures/arm64/b6f/varargs.c -o "$work/varargs.o"
+"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -O2 -ffreestanding -fno-pic -c fixtures/arm64/b6f/varargs.c -o "$work/varargs.o"
 python3 scripts/arm64-reloc.py "$work/varargs.o" "$work/varargs.text" "$work/varargs.syms" | tee "$work/varargs.relocs.txt"
-"$cc" --target=aarch64-linux-gnu -c fixtures/arm64/b6f/cmp_sp.s -o "$work/cmp.o"
+"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b6f/cmp_sp.s -o "$work/cmp.o"
 python3 scripts/arm64-reloc.py "$work/cmp.o" "$work/cmp.text" "$work/cmp.syms" | tee "$work/cmp.relocs.txt"
 calls=$(grep -c 'kind 0x11b' "$work/varargs.relocs.txt" || true)
 echo "arm64 b6f: the variadic fixture needed $calls call relocated, $(wc -c < "$work/varargs.text") bytes of code"

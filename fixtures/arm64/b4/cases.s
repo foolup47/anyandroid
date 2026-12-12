@@ -8,6 +8,7 @@
 // What this fixture cannot show, and the entry says so: a rounding mode other than nearest-even, because the
 // interpreter refuses every other mode at the point of the operation rather than rounding wrongly.
 
+    .include "data-ranges.inc"
     .text
     .global _start
 
@@ -107,16 +108,36 @@ case_single_div:
 
     .align 3
 lit_one_s:
+    AA_DATA b4_1
     .quad 0x3f800000
+    AA_DATA_END b4_1
 lit_three_s:
+    AA_DATA b4_2
     .quad 0x40400000
+    AA_DATA_END b4_2
 
 in:
+    AA_DATA b4_3
     .quad 0x7ff8000000000001   // quiet NaN, payload 1
+    AA_DATA_END b4_3
+    AA_DATA b4_4
     .quad 0x7ff0000000000002   // signaling NaN, payload 2
+    AA_DATA_END b4_4
+    AA_DATA b4_5
     .quad 0x3ff0000000000000   // 1.0
+    AA_DATA_END b4_5
+    AA_DATA b4_6
     .quad 0x4008000000000000   // 3.0
+    AA_DATA_END b4_6
+    AA_DATA b4_7
     .quad 0x0000000000000001   // smallest denormal
+    AA_DATA_END b4_7
+    AA_DATA b4_8
     .quad 0x8000000000000000   // -0.0
+    AA_DATA_END b4_8
+    AA_DATA b4_9
     .quad 0x7ff0000000000000   // +infinity
+    AA_DATA_END b4_9
+    AA_DATA b4_10
     .quad 0x3fd5555555555555   // 1/3 to double precision
+    AA_DATA_END b4_10

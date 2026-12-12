@@ -35,6 +35,9 @@ pub mod time;
 #[cfg(windows)]
 pub mod winclock;
 
+#[cfg(windows)]
+pub mod winrefuse;
+
 use crate::Host;
 
 /// The version every Bionic import carries. A reference like `memcpy@LIBC` matches only an entry at that
@@ -90,6 +93,13 @@ pub const FILE: Shape = Shape {
 pub const PLATFORM: Shape = Shape {
     class: "platform stand-in",
     why: "a name from the platform's own window, graphics or audio stack, bound so the load can complete: the call records the name and the stack it belongs to and fails through the shim's own abort path, which is tolerance at load and refusal at call, not support",
+};
+/// A name the platform's own libraries define, which the image therefore cannot define, bound so a guest's import
+/// resolves and refused at the call (docs/DECISIONS.md entry 300). Different from PLATFORM because the reason is not
+/// "the stack is unimplemented" but "the platform owns the ABI name and its answer would be the wrong layout".
+pub const REFUSED_PLATFORM: Shape = Shape {
+    class: "platform-owned name, refused at call",
+    why: "a name the platform's own import library defines, so the process image cannot define it: the loader binds the guest's import to a stub here, and the call records the name and fails through the shim's own abort path rather than reaching the platform's ABI with a layout that is not bionic's",
 };
 pub const APPDEP: Shape = Shape {
     class: "application dependency stand-in",
@@ -154,6 +164,8 @@ pub fn entries() -> Vec<Entry> {
     out.extend(pthread::entries());
     out.extend(syscall::entries());
     out.extend(variadic::entries());
+    #[cfg(windows)]
+    out.extend(winrefuse::entries());
     #[cfg(unix)]
     out.extend(posix::entries());
     #[cfg(unix)]

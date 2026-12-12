@@ -7,6 +7,7 @@
 // FindClass is 6, NewGlobalRef 21, DeleteGlobalRef 22, DeleteLocalRef 23 and GetObjectClass 31, which is what
 // chapter 4 of the JNI specification prints.
 
+    .include "data-ranges.inc"
     .text
     .align 4
 
@@ -183,18 +184,26 @@ env_from_vm:
     ldr x20, [x9]
     ret
 
-    # The slots and the class name are data, and they live in .data rather than in .text: the refusals row reads the
-    # instruction words straight out of .text and treats every one of them as an instruction, so data in that section
-    # would be counted as an encoding the layer must execute (docs/DECISIONS.md entry 299).
-    .section .data
+    # The slots and the class name are data. They stay in .text, and the AA_DATA pair around each block declares them
+    # so the refusals row can tell them from encodings (docs/DECISIONS.md entry 300).
     .align 3
 env_slot:
+    AA_DATA jniref_1
     .space 8
+    AA_DATA_END jniref_1
 lr_slot:
+    AA_DATA jniref_2
     .space 8
+    AA_DATA_END jniref_2
 case_lr:
+    AA_DATA jniref_3
     .space 8
+    AA_DATA_END jniref_3
 stack_top:
+    AA_DATA jniref_4
     .space 256
+    AA_DATA_END jniref_4
 class_name:
+    AA_DATA jniref_5
     .asciz "java/lang/String"
+    AA_DATA_END jniref_5

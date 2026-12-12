@@ -5,6 +5,7 @@
 // The harness compares eight general registers and the flags, so every case carries its answer out through
 // UMOV or through a store and a load: the comparison is on the bytes the vector actually held.
 
+    .include "data-ranges.inc"
     .text
     .global _start
 
@@ -83,14 +84,32 @@ case_movins_s:
 
     .align 3
 in:
+    AA_DATA b5a_1
     .quad 0x0123456789abcdef
+    AA_DATA_END b5a_1
+    AA_DATA b5a_2
     .quad 0xfedcba9876543210
+    AA_DATA_END b5a_2
+    AA_DATA b5a_3
     .quad 0x00000000000000a5
+    AA_DATA_END b5a_3
+    AA_DATA b5a_4
     .quad 0x0000000012345678
+    AA_DATA_END b5a_4
+    AA_DATA b5a_5
     .quad 0x0000000000000001
+    AA_DATA_END b5a_5
+    AA_DATA b5a_6
     .quad 0x8000000000000000
+    AA_DATA_END b5a_6
+    AA_DATA b5a_7
     .quad 0x7ff0000000000000
+    AA_DATA_END b5a_7
+    AA_DATA b5a_8
     .quad 0x3fd5555555555555
+    AA_DATA_END b5a_8
 
 vec:
+    AA_DATA b5a_9
     .space 64
+    AA_DATA_END b5a_9

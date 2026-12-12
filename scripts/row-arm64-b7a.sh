@@ -33,7 +33,7 @@ if [ -z "$cc" ]; then
   exit 1
 fi
 
-"$cc" --target=aarch64-linux-gnu -c fixtures/arm64/b7a/frames.s -o "$work/frames.o"
+"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b7a/frames.s -o "$work/frames.o"
 echo "arm64 b7a: fixture assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
 python3 scripts/arm64-reloc.py "$work/frames.o" "$work/frames.text" "$work/syms.txt" | tail -1
 cargo build -q -p anyandroid-arm64 --example frames

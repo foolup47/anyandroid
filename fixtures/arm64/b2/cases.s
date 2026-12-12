@@ -6,6 +6,7 @@
 // returns, the value it leaves, and the monitor's behaviour — and the threading half of B2's pass condition
 // waits for the rung that introduces threads.
 
+    .include "data-ranges.inc"
     .text
     .global _start
 
@@ -144,17 +145,37 @@ case_unaligned:
 
     .align 3
 in:
+    AA_DATA b2_1
     .quad 0x0123456789abcdef
+    AA_DATA_END b2_1
+    AA_DATA b2_2
     .quad 0xffffffffffffffff
+    AA_DATA_END b2_2
+    AA_DATA b2_3
     .quad 7
+    AA_DATA_END b2_3
+    AA_DATA b2_4
     .quad 0x8000000000000000
+    AA_DATA_END b2_4
+    AA_DATA b2_5
     .quad 3
+    AA_DATA_END b2_5
+    AA_DATA b2_6
     .quad 0x00000000ffffffff
+    AA_DATA_END b2_6
+    AA_DATA b2_7
     .quad 0x000000007fffffff
+    AA_DATA_END b2_7
+    AA_DATA b2_8
     .quad 0xdeadbeefcafebabe
+    AA_DATA_END b2_8
 
 out:
+    AA_DATA b2_9
     .space 576
+    AA_DATA_END b2_9
 
 scratch:
+    AA_DATA b2_10
     .space 256
+    AA_DATA_END b2_10

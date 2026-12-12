@@ -5,6 +5,7 @@
 // Each case returns its result in x0, and the cases that touch FPCR return what the register reads back in
 // x1, so a mode the interpreter ignored cannot hide behind a result that happened to be right.
 
+    .include "data-ranges.inc"
     .text
     .global _start
 
@@ -171,24 +172,52 @@ case_frint_mode:
 
     .align 3
 lit_rn:
+    AA_DATA b4b_1
     .quad 0x00000000
+    AA_DATA_END b4b_1
 lit_rp:
+    AA_DATA b4b_2
     .quad 0x00400000
+    AA_DATA_END b4b_2
 lit_rm:
+    AA_DATA b4b_3
     .quad 0x00800000
+    AA_DATA_END b4b_3
 lit_rz:
+    AA_DATA b4b_4
     .quad 0x00c00000
+    AA_DATA_END b4b_4
 lit_neg15:
+    AA_DATA b4b_5
     .quad 0xbff8000000000000
+    AA_DATA_END b4b_5
 lit_twofive:
+    AA_DATA b4b_6
     .quad 0x4004000000000000
+    AA_DATA_END b4b_6
 
 in:
+    AA_DATA b4b_7
     .quad 0x7ff8000000000001   // quiet NaN, payload 1
+    AA_DATA_END b4b_7
+    AA_DATA b4b_8
     .quad 0x7ff0000000000002   // signaling NaN, payload 2
+    AA_DATA_END b4b_8
+    AA_DATA b4b_9
     .quad 0x3ff0000000000000   // 1.0
+    AA_DATA_END b4b_9
+    AA_DATA b4b_10
     .quad 0x4008000000000000   // 3.0
+    AA_DATA_END b4b_10
+    AA_DATA b4b_11
     .quad 0x0000000000000001   // smallest denormal
+    AA_DATA_END b4b_11
+    AA_DATA b4b_12
     .quad 0x8000000000000000   // -0.0
+    AA_DATA_END b4b_12
+    AA_DATA b4b_13
     .quad 0x7ff0000000000000   // +infinity
+    AA_DATA_END b4b_13
+    AA_DATA b4b_14
     .quad 0x3fd5555555555555   // 1/3 to double precision
+    AA_DATA_END b4b_14

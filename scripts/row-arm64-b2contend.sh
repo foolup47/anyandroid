@@ -30,7 +30,7 @@ cargo build -q -p anyandroid-arm64 --example threads
 
 run() {
   local name=$1 count=$2
-  "$cc" --target=aarch64-linux-gnu -c "fixtures/arm64/b2contend/$name.s" -o "$work/$name.o"
+  "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c "fixtures/arm64/b2contend/$name.s" -o "$work/$name.o"
   python3 scripts/arm64-obj.py "$work/$name.o" "$work/$name.text" "$work/$name.syms"
   local out
   out=$(./target/debug/examples/threads "$work/$name.text" 0x0 "$work/$name.syms" "$count")
