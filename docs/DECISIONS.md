@@ -21264,3 +21264,41 @@ Not measured here: the number. This host has no Windows toolchain, no PE to read
 - Ordinal-only exports. The reader does not parse the ordinal table, and the line it prints says so instead of printing a zero that would be a count of what was never looked at.
 - Forwarded exports and API sets. A library that forwards a name to another library exports it, and this reader would count it as provided without following the forward; nothing here measured that case.
 - Anything about the ARM64 shim, or about a guest object that imports from a library the image does not import.
+
+## 328. The census step never ran, because gate-windows had no job-level GATE_LOG
+
+### What the red was, and what it was not
+
+The first run of entry 323's census step failed before the row started:
+
+    scripts/ci-log.sh: line 5: GATE_LOG: GATE_LOG must be set to the file this job logs its rows to
+
+Nothing about the census is known yet - not the number, not whether `crates/shim/windows-provided.txt` agrees with the measurement. The row printed nothing, so this run says nothing about it, good or bad, and the gate step after it was skipped as a consequence. The distinction matters here more than usual: the defect was the gate's own plumbing, not a row that ran and disagreed.
+
+### The cause
+
+`scripts/ci-log.sh` refuses to run without `GATE_LOG`, and it is right to: a row whose lines go nowhere is a row the block guard cannot read. The `fixture`, `probe` and `probe-guard` jobs set `GATE_LOG` at job level, so any step in them can call `ci-log.sh` without knowing how the log is set up. `gate-windows` did not: it has only the gate step, which sets nothing because `scripts/gate.sh` creates its own log when the variable is unset. A step that calls `ci-log.sh` directly had no way to learn the path, so it aborted.
+
+### The fix
+
+One line, at job level in `gate-windows`:
+
+    env:
+      GATE_LOG: ${{ github.workspace }}/native-loader-gate-windows.log
+
+`scripts/gate.sh` already honours a `GATE_LOG` it is given (`GATE_LOG=${GATE_LOG:-$(mktemp -t anyandroid-gate.XXXXXX)}`), so the gate step inherits the same file and appends to it: one job, one log, one way of naming it. A scripted count over the `gate-windows` block finds exactly one occurrence of `GATE_LOG` in it, the job-level one, so there is no per-step assignment to drift from it.
+
+Both sides of the failure, measured on this host with the same wrapper the job uses:
+
+    scripts/ci-log.sh: line 5: GATE_LOG: GATE_LOG must be set to the file this job logs its rows to
+    ==== bash scripts/row-shim-windows-census.sh
+    shim windows census: skipped, reads the import table of a PE image and the export tables in the system directory, and neither exists off Windows - this row needs Windows
+
+The first is the runner's line, reproduced by running the wrapper with the variable unset; the second is the same command with it set, which is what the job now does. This host is not Windows, so the row skips - the point of the second block is that the wrapper ran and the row's line reached the log, not that the census measured anything.
+
+### What this entry does not establish
+
+- Anything about the census. The row has not run on Windows yet; that is the next run's business.
+- That the gate-windows log is appended to rather than replaced between steps. The job-level path is fixed, and `ci-log.sh` appends with `tee -a`, so a re-used runner workspace would accumulate; the runner starts clean, and nothing here measured the second-run case.
+- That every other job's steps can reach `GATE_LOG`. `probe-guard` still sets it per step in the two steps that need it, which is a second way of doing the same thing in a different job; it works and this bundle did not touch it.
+- That a future step added to `gate-windows` will remember this. Nothing enforces it - a step that calls `ci-log.sh` without the variable fails loudly, which is how this was found, and that is the only guard there is.

@@ -445,6 +445,12 @@ jobs:
     defaults:
       run:
         shell: bash
+    # Set here, at job level, for the reason the fixture job sets it there: scripts/ci-log.sh refuses to run without it,
+    # and a step that calls ci-log.sh directly - the census step below does - has no other way to learn the path. The
+    # gate step inherits the same file and appends to it, so one job has one log and one way of naming it
+    # (docs/DECISIONS.md entry 328).
+    env:
+      GATE_LOG: ${{ github.workspace }}/native-loader-gate-windows.log
     steps:
       - uses: actions/checkout@v4
       - name: The Rust toolchain the gate builds with
