@@ -18147,12 +18147,12 @@ Five files: `crates/native/src/jnienv.rs` (new, 17840 bytes), `crates/native/src
 
 ### What the row measures
 
-`scripts/row-vm-native-dispatch.sh` runs the fixture through the CLI twice, once with no library and once with `--native-library`, and asserts four observations the guest prints itself:
+`scripts/row-vm-native-dispatch.sh` runs the fixture through the CLI twice, once with no library and once with `--native-library`, asserts the observations the guest prints itself, and then prints these five lines:
 
-```record 8fd6845
+```log
 native dispatch: a library that cannot exist is caught in Java as java.lang.UnsatisfiedLinkError naming the file
-native dispatch: the native method with nothing loaded is caught as the same type, naming the symbol and the method
-native dispatch: the two messages differ, so the two causes are distinguishable to a Java caller
+native dispatch: the native method with nothing asked for names the symbol and the method, and says no library was ever requested
+native dispatch: after a failed load the same symbol message names the library and the reason, so the two states differ
 native dispatch: with the library loaded the invoke path returns 14 and the name-based path returns 14
 native dispatch: a failed load of another library leaves the loaded one working, before and after
 ```
@@ -21185,3 +21185,38 @@ The tool takes `--baseline PATH` so those four cases can be run against doctored
 - That case differences in paths are handled. Windows paths are case-insensitive and this normalises separators only, so a tree whose files differ from the baseline by case would still read as drift; nothing here measured that.
 - That the four cases cover every way the two sides can disagree. They cover a separator, a leading `./`, a missing entry and an extra entry.
 - Anything about the 72 functions themselves. This entry is about how the two sides are compared, not about which functions lack a contract.
+
+## 327. Entry 270's quote was stale, not a file on somebody's machine
+
+### The hypothesis, and why it is wrong
+
+The suspicion was that a `record` quote passes where the file it names exists and fails where it does not, which would make the guard a memory of one host. That is not what this block does. Entry 270's fence was tagged `record 8fd6845`, a commit, and `scripts/entry-blocks.py`'s `record` kind with a sha reads `git show 8fd6845:docs/DECISIONS.md` and requires every line of the block to be a line of that file at that commit. No path outside the repository enters that check at all. The check also only runs where there is a repository - on a machine without one the row prints how many record quotes it did not check and why, which is why the local gate was green on an entry nobody touched.
+
+### What it actually was
+
+Two of the five quoted lines are not what the row prints. Quoted, as the block had them:
+
+    native dispatch: the native method with nothing loaded is caught as the same type, naming the symbol and the method
+    native dispatch: the two messages differ, so the two causes are distinguishable to a Java caller
+
+And the row's own output on this tree, from the gate log:
+
+    native dispatch: the native method with nothing asked for names the symbol and the method, and says no library was ever requested
+    native dispatch: after a failed load the same symbol message names the library and the reason, so the two states differ
+
+So the block quotes a wording the row no longer prints, and one of those lines is absent from `docs/DECISIONS.md` at `8fd6845`, which is exactly what the runner reported. The guard was right about a wrong quote. Which came first - the block written from an earlier run and the row reworded later, or the block copied by hand and the sha guessed - is not established here, because this tree has no repository to search; both would produce this.
+
+### The fix
+
+The five lines are the row's own output, and the row runs in the gate (`scripts/gate.sh` line 284) and in the fixture job (`native-loader.yml` line 236), so the kind that can re-read them wherever the tree is checked out is `log`, not `record`. The fence is now tagged `log`, the two stale lines are corrected to what the row prints, and entry 270's number moved from the `record` guard list to the `log` guard list in both `scripts/gate.sh` and `.github/workflows/native-loader.yml`, so the entry is still guarded and is guarded by the thing that can actually be checked.
+
+The prose above the block also said the row "asserts four observations" while the block holds five lines and the row asserts nine conditions and echoes five lines. It now reads "asserts the observations the guest prints itself, and then prints these five lines", so the count is countable from the block beneath it rather than remembered from an earlier version of the row.
+
+Nothing was deleted and nothing was widened: the same five claims are quoted, the entry is still named by a guard list of its kind, and `scripts/entry-fence-coverage.py --strict` still passes.
+
+### What this entry does not establish
+
+- That the other 50 record quotes are right. This one was wrong; the guard found it and says nothing about the rest.
+- That the row's current wording is correct. It is the row's output, not a verdict on it; what the five lines claim is what entry 270 measured.
+- Which commit reworded the two lines, or whether they were ever right. That needs the repository's history, which this tree does not have.
+- That `log` is the right kind for every other `record` quote in the file. This entry changes one block, on the ground that its lines are a row's output.
