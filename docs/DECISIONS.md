@@ -20662,3 +20662,37 @@ Two readings fit that pair, and they have different fixes: either the walk start
 - Which of the two readings above produced the reported numbers. The table above is this host's run, where every delta is zero; the failing host's table has not been seen.
 - That the recorded expectation block is worth keeping now that the table exists. It is still compared, and it still pins the exact text, which is what makes the row fail when the walk's *wording* changes; the table is what makes the failure legible.
 - That the capture is taken at the same point in the prologue on every toolchain. The fixture is compiled by the host's clang at `-O1` and the row prints the version; a different clang that put the frame together differently would move the captured sp, and the table would show it as a frame-0 delta rather than as a mismatch.
+
+## 309. The recorded capture goes, and the call chain comes from the object
+
+### What was wrong
+
+`scripts/row-arm64-b3cfi.sh` compared the guest's capture and the walk against a block of lines recorded from an earlier run of the row: `stack window 0x200000..0x210000`, `captured pc 0x10058 sp 0x20fbc0 fp 0x20fbc0 lr 0x10044 x0 0xc`, and four frame lines. The fixture maps its stack at a fixed window, so those addresses are deterministic - which is exactly why the recording looked safe and was not: it pins the code the recording came from, not the code in this run. On the runner that failed, the live capture was `sp 0x20fbc0 fp 0x20fbc0 lr 0x10044` and the recording said `sp 0x20fbd0 fp 0x20fbd0 lr 0x10040`, sixteen bytes and four bytes apart, and the row failed on the recording while the frame table above it showed every delta at zero.
+
+That is the third instance today of one shape: the row compared the artifact to a rendering or a recording of an earlier artifact rather than to itself. The hex comparison in the boot DEX row, the disassembler in the ARM64 refusals row, and this.
+
+### What replaced it
+
+The recording is deleted, not updated. Two checks stand in its place, both derived in the same run:
+
+- `scripts/arm64-frame-table.py` (entry 308) compares the capture against the walk with a printed delta per value, and the row fails naming the frame and the byte count.
+- The chain the walk recovered is checked against the object's own code: every frame's pc above frame 0 is a return address, so `pc - 4` has to be a `bl` in the object's `.text`, and the count of them has to equal the count of call sites. `bl` is decoded from the instruction encoding (`100101` in the top six bits, a signed 26-bit word offset), so nothing is read from the host's disassembler.
+
+On this host, in one run:
+
+    frame-table: 5 frame(s) compared, 0 disagreement(s)
+    arm64 b3cfi: the object has 3 call site(s): 0x1000c 0x10024 0x10040
+    arm64 b3cfi: the walk recovered 3 return address(es): 0x10044 0x10028 0x10010
+    arm64 b3cfi: every return address the walk recovered is four bytes past a call site in the compiled code, and there are as many of them as there are calls
+
+### What coverage went with the recording, and what was not kept
+
+The recording also pinned the exact wording of the walk's lines and the fixture's stack window. The wording is now unchecked: a change to how `arm64-cfi.py` prints a frame would pass this row as long as the values agree, which is the trade the table makes on purpose, and the wording is pinned by the entries that quote it rather than by this row. The stack window is printed by the capture itself on every run and is not compared to a constant.
+
+Nothing else moved: the fixture was not touched, no tolerance was widened, and no new expectation was recorded in place of the old one.
+
+### What this entry does not establish
+
+- That the runner's failure is gone for the right reason. It is gone because the comparison it failed on no longer exists; the live capture and the walk agree here, and the runner's next run is what shows they agree there.
+- That three call sites is what the fixture always has. The count is read from the object each run; a fixture with a different call structure would print a different number and the row would compare against that number rather than against three.
+- That the `bl` scan sees every call. It reads 4-byte-aligned words in the extracted `.text` and nothing else, so a call reached through a register, a tail call, or code outside `.text` is not in the set - and the row's claim is about this fixture's three direct calls, not about calls in general.

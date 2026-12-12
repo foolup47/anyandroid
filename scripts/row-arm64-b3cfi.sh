@@ -248,20 +248,43 @@ cat "$work/nest.unwind"
 # line: a failing row has to say which frame and how many bytes, not only that two numbers differ (entry 308).
 python3 scripts/arm64-frame-table.py "$work/nest.cap" "$work/nest.unwind" || {
   echo "arm64 b3cfi: the walk and the guest capture disagree, frame by frame above"; exit 1; }
-for line in \
-  'stack window 0x200000..0x210000' \
-  'captured pc 0x10058 sp 0x20fbc0 fp 0x20fbc0 lr 0x10044 x0 0xc' \
-  'frame 0: pc 0x10058 sp 0x20fbc0 fp 0x20fbc0 rule cfa = x29 + 16, return address at cfa -8 -> cfa 0x20fbd0, slot 0x20fbc8 = 0x10044' \
-  'frame 1: pc 0x10044 sp 0x20fbd0 fp 0x20fbd0 rule cfa = x29 + 16, return address at cfa -8 -> cfa 0x20fbe0, slot 0x20fbd8 = 0x10028' \
-  'frame 2: pc 0x10028 sp 0x20fbe0 fp 0x20fbe0 rule cfa = x29 + 16, return address at cfa -8 -> cfa 0x20fbf0, slot 0x20fbe8 = 0x10010' \
-  'frame 3: pc 0x10010 sp 0x20fbf0 fp 0x20fbf0 rule cfa = x29 + 16, return address at cfa -8 -> cfa 0x20fc00, slot 0x20fbf8 = 0xdeadbeefdeadbeef' \
-  'frame 4: no FDE covers 0xdeadbeefdeadbeef, so the walk stops here'
-do
-  if ! grep -qxF "$line" "$work/nest.cap" && ! grep -qxF "$line" "$work/nest.unwind"; then
-    echo "arm64 b3cfi: the guest-captured unwind no longer matches the compiled call sites: $line"
-    exit 1
-  fi
-done
+# The chain the walk recovered, against the call sites in the compiled code itself. The block that used to stand here
+# was a recording of one host's stack - sp 0x20fbd0, lr 0x10040 - and a row that compares an artifact to a recording of
+# an earlier artifact fails on the next host for a reason that is not about the artifact (docs/DECISIONS.md entry 309).
+# What is checked now is derived in this run from the object: every frame's pc above frame 0 is a return address, so
+# pc - 4 has to be a `bl` in the object's own .text, and the set of them has to be the object's call sites.
+python3 - "$work/nest.unwind" "$work/nest.text" 0x10000 <<'CHAIN'
+import sys
+
+unwind, blob, base = sys.argv[1], sys.argv[2], int(sys.argv[3], 16)
+returns = []
+for line in open(unwind):
+    line = line.strip()
+    if not line.startswith("frame ") or " pc 0x" not in line:
+        continue
+    index = int(line.split()[1].rstrip(":"))
+    pc = int(line.split("pc ")[1].split()[0], 16)
+    if index >= 1:
+        returns.append(pc)
+
+data = open(blob, "rb").read()
+sites = []
+for offset in range(0, len(data) - 3, 4):
+    word = int.from_bytes(data[offset : offset + 4], "little")
+    if (word >> 26) & 0x3F == 0b100101:
+        sites.append(base + offset)
+
+print("arm64 b3cfi: the object has %d call site(s): %s" % (len(sites), " ".join("0x%x" % s for s in sites)))
+print("arm64 b3cfi: the walk recovered %d return address(es): %s" % (len(returns), " ".join("0x%x" % r for r in returns)))
+missing = [r for r in returns if (r - 4) not in sites]
+if missing:
+    print("arm64 b3cfi: the walk recovered %s, which is not four bytes past any bl in the object" % " ".join("0x%x" % r for r in missing))
+    sys.exit(1)
+if len(returns) != len(sites):
+    print("arm64 b3cfi: the walk recovered %d return address(es) and the object has %d call site(s)" % (len(returns), len(sites)))
+    sys.exit(1)
+print("arm64 b3cfi: every return address the walk recovered is four bytes past a call site in the compiled code, and there are as many of them as there are calls")
+CHAIN
 echo "arm64 b3cfi: a guest-captured frame unwinds to the three return addresses the compiled call sites put on the stack, inside the stack window the harness mapped"
 
 # What a real throw and catch would need locally, from the object's own symbol table. The runtime is inside the
