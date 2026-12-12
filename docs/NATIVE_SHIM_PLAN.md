@@ -114,6 +114,29 @@ That is why there is no C layer in this crate. The names the Rust runtime itself
 Rust, and they do not need to be: the host answers them. A C file here would be a C runtime, which is the thing this
 section rules out.
 
+## 6b. Bionic's version node, and the aliases that carry it
+
+`readelf -V` on the guest objects shows one version node, `LIBC`, required from `libc.so`, `libdl.so` and `libm.so`,
+and no other. A versioned reference cannot be satisfied by a symbol of another version, so a name the host answers as
+`free@GLIBC_2.2.5` does not answer the guest's `free@LIBC`, and leaving it to the host - which is what keeps this
+shim from interposing on the loader - is not available on its own.
+
+So every name the guest requires at `LIBC` is re-exported from this shim at that node, as a non-default version, in
+one of three ways, with the precedence stated once and enforced by the generator: **implemented beats forwarded beats
+trapped**. An implemented name is exported as an alias of the crate's own definition; a forwarded name is a tail jump
+(`jmp name@PLT`), which is signature-agnostic and passes every argument through untouched; anything else is an alias
+of its trap. A name appears in exactly one of the three, and a name in the forwarded set must be absent from the trap
+set.
+
+Two things this cost, both measured rather than argued:
+
+- A Rust cdylib cannot carry it: `rustc` passes its own `--version-script` for the export list and a second one from
+  the crate is dropped, which `nm -D` showed by exporting nothing. The crate therefore builds a static library and
+  `scripts/build-shim.sh` links the shared object with our version script and the C aliases in one link.
+- A non-default version is what keeps the interposition fix intact: an unversioned lookup - the loader's own - still
+  finds glibc's definition. Measured with `LD_DEBUG=bindings` over the real guest load: zero bindings to the shim, and
+  `strlen` and `pthread_once` binding to the host's `libc.so.6` from both `libgcc_s` and the shim itself.
+
 ## 7. How it is verified
 
 - Every stub library exports all 818 names the census found, because a guest that cannot resolve a name fails at

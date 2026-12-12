@@ -1,5 +1,6 @@
 /* The names the host cannot answer, implemented here and versioned at bionic's node. Everything the host does
- * answer is generated as a tail jump by scripts/shim-versions.sh, so a name appears in exactly one of the two files
+ * answer is generated as a tail jump by the python heredoc inside scripts/build-shim.sh, so a name appears in exactly
+ * one of the two files
  * (docs/NATIVE_SHIM_PLAN.md, section 6b: implemented beats forwarded beats trapped, and a name in the forwarded set
  * must be absent from the trap set).
  */

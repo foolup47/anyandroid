@@ -15692,3 +15692,52 @@ and then `SIGSEGV`, exit 139, at address 0, in `_ZN7porting14osSpecificInitEv` i
 - That 437 traps is the right set. It is the set the host's tables do not answer, which is a fact about this host, not a judgement about what the guest needs.
 - Anything about logcat behaviour, about a device, about Windows, or about a second APK.
 - That the shim's `FILE` matches bionic's on a target whose layout differs: the stride is read from the shim in the row, so a change fails the row rather than passing silently, but no device has been asked.
+
+## 277. What the guest asks a JavaVM for, measured through a probe that answers like a runtime would
+
+Entry 276 ended with the guest faulting in `porting::osSpecificInit` after two log lines about a missing JavaVM, and with the finding that `libluanti.so` exports `JNI_OnLoad` and imports nothing JNI-shaped. This entry records what happens when the harness does what ART does: a `JavaVM` and a `JNIEnv` as the two-level tables JNI defines, `JNI_OnLoad` called with the VM before anything else, and then `main`.
+
+The probe is scaffolding outside this tree and is described here as a measurement, not as shim behaviour. It answers every table entry with a valid handle so the guest keeps going and its calls can be read; that condition is the probe's, and the last paragraph of this entry says what it therefore cannot establish.
+
+### `JNI_OnLoad` completes and names its version
+
+With a correct `JNIInvokeInterface` layout - indices 0 to 2 reserved, 3 `DestroyJavaVM`, 4 `AttachCurrentThread`, 5 `DetachCurrentThread`, 6 `GetEnv`, 7 `AttachCurrentThreadAsDaemon`, with `GetEnv` writing `*env` - the guest's `JNI_OnLoad` returns **65540**, which is `0x10004`, `JNI_VERSION_1_4`. The number reproduced on a second run after the table layout was corrected, so it is the guest's return value rather than an artefact of the first probe.
+
+The earlier run, with the wrong layout, had also produced 65540. It is recorded here that the number reproduced, because a value that survives the correction of a broken measurement is the kind of value that can be relied on; the first run alone would not have been.
+
+### What it looks up
+
+Four `FindClass` calls, in this order: `org/libsdl/app/SDLActivity`, `org/libsdl/app/SDLInputConnection`, `org/libsdl/app/SDLAudioManager`, `org/libsdl/app/SDLControllerManager`. Then `main` calls `GetMethodID` with `getLanguage ()Ljava/lang/String;` and the run does not finish.
+
+The split the plan asked for, resolved from the APK's own `classes.dex` (extracted from the pinned APK, 5936432 bytes, 4559 class definitions) by resolving each name to a `class_def` and reading its `class_data_item` rather than by searching for the string:
+
+| class | class_def | superclass | declared methods |
+|---|---|---|---|
+| `Lorg/libsdl/app/SDLActivity;` | 4462 | `Landroid/app/Activity;` | 98 |
+| `Lorg/libsdl/app/SDLAudioManager;` | 4541 | `Ljava/lang/Object;` | 29 |
+| `Lorg/libsdl/app/SDLControllerManager;` | 4543 | `Ljava/lang/Object;` | 17 |
+| `Lorg/libsdl/app/SDLInputConnection;` | 4550 | `Landroid/view/inputmethod/BaseInputConnection;` | 9 |
+
+All four are **defined** in the APK's own DEX, not merely referenced. Of the class lookups this run captured, all four are the guest's own Java; that is the scoped statement, and the superclass column is why it is not the same as "the guest needs no framework class": two of the four inherit from `android.app.Activity` and `android.view.inputmethod.BaseInputConnection`, so a handle for `SDLActivity` is only a fact if the framework side resolves too. The DEX supplies the first half of that answer and the runtime's existing framework surface is the second.
+
+### `RegisterNatives` on all four
+
+The guest also printed `E/SDL: Failed to register methods of <class>` for each of the four, on stderr. That is the probe's answer and not the shim's: the probe's `RegisterNatives` returns a failure because it implements nothing, and SDL reports it and carries on. Nothing in this entry says how a shim that implements `RegisterNatives` would behave, and nothing in this tree does implement it yet.
+
+### Where it stops, and what kind of stop it is
+
+After `GetMethodID`, the run does not terminate: it reached a 10-second timeout and was killed. That is a hang, not a fault, and the condition that produced it is the probe's own - every lookup succeeds and every call returns something, so a guest waiting on a result that never changes can wait forever. The hang is not attributed beyond the call sequence, and this entry does not claim it as a property of the guest.
+
+### The sequencing this changes
+
+A5's remaining gap is not "JNI" in general. It is a class namespace for four of the guest's own classes, all of which are defined in the APK's own DEX, **plus whatever their superclasses require** - and that second half is the part that is not a parsing problem. `SDLActivity` extends `android.app.Activity` and `SDLInputConnection` extends `android.view.inputmethod.BaseInputConnection`; a class handle for either is only a fact if those resolve, and where a framework implementation comes from is a licensing and project-identity decision that belongs to the user rather than to this workstream.
+
+So the boundary this entry records, so that a later window does not cross it for speed: no framework class is implemented, vendored, generated or fetched here - not from AOSP, not from a decompiled or stub jar, not a minimal stand-in. What continues is what does not depend on that answer: the DEX-backed `FindClass` for the names genuinely defined in the APK, the `RegisterNatives` path, and the measurements listed below as not established.
+
+### What this entry does not establish
+
+- That a class handle can be executed. The probe resolves and names classes; there is no interpreter in the harness process, so a handle here is a name, not a runnable class. The product has the interpreter; the probe does not.
+- That the guest's four lookups are all it will ever make. They are the lookups one run captured, before the guest was killed by the probe's own condition.
+- Which class `getLanguage` was called on: the probe printed the method and signature but not the handle it was given, and the next run records that rather than inferring it.
+- Anything about a VM that answers honestly: the probe answers everything with a valid handle, so the sequence is evidence about what the guest asks for, not about how it behaves when a call fails.
+- Anything about the framework side of the superclass problem, which is A3's work and not measured here.
