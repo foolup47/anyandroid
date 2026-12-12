@@ -250,6 +250,9 @@ jobs:
       # Where a PLT slot whose symbol nothing provides fails (docs/DECISIONS.md entry 320).
       - name: Where a PLT slot whose symbol nothing provides fails
         run: bash scripts/ci-log.sh bash scripts/row-a1-pltslot.sh
+      # What the loader writes for R_X86_64_64 and for a JUMP_SLOT, read back out of the mapped image (entry 322).
+      - name: What the loader writes for R_X86_64_64 and for a JUMP_SLOT
+        run: bash scripts/ci-log.sh bash scripts/row-a1-relocs.sh
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
       - name: Every entry that carries a fence is named by a guard list of that kind

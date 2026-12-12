@@ -21064,3 +21064,41 @@ So the answer to the question is the stronger of the two: the row is Linux-only 
 - That the Windows classification is wrong in practice. It is unmeasured: no Windows run has built the shim and read its report, and the entry's claim is about what the source does, quoted line by line, not about a number.
 - That a skip on Windows is the right end state. It is right for this row today, because the mechanism is POSIX; the gap it leaves is named above and is the reason the next item exists.
 - That the two `nm` call sites are the only ones. They are the ones this row and `scripts/build-shim.sh` name; nothing searched the tree for other callers.
+
+## 322. R_X86_64_64 is the symbol plus its addend, JUMP_SLOT is the symbol, read back out of the image
+
+### The fixture and the probe
+
+`crates/loader/fixture/relocs.c` is freestanding (`-nostdlib`, no headers) and imports exactly two names: an array `a2_external`, which two pointer initialisers refer to with addends that differ by four ints, and a function `a2_absent`, which one function calls through the PLT. `readelf -rW` on the object built on this host states the three relocations and their addends, `a2_external + 10`, `a2_external + 0` and `a2_absent + 0`; the census the row prints says the same in the counts it reports, `R_X86_64_64 2 in .rela.dyn` and `R_X86_64_JUMP_SLOT 1 in .rela.plt`.
+
+`crates/loader/examples/relocs.rs` loads that object once through the real `map::load`, with a resolver that names a real static array for `a2_external` and a real Rust function for `a2_absent`. It then reads both `R_X86_64_64` slots back out of the mapped image - not out of the file, and not out of the relocation table - and compares them with the resolver's address, and it dereferences the slot that carries the addend, so a dropped addend is a wrong pointer rather than a number nobody looks at. From this run:
+
+    relocs: resolver 0x55c6d71021e8 addend-0 slot 0x55c6d71021e8 addend-16 slot 0x55c6d71021f8 difference 16
+    relocs: R_X86_64_64 with addend 0 holds the resolver's address
+    relocs: R_X86_64_64 with addend 16 holds the resolver's address plus 16
+    relocs: the addend-16 slot reads 5, the fifth element of the array the resolver named
+    relocs: the JUMP_SLOT call returned 43
+
+The first line carries three addresses that differ on every run and the difference between the two slots, `16`, which does not. The other four are the checks, one sentence each: the addend-0 slot is the resolver's address exactly, the addend-16 slot is that address plus sixteen, the pointer in the second slot dereferences to the array's fifth element, and the call through the PLT returns what the resolver's function returns for `21` with a doubling resolver and a `+1` in the guest. The row prints the census lines that prove the fixture carries both kinds, and fails if either count is not the one the fixture is supposed to have, because a fixture that emitted only `R_X86_64_RELATIVE` would let every assertion above pass while measuring nothing.
+
+### The row can fail, shown once
+
+A row that cannot fail is worse than no row, so the addend was dropped on this host and the row was run: `Relocation::Absolute` was changed to `signed(symbol_address(object, base, resolve, name)?, 0)` with the addend bound to `_`, nothing else, and the row exited 1 with
+
+    relocs: resolver 0x5618a8ff41e8 addend-0 slot 0x5618a8ff41e8 addend-16 slot 0x5618a8ff41e8 difference 0
+    relocs: R_X86_64_64 with addend 0 holds the resolver's address
+    relocs: R_X86_64_64 with addend 16 holds 0x5618a8ff41e8, not 0x5618a8ff41f8
+    relocs: the addend-16 slot reads 1, not the fifth element of the array
+
+The mutation was reverted and the row is green again in the same session; the tree carries no trace of it. Note which check caught it: the equality on the slot and the dereference both did, and the dereference reading `1` rather than `5` is the one that says the pointer moved to the wrong element rather than to a wrong address. The `JUMP_SLOT` check stayed green through the mutation, which is what a mutation aimed at one kind should do.
+
+`scripts/row-a1-relocs.sh` is in `scripts/gate.sh` and in the fixture job's steps, with `require_linux` and the same reason its sibling carries, and it skips with a named reason where no ELF can be built.
+
+### What this entry does not establish
+
+- What Android does. The entry measures our loader and says nothing about bionic, and the same uncited question entry 320 left open is still open.
+- That a negative addend is applied. Both slots here carry addends of zero and sixteen, so the `signed` path for a negative addend is not exercised, and neither is the `AddendOverflow` refusal it exists for.
+- That `R_X86_64_64` against a symbol the object itself defines is applied. Both slots name an import, so `S` comes from the resolver in every case measured here; the `base + symbol.value` branch is not on the path this row takes.
+- That `R_X86_64_GLOB_DAT` is applied. It shares a match arm with `JUMP_SLOT` in `elf.rs` and no fixture here carries one, so the arm is only half measured.
+- Anything about more than one object, about symbol interposition between two objects, or about the order of two objects' relocations.
+- Anything about concurrency or memory ordering. The slots are written once, before any thread exists, and nothing here says what a second thread would see.
