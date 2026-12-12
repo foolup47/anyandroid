@@ -20930,3 +20930,33 @@ So the released object carries four kinds in two sections and the loader takes a
 - That the four kinds are the whole population a real APK needs. It is one released object, the app's main library, and the other libraries in the same APK are not censused here.
 - That `R_X86_64_64` and `R_X86_64_JUMP_SLOT` are the only gaps. The fixture's two kinds are the ones we emit today; a fixture that grew a kind the loader refuses would show up in this row, but nothing here proves the loader handles every kind in the ABI.
 - That lazy binding is exercised. `R_X86_64_JUMP_SLOT` in `.rela.plt` is applied eagerly here, which is one of the decisions named for a later bundle rather than settled in this one.
+
+## 317. The native dispatch row compared a DEX's hex text, and Windows writes that text with CRLF
+
+### What failed and why
+
+`bash scripts/native-dispatch-fixtures.sh --check` failed on the Windows runner with `fixtures/native-dispatch/classes.dex.hex is stale against the Java source` against a rebuild with the same byte count. It is the boot DEX row's defect on a second file: the check was `cmp -s` on the two hex renderings, and the rendering is written by Python's `print`, whose newline is `\n` on Linux and `\r\n` on Windows. Same DEX bytes, different text.
+
+Measured here without a Windows host, by taking the checked-in file and rewriting its newlines the way Windows would:
+
+    crlf file bytes 5362 lf file bytes 5361
+    cmp on the text: rc=1
+    dex-diff: checked-in 2680 bytes sha256 533d110cc7d1fc1d72d2dc1a70c9172961543aca5ff973fe15592a5bb6a9f924
+    dex-diff: rebuilt    2680 bytes sha256 533d110cc7d1fc1d72d2dc1a70c9172961543aca5ff973fe15592a5bb6a9f924
+    dex-diff: the two files are the same bytes
+
+So the comparison failed on one byte of rendering and the artifact was identical.
+
+### What changed
+
+The check now goes through `scripts/dex-diff.py`, the reporter entry 306 built for the boot DEX: it decodes both hex renderings, compares the DEX bytes, and on a difference prints both sha256s, the first differing offset, eight bytes either side and, when the offset is in the header, the field it lands in. On this host the row now prints the two identical digests and `the two files are the same bytes`.
+
+### What this says about the earlier fix
+
+Entry 306 fixed one script's comparison and left the same shape in a second script, which is why the same class of failure came back on a different row an hour later. The lesson is the one this tree keeps relearning in a different costume: the fix was applied to the row that failed rather than to the comparison, and there was no guard that would have found the second one.
+
+### What this entry does not establish
+
+- That the Windows row is green now. The change has not run there; what is established is that the rendering difference is a CRLF and that the decoded bytes agree.
+- That no other row compares a hex rendering with `cmp`. This was found because a runner failed, not because anything searched for the shape; no such search has been run.
+- That `dex-diff.py` covers this row's failure mode fully. It compares bytes and reports offsets; a row that *writes* the hex differently but decodes the same passes, which is intended.

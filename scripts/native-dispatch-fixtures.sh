@@ -21,7 +21,13 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 11 -target 11 -nowarn -d "
 java -cp "$R8_JAR" com.android.tools.r8.D8 --min-api 21 --output "$work/dex" "$work"/classes/anyandroid/fixture/*.class
 python3 -c "import sys;print(open(sys.argv[1],'rb').read().hex())" "$work/dex/classes.dex" > "$work/classes.dex.hex"
 if [ $CHECK = 1 ]; then
-  cmp -s "$work/classes.dex.hex" "$HEX" || { echo "native dispatch: $HEX is stale against the Java source"; exit 1; }
+  # Through the reporter the boot DEX row uses (entry 306): decode both hex renderings, compare the DEX bytes, and say
+  # where the first difference is and which header field it lands in. Comparing the hex text made this row fail on
+  # Windows against a file with the same bytes (entry 317).
+  if ! python3 scripts/dex-diff.py "$HEX" "$work/classes.dex.hex"; then
+    echo "native dispatch: $HEX is stale against the Java source"
+    exit 1
+  fi
   echo "native dispatch: $HEX matches the Java source, $(wc -c < "$HEX") bytes of hex"
 else
   cp "$work/classes.dex.hex" "$HEX"
