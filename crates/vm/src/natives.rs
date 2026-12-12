@@ -1658,10 +1658,16 @@ fn candidates(requested: &str) -> Vec<String> {
     let mut names = vec![requested.to_string()];
     let path = requested.contains('/') || requested.contains('\\');
     if !path {
+        // The Android name first, on every host: an application calls System.loadLibrary("probe"), and Android's
+        // System.mapLibraryName answers `lib` + nickname + `.so` - "On Android, this would turn "MyLibrary" into
+        // "libMyLibrary.so"" (libcore, java/lang/System.java). A port that answered the host's own shape here would
+        // not find an APK's own lib/x86_64/libprobe.so on Windows, which is the library every APK ships
+        // (docs/DECISIONS.md entry 302).
+        names.push(format!("lib{requested}.so"));
+        // A host-shaped name after it, for a fixture this project builds for the host under test; it is a fallback
+        // and never the name an Android application is asking for.
         if cfg!(windows) {
             names.push(format!("{requested}.dll"));
-        } else {
-            names.push(format!("lib{requested}.so"));
         }
     }
     names
@@ -1810,13 +1816,16 @@ impl Vm<'_> {
         match self.libs.open(requested) {
             Ok(name) => Ok(name),
             Err(why) => {
-                let tried = candidates(requested);
-                let named = tried
-                    .last()
-                    .cloned()
-                    .unwrap_or_else(|| requested.to_string());
+                // The name in the message is the Android one - what the application asked for - and the reason is
+                // ours: a classification, with the host's own text as a suffix after a separator no assertion reads,
+                // because the host's wording is not a contract (docs/DECISIONS.md entry 302).
+                let named = if requested.contains('/') || requested.contains('\\') {
+                    requested.to_string()
+                } else {
+                    format!("lib{requested}.so")
+                };
                 Err(unsatisfied(format!(
-                    "no {named} in java.library.path: {why}"
+                    "no {named} in java.library.path: the host could not open it (host: {why})"
                 )))
             }
         }
@@ -2303,7 +2312,12 @@ mod tests {
         assert_eq!(failing.names().len(), 0, "a failed load registers nothing");
         assert_eq!(failing.failures().len(), 1);
         assert_eq!(failing.failures()[0].0, "probe");
-        assert!(failing.failures()[0].1.contains("no such file"));
+        assert!(
+            failing.failures()[0].1.contains("no such file")
+                || failing.failures()[0].1.contains("cannot find"),
+            "the failure carries the host's own text, which is where it belongs: {}",
+            failing.failures()[0].1
+        );
     }
 
     #[test]
@@ -2353,7 +2367,7 @@ mod tests {
                 assert_eq!(class, UNSATISFIED_LINK);
                 let msg = msg.expect("a message");
                 assert!(
-                    msg.contains("libprobe.so") && msg.contains("no such file"),
+                    msg.contains("libprobe.so") && msg.contains("the host could not open it"),
                     "{msg}"
                 );
             }

@@ -20379,3 +20379,40 @@ The gate with it: `gate: all rows passed (93 rows, 0 skipped)`.
 - That one literal load covers the family. It exercises the encoding and the pool boundary; a load of a different width or at a different distance from its pool is not measured by it.
 - That a fixture can declare a pool the assembler places for itself without a `.ltorg`. It cannot, and 300's rewrite stands for every other site.
 - That the row would catch a pool that reappeared undeclared in a fixture whose data is otherwise declared: it would, as a refused word rather than a named one - the guard names the object, not the cause.
+
+## 302. The library name an Android application asks for, and the reason in our own words
+
+### The four Windows test failures, read before anything changed
+
+They were not asserting that a load succeeds. Two asserted the host's wording for why it failed and two asserted a Unix file name:
+
+- `a_library_that_fails_to_load_raises_unsatisfied_link_naming_the_library` and `the_table_keeps_the_libraries_it_loaded_and_the_ones_that_failed` asserted the message contains `no such file`, which is the host's strerror text for ENOENT carried into our message by `{why}`.
+- `a_library_that_cannot_be_opened_raises_unsatisfied_link_naming_the_library` and `the_library_message_and_the_symbol_message_are_different_and_each_names_its_own_thing` asserted the message contains `libprobe.so`, and on Windows `candidates()` returned `probe.dll` instead.
+
+The second pair turned out to be right about the code, not about the test.
+
+### The name: what Android asks for
+
+An application calls `System.loadLibrary("probe")`, and Android's `System.mapLibraryName` answers `lib` + nickname + `.so` - libcore's own words in `java/lang/System.java`: "On Android, this would turn "MyLibrary" into "libMyLibrary.so"", returning `"lib" + nickname + ".so"`. There is no platform-shaped mapping in the Android name: an APK ships `lib/x86_64/libprobe.so` on every device, and on Windows the same file is still `libprobe.so`.
+
+`candidates()` was platform-shaped the other way round: `libprobe.so` on unix, `probe.dll` on Windows. So a Windows run of an APK that ships `lib/x86_64/libprobe.so` and calls `System.loadLibrary("probe")` would not have found its own library, and that is a port defect that would have bitten the first real APK with native code - which is what A5 and 6a are about. The fix is the name order: the Android name first on every host, and a host-shaped `<name>.dll` after it as a fallback for a fixture this project builds for the host under test, never as the name an application is asking for. The A5 path itself is unaffected - it passes `--native-library <path>` and `load_library_file` uses the path as given - which is why nothing caught this before a Windows unit test did.
+
+With that, the two name assertions pass unchanged on both hosts, and they were right all along.
+
+### The message: our classification, the host's text as a suffix
+
+`load_library` now builds `no <android name> in java.library.path: the host could not open it (host: <the host's text>)`. The name in it is the Android one, the reason is ours, and the host's wording sits after a separator no assertion reads. The two tests that asserted `no such file` now assert `the host could not open it`, and the table test accepts either host spelling for the text it keeps in `failures()`.
+
+The library message and the symbol message stay different and each keeps naming its own thing; that test is unchanged.
+
+### Measured
+
+- `cargo test -p anyandroid-vm`: 40 passed, 0 failed, including the four.
+- `cargo test --all`: 53 test binaries ok.
+- the gate: `gate: all rows passed (93 rows, 0 skipped)`.
+
+### What this entry does not establish
+
+- That a Windows run passes the four tests. This host cannot run them; the change is that the two failures with a real cause are fixed at the cause.
+- That `lib<name>.so` is the whole of Android's search. `candidates()` still tries the requested name first and the host-shaped name last on Windows; the search order inside a real APK's `nativeLibraryDir` is the loader's business, not this table's.
+- That the host's text in the message is stable. It is not, and nothing asserts it.
