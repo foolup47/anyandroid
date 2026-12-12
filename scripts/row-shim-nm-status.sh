@@ -8,6 +8,8 @@
 #   - the version generator inside scripts/build-shim.sh, which decides the alias list.
 # A reader has to see both tested, so this row runs each one on its own and prints a line per assertion.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "shim nm status" "puts a shell script called nm first on PATH, which is a POSIX mechanism, and the build script's host-library census names Linux paths"
 cd "$(dirname "$0")/.."
 
 d=$(mktemp -d)

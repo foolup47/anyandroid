@@ -21037,3 +21037,30 @@ The routes to try next are named so the next run does not repeat these: `linker/
 - What bionic does. Not cited, not claimed, and the sentence that would compare us to it stays unwritten until it is.
 - That the failure point is the same for every kind of missing symbol. This measures a `JUMP_SLOT` in `.rela.plt`; a missing `R_X86_64_GLOB_DAT`, a missing weak symbol and a missing data import are not measured here.
 - That the resolver path is exercised under concurrency, which is one of the failure modes a lazy-binding design would have had and this one does not.
+
+## 321. The nm-status row skips on Windows, and what that leaves unverified
+
+### The guard
+
+`scripts/row-shim-nm-status.sh` was the only row in the tree without `require_linux`, so it ran on Windows while its five siblings printed a skip, and it failed on its first assertion. It now calls `require_linux` with the reason named: the row puts a shell script called `nm` first on `PATH`, which is a POSIX mechanism, and the build script's host-library census names Linux paths. On this host the row still prints both of its lines - `shim nm status: the build script fails naming the nm command and its stderr, exit 101` and `shim nm status: the version generator fails naming its nm command and stderr, exit 1` - and with `ANYANDROID_PLATFORM=Windows` it prints the skip and exits 0.
+
+### The finding: the Windows build path does not call nm, and that is the gap
+
+Read from the build script rather than from the row. `crates/shim/build.rs` names six host libraries by absolute Linux path:
+
+    "/lib/x86_64-linux-gnu/libc.so.6",
+    "/lib/x86_64-linux-gnu/libm.so.6",
+    "/lib/x86_64-linux-gnu/libdl.so.2",
+    "/lib/x86_64-linux-gnu/libpthread.so.0",
+    "/lib/x86_64-linux-gnu/librt.so.1",
+    "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+
+and for each one, `if !Path::new(path).exists() { notes.push_str(&format!("host library {path}: absent\n")); continue; }` before it spawns `nm`. On Windows none of those paths exists, so the census reports six absent libraries and never runs `nm` at all. `scripts/shim-versions.py`, the other `nm` caller, has its own list of four of the same Linux paths and is only run by `scripts/build-shim.sh`, which no Windows row calls.
+
+So the answer to the question is the stronger of the two: the row is Linux-only because the thing it tests does not exist on Windows - and the consequence is the one worth writing down. On Windows the trap set is computed with an empty host set, so every name a Windows host would provide is classified as trapped. That is exactly the plausible wrong value this row was built to prevent, unverified on the platform the stage is for. It is not fixed here and it gets its own item: a Windows host-library census needs a decision about which libraries count (the image's own import libraries are not the same population as glibc's shared objects), and that is a design question rather than a flag.
+
+### What this entry does not establish
+
+- That the Windows classification is wrong in practice. It is unmeasured: no Windows run has built the shim and read its report, and the entry's claim is about what the source does, quoted line by line, not about a number.
+- That a skip on Windows is the right end state. It is right for this row today, because the mechanism is POSIX; the gap it leaves is named above and is the reason the next item exists.
+- That the two `nm` call sites are the only ones. They are the ones this row and `scripts/build-shim.sh` name; nothing searched the tree for other callers.
