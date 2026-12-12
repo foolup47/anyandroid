@@ -1,0 +1,14 @@
+[package]
+name = "anyandroid-shim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The bionic ABI the guest calls, built as a shared object that is loaded ahead of the guest's own libraries
+# (docs/NATIVE_SHIM_PLAN.md). It depends on nothing of ours on purpose: its interface is the guest's ABI, and a
+# dependency on the VM would make the shim's correctness depend on the VM's build.
+[dependencies]
+
+[lib]
+name = "anyandroid_shim"
+crate-type = ["cdylib", "rlib"]

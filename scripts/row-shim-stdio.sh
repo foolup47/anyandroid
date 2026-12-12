@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# The stream a guest writes to is the object this shim exports, not a host FILE*: that is the measurement that
+# decided the stdio design (docs/NATIVE_SHIM_SPIKE.md, 3.3), so the row asserts it rather than describing it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+
+cargo build -q -p anyandroid-shim
+shim=target/debug/libanyandroid_shim.so
+[ -f "$shim" ] || { echo "shim stdio: the shim was not built"; exit 1; }
+
+bin=$(mktemp); out=$(mktemp)
+trap 'rm -f "$bin" "$out"' EXIT
+cc -o "$bin" fixtures/shim/stdio.c -ldl || { echo "shim stdio: the fixture did not build"; exit 1; }
+
+set +e
+"$bin" "$shim" > "$out" 2>&1
+rc=$?
+set -e
+if [ "$rc" != 0 ]; then
+  echo "shim stdio: the fixture failed (exit $rc)"
+  head -5 "$out"
+  exit 1
+fi
+grep -q "stdio: a guest's write to the shim's stderr reached descriptor 2" "$out" || {
+  echo "shim stdio: the write did not reach descriptor 2"; head -5 "$out"; exit 1; }
+echo "shim stdio: the shim's stderr is not glibc's, it names descriptor 2, and a write through it lands there"

@@ -1,0 +1,40 @@
+/* The stream the guest uses is the one this shim exports, reached through dlsym exactly as a guest's copy
+   relocation would reach it: the object must be ours, and the write must land on the descriptor it names. */
+#define _GNU_SOURCE 1
+#include <dlfcn.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    const char *shim = argc > 1 ? argv[1] : "target/debug/libanyandroid_shim.so";
+    void *h = dlopen(shim, RTLD_NOW);
+    if (!h) { printf("stdio: the shim did not load: %s\n", dlerror()); return 1; }
+
+    void **stderr_sym = (void **)dlsym(h, "stderr");
+    if (!stderr_sym || !*stderr_sym) { printf("stdio: the shim exports no stderr object\n"); return 1; }
+
+    unsigned long (*fwrite_fn)(const void *, unsigned long, unsigned long, void *) =
+        (unsigned long (*)(const void *, unsigned long, unsigned long, void *))dlsym(h, "fwrite");
+    int (*fileno_fn)(void *) = (int (*)(void *))dlsym(h, "fileno");
+    if (!fwrite_fn || !fileno_fn) { printf("stdio: the shim exports no fwrite or fileno\n"); return 1; }
+
+    void *ours = *stderr_sym;
+    if (ours == (void *)stderr) { printf("stdio: the shim's stderr is glibc's stderr\n"); return 1; }
+    if (fileno_fn(ours) != 2) { printf("stdio: the shim's stderr does not name descriptor 2\n"); return 1; }
+
+    const char *line = "stdio: a guest's write to the shim's stderr reached descriptor 2\n";
+    unsigned long wrote = fwrite_fn(line, 1, strlen(line), ours);
+    if (wrote != strlen(line)) { printf("stdio: fwrite wrote %lu of %lu bytes\n", wrote, (unsigned long)strlen(line)); return 1; }
+
+    /* A stream this shim does not own must trap rather than be guessed at: a plausible wrong descriptor is worse
+       than a stop. That is checked in its own run, because the trap ends the process. */
+    if (argc > 2 && strcmp(argv[2], "foreign") == 0) {
+        unsigned char foreign[152];
+        memset(foreign, 0, sizeof foreign);
+        fwrite_fn("x", 1, 1, foreign);
+        printf("stdio: a foreign stream was written to, so the check is not a check\n");
+        return 1;
+    }
+    return 0;
+}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/apk", "crates/dex", "crates/vm", "crates/platform", "crates/ui", "crates/cli", "crates/native", "crates/loader", "crates/arm64"]
+members = ["crates/apk", "crates/dex", "crates/vm", "crates/platform", "crates/ui", "crates/cli", "crates/native", "crates/loader", "crates/arm64", "crates/shim"]
 
 [workspace.package]
 version = "0.1.0"

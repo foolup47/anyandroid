@@ -15563,3 +15563,41 @@ Two things about that second bullet, said plainly because together with the sent
 - `fetch-depth: 0` is read from the workflow file, not observed in a CI run.
 - This shows these two entries are now named and their blocks checked. It does not show that every other entry's fence is in the right list; the guard says the set is complete, which is a claim about lists and not about whether each list is the correct one for its entry.
 - No complete gate run was made after this change. A full `scripts/gate.sh` does not fit this host's execution window, so the patched rows were re-run individually and the guard and the two block jobs were run directly; the independent cold run remains the evidence for a complete run.
+
+## 274. The native shim's first slice: the trap under test, the pthread objects, and the streams a guest writes to
+
+`crates/shim` exists, with three rows that pass. It is the first code from the native shim spike, and the spike's own record and plan landed beside it: `docs/NATIVE_SHIM_SPIKE.md` is the measurement, `docs/NATIVE_SHIM_PLAN.md` is the plan the work is shaped by, and this entry is what of it is now code.
+
+### Why a crate, and what it is
+
+The shim is loaded into a guest process ahead of the guest's own libraries, and its interface is the bionic ABI rather than any API of ours, so it is its own workspace member and depends on nothing of ours. Its three kinds of entry point, and the rule that goes with them: a forwarder calls the host's own implementation, a bionic-shaped object does the real thing in the guest's layout, and everything else traps. There is no fourth kind, and no entry point may return a plausible wrong value.
+
+The traps are generated at build time from `crates/shim/symbols.txt` (818 names, the census of what the two libraries ask for) minus `crates/shim/implemented.txt`, so the set cannot drift from the list by hand. The build skips the names the Rust runtime itself defines, which is a gap and not a silence: those symbols are not exported, so a guest that calls one fails to resolve it at load, loudly.
+
+### What is implemented, and why each shape
+
+- **The trap**: prints `stub called: <name>` and `caller: <address> in <library> (<symbol>)` to descriptor 2, then aborts. It goes straight to the descriptor rather than through stdio, because this shim exports `stdout` and `stderr` as its own data objects and a stdio call inside it would be a question about symbol resolution rather than about the trap.
+- **pthread**: a four-byte mutex, as bionic has it, over an atomic word with a futex wait when it is contended; a four-byte condition variable on the same futex; four-byte attribute objects with the type in the low two bits. The futex number is read from the host's own headers by `build.rs` rather than typed here, because a wrong number is a hang rather than an error. `pthread_create` is not implemented: nothing on the measured path creates a thread, and a thread implementation now would be code with no caller.
+- **stdio**: `FILE` is bionic's 152 bytes with the fields its headers expose, the descriptor at offset 18 where bionic keeps it, and the rest reading as zero. `stdin`, `stdout` and `stderr` are data of ours, statically initialized, so a copy relocation resolves to a real object. A stream this shim does not own traps rather than having a descriptor guessed at.
+- **locale**: the four-byte handle the spike measured to be enough, because `libc++` only passes it back and never dereferences it.
+
+### Measured here, not described
+
+The three rows, run on this tree, each line printed by the row itself:
+
+```
+shim trap: an unimplemented symbol aborts with its own name and its caller's frame, exit 134
+shim trap: a stream the shim does not own stops rather than being guessed at, exit 134
+shim pthread: a four-byte mutex locks, refuses a second lock with EBUSY, unlocks, and its attributes round-trip
+shim stdio: the shim's stderr is not glibc's, it names descriptor 2, and a write through it lands there
+```
+
+The trap row is the one that matters most, because the trap is the mechanism the whole shim's honesty rests on: it calls a symbol the shim does not implement and asserts the process aborts with that symbol's name and a caller frame, so a later change cannot turn a trap into a return, a null or a log-and-continue without a row going red. The stdio row asserts the measurement that decided the design rather than describing it: the object the shim exports as `stderr` is not glibc's, it names descriptor 2, and a write through it lands there.
+
+### What this entry does not establish
+
+- That the shim is usable by a real guest yet. Three families of the thirteen the spike measured are implemented; the eight that forwarded in the spike are not ported, and the guest would fail to resolve them at load.
+- That the futex mutex is correct under contention. No thread is created anywhere in these rows, so the contended path is written and unexercised, and no memory-ordering claim is made beyond what the atomics provide.
+- That bionic's `FILE` is modelled correctly. The descriptor offset is the one bionic documents in its headers; no device has been asked, and a guest that reads a field we left zero sees zero, which is the decision recorded in the plan rather than an accident.
+- That the copy-relocation case is exercised end to end: the fixtures load the shim with `dlopen` and reach it with `dlsym`, which is how a guest reaches it, but no fixture is a linked executable whose own `stderr` is a copy relocation of the shim's.
+- Anything about Windows, real hardware, or a device.

@@ -1,0 +1,252 @@
+//! The pthread objects, in bionic's shape rather than glibc's.
+//!
+//! bionic's `pthread_mutex_t` is four bytes and glibc's is forty; a forwarding wrapper hands the guest's object to
+//! glibc, which writes past the end of it and corrupts the guest's struct (docs/NATIVE_SHIM_SPIKE.md, 3.1). So the
+//! object is ours and the operations are implemented on it: an atomic word, and a futex wait when it is contended.
+//!
+//! What this does not claim: real concurrency, and any memory ordering beyond what the atomics themselves provide.
+//! Nothing on the path measured so far creates a thread, so `pthread_create` stays trapped.
+
+use std::sync::atomic::{AtomicI32, Ordering};
+
+const UNLOCKED: i32 = 0;
+const LOCKED: i32 = 1;
+const CONTENDED: i32 = 2;
+const EBUSY: i32 = 16;
+
+/// bionic's `pthread_mutex_t`: four bytes.
+#[repr(C)]
+pub struct Mutex {
+    state: AtomicI32,
+}
+
+#[allow(dead_code)]
+impl Mutex {
+    const fn new() -> Self {
+        Mutex {
+            state: AtomicI32::new(UNLOCKED),
+        }
+    }
+}
+
+/// bionic's `pthread_cond_t`: four bytes, a sequence counter waited on through the futex.
+#[repr(C)]
+pub struct Cond {
+    seq: AtomicI32,
+}
+
+#[allow(dead_code)]
+impl Cond {
+    const fn new() -> Self {
+        Cond {
+            seq: AtomicI32::new(0),
+        }
+    }
+}
+
+const FUTEX_WAIT: i64 = 0;
+const FUTEX_WAKE: i64 = 1;
+
+extern "C" {
+    fn syscall(number: i64, ...) -> i64;
+}
+
+/// The host's futex number, read from the host's headers by build.rs. The number is the host's; a wrong one is a
+/// hang rather than an error, which is why it is not typed here.
+fn futex_number() -> i64 {
+    env!("SHIM_SYS_FUTEX").parse().unwrap_or(0)
+}
+
+unsafe fn futex_wait(word: *const i32, expected: i32) {
+    let n = futex_number();
+    if n == 0 {
+        return;
+    }
+    let _ = syscall(
+        n,
+        word,
+        FUTEX_WAIT,
+        expected,
+        std::ptr::null::<u8>(),
+        std::ptr::null::<u8>(),
+        0,
+    );
+}
+
+unsafe fn futex_wake(word: *const i32, count: i32) {
+    let n = futex_number();
+    if n == 0 {
+        return;
+    }
+    let _ = syscall(
+        n,
+        word,
+        FUTEX_WAKE,
+        count,
+        std::ptr::null::<u8>(),
+        std::ptr::null::<u8>(),
+        0,
+    );
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_mutex_init(m: *mut Mutex, _attr: *const i32) -> i32 {
+    if m.is_null() {
+        return 22; // EINVAL
+    }
+    (*m).state.store(UNLOCKED, Ordering::Relaxed);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_mutex_destroy(_m: *mut Mutex) -> i32 {
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_mutex_lock(m: *mut Mutex) -> i32 {
+    if m.is_null() {
+        return 22;
+    }
+    let state = &(*m).state;
+    if state
+        .compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
+        .is_ok()
+    {
+        return 0;
+    }
+    // Contended: mark it and wait until the word is no longer CONTENDED. A waiter that loses the race loops, which
+    // is the shape the futex requires and the reason the wake is issued by the unlocker.
+    loop {
+        if state.swap(CONTENDED, Ordering::Acquire) != CONTENDED {
+            futex_wait(state.as_ptr(), CONTENDED);
+        }
+        if state
+            .compare_exchange(UNLOCKED, CONTENDED, Ordering::Acquire, Ordering::Relaxed)
+            .is_ok()
+        {
+            return 0;
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_mutex_trylock(m: *mut Mutex) -> i32 {
+    if m.is_null() {
+        return 22;
+    }
+    match (*m)
+        .state
+        .compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
+    {
+        Ok(_) => 0,
+        Err(_) => EBUSY,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_mutex_unlock(m: *mut Mutex) -> i32 {
+    if m.is_null() {
+        return 22;
+    }
+    let state = &(*m).state;
+    if state.swap(UNLOCKED, Ordering::Release) == CONTENDED {
+        futex_wake(state.as_ptr(), 1);
+    }
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_cond_init(c: *mut Cond, _attr: *const i32) -> i32 {
+    if c.is_null() {
+        return 22;
+    }
+    (*c).seq.store(0, Ordering::Relaxed);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_cond_destroy(_c: *mut Cond) -> i32 {
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_cond_wait(c: *mut Cond, m: *mut Mutex) -> i32 {
+    if c.is_null() || m.is_null() {
+        return 22;
+    }
+    let seq = (*c).seq.load(Ordering::Relaxed);
+    pthread_mutex_unlock(m);
+    futex_wait((*c).seq.as_ptr(), seq);
+    pthread_mutex_lock(m);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_cond_signal(c: *mut Cond) -> i32 {
+    if c.is_null() {
+        return 22;
+    }
+    (*c).seq.fetch_add(1, Ordering::Release);
+    futex_wake((*c).seq.as_ptr(), 1);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_cond_broadcast(c: *mut Cond) -> i32 {
+    if c.is_null() {
+        return 22;
+    }
+    (*c).seq.fetch_add(1, Ordering::Release);
+    futex_wake((*c).seq.as_ptr(), i32::MAX);
+    0
+}
+
+// The attribute objects are four bytes each, as bionic has them: the guest writes into one and hands it back, so
+// the size has to match bionic's, not glibc's. The mutex type lives in the low two bits, which is where bionic
+// keeps it.
+#[no_mangle]
+pub unsafe extern "C" fn pthread_mutexattr_init(a: *mut i32) -> i32 {
+    if a.is_null() {
+        return 22;
+    }
+    *a = 0;
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_mutexattr_destroy(_a: *mut i32) -> i32 {
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_mutexattr_settype(a: *mut i32, t: i32) -> i32 {
+    if a.is_null() {
+        return 22;
+    }
+    *a = (*a & !3) | (t & 3);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_mutexattr_gettype(a: *const i32, t: *mut i32) -> i32 {
+    if a.is_null() || t.is_null() {
+        return 22;
+    }
+    *t = *a & 3;
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_condattr_init(a: *mut i32) -> i32 {
+    if a.is_null() {
+        return 22;
+    }
+    *a = 0;
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_condattr_destroy(_a: *mut i32) -> i32 {
+    0
+}
