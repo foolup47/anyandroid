@@ -261,6 +261,9 @@ jobs:
         run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284 --entry 286 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300
       - name: No printed line is quoted inline where the block guard cannot read it
         run: bash scripts/ci-log.sh python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
+      # Every script that reads a fetched input fetches and verifies it itself (docs/DECISIONS.md entry 307).
+      - name: Every row that reads a fetched input fetches it itself
+        run: bash scripts/ci-log.sh bash scripts/row-fetch-inputs.sh
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture-${{ github.run_attempt }}

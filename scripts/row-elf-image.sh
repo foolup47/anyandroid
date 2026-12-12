@@ -17,6 +17,7 @@ set -euo pipefail
 . "$(dirname "$0")/platform.sh"
 require_linux "elf-image" "maps an ELF object built by the host toolchain"
 cd "$(dirname "$0")/.."
+bash scripts/android-object.sh > /dev/null || { echo "row-elf-image: could not fetch the pinned apk" >&2; exit 1; }
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
 DIR=target/elf-image

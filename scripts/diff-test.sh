@@ -6,17 +6,10 @@
 # Needs: JDK 11+ (javac), curl, python3, and a built `anyandroid` (cargo build -p anyandroid-cli).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-R8_VERSION=8.3.37
-R8_SHA256=59753e70a74f918389cc87f1b7d66b5c0862932559167425708ded159e3de439
-R8_JAR=target/tools/r8-$R8_VERSION.jar
+R8_JAR=$(bash scripts/fetch-r8.sh)
 BIN=${ANYANDROID_BIN:-target/debug/anyandroid}
 UPDATE=0; [ "${1:-}" = "--update-fixtures" ] && UPDATE=1
 
-if [ ! -f "$R8_JAR" ]; then
-  mkdir -p target/tools
-  curl -fsSL -o "$R8_JAR" "https://dl.google.com/android/maven2/com/android/tools/r8/$R8_VERSION/r8-$R8_VERSION.jar"
-fi
-echo "$R8_SHA256  $R8_JAR" | sha256sum -c - >/dev/null || { echo "r8 jar checksum mismatch"; exit 1; }
 
 if command -v javac >/dev/null; then JAVAC=(javac); else JAVAC=(java -m jdk.compiler/com.sun.tools.javac.Main); fi
 [ -x "$BIN" ] || { echo "build first: cargo build -p anyandroid-cli"; exit 1; }

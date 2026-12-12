@@ -3,9 +3,9 @@
 # (crates/vm/tests/fixtures/widget/classes.dex.hex) that `cargo test` runs without a JDK.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-R8_VERSION=8.3.37
-R8_JAR=target/tools/r8-$R8_VERSION.jar
-[ -f "$R8_JAR" ] || bash scripts/build-boot-dex.sh >/dev/null
+# The jar is fetched and verified here rather than assumed: a row that leans on an earlier one fails on a cold
+# runner, which is the only runner CI gives us (docs/DECISIONS.md entry 307).
+R8_JAR=$(bash scripts/fetch-r8.sh)
 if command -v javac >/dev/null; then JAVAC=(javac); else JAVAC=(java -m jdk.compiler/com.sun.tools.javac.Main); fi
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/boot" "$work/app" "$work/dex"

@@ -13,6 +13,7 @@ set -euo pipefail
 . "$(dirname "$0")/platform.sh"
 require_linux "elf-aarch64" "reads an ELF object with the host toolchain"
 cd "$(dirname "$0")/.."
+bash scripts/android-object.sh > /dev/null || { echo "row-elf-aarch64: could not fetch the pinned apk" >&2; exit 1; }
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
 . scripts/llvm-tool.sh

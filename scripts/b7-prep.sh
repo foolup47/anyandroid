@@ -7,6 +7,7 @@
 # It is not a gate row: it needs the pinned APK, which the gate does not fetch.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bash scripts/android-object.sh > /dev/null || { echo "b7-prep: could not fetch the pinned apk" >&2; exit 1; }
 export PATH="$HOME/.cargo/bin:$PATH"
 work=target/b7-prep
 apk=target/android-object/org.dolphinemu.dolphinemu_42460.apk

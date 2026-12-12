@@ -20,8 +20,16 @@ command -v "$CC" >/dev/null || {
   echo "tls-census: no C compiler at $CC, so the counter cannot be proved and nothing is counted" >&2
   exit 1
 }
+# The pinned object is fetched and verified here rather than assumed to be on disk from an earlier row: a row that
+# only passes because of the order the gate runs in fails on a cold runner (docs/DECISIONS.md entry 307).
+if [ ! -f "$APK" ]; then
+  bash scripts/android-object.sh > /dev/null || {
+    echo "tls-census: could not fetch the pinned apk, so nothing is counted" >&2
+    exit 1
+  }
+fi
 [ -f "$APK" ] || {
-  echo "tls-census: no apk at $APK; scripts/android-object.sh fetches it and this row reads the pinned bytes" >&2
+  echo "tls-census: no apk at $APK after fetching it" >&2
   exit 1
 }
 mkdir -p "$DIR"

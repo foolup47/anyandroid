@@ -10,5 +10,6 @@
 # scripts/android-object.sh, which runs before this row. Nothing third-party is committed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bash scripts/android-object.sh > /dev/null || { echo "bionic-census: could not fetch the pinned apk" >&2; exit 1; }
 python3 scripts/bionic-maps.py --dir target/bionic-maps
 python3 scripts/bionic-census.py --apk target/android-object/org.dolphinemu.dolphinemu_42460.apk --maps target/bionic-maps

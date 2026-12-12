@@ -326,4 +326,7 @@ step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record
 # A printed line written inline in a paragraph, where the block guard cannot read it, and the counts of the shapes
 # this row does not fail on, so the gap between the rule and the row stays visible (docs/DECISIONS.md entry 140).
 step python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
+# Every script that reads a fetched input fetches and verifies it itself, so a row cannot pass because of the order the
+# gate happens to run in (docs/DECISIONS.md entry 307).
+step bash scripts/row-fetch-inputs.sh
 gate_summary

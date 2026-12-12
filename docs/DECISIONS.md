@@ -20597,3 +20597,35 @@ so the passing case states both hashes rather than only that they agree.
 - The cause of the Windows difference. Nothing here has run on Windows; the next Windows run prints where the first difference is, and that line decides between a host-dependent dexer, an embedded path, and a comparison reading text.
 - That R8 8.3.37 is deterministic across hosts. If the first differing offset lands in the header's checksum or signature with no difference after it, that is the dexer computing a different digest; if it lands in the data, the payload itself differs and the checked-in DEX is not reproducible across hosts at all. That is a bigger statement than a row, and it will be reported before anything is changed to make the row pass.
 - That the checked-in DEX is byte-identical to what Linux builds. It is, on this host and this run, which is what the hashes above say; that is one host.
+
+## 307. A row that reads a fetched input fetches it itself, and a row that checks that
+
+### The class, not the instance
+
+`scripts/tls-census.sh` failed on Windows with `no apk at target/android-object/org.dolphinemu.dolphinemu_42460.apk; scripts/android-object.sh fetches it and this row reads the pinned bytes`. That is the third instance in one day of the same defect: a row reads an input another script is supposed to have fetched. The first two were the R8 jar and the boot DEX. A row like that passes on a warm cache and fails on the runner CI gives us, which has no cache, so fixing the three instances and remembering them is not a fix.
+
+### The sweep, before and after
+
+Read out of `scripts/*.sh` by looking for a non-comment line that names one of the fetched inputs (`target/tools/r8-`, the Dolphin APK, the editor APK) or uses the jar through `$R8_JAR`.
+
+Before: eleven scripts ran D8. Six of them never fetched the jar and leaned on `scripts/build-boot-dex.sh` having been run first - `activity-fixtures.sh`, `concurrency-fixtures.sh`, `file-fixtures.sh`, `theme-fixtures.sh`, `ui-fixtures.sh`, `widget-fixtures.sh` - and five fetched it inline, each with its own copy of the version and the sha256: `boot-dex-spike.sh`, `build-boot-dex.sh`, `diff-test.sh`, `java-lib-test.sh`, `native-dispatch-fixtures.sh`. Five read the pinned APK without fetching it: `tls-census.sh`, `bionic-census.sh`, `b7-prep.sh`, `row-elf-aarch64.sh`, `row-elf-image.sh`.
+
+After: `scripts/fetch-r8.sh` is the one place the R8 version, URL and sha256 live; it fetches when the jar is absent, verifies the sha256 every time, and prints the path, so a row uses `R8_JAR=$(bash scripts/fetch-r8.sh)` and cannot silently run a different jar. All eleven scripts call it and none of them carries a version or a sha of its own. All five APK readers call `scripts/android-object.sh`, which already fetched and verified the pinned object, and now say so when the fetch fails instead of reporting a missing file.
+
+### The guard
+
+`scripts/row-fetch-inputs.sh` (new, in `scripts/gate.sh` and in the workflow's step list) reads the scripts and fails naming the file when one reads an input without calling its fetcher. It prints every pair it checked and every script it excused, so the gap between the rule and the row stays visible rather than being a silence.
+
+On this tree it reports `16 script/input pair(s) checked, 0 that read an input without fetching it`. With the old shape put back in `activity-fixtures.sh` - the jar path assigned by hand, `[ -f "$R8_JAR" ] || bash scripts/build-boot-dex.sh` - the same row reports `17 script/input pair(s) checked, 2 that read an input without fetching it` and names both:
+
+    fetch-inputs: activity-fixtures.sh reads target/tools/r8- and never calls scripts/fetch-r8.sh: R8_JAR=target/tools/r8-$R8_VERSION.jar
+    fetch-inputs: activity-fixtures.sh reads $R8_JAR and never calls scripts/fetch-r8.sh: R8_JAR=target/tools/r8-$R8_VERSION.jar
+
+exit status 1. That is the red case, run once on purpose, and the file was restored afterwards.
+
+### What this entry does not establish
+
+- That no row depends on another row for a *built* artifact. The guard covers the fetched inputs only. The static sweep over every `target/` path a script mentions produced 68 scripts and mostly noise, because a row's own work directory is written and read in the same script, so it was not acted on: a cold-cache run of every row, one at a time, is the measurement that would settle the rest, and it has not been run.
+- That `scripts/fetch-r8.sh` was exercised against a cold cache here. The jar was already in `target/tools` on this host, so the fetch path and its failure message were not run; only the verify path was.
+- That the Dolphin APK fetch works from a cold cache here, for the same reason: the object was already unpacked, so the rows took the "already there" path.
+- That the guard's idea of a read is complete. It skips comments and `rm` lines, and it recognises the jar through `$R8_JAR` and the path; a script that reached the same input through a different variable would be missed.

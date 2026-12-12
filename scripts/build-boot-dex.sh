@@ -4,22 +4,18 @@
 #   scripts/build-boot-dex.sh --check   rebuild and fail if the checked-in DEX is stale (CI)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+R8_JAR=$(bash scripts/fetch-r8.sh)
 # The Java half of the view-class table is generated from crates/ui/src/view_kinds.rs, and a
 # stale copy would compile fine and put a class on one side only. Check it before compiling.
 python3 scripts/gen-view-kinds.py --check
-R8_VERSION=8.3.37
-R8_SHA256=59753e70a74f918389cc87f1b7d66b5c0862932559167425708ded159e3de439
-R8_JAR=target/tools/r8-$R8_VERSION.jar
 OUT=crates/vm/boot/classes.dex.hex
 CHECK=0; [ "${1:-}" = "--check" ] && CHECK=1
-[ -f "$R8_JAR" ] || { mkdir -p target/tools; curl -fsSL -o "$R8_JAR" "https://dl.google.com/android/maven2/com/android/tools/r8/$R8_VERSION/r8-$R8_VERSION.jar"; }
-echo "$R8_SHA256  $R8_JAR" | sha256sum -c - >/dev/null || { echo "r8 jar checksum mismatch"; exit 1; }
 if command -v javac >/dev/null; then JAVAC=(javac); else JAVAC=(java -m jdk.compiler/com.sun.tools.javac.Main); fi
 # The DEX bytes depend on the javac that made the class files (javac 15+ adds enum $values(), changes
 # lambda and string-concat code, and so on). The checked-in DEX is built with JDK 11, so --check
 # refuses to compare under another JDK instead of reporting a false "stale".
 JDK_MAJOR=$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p')
-echo "JDK major version: $JDK_MAJOR (checked-in DEX is built with 11); R8 $R8_VERSION"
+echo "JDK major version: $JDK_MAJOR (checked-in DEX is built with 11); R8 $(basename "$R8_JAR")"
 if [ "$JDK_MAJOR" != "11" ]; then
   if [ $CHECK = 1 ]; then echo "error: --check needs JDK 11, found $JDK_MAJOR (CI uses actions/setup-java with Temurin 11)"; exit 1; fi
   echo "warning: building with JDK $JDK_MAJOR, the result will differ from the checked-in DEX built with JDK 11"
