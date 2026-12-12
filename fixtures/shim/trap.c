@@ -18,10 +18,10 @@ int main(int argc, char **argv) {
     const char *shim = argc > 1 ? argv[1] : "target/debug/libanyandroid_shim.so";
     void *h = dlopen(shim, RTLD_NOW);
     if (!h) { say("trap: the shim did not load\n"); return 1; }
-    void (*openlog_fn)(const char *, int, int) = (void (*)(const char *, int, int))dlsym(h, "openlog");
-    if (!openlog_fn) { say("trap: the shim exports no openlog to trap\n"); return 1; }
-    say("trap: about to call openlog, which this shim does not implement\n");
-    openlog_fn("shim", 0, 0);
-    say("trap: openlog returned, so the trap is not a trap\n");
+    void *(*open_fn)(void *, const char *, int) = (void *(*)(void *, const char *, int))dlsym(h, "AAssetManager_open");
+    if (!open_fn) { say("trap: the shim exports no bionic-only name to trap\n"); return 1; }
+    say("trap: about to call AAssetManager_open, which the host cannot answer and this shim does not implement\n");
+    open_fn(0, "x", 0);
+    say("trap: AAssetManager_open returned, so the trap is not a trap\n");
     return 0;
 }

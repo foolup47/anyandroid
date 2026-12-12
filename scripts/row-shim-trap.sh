@@ -25,11 +25,11 @@ if [ "$rc" != 134 ]; then
   head -5 "$err"
   exit 1
 fi
-grep -q '^stub called: openlog$' "$err" || {
+grep -q '^stub called: AAssetManager_open$' "$err" || {
   echo "shim trap: the trap did not name the symbol"; head -5 "$err"; exit 1; }
 grep -q '^caller: ' "$err" || {
   echo "shim trap: the trap did not name the caller"; head -5 "$err"; exit 1; }
-if grep -q 'openlog returned' "$err"; then
+if grep -q 'AAssetManager_open returned' "$err"; then
   echo "shim trap: the unimplemented call returned, so the trap is not a trap"
   exit 1
 fi

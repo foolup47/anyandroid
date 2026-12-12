@@ -15601,3 +15601,37 @@ The trap row is the one that matters most, because the trap is the mechanism the
 - That bionic's `FILE` is modelled correctly. The descriptor offset is the one bionic documents in its headers; no device has been asked, and a guest that reads a field we left zero sees zero, which is the decision recorded in the plan rather than an accident.
 - That the copy-relocation case is exercised end to end: the fixtures load the shim with `dlopen` and reach it with `dlsym`, which is how a guest reaches it, but no fixture is a linked executable whose own `stderr` is a copy relocation of the shim's.
 - Anything about Windows, real hardware, or a device.
+
+## 275. The shim exports a decision, not a census: two interposition defects and the rule that fixes both
+
+Entry 274's crate exported every census name it did not implement, and a C layer beside it re-exported the C runtime names. Both were wrong in the same way, and both were found by measurement rather than by reading. That entry shipped as `80ec2af` before this one existed, so this entry supersedes it: the crate it describes is right in its objects and its rows, and wrong in what it exports.
+
+### The first defect: a shim that exports `malloc` interposes on the loader
+
+A guest that links the shim and calls `malloc` died at load with no signal handler able to run, so the crash was in the loader's own path before any constructor. Bisected with four minimal guests, each linked against the shim: one that calls nothing exits 0, one that calls `strlen` only exits 0, one that calls `malloc` only dies, one that calls `write` only dies. Exporting a name the host already answers puts this shim in front of the loader's own use of it, and the loader's PLT is not ready when it does.
+
+The fix is not a safer allocator: it is not exporting one. A guest's undefined `malloc` resolves through the global scope to the host's libc, which is a real allocator. The C layer was deleted with its version script, and `docs/NATIVE_SHIM_PLAN.md` section 6a records why there is no C file in the crate.
+
+### The second defect: the trap set interposed too
+
+The same defect one level up. Trapping every unimplemented census name meant exporting about 780 names the host also exports, including names the host's own code calls internally: `LD_DEBUG=bindings` showed `libgcc_s` binding `pthread_once` and `strlen` to this shim during unwinding, and both were traps. A trap is a stop, so the unwinder's own path would have stopped.
+
+`build.rs` now reads the host's dynamic symbol tables (`libc`, `libm`, `libdl`, `libpthread`, `librt`, `libgcc_s`, `libstdc++`) and traps only the census names absent from them. On this host the census resolves as **818 names: 21 implemented in this crate, 408 left to the host, 389 trapped**. The resolution is written to `OUT_DIR/exports-report.txt`, so the exported set is a decision that can be read rather than a copy of a list.
+
+### The rows
+
+Four, all passing, each line printed by the row:
+
+- the trap, called through a bionic-only name (`AAssetManager_open`) because a name the host answers no longer traps, and a stream this shim does not own, both aborting with their name and a caller frame at exit 134;
+- a four-byte mutex that locks, refuses a second lock with `EBUSY`, unlocks, and round-trips its attribute;
+- the exported `stderr` that is not glibc's, names descriptor 2, and carries a write to it;
+- a guest that links the shim, runs, gets `malloc` from the host, and gets a bionic-only name from the shim.
+
+The last one is the row the previous entry said it did not have: the copy-relocation weakness it recorded is now tested by a linked guest rather than by `dlopen`.
+
+### What this entry does not establish
+
+- That a real guest loads. The linked guest is a fixture that calls five functions; the application whose libraries started the spike has not been run against this crate.
+- That 389 trapped names is the right set. It is the set the host's tables do not answer, which is a mechanical fact about this host, not a judgement about what a guest needs.
+- That the host's symbol tables are the right authority on another host. The list is read from `/lib/x86_64-linux-gnu` and `/usr/lib/x86_64-linux-gnu`; a host that keeps its libraries elsewhere would produce a different set, and the build does not fail in that case, it just traps more.
+- Anything about the contended futex path, which still has no thread to exercise it, and nothing about a device.

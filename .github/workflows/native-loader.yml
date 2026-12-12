@@ -379,5 +379,6 @@ jobs:
           bash scripts/row-shim-trap.sh
           bash scripts/row-shim-pthread.sh
           bash scripts/row-shim-stdio.sh
+          bash scripts/row-shim-linked.sh
       - name: The probe-log blocks of every entry the row below names, against the probe job's log
         run: python3 scripts/entry-blocks.py docs/DECISIONS.md probe-log/native-loader-probe.log --kind probe-log --entry 104 --entry 107 --entry 109 --entry 116 --entry 117 --entry 135 --entry 136

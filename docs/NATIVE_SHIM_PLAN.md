@@ -93,6 +93,27 @@ answer and it is recorded here so the next person does not wonder why the locale
 Keep the forwarders the spike wrote, and keep the trap for everything not reached. A row that pins the ordered list
 of traps keeps the map honest: when a family starts forwarding, the list changes and the row says so.
 
+## 6a. What the shim exports: measured, not a copy of the census
+
+The spike's stub `libc.so` exported the whole 818-name union because that was the shortest way to make a load
+succeed. That is not the shim's design, and the difference was measured rather than argued:
+
+- A guest that links a shim exporting `malloc` dies at load with no signal handler able to run; the same guest with
+  the same shim not exporting `malloc` runs. The export interposes on the loader's own allocation path, and the
+  loader's PLT is not ready when it does.
+- So the shim exports only what the host cannot answer, plus the bionic-shaped objects. Everything else is left
+  undefined in the shim on purpose, and the loader finds the host's own definition, which is a real implementation.
+
+`build.rs` decides this mechanically: it reads the host's dynamic symbol tables (`libc`, `libm`, `libdl`,
+`libpthread`, `librt`, `libgcc_s`, `libstdc++`) and traps only the census names absent from them. On the development
+host that is 818 names: 21 implemented in this crate, 408 left to the host, 389 trapped. The report is written to
+`OUT_DIR/exports-report.txt` so the exported set can be read rather than inferred, and a row asserts the two halves
+of the decision: the C runtime is not exported, and a name the host cannot answer is.
+
+That is why there is no C layer in this crate. The names the Rust runtime itself defines cannot be exported from
+Rust, and they do not need to be: the host answers them. A C file here would be a C runtime, which is the thing this
+section rules out.
+
 ## 7. How it is verified
 
 - Every stub library exports all 818 names the census found, because a guest that cannot resolve a name fails at
