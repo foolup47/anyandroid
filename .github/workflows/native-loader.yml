@@ -251,14 +251,14 @@ jobs:
       # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
       # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
       - name: The A5 entries' quoted blocks, against this job's log
-        run: bash scripts/ci-log.sh bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 282 --entry 283 --entry 285 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294
+        run: bash scripts/ci-log.sh bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 282 --entry 283 --entry 285 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296
       - name: The quoted blocks of every entry the gate's log row names, against this job's log
         run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 271 --entry 273 --entry 279 --entry 280
       # The record quotes, against this repository's history rather than against a log: the old text a correction
       # records, and the lines a row printed at a commit whose log has expired (docs/DECISIONS.md entry 140). A sha
       # that does not resolve fails this step, so a shallow clone cannot turn the check into a skip.
       - name: The record quotes of every entry the gate's record row names, against this repository's history
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284 --entry 286 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284 --entry 286 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296
       - name: No printed line is quoted inline where the block guard cannot read it
         run: bash scripts/ci-log.sh python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
       - uses: actions/upload-artifact@v4
@@ -402,6 +402,7 @@ jobs:
           bash scripts/row-shim-fortify.sh
           bash scripts/row-a5-sha256.sh
           bash scripts/row-workflow-yaml.sh
+          bash scripts/row-entry-citations.sh
           bash scripts/row-gate-skip-count.sh
           bash scripts/row-a5-forwarded.sh
           bash scripts/row-guest-surface.sh

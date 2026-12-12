@@ -21,7 +21,6 @@
 // Every function here is an ABI entry point or the forward behind one: the object calls it with the
 // arguments its own convention lays out, on memory the object owns, so the contract is the convention's and
 // it is written once here rather than repeated on each entry.
-#![allow(clippy::missing_safety_doc)]
 
 use super::{Entry, VARIADIC};
 
@@ -149,6 +148,11 @@ extern "sysv64" {
 }
 
 /// `int snprintf(char *, size_t, const char *, ...)`: the three named arguments, then the object's list.
+///
+/// # Safety
+///
+/// `buf` must point at `n` writable bytes and `fmt` must be NUL-terminated; `ap` must be a `va_list` for that format
+/// built by the object's own convention, which is what this walks.
 #[no_mangle]
 pub unsafe extern "sysv64" fn __shim_forward_snprintf(
     buf: *mut u8,
@@ -160,6 +164,11 @@ pub unsafe extern "sysv64" fn __shim_forward_snprintf(
 }
 
 /// `int printf(const char *, ...)`: one named argument.
+///
+/// # Safety
+///
+/// `buf` must point at `n` writable bytes and `fmt` must be NUL-terminated; `ap` must be a `va_list` for that format
+/// built by the object's own convention, which is what this walks.
 #[no_mangle]
 pub unsafe extern "sysv64" fn __shim_forward_printf(
     fmt: *const u8,
@@ -181,6 +190,11 @@ pub unsafe extern "sysv64" fn __shim_forward_printf(
 
 /// `int __android_log_print(int prio, const char *tag, const char *fmt, ...)`: the line is formatted the
 /// same way and written where this project's log already goes.
+///
+/// # Safety
+///
+/// `buf` must point at `n` writable bytes and `fmt` must be NUL-terminated; `ap` must be a `va_list` for that format
+/// built by the object's own convention, which is what this walks.
 #[no_mangle]
 pub unsafe extern "sysv64" fn __shim_forward_android_log_print(
     prio: i32,
@@ -232,6 +246,12 @@ pub unsafe extern "sysv64" fn __shim_forward_android_log_print(
 ///
 /// A null `ap` is only valid for a format with no conversion, which never reads the list; the row uses that
 /// to measure the growth on its own.
+///
+/// # Safety
+///
+/// `fmt` must be a NUL-terminated format string, and `ap` must describe a `va_list` built for that format by the
+/// caller's own convention: this walks it as the object's convention describes, so a list built for a different
+/// target's layout is read wrongly. A null `ap` is valid only for a format with no conversion.
 #[cfg(unix)]
 pub unsafe fn format_growing(fmt: *const u8, ap: *mut VaListTag) -> Result<(i32, Vec<u8>), i32> {
     let saved = if ap.is_null() {
@@ -295,6 +315,12 @@ pub fn format_literal(text: &[u8]) -> (i32, Vec<u8>) {
 /// argument's type first, so a call that reaches this fails with that reason. It is defined on every target so
 /// the crate builds there: a host that cannot honour the call should refuse it at the call, not fail to
 /// compile.
+///
+/// # Safety
+///
+/// `fmt` must be a NUL-terminated format string and `ap` must be a `va_list` for it. This target refuses the call
+/// rather than reading the list, so nothing is dereferenced here; the contract is stated because a caller on a
+/// platform where the list cannot be rebuilt has no other way to know the call is refused rather than answered.
 #[cfg(not(unix))]
 pub unsafe fn format_growing(fmt: *const u8, ap: *mut VaListTag) -> Result<(i32, Vec<u8>), i32> {
     Err(forward_vsnprintf(core::ptr::null_mut(), 0, fmt, ap))
@@ -318,6 +344,11 @@ unsafe fn forward_vsnprintf(_buf: *mut u8, _n: usize, _fmt: *const u8, _ap: *mut
 
 /// `int vsnprintf(char *, size_t, const char *, va_list)`: the object built the list, and on this host it is
 /// the same structure the host's own function reads.
+///
+/// # Safety
+///
+/// `buf` must point at `n` writable bytes and `fmt` must be NUL-terminated; `ap` must be a `va_list` for that format
+/// built by the object's own convention, which is what this walks.
 pub unsafe extern "sysv64" fn vsnprintf(
     buf: *mut u8,
     n: usize,
@@ -328,6 +359,11 @@ pub unsafe extern "sysv64" fn vsnprintf(
 }
 
 /// `int vsprintf(char *, const char *, va_list)`.
+///
+/// # Safety
+///
+/// `buf` must point at `n` writable bytes and `fmt` must be NUL-terminated; `ap` must be a `va_list` for that format
+/// built by the object's own convention, which is what this walks.
 pub unsafe extern "sysv64" fn vsprintf(buf: *mut u8, fmt: *const u8, ap: *mut VaListTag) -> i32 {
     #[cfg(unix)]
     {

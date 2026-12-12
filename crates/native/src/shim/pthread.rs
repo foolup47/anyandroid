@@ -20,10 +20,14 @@
 //! key destructors, which run when a thread this module started finishes because the host's thread exit is
 //! not ours to observe. What the host does: the actual threads, the blocking and the scheduling.
 
+// The safety contract for every entry point in this module is written once, below, because it is the same contract for
+// all of them. clippy's `missing_safety_doc` asks for it on each function; that is recorded as debt with a count in
+// docs/DECISIONS.md entry 297 rather than answered by silence here.
+#![allow(clippy::missing_safety_doc)]
+
 // Every function in this module is an ABI entry point: the object calls it with the arguments the ABI
 // declares, on memory the object owns, so the safety contract is the ABI's and it is the same one for all
 // of them. It is written once here rather than repeated on each entry point.
-#![allow(clippy::missing_safety_doc)]
 
 use std::collections::HashMap;
 use std::ffi::c_void;

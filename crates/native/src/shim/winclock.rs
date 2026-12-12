@@ -23,6 +23,12 @@ extern "system" {
 const EPOCH_SECONDS: i64 = 11_644_473_600;
 
 /// The wall clock, as (seconds since 1970, nanoseconds).
+///
+/// # Safety
+///
+/// Calls `GetSystemTimePreciseAsFileTime`, which is a Windows API and safe to call on any thread. The function is
+/// `unsafe` because it is part of a `no_mangle` C surface a guest object links against, and a caller must be one that
+/// expects the C ABI; there is no pointer argument and nothing here reads guest memory.
 pub unsafe fn realtime() -> (i64, i64) {
     let mut ft = FileTime { low: 0, high: 0 };
     unsafe { GetSystemTimePreciseAsFileTime(&mut ft) };
@@ -34,6 +40,11 @@ pub unsafe fn realtime() -> (i64, i64) {
 }
 
 /// The monotonic clock, as (seconds since boot, nanoseconds).
+///
+/// # Safety
+///
+/// Calls `GetTickCount64`, which is a Windows API and safe to call on any thread. As with [`realtime`], the `unsafe`
+/// is the C surface rather than the body: no pointer crosses this boundary.
 pub unsafe fn monotonic() -> (i64, i64) {
     let ms = unsafe { GetTickCount64() };
     ((ms / 1000) as i64, ((ms % 1000) * 1_000_000) as i64)

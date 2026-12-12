@@ -49,12 +49,23 @@ words_of() {
   "$objdump" -d "$obj" | python3 -c '
 import re, sys
 pat = re.compile(r"\s+([0-9a-f]+):\s+((?:[0-9a-f]{2} ){4})\s*(\S+)?")
+data = 0
 for line in sys.stdin:
     m = pat.match(line)
     if not m:
         continue
+    mnemonic = m.group(3) or "?"
+    # A line the disassembler prints as a directive is data, not an instruction: a fixture may carry a word in an
+    # executable section (b1a carries `.word 0xdeadbeef`), and which section an assembler puts a data word in is a
+    # property of the assembler, not of this layer. Counting those as instructions made this row answer differently
+    # on clang 14 and clang 21 (docs/DECISIONS.md entry 297).
+    if mnemonic.startswith("."):
+        data += 1
+        continue
     word = "0x" + "".join(reversed(m.group(2).split()))
-    print(word, m.group(3) or "?")
+    print(word, mnemonic)
+if data:
+    print("arm64 refusals: %d data word(s) in the disassembly were skipped, not instructions" % data, file=sys.stderr)
 ' > "$out"
 }
 

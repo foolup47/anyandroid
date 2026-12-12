@@ -16512,3 +16512,91 @@ Measured on the workflow that was pushed: `python3 scripts/row-parity.py scripts
 - That parity's textual scan of a valid file matches what GitHub runs in every case. It matches for the files in this tree, where every step carries exactly one `run:`, `uses:` or no command at all; a step with both `uses:` and `run:` would be a schema error this check does not model.
 - That the loader is the only shared code path: `scripts/workflow_load.py` needs PyYAML, and both callers fail loudly without it rather than skipping.
 - That the reports in this session are now reliable. The rule is the check before the sentence, not this entry.
+
+## 296. The gate that could not say why it failed, and the entry that was cited before it was written
+
+### The gate's output never reached the console
+
+`step()` in `scripts/gate-step.sh` ran each row as `"$@" 2>&1 | tee -a "$GATE_LOG" > "$out"`: the row's output went into the gate log and into a temp file, and the temp file was deleted after the skip count was read. Nothing reached stdout. So every CI step printed its `==== bash scripts/row-...` header and nothing else, and a failing row printed its header and nothing else too. That is why the first `gate-windows` run died on `cargo clippy --all-targets -- -D warnings` with exit 101 and no diagnostic: clippy may well have printed one, and the gate was built to swallow it.
+
+Now: `"$@" 2>&1 | tee -a "$GATE_LOG" | tee "$out"`, and on a non-zero exit the step prints `==== FAILED (exit rc): <command>` followed by the last 20 lines of the output, into the log and the console. Measured here: `grep -c 'guest surface: the whole path passed'` over the gate's own console capture was 0 before the change and 1 after it.
+
+That is not a diagnosis of clippy's exit 101 - this host is not Windows and cannot produce one - and the entry does not claim it. What the next Windows run gets is clippy's own words.
+
+### The Windows job's environment
+
+- The fixture job installs LLVM before the step that builds the Windows stubs: the runner image carries no `llvm-nm` under any of the names the setup row tries, and the row is right to refuse rather than search more places for a tool the job never declared.
+- `gate-windows` names `components: clippy, rustfmt` on its toolchain, because the gate runs both and a toolchain without them fails on a missing component rather than on the code; and it takes `Swatinem/rust-cache`, `actions/setup-java@v4` with Java 11, and `bash scripts/fetch-fonts.sh`, which is what `ci.yml`'s windows job gives its own build.
+- The libfreetype/libfontconfig pre-flight in `scripts/gate.sh` runs only on Linux and says so elsewhere, so a Windows run stops printing a warning about a Linux-only step. The dependency question under `cargo test --all` on Windows is untouched by that.
+- `.gitignore` covers `__pycache__/` and `*.pyc`; the bundle already excluded them, so a `.pyc` that reached the repository came from a working copy rather than from a bundle.
+
+### The entry that was cited before it existed
+
+Three files cited "docs/DECISIONS.md entry 296" and entry 296 did not exist. The fence guards could not see it: `entry-fence-coverage.py` checks that an entry which carries a fence is named by a guard list of that kind, and nothing checked that a citation resolves to an entry at all. A citation that resolves to nothing is worse than a missing one, because it reads as provenance.
+
+`scripts/entry-citations.py` (row: `scripts/row-entry-citations.sh`) walks `scripts/`, `crates/`, `.github/`, `fixtures/` and `spike/`, reads every `entry N`, `entries N and M`, `entries N to M` and `entries N, M, ...` it finds, and fails naming file, line and number for each number `docs/DECISIONS.md` does not define. It prints how many citations resolved, so a green line is a count rather than silence.
+
+It found one pre-existing gap the tree cannot resolve: `crates/vm/src/host.rs:191` cites entry 59, and the document has a hole at 59. That is declared in `scripts/entry-citation-exceptions.txt` with its reason - the nearest entry on the same subject is 61, which is not proof that 61 is the one - and the row prints how many declared gaps it did not resolve, so the gap stays visible rather than passing in silence.
+
+### What this entry does not establish
+
+- That clippy's exit 101 on Windows has any particular cause. The gate will now print whatever clippy said; that is all this entry bought.
+- That the Windows gate passes. It has not had a run with its output visible.
+- That every citation in the tree is found by the row: it reads a bounded set of directories and file extensions, and a citation in a file outside those is invisible to it. It also cannot tell a real citation from prose that happens to say "entry 12" - numbers below the last entry are counted as citations whether or not the author meant one.
+- That the entry numbers are meaningful. It proves a citation resolves to a defined entry, not that the entry says what the citing line claims.
+
+## 297. The lint nobody could hear, and the safety contracts behind it
+
+### The Windows diagnostic
+
+With entry 296's step fix in place, the first `gate-windows` run printed what clippy had been saying all along:
+
+    ==== FAILED (exit 101): cargo clippy --all-targets -- -D warnings
+    error: unsafe function's docs are missing a `# Safety` section
+      --> crates\native\src\shim\winclock.rs:26:1   pub unsafe fn realtime() -> (i64, i64)
+    error: unsafe function's docs are missing a `# Safety` section
+      --> crates\native\src\shim\winclock.rs:37:1   pub unsafe fn monotonic() -> (i64, i64)
+
+That block is quoted from the Windows job's log, not from this tree's gate log, so it is indented rather than fenced:
+a fenced block is a promise that a guard can find it in a log this repository produces, and this one cannot.
+
+Not a Windows-only lint: a lint on a file only Windows compiles, which is why Linux clippy never saw it. The gate stopped at row 3 of 91, so nothing after clippy had run on Windows either.
+
+### The fix, and what the sweep found behind it
+
+`# Safety` sections on `realtime` and `monotonic` in `crates/native/src/shim/winclock.rs`: both call a Windows API, neither takes a pointer, and the contract that matters is the C surface a guest object links against - which is now written down rather than implied.
+
+The sweep did not stop there, and did not add an `allow` anywhere:
+
+- `crates/shim/src/forward.rs`: `resolve` and `host_write`, both `pub unsafe fn` with no contract. `resolve` hands back a pointer the caller transmutes to a function pointer; `host_write` passes a caller-owned buffer straight to the host's `write`.
+- `crates/native/src/shim/variadic.rs`: seven `pub unsafe extern "sysv64"` entry points - `__shim_forward_snprintf`, `__shim_forward_printf`, `__shim_forward_android_log_print`, `vsnprintf`, `vsprintf`, and the two `format_growing` definitions - plus the removal of the file's crate-level `#![allow(clippy::missing_safety_doc)]`, which is what had kept them out of the lint. Linux clippy failed with five errors after that removal and is clean after the contracts were written.
+- `crates/native/src/shim/pthread.rs` keeps its `#![allow(clippy::missing_safety_doc)]`, with the reason written beside it: every entry point there has the same contract, the ABI's, and it is stated once in the module. Removing it surfaces 24 more contracts, and that is the debt this entry records rather than answers.
+
+`scripts/unsafe-safety-docs.py` is the row that measured all of this, and it is **not in the gate yet**. It reads every `.rs` file whatever the platform, matches `pub unsafe fn` and `pub unsafe extern "..." fn`, and requires a `# Safety` heading in the doc block above, skipping attribute lines between the doc block and the function. On this tree it reports `72 of 145 files carry a public unsafe function without a contract`, and separately counts what the module-level allows hide: 16 in `own.rs`, 24 in `pthread.rs`, 22 in `stdio.rs`, 1 in `posix.rs`, and two more.
+
+### The decision this entry leaves open
+
+72 findings is not a lint to silence and not a number to write 72 paragraphs for without a decision. Two readings, and the tree cannot settle which:
+
+1. every public unsafe entry point gets its own `# Safety`, which is what clippy asks for and what the platform-agnostic reading of the ABI suggests;
+2. the shim's ABI entry points carry one contract per module, written once and pointed at, because the contract genuinely is the same for all of them - and the row then has to check that a module which claims a module-level contract actually states one.
+
+Until that is decided the row stays out of the gate: a row that is red on 72 pre-existing findings is a row that stops everything else, and a row that is green by exempting them is the silence this entry is about.
+
+
+### The row that was green here and red on the runner
+
+`row-arm64-refusals.sh` failed on the runner at its first check with ten words that did not execute: `0x00000000` through `0x00000007`, `0x000000a5` and `0x000007e8`, every one of them printed by the disassembler with the mnemonic `.word`. Those are not encodings - they are data the assembler placed in an executable section. `fixtures/arm64/b1a/cases.s` carries one on purpose (`lit32: .word 0xdeadbeef`, loaded by `ldr`), and which section an assembler puts a data word in, and whether `llvm-objdump -d` prints it as a `.word` line at all, is a property of the assembler version: clang 14 here, clang 21 on the runner.
+
+So the answer to which of the two it was: **a fixture containing data words the row should exclude**, not an encoding that differs. The row's rule - every word in the rung fixtures executes - was never true of the tree; it was true of the disassembly our assembler produced. `words_of` now skips a line whose mnemonic is a directive, because a line the disassembler prints as a directive is data by its own statement, and reports how many it skipped on stderr so the exclusion is visible rather than silent.
+
+Measured here after the change: `arm64 refusals: 1018 distinct words in the rung fixtures, 1017 executed`, the one refused word being the declared `svc` fixture exit, and no data word skipped on this host's clang 14 - which is exactly why the row passed here and failed there.
+
+### What this entry does not establish
+
+- That the row now passes on the runner. It is fixed for the cause the log names; the next run is the measurement.
+- That every assembler puts its data in a section the disassembly marks as data. If one emits data without a directive line, this row counts it as an instruction again.
+- That the Windows clippy step passes now. `winclock.rs` is fixed and Linux clippy is clean, but the Windows run has not been repeated.
+- That the 72 are all ABI entry points: the count is what the scanner sees, and it does not judge whether a function's existing prose states a contract in words other than a `# Safety` heading.
+- That `pthread.rs`'s module-level contract is adequate. It is a decision recorded here, not a measurement.
+- That any of this changes what the milestone can claim: these are contracts on internal entry points, not behaviour.
