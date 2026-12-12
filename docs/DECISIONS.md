@@ -21602,3 +21602,38 @@ been waiting for the next cold run if this one had not been run twice.
 - That the f-droid fetch that failed was a rate limit, a 5xx or something else. The run lost curl's words for the first URL, and this bundle makes that impossible next time rather than reconstructing it now.
 - That the two-attempt policy is right for every fetcher. It is what these three do; `fetch-fonts.sh` still uses a bare `curl` with no digest, and this entry did not touch it.
 - That a cold run passes. It has to be run again, with its exit status captured this time, and that is the next thing this task does.
+
+## 336. The reader row handed Windows a path under /proc
+
+### What the Windows job said
+
+    windows-pe: there is no baseline at /proc/2933/fd/63 to compare against
+    windows-pe reader: a baseline missing a provided name was not named
+
+Two failures in two lines, and only the first is real. The case hands the reader a baseline built by `<(printf ...)`, which bash implements as a path under `/proc`, and there is no `/proc` on Windows. The row then reported the consequence - a name it expected was not printed - as if the drift detection had failed, when what failed was the fixture's own input. A row that reports a failure other than the one it hit is the defect this day has been about from the start.
+
+### The fix
+
+The four process substitutions in `scripts/row-windows-pe-reader.sh` are real files under the row's own work directory now: `imports.txt`, `exports.txt`, `baseline-short.txt` and `baseline-long.txt`, each written by the row and deleted with the directory. The cases are unchanged - drift in one direction, drift in the other, agreement - and they are exercised by the same code on both hosts rather than by a POSIX-only mechanism on one of them.
+
+### The sweep, and what was left alone
+
+`grep -rn '<(\|/proc/' scripts/` finds five sites, and this entry names all five rather than fixing the two that were mine:
+
+- `scripts/row-windows-pe-reader.sh` - four, fixed above.
+- `scripts/row-a1-pltslot.sh` line 41 - one, inside a row that calls `require_linux` with its reason, so it is never handed to a Windows runner.
+- `scripts/probe-refusals.sh` line 50 - one, inside a row the gate runs as `step_linux` and the fixture job runs on `ubuntu-latest`, so the same holds.
+- `scripts/boot-dex-spike.sh` line 41 - one, in a spike script that is neither a gate row nor a job step.
+- `scripts/gate.sh` line 195 - the row that reads `/proc/<pid>/maps` on purpose, which is Linux-only by its nature and is declared `step_linux`.
+
+A row that passes on Linux and cannot pass on Windows is a row that fails on a future push for no visible reason; that is why the sweep is in the entry rather than only the fix.
+
+### Measured here
+
+The row passes on this host with the real files: `windows-pe reader: the import and export directories are read, drift is named in both directions, and both failures fail`. The Windows half is the next gate-windows run and has not been seen; the entry does not claim it.
+
+### What this entry does not establish
+
+- That the row passes on Windows. It is written to, and the mechanism that broke it is gone, but a run is what settles it.
+- That no other Windows-hostile mechanism remains in the rows. The sweep covered `<(`, process substitution and `/proc`; it did not audit every utility for a Git Bash difference, and a row using `mktemp`, `sed` or `awk` is assumed to work there because the existing Windows rows already do.
+- That the other four sites are safe for ever. They are safe because their rows are Linux-only today, and the entry names the guard that makes that true rather than the row's luck.

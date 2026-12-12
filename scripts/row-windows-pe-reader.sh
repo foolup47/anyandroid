@@ -22,10 +22,14 @@ python3 scripts/make-synthetic-pe.py export "$work/sys/MSVCR120.dll" Sleep print
 printf 'Sleep\nGetLastError\nprintf\n' > "$work/guest.txt"
 
 echo "$(python3 scripts/windows-pe.py imports "$work/image.exe")"
-grep -qxF 'windows-pe: imports KERNEL32.dll: 2 name(s)' <(python3 scripts/windows-pe.py imports "$work/image.exe") || {
+python3 scripts/windows-pe.py imports "$work/image.exe" > "$work/imports.txt" || {
+  echo "windows-pe reader: the reader failed on the synthetic image"; exit 1; }
+grep -qxF 'windows-pe: imports KERNEL32.dll: 2 name(s)' "$work/imports.txt" || {
   echo "windows-pe reader: the import directory was not read as two names"; exit 1; }
 
-grep -qxF 'windows-pe: exports 3 name(s) by name, and ordinal-only exports are not read' <(python3 scripts/windows-pe.py exports "$work/sys/KERNEL32.dll") || {
+python3 scripts/windows-pe.py exports "$work/sys/KERNEL32.dll" > "$work/exports.txt" || {
+  echo "windows-pe reader: the reader failed on the synthetic library"; exit 1; }
+grep -qxF 'windows-pe: exports 3 name(s) by name, and ordinal-only exports are not read' "$work/exports.txt" || {
   echo "windows-pe reader: the export directory was not read as three names"; exit 1; }
 python3 scripts/windows-pe.py exports "$work/sys/KERNEL32.dll" --json | grep -qxF '{"names": ["Sleep", "GetLastError", "CloseHandle"], "ordinals": []}' || {
   echo "windows-pe reader: the exported names came back wrong, which is what a wrong name-table offset looks like"; exit 1; }
@@ -42,7 +46,11 @@ grep -qxF 'windows-pe: the baseline and the measurement agree on 2 name(s)' <<< 
 
 # Drift, in both directions, each named rather than summarised.
 set +e
-out=$(python3 scripts/windows-pe.py census "$work/image.exe" --system-dir "$work/sys" --guest "$work/guest.txt" --baseline <(printf 'Sleep\n')) ; rc=$?
+# A real file, not a process substitution: `<(printf ...)` is a path under /proc on Linux and does not exist on
+# Windows, so the case failed there for a missing baseline rather than for the drift it tests (docs/DECISIONS.md entry
+# 336).
+printf 'Sleep\n' > "$work/baseline-short.txt"
+out=$(python3 scripts/windows-pe.py census "$work/image.exe" --system-dir "$work/sys" --guest "$work/guest.txt" --baseline "$work/baseline-short.txt") ; rc=$?
 set -e
 [ "$rc" = 1 ] || { echo "windows-pe reader: a baseline missing a provided name passed with exit $rc"; exit 1; }
 grep -qxF 'windows-pe: the platform provides GetLastError and the baseline does not list it' <<< "$out" || {
@@ -50,7 +58,8 @@ grep -qxF 'windows-pe: the platform provides GetLastError and the baseline does 
 echo "$(grep -m1 'the platform provides' <<< "$out")"
 
 set +e
-out=$(python3 scripts/windows-pe.py census "$work/image.exe" --system-dir "$work/sys" --guest "$work/guest.txt" --baseline <(printf 'Sleep\nGetLastError\nCloseHandle\n')) ; rc=$?
+printf 'Sleep\nGetLastError\nCloseHandle\n' > "$work/baseline-long.txt"
+out=$(python3 scripts/windows-pe.py census "$work/image.exe" --system-dir "$work/sys" --guest "$work/guest.txt" --baseline "$work/baseline-long.txt") ; rc=$?
 set -e
 [ "$rc" = 1 ] || { echo "windows-pe reader: a baseline claiming an unprovided name passed with exit $rc"; exit 1; }
 grep -qxF 'windows-pe: the baseline lists CloseHandle and the measurement does not find it provided' <<< "$out" || {
