@@ -14,9 +14,17 @@ step() {
   local out rc names
   out=$(mktemp)
   set +e
-  "$@" 2>&1 | tee -a "$GATE_LOG" > "$out"
+  # Three destinations on purpose: the log the guards read, the console a CI run shows, and a file this function can
+  # read afterwards. Before this, the row's output went to the log and to a temp file only, so a failing CI step printed
+  # its `====` header and nothing else - which is what made a clippy exit 101 on Windows unreadable
+  # (docs/DECISIONS.md entry 296).
+  "$@" 2>&1 | tee -a "$GATE_LOG" | tee "$out"
   rc=${PIPESTATUS[0]}
   set -e
+  if [ "$rc" != 0 ]; then
+    echo "==== FAILED (exit $rc): $*" | tee -a "$GATE_LOG"
+    tail -20 "$out" | tee -a "$GATE_LOG"
+  fi
   names=$(sed -n 's/^\([a-z0-9][a-z0-9 _-]*\): skipped,.*/\1/p' "$out" | sort -u | paste -sd', ' -)
   if [ -n "$names" ]; then
     skipped=$((skipped + 1))

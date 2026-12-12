@@ -1,2 +1,4 @@
 target/
 assets/fonts/*.ttf
+__pycache__/
+*.pyc

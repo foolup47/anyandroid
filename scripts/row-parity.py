@@ -51,6 +51,8 @@ WORKFLOWS = ".github/workflows"
 # rather than skipped silently, so the count on each side adds up and a reader can see what is not compared.
 JOB_ONLY = {
     "rustup target add x86_64-pc-windows-msvc": "a setup step: it installs a target and prints no line an entry quotes",
+    "sudo apt-get update": "a setup step: it prepares the runner's package list",
+    "sudo apt-get install -y llvm": "a setup step: it installs the LLVM tools the setup row reads symbols with",
 }
 
 TEE = re.compile(r'\s*2>&1\s*\|\s*tee -a "\$GATE_LOG"$')

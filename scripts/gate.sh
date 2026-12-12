@@ -23,9 +23,15 @@ export GATE_LOG
 # first-time reader meets a gate that works rather than a stop they have to read the README to explain
 # (docs/DECISIONS.md entry 269).
 mkdir -p target
-if ! bash scripts/linklibs.sh > target/linklibs.log 2>&1; then
-  echo "gate: scripts/linklibs.sh could not make libfreetype and libfontconfig linkable; the cargo test row will fail:" >&2
-  tail -3 target/linklibs.log >&2
+if [ "${ANYANDROID_PLATFORM:-$(uname -s)}" = "Linux" ]; then
+  if ! bash scripts/linklibs.sh > target/linklibs.log 2>&1; then
+    echo "gate: scripts/linklibs.sh could not make libfreetype and libfontconfig linkable; the cargo test row will fail:" >&2
+    tail -3 target/linklibs.log >&2
+  fi
+else
+  # linklibs makes Linux system libraries linkable; on another platform it has nothing to do, and a warning about it
+  # reads as a defect rather than as a platform difference (docs/DECISIONS.md entry 296).
+  echo "gate: linklibs skipped, it makes Linux system libraries linkable - this is not Linux"
 fi
 . scripts/gate-step.sh
 

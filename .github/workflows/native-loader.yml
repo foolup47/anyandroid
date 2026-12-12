@@ -54,6 +54,12 @@ jobs:
       # -eo pipefail, so a row that fails still fails the step through the pipe.
       - name: Every script under scripts/ parses
         run: bash scripts/syntax-check.sh 2>&1 | tee -a "$GATE_LOG"
+      - name: LLVM, which the setup row reads object symbols with
+        # The runner image carries no llvm-nm under any of the names the row tries, and the row is right to refuse
+        # rather than search more places for a tool the job never declared (docs/DECISIONS.md entry 296).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm
       - name: The Windows target
         run: rustup target add x86_64-pc-windows-msvc
       - name: The crate is built for Windows, which assembles the stubs
@@ -417,6 +423,19 @@ jobs:
       - uses: actions/checkout@v4
       - name: The Rust toolchain the gate builds with
         uses: dtolnay/rust-toolchain@stable
+        with:
+          # clippy and rustfmt are named because the gate runs both; a toolchain without them fails the gate on a
+          # missing component rather than on the code (docs/DECISIONS.md entry 296).
+          components: clippy, rustfmt
+      # The same environment ci.yml's windows job gives its build: the JDK the Java tests need and the fonts the
+      # renderer needs. Without them the gate stops on a dependency that job already knows how to install.
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
+      - name: Fonts
+        run: bash scripts/fetch-fonts.sh
       - name: LLVM, which the shim's rows read symbols with
         run: |
           choco install llvm --no-progress -y
