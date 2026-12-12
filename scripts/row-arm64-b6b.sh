@@ -46,7 +46,7 @@ fi
 
 "$cc" --target=aarch64-linux-gnu -O2 -ffreestanding -fno-pic -ftls-model=local-exec \
   -c fixtures/arm64/b6b/tls.c -o "$work/tls.o"
-echo "arm64 b6b: fixture compiled by $("$cc" --version | head -1)"
+echo "arm64 b6b: fixture compiled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
 python3 scripts/arm64-tprel.py "$work/tls.o" "$work/tls.text" "$work/syms.txt" | tee "$work/tprel.txt"
 patches=$(grep -c 'tprel' "$work/tprel.txt")
 echo "arm64 b6b: $patches TLS relocations applied, $(wc -c < "$work/tls.text") bytes of code"

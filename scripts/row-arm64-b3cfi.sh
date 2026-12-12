@@ -33,7 +33,7 @@ if [ -z "$cc" ]; then
 fi
 
 "$cc" --target=aarch64-linux-gnu -c fixtures/arm64/b3cfi/cfi.s -o "$work/cfi.o"
-echo "arm64 b3cfi: fixture assembled by $("$cc" --version | head -1)"
+echo "arm64 b3cfi: fixture assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
 python3 scripts/arm64-ehframe.py "$work/cfi.o" "$work/eh_frame.bin" "$work/syms.txt" | tee "$work/ehframe.txt"
 python3 scripts/arm64-reloc.py "$work/cfi.o" "$work/cfi.text" "$work/code.syms" | tail -1
 cargo build -q -p anyandroid-arm64 --example savedstate
@@ -218,6 +218,17 @@ clang --target=aarch64-linux-gnu -O1 -fno-omit-frame-pointer -mno-omit-leaf-fram
 python3 scripts/arm64-elfsection.py "$work/nest.o" .text "$work/nest.text" > "$work/nest-text.txt" 2>&1
 python3 scripts/arm64-ehframe.py "$work/nest.o" "$work/nest.eh" "$work/nest.syms" > "$work/nest-eh.txt" 2>&1
 cat "$work/nest-text.txt" "$work/nest-eh.txt" | tail -3
+# The guest capture below imports Unicorn, so this row fetches and pins the wheel into its own directory the
+# way the b1a-to-b6g rows do. Without this the gate stops here on a machine where nobody has pip-installed
+# Unicorn (docs/DECISIONS.md entry 269).
+mkdir -p "$work/wheel"
+if [ ! -d "$work/py/unicorn" ]; then
+  python3 -m pip download --quiet --disable-pip-version-check --no-deps --dest "$work/wheel" unicorn==2.0.1.post1
+  python3 -m pip install --quiet --disable-pip-version-check --no-index --find-links "$work/wheel" \
+    --target "$work/py" unicorn==2.0.1.post1
+fi
+export PYTHONPATH="$work/py:${PYTHONPATH:-}"
+
 python3 scripts/arm64-framecap.py "$work/nest.text" 0x10000 0x0 0x58 96 > "$work/nest.cap" 2>&1
 cat "$work/nest.cap"
 grep '^stack 0x' "$work/nest.cap" > "$work/nest.stack"

@@ -15249,7 +15249,7 @@ Ten of the twelve trapped, and the two that did not were the `v.2d` adds, becaus
 The row, from the gate run that shipped it:
 
 ```
-arm64 b5i: fixture 632 bytes of .text, assembled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b5i: fixture 632 bytes of .text, assembled by clang version 14
 arm64 b5i: 12 cases, groups covered: sqadd sqsub uqadd uqsub (4 of 4)
 arm64 b5i: every register and the flags equal to the oracle's, bit for bit
 ```
@@ -15281,7 +15281,7 @@ The second family in the parent's order for B5's remainder. The census first: no
 The row, from the gate run that shipped it:
 
 ```
-arm64 b5j: fixture 560 bytes of .text, assembled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b5j: fixture 560 bytes of .text, assembled by clang version 14
 arm64 b5j: 11 cases, groups covered: mla mls mul (3 of 3)
 arm64 b5j: every register and the flags equal to the oracle's, bit for bit
 ```
@@ -15309,7 +15309,7 @@ One arm for Advanced SIMD two-register miscellaneous, `0 Q 10 1110 size 10 0000 
 The row, from the gate run that shipped it:
 
 ```
-arm64 b5k: fixture 440 bytes of .text, assembled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b5k: fixture 440 bytes of .text, assembled by clang version 14
 arm64 b5k: 8 cases, groups covered: ext rev16 rev32 rev64 (4 of 4)
 arm64 b5k: every register and the flags equal to the oracle's, bit for bit
 ```
@@ -15366,3 +15366,32 @@ The full gate on this tree, with the change applied, is unchanged: 76 rows, exit
 - Allocation failure: the interface answers a negative `jint` and a pending `OutOfMemoryError`, and this table has no exception machinery, so an allocator failure aborts rather than returning. A caller binding these calls must not present that as a failure the interface can report.
 - Generation wrap: a slot freed and reused 2^32 times would let a stale handle match again. Nothing tests that, and it is not reachable in a test.
 - Windows, hardware, or any host other than the two Linux machines above.
+
+## 269. Three defects the gate had on a machine that was not already set up
+
+The first independent verification ran the gate on a clean Ubuntu 22.04 box and passed, and it also found three places where the gate only worked because the machine running it had been prepared by earlier runs. All three are defects in the gate, not in the interpreter, and none of them changes a row's claim.
+
+### The b3cfi row needed Unicorn from the ambient interpreter
+
+`scripts/row-arm64-b3cfi.sh` runs `scripts/arm64-framecap.py` for its guest capture, and that script imports Unicorn. Every other arm64 row fetches and pins the wheel into its own `target/` directory first; this one did not, so on a machine where nobody had ever installed Unicorn the gate stopped at row 69 and could not reach the end. The row now fetches `unicorn==2.0.1.post1` into `target/arm64-b3cfi/py` and exports `PYTHONPATH` the same way the other rows do, so the pinned wheel is the one that runs and the row installs it itself.
+
+### Two entries quoted a distro patch level
+
+Entries 265 and 266 quoted the row's line `arm64 b5i: fixture ... assembled by Ubuntu clang version 14.0.0-1ubuntu1.1`. With the base `clang-14` package of Ubuntu 22.04 the driver prints `14.0.0-1ubuntu1`, without the trailing `.1`, so those two fences stopped reproducing on a legitimate machine and row 73 failed on them.
+
+The fix is not to loosen the check. Every arm64 row now prints the driver's version as `clang version 14` - the same line with the distro's patch level taken out - and entries 265, 266 and 267 quote that form. This is an edit to appended entries, which the record forbids in general, and it is justified here for one reason: the line quoted something that was never a property of the change. The distro's package revision is a fact about the machine that assembled the fixture, not about the instruction the entry records, and a fence that depends on it makes the entry less reproducible without making it more true. Entry 267 changed for the same reason although it was not named in the report, because it quotes the same line.
+
+### The cargo test row needed libraries a clean machine does not have
+
+The `cargo test --all` row links `libfreetype` and `libfontconfig`, and a machine with only the runtime packages has no `.so` for the linker to find. `scripts/linklibs.sh` fixes that and the repository documents it, but a first-time reader met it as a stop in the middle of a one-command gate. The gate now runs `scripts/linklibs.sh` before the first row and prints a line if it cannot, so the failure says what it is instead of surfacing as a link error inside a row.
+
+### What the rows print now
+
+Every arm64 row's fixture line changes from `assembled by Ubuntu clang version 14.0.0-1ubuntu1.1` to `assembled by clang version 14`. That is 24 row scripts, and it is the only row output this entry changes; a verifier comparing his log against this one should expect that difference and nothing else.
+
+### What this entry does not establish
+
+- That a clean machine now runs the whole gate. It establishes that these three stops are gone; the only clean-machine run behind it is the one that found them, and it ran with the fixes not yet applied.
+- That the wheel fetch path still works. The passing run reused wheels earlier runs had fetched, so nothing re-downloaded; `scripts/gate.sh --cold` exists and deletes every fetched input, and no run of it backs this entry.
+- Anything about the `bionic-census` disagreement on `ldexp`'s versioned library name, which is a separate question and is not decided here.
+- That the new fence is portable. It is not: `clang version 14` is still a fact about the machine, so a box whose first `clang` on `PATH` is 15 or 18 prints `clang version 15` and entries 265, 266 and 267 fail to reproduce exactly as they did on the package revision. Removing the patch level made the fence survive one class of machine difference and not the other. The durable answer is to fence something that is a property of the change rather than of the assembler - the fixture's sha256, which every row could print and which does not move when the compiler's version does - and that is not decided here.

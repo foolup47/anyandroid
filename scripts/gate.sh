@@ -18,6 +18,15 @@ ulimit -c 0 2>/dev/null || true
 # shorter than the number beside it, and a reading did not catch any of them.
 GATE_LOG=${GATE_LOG:-$(mktemp -t anyandroid-gate.XXXXXX)}
 export GATE_LOG
+# The cargo test row links libfreetype and libfontconfig, and a machine with only the runtime packages has no
+# .so for the linker to find. scripts/linklibs.sh makes them linkable; it runs here, before the rows, so a
+# first-time reader meets a gate that works rather than a stop they have to read the README to explain
+# (docs/DECISIONS.md entry 269).
+mkdir -p target
+if ! bash scripts/linklibs.sh > target/linklibs.log 2>&1; then
+  echo "gate: scripts/linklibs.sh could not make libfreetype and libfontconfig linkable; the cargo test row will fail:" >&2
+  tail -3 target/linklibs.log >&2
+fi
 step() {
   echo "==== $*" | tee -a "$GATE_LOG"
   "$@" 2>&1 | tee -a "$GATE_LOG"

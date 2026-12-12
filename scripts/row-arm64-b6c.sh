@@ -48,7 +48,7 @@ else
   echo "arm64 b6c: oracle unicorn $(python3 -c 'import unicorn; print(unicorn.__version__)') from an install this run did not fetch"
 fi
 
-echo "arm64 b6c: fixtures compiled by $("$cc" --version | head -1)"
+echo "arm64 b6c: fixtures compiled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
 for m in a b; do
   "$cc" --target=aarch64-linux-gnu -O2 -ffreestanding -fPIC -ftls-model=global-dynamic \
     -c "fixtures/arm64/b6c/mod_$m.c" -o "$work/mod_$m.o"

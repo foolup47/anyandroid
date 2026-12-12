@@ -31,7 +31,7 @@ if [ -z "$cc" ]; then
 fi
 
 "$cc" --target=aarch64-linux-gnu -c -O2 fixtures/arm64/b3frames/frames.cpp -o "$work/frames.o"
-echo "arm64 b3frames: fixture compiled by $("$cc" --version | head -1)"
+echo "arm64 b3frames: fixture compiled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
 echo "arm64 b3frames: object sha256 $(sha256sum "$work/frames.o" | cut -d' ' -f1)"
 python3 scripts/arm64-frames.py "$work/frames.o" --funcs "$work/funcs.txt" frames_outer frames_middle frames_inner | tee "$work/frames.txt"
 echo "arm64 b3frames: three frames in the object, each with its own extent and its own call site"

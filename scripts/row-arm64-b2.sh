@@ -48,7 +48,7 @@ fi
 "$cc" --target=aarch64-linux-gnu -march=armv8.2-a -c fixtures/arm64/b2/cases.s -o "$work/cases.o"
 python3 scripts/arm64-obj.py "$work/cases.o" "$work/cases.text" "$work/syms.txt"
 
-echo "arm64 b2: fixture $(wc -c < "$work/cases.text") bytes of .text, assembled by $("$cc" --version | head -1) for armv8.2-a"
+echo "arm64 b2: fixture $(wc -c < "$work/cases.text") bytes of .text, assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*') for armv8.2-a"
 python3 scripts/arm64-oracle.py --cpu=max "$work/cases.text" 0x0 "$work/syms.txt" > "$work/oracle.txt"
 cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/syms.txt" > "$work/ours.txt"
 

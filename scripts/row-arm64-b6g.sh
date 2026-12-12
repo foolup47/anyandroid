@@ -45,7 +45,7 @@ else
 fi
 
 "$cc" --target=aarch64-linux-gnu -c fixtures/arm64/b6g/thunk.s -o "$work/thunk.o"
-echo "arm64 b6g: fixture assembled by $("$cc" --version | head -1)"
+echo "arm64 b6g: fixture assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
 python3 scripts/arm64-reloc.py "$work/thunk.o" "$work/thunk.text" "$work/syms.txt" | tee "$work/relocs.txt"
 echo "arm64 b6g: $(wc -c < "$work/thunk.text") bytes of code"
 

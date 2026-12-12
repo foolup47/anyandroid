@@ -46,7 +46,7 @@ else
 fi
 
 "$cc" --target=aarch64-linux-gnu -c fixtures/arm64/b6e/tlsgd.s -o "$work/tlsgd.o"
-echo "arm64 b6e: fixture assembled by $("$cc" --version | head -1), $(wc -c < "$work/tlsgd.o") bytes of object"
+echo "arm64 b6e: fixture assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*'), $(wc -c < "$work/tlsgd.o") bytes of object"
 python3 scripts/arm64-tlsgd.py "$work/tlsgd.o" 0x3000 "$work/tlsgd.text" "$work/syms.txt" | tee "$work/relocs.txt"
 calls=$(grep -c 'call to resolver' "$work/relocs.txt")
 echo "arm64 b6e: $calls call to __tls_get_addr relocated, $(wc -c < "$work/tlsgd.text") bytes of code"
