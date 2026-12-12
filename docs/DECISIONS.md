@@ -20991,3 +20991,24 @@ The allocation is now sized from the text it copies, `malloc(strlen(text) + 1)`,
 - That the runner's abort is gone. It has not run there since the change; what is established is that the write was 92 bytes into 32 and that the fixture no longer does it.
 - That the guest runs under ASan at all. It hangs on this host with no output and no error, and why is not established - so the ASan evidence here is the standalone reproduction, not the real guest.
 - That no other fixture writes past an allocation. Only `fixtures/shim/*.c` were searched for `malloc(`, and this was found by a runner failing rather than by a tool run over the tree.
+
+## 319. The parity row needs PyYAML, and gate-windows now installs it pinned and prints what it got
+
+### What failed
+
+The last row left red in the tree was `scripts/row-parity.py` on the Windows runner: `ModuleNotFoundError: No module named 'yaml'` at `scripts/workflow_load.py` line 14. Every row above it on that host passes, so the row was not measuring parity at all - it was dying on a dependency, and a reader of the red log would have gone looking for a parity defect that was not there.
+
+### What changed
+
+- The `gate-windows` job installs a pinned PyYAML before it runs the gate: `python3 -m pip install --disable-pip-version-check --no-input "pyyaml==6.0.1"`, the way the R8 jar and the LLVM install are pinned. The step says `set -euo pipefail` and, when the install fails, prints `the parity row needs PyYAML and the pinned install failed: this is an install failure, not a parity defect` before exiting non-zero. A network problem now reads as a network problem.
+- `scripts/workflow_load.py` prints the version it imported, once, at import: `workflow_load: PyYAML 5.4.1 is what parsed these workflows` on this host. Both callers - `scripts/row-parity.py` and `scripts/workflow-dup-keys.py` - therefore carry that line into their rows' output, so the log records which implementation parsed the workflows. A parse is a measurement and this is the same reason every row prints its compiler version.
+
+### Why not a stdlib parser, on the record
+
+A YAML-subset parser with no dependency is the more hermetic answer, and this tree has spent the day learning that a check which cannot run is not a check. But a subset parser is a real piece of work with its own failure modes - duplicate keys, block scalars, anchors, the `on:` key that YAML 1.1 reads as a boolean - and the parity row's value is what it compares, not how it loads. Pinned and printed gets a check that runs and a log that says what ran; if the dependency proves fragile on a runner, the parser becomes its own bundle with its own rows.
+
+### What this entry does not establish
+
+- That the Windows row is green now. The install has not run there; the next run is the measurement, and the printed version line will say which PyYAML parsed the workflows on that host.
+- That PyYAML 6.0.1 has a wheel for the runner's interpreter. If it does not, the step fails with the pip error and the message above, and that failure is the decision point about a stdlib parser.
+- That pinning the version in the workflow keeps the local gate's parse identical. This host has 5.4.1 and the runner will have 6.0.1; the two agree on duplicate-key rejection here, and nothing checks that they agree in general.

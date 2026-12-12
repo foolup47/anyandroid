@@ -13,6 +13,10 @@ import os
 
 import yaml
 
+# What parsed the workflows, printed rather than assumed: a parse is a measurement, and a reader of the log should know
+# which implementation made it (docs/DECISIONS.md entry 319). Both callers of this module print this line.
+print("workflow_load: PyYAML {} is what parsed these workflows".format(getattr(yaml, "__version__", "unknown")))
+
 
 class DuplicateKey(ValueError):
     pass
