@@ -15293,3 +15293,42 @@ Eleven cases: `MUL` at 16 byte, 8 halfword and 4 word lanes plus the two 64-bit-
 - The saturating and rounding multiplies, the widening multiplies and the polynomial multiply: `SQDMULH`, `SQRDMULH`, `SMULL`, `UMULL`, `PMUL` and the rest are not implemented and no fixture names them. Size 3 of opcode `0b10011`, which is where the polynomial multiply lives, still traps.
 - The scalar forms of these three instructions.
 - Anything about hardware or a Windows host. The comparison is against the oracle on this host.
+
+## 267. B5's permute family: the reversals, and an oracle that disagrees with the architecture
+
+The third family in the parent's order for B5's remainder, and the one with the least left in it. The census first: entries 229 and 230 had already built the interleaves and transposes (ZIP, UZP, TRN) and the byte extract (EXT), and `b1a` compares all four, so what this family was missing is the three reversals and nothing else.
+
+### Measured before it was built
+
+`fixtures/arm64/b5k/cases.s` was written and run against both engines first. Of its eleven cases, three passed and eight trapped, and the trap words name the three instructions the family needs: `0x4e200802` is `rev64 v2.16b`, `0x6e200802` is `rev32 v2.16b` with U set, and `0x4e201802` is `rev16 v2.16b` with bit 12 set. The three that passed were the EXT cases, which entry 230 had already implemented.
+
+### What was added
+
+One arm for Advanced SIMD two-register miscellaneous, `0 Q 10 1110 size 10 0000 op 10 Rn Rd`, with U selecting REV32 and bit 12 selecting REV16 over REV64, and each reversal applied within its own element width: bytes inside each 64-bit element for REV64, each 32-bit for REV32, each 16-bit for REV16. The arrangements each instruction actually has are narrower than the mask, so REV16 outside 8B and 16B, REV32 above 8H, and REV64 at 2D are refused rather than executed at a width the instruction does not have.
+
+The row, from the gate run that shipped it:
+
+```
+arm64 b5k: fixture 440 bytes of .text, assembled by Ubuntu clang version 14.0.0-1ubuntu1.1
+arm64 b5k: 8 cases, groups covered: ext rev16 rev32 rev64 (4 of 4)
+arm64 b5k: every register and the flags equal to the oracle's, bit for bit
+```
+
+Eight cases: REV64 and REV32 at the byte arrangement, REV16 at 16B and 8B, the 64-bit-vector form of REV64, and three EXT cases including one whose window starts at byte 15 and therefore crosses the boundary between the two sources.
+
+### The oracle disagrees with the architecture
+
+Unicorn 2.0.1 answers the wider arrangements of REV64 and REV32 differently from the byte ones. On the same input, `rev64 v2.8h` returns `0xcdef89ab45670123` where `rev64 v2.16b` returns `0xefcdab8967452301`, and `rev32 v2.8h` returns `0x45670123cdef89ab` where `rev32 v2.16b` returns `0x67452301efcdab89`. The architecture says REV64 reverses the bytes inside each 64-bit element and REV32 inside each 32-bit one, whatever arrangement names them, so both arrangements must return the same bits; this runner does, and the oracle does not.
+
+Rather than make the model match the oracle, the three cases moved out of the row and into `fixtures/arm64/b5k/rev64-wider.s`, a probe that no row runs. So this family's row is eight cases rather than eleven, and the disagreement is recorded here instead of being asserted as correct in either direction.
+
+### What this entry does not establish
+
+- Which of the two is right beyond the manual's rule. The architecture's wording is clear and this runner follows it, but the only second implementation consulted was Unicorn, and it is the one that disagrees; a third would settle it.
+- The wider arrangements of these three instructions are therefore compared against nothing. If a guest uses `rev64 v2.8h`, this runner's answer is the architecture's and nothing checks it.
+- The scalar forms of the reversals, and `REV64` at 2D, which does not exist.
+- Anything about hardware or Windows.
+
+### The unsupported list changed with the family
+
+Two words left `fixtures/arm64/refusals/unsupported.s` because they are implemented now - `rev64 v0.16b` from the family sample and the census word `0x4e200822` - and two took their place: `0x4ee00822` is REV64 at size=11, which has no 2D form, and `0x4e601822` is REV16 at size=01, which REV16 does not have. Both are arrangements the architecture leaves undefined and both are refused, so the family stays guarded against a mask widened past what is implemented. The row prints `66 words in the unsupported list, 66 refused` and `1018 distinct words in the rung fixtures, 1017 executed`.

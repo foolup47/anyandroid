@@ -13,8 +13,11 @@
 // Widening arithmetic, the form that takes a wide first operand: SADDL and its neighbours are implemented
 // and covered by a case in the b1a fixture, this one is not (docs/DECISIONS.md entry 220).
     uaddw v0.4s, v1.4s, v2.4h
-// Permute and table.
-    rev64 v0.16b, v1.16b
+// Permute and table. The three reversals are implemented now, so the words kept from that family are the
+// arrangements the architecture leaves undefined: REV64 at 2D, and REV16 outside the byte arrangements
+// (docs/DECISIONS.md entry 267).
+    .inst 0x4ee00822   // rev64 at size=11, which has no 2D form
+    .inst 0x4e601822   // rev16 at size=01, which REV16 does not have
 // EXT's two arrangements are implemented and tested by entry 230's case, so the word kept here is the one the
 // architecture marks RESERVED: Q=0 with imm4[3] set, which has no source form and is written as a word.
     .inst 0x2e024020
@@ -80,7 +83,6 @@
     .inst 0x4c408100   // ld2
     .inst 0x6ea31c40   // bit
     .inst 0x6e641ce1   // bsl
-    .inst 0x4e200822   // rev64
     .inst 0x6e621c61   // bsl
     .inst 0x6ea31c20   // bit
     .inst 0x9bc97d0b   // umulh

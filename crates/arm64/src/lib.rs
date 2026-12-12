@@ -3081,6 +3081,47 @@ impl Machine {
                 self.v[rd] = out;
             }
 
+            // Advanced SIMD two-register miscellaneous, the reversals: 0 Q 10 1110 size 10 0000 op 10 Rn Rd.
+            // REV64 reverses the bytes inside each 64-bit element, REV32 inside each 32-bit one (U set) and
+            // REV16 inside each 16-bit one (bit 12 set). The arrangements each has are narrower than the
+            // mask: REV16 exists only at 8B and 16B, REV32 up to 8H, and REV64 has no 2D, so those words are
+            // refused rather than executed as a reversal of a width the instruction does not have
+            // (docs/DECISIONS.md entry 267).
+            _ if insn & 0x9f3f_ec00 == 0x0e20_0800 => {
+                let q = insn >> 30 & 1 == 1;
+                let u = insn >> 29 & 1 == 1;
+                let size = (insn >> 22) & 3;
+                let rev16 = insn >> 12 & 1 == 1;
+                if rev16 && size != 0 {
+                    return Err(Trap::Unimplemented { pc, word: insn });
+                }
+                if !rev16 && u && size > 1 {
+                    return Err(Trap::Unimplemented { pc, word: insn });
+                }
+                if !rev16 && !u && size == 3 {
+                    return Err(Trap::Unimplemented { pc, word: insn });
+                }
+                let rn = ((insn >> 5) & 0x1f) as usize;
+                let rd = (insn & 0x1f) as usize;
+                let element = if rev16 {
+                    2u32
+                } else if u {
+                    4u32
+                } else {
+                    8u32
+                };
+                let bytes = if q { 16u32 } else { 8u32 };
+                let a = self.v[rn];
+                let mut out = 0u128;
+                for i in 0..bytes / element {
+                    for j in 0..element {
+                        let byte = (a >> ((i * element + j) * 8)) & 0xff;
+                        out |= byte << ((i * element + (element - 1 - j)) * 8);
+                    }
+                }
+                self.v[rd] = out;
+            }
+
             // Advanced SIMD permute: 0 Q 001110 size 0 Rm 0 opcode 10 Rn Rd. The six opcodes this runner
             // implements are the interleaves and the transposes, which are the shuffles the B5 row names: ZIP
             // joins the low or the high halves of both sources, UZP takes the even or the odd elements of each,
