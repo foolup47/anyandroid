@@ -20553,3 +20553,47 @@ Entry 121's quoted lines were a fenced block, and the gate checks every fenced b
 - That every page's intent is the one the linker meant. A page shared by two segments gets the last intent it is given, which for `+0x3000` here means the writable segment's first 0x120 bytes are read-only under RELRO. That is the ELF's own rounding, not a choice made here, and no write to those bytes is exercised.
 - That the row is in the gate. It is run by hand; wiring it in is a separate bundle, so a future change that reintroduces a region-wide call would be caught only by whoever runs it.
 - That removing `Protect::union` lost nothing else. It was used only to compute a region's protection; the tracker's per-page intent was already the thing every other caller read.
+
+## 306. The boot DEX row says what differs instead of only that something does
+
+### Why
+
+The gate's first row is `bash scripts/build-boot-dex.sh --check`, and on Windows it fails with the same byte count on both sides and different bytes: rebuilt 148692, checked-in 148692. A stale file and a length difference are both ruled out by that line, and nothing else was said. Since the row is first in the gate, nothing behind it ran on Windows at all.
+
+### What changed
+
+- `scripts/dex-diff.py` (new): decodes both hex renderings and compares the DEX **bytes**, so a difference in how the file was written cannot read as a difference in the artifact. On a mismatch it prints both files' sizes and sha256, the first differing offset, the eight bytes either side of it in each file, and - when the offset falls in the header - the header field it lands in, with the field's old and new value when the field is four bytes. The header table is dex-format's `header_item`, written out in the script, not read from a tool.
+- `scripts/build-boot-dex.sh --check`: compares through that script instead of `cmp -s` on the hex text, prints its report either way, and still exits 1 on a difference with the rebuilt copy saved to `target/boot-dex-rebuilt.hex`.
+
+### The reporter's two paths, shown working
+
+A copy of the checked-in DEX with one byte flipped in the checksum field:
+
+    dex-diff: first difference at offset 0x8 (8) of 148692 compared bytes
+    dex-diff: the difference is in the header, in the checksum field (offset 0x8, 4 bytes)
+    dex-diff: checksum was 1369321083 (0x519e2e7b) and is 1369321092 (0x519e2e84)
+
+A copy with one byte flipped near the end of the file:
+
+    dex-diff: first difference at offset 0x244cf (148687) of 148692 compared bytes
+    dex-diff: the difference is past the 112-byte header, in the file's data
+    dex-diff: 1 differing byte(s) in the 148692 bytes both files have
+
+Both exit 1. The same script on the checked-in file against itself exits 0 and prints `the two files are the same bytes`.
+
+### What the row prints when it passes
+
+The gate log now carries, before the row's verdict:
+
+    dex-diff: checked-in 148692 bytes sha256 d71195dcd34a3e1e6cf8bacb17366c14571668f594814d9902f32e1c086b50c1
+    dex-diff: rebuilt    148692 bytes sha256 d71195dcd34a3e1e6cf8bacb17366c14571668f594814d9902f32e1c086b50c1
+    dex-diff: the two files are the same bytes
+    boot dex is up to date (148692 bytes, sha256 d71195dcd34a3e1e6cf8bacb17366c14571668f594814d9902f32e1c086b50c1)
+
+so the passing case states both hashes rather than only that they agree.
+
+### What this entry does not establish
+
+- The cause of the Windows difference. Nothing here has run on Windows; the next Windows run prints where the first difference is, and that line decides between a host-dependent dexer, an embedded path, and a comparison reading text.
+- That R8 8.3.37 is deterministic across hosts. If the first differing offset lands in the header's checksum or signature with no difference after it, that is the dexer computing a different digest; if it lands in the data, the payload itself differs and the checked-in DEX is not reproducible across hosts at all. That is a bigger statement than a row, and it will be reported before anything is changed to make the row pass.
+- That the checked-in DEX is byte-identical to what Linux builds. It is, on this host and this run, which is what the hashes above say; that is one host.

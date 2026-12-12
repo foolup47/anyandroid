@@ -38,10 +38,15 @@ if [ -s "$work/d8.log" ]; then echo "d8 warnings:"; cat "$work/d8.log"; exit 1; 
 
 python3 -c "import binascii,sys;print(binascii.hexlify(open(sys.argv[1],'rb').read()).decode())" "$work/dex/classes.dex" >"$work/classes.dex.hex"
 if [ $CHECK = 1 ]; then
-  if cmp -s "$work/classes.dex.hex" "$OUT"; then
+  # The comparison decodes both hex renderings and compares the DEX bytes, so a difference in how the file was
+  # written cannot read as a difference in the artifact; on a mismatch it says where the first difference is and
+  # which header field it falls in (scripts/dex-diff.py, docs/DECISIONS.md entry 306).
+  if python3 scripts/dex-diff.py "$OUT" "$work/classes.dex.hex" >"$work/dex-diff.log" 2>&1; then
+    cat "$work/dex-diff.log"
     echo "boot dex is up to date ($(wc -c <"$work/dex/classes.dex") bytes, sha256 $(sha256sum "$work/dex/classes.dex" | cut -d' ' -f1))"
   else
     mkdir -p target; cp "$work/classes.dex.hex" target/boot-dex-rebuilt.hex
+    cat "$work/dex-diff.log"
     echo "boot dex is STALE: run scripts/build-boot-dex.sh (rebuilt copy saved to target/boot-dex-rebuilt.hex; rebuilt $(wc -c <"$work/dex/classes.dex") bytes, checked-in $(( $(wc -c <"$OUT") / 2 )) bytes)"
     exit 1
   fi
