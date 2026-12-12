@@ -15442,3 +15442,43 @@ The row was run on its own and passed, and `cargo test --all` on this tree is 23
 - That a handle the callee keeps is safe. It dies with the per-call `Env`, which is the interface's rule, and this entry does not claim the callee can keep one.
 - That `NullPointerException` carries a message: it is raised with `None` today, which is a diagnostic gap of the same kind as the failures list and is recorded here so the next reader does not blame the machinery.
 - Anything about Windows, hardware, or CI.
+
+## 271. The follow-up: a failed load reaches the caller, the receiver stops leaking, and a message our row had pinned
+
+Abdo's follow-up to his own dispatch change, on top of it, and again his authorship rather than mine. Two files, `crates/vm/src/natives.rs` and `crates/vm/src/vm.rs`, and `cargo test --all` on this tree is 247 passed and 0 failed across 51 harnesses.
+
+### What it does
+
+The failures list that entry 270 recorded as read by nothing now reaches the caller. A symbol that is missing after a library failed to load no longer reads the same as a symbol missing with nothing ever requested: the first carries `; the load of <name> failed (<reason>)` and the second carries `; no library was ever requested`. Failures are deduplicated by the full reason, ordered by first request, four are named and the rest are counted, and a repeat of an omitted pair does not change either the message or the count. The static-call receiver is now one `ClassRef` per class rather than one per call, which removes the heap growth entry 270 recorded.
+
+### What was checked rather than taken
+
+The two symbol messages were measured here, not read from his report:
+
+```
+symbol-bare throwable java.lang.UnsatisfiedLinkError no Java_anyandroid_fixture_NativeProbe_probeAdd in any loaded library: anyandroid.fixture.NativeProbe.probeAdd(int, int); no library was ever requested
+symbol-after throwable java.lang.UnsatisfiedLinkError no Java_anyandroid_fixture_NativeProbe_probeAdd in any loaded library: anyandroid.fixture.NativeProbe.probeAdd(int, int); the load of definitely_not_here failed (libdefinitely_not_here.so: cannot open shared object file: No such file or directory)
+```
+
+The cap counts distinct pairs rather than attempts, and the omitted count cannot drift on a repeat, because both are computed after deduplication; his two tests name exactly those two properties (`the_omitted_count_names_whole_cases_and_counts_the_rest`, `repeating_an_omitted_pair_does_not_change_the_count_or_the_message`). The `ClassRef` cache is a `HashMap<String, u32>` keyed by the class descriptor on the `Vm` itself, and the comment records that it is a GC root; it is a field of the same struct as the heap, so it cannot outlive the heap that owns the object it names. This VM has no class unloading today, so a stale handle cannot arise now, and if unloading is ever added this cache is where it has to learn about it.
+
+### What the final version adds over the provisional
+
+The provisional that was reviewed here reported 246 tests; the final reports 247, and the difference is one behaviour rather than a fix: a long failure reason is now shortened for the message and marked as shortened, while the full reason still keys the record, so two failures that differ only past the cut remain two failures. That is the new test's subject - `a_long_reason_is_shortened_and_marked_but_still_keys_the_record_in_full` - and it is why the deduplication could not simply truncate. The two symbol messages the row pins are unchanged by it, because their reasons are short, and the row was re-run against the final version and passes untouched at the assertions entry 271 wrote for the provisional.
+
+### The row had to change, and that is the finding
+
+The row from entry 270 asserted the symbol message as one exact line from the earlier measurement. The follow-up appends a suffix to that line, so the row failed on its first run after the patch: `the missing symbol was not caught with the expected type and message`, exit 1. The row noticed a change to a message it had pinned, which is what it is for.
+
+The fix was to make the row stronger rather than looser. The fixture's `Main` now prints `symbol-bare` before any load is attempted, then the failed load, then `symbol-after`, and the row asserts all three shapes exactly: the bare one must end `; no library was ever requested`, the after one must contain `; the load of definitely_not_here failed (`, and the two must differ. In the loaded run it asserts that `symbol-after` returns `value 14`, so a suffix cannot hide a broken dispatch. The checked-in DEX is rebuilt through `scripts/native-dispatch-fixtures.sh` and is now `193a2054ab43ae7ae4075d81c1e808e84bc24555faabcf9c3105b790492ec615`.
+
+### A small breaking change, recorded as one
+
+The symbol message is user-visible, so a guest or a test that pinned the old exact text sees a difference. Nothing in this tree pinned it except this row, which is now updated; the change is recorded here because a message that a caller can read is part of the interface even when no signature moved.
+
+### What this entry does not establish
+
+- That the message wording is final. `no library was ever requested` appears only in the case where nothing was requested, and the failed-load case never uses it, so the pair reads correctly; whether the sentences are the ones to keep is a judgement nobody has tested against a person reading them.
+- That the cap and the count are right for a case with more than four distinct failures and a retry among them. The tests cover one past the bound and a repeated omitted pair; a larger mix is not measured.
+- That the cache is safe if class unloading arrives. It is not claimed to be; it is the place that would have to change.
+- Anything about Windows, hardware, or a cold gate: the cold run on this tip is the verifier's, and this entry is written before it lands.
