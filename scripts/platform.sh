@@ -17,3 +17,13 @@ require_linux() {
     echo "$name: skipped, $reason - this row needs Linux"
     exit 0
 }
+
+require_windows() {
+    name=$1
+    reason=$2
+    case "$platform" in
+        Windows|MINGW*|MSYS*|CYGWIN*) return 0 ;;
+    esac
+    echo "$name: skipped, $reason - this row needs Windows"
+    exit 0
+}

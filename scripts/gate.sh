@@ -296,6 +296,8 @@ step bash scripts/row-a1-relocations.sh
 # Where a PLT slot whose symbol nothing provides fails: at load or at the first call (entry 320).
 step bash scripts/row-a1-pltslot.sh
 step bash scripts/row-a1-relocs.sh
+step bash scripts/row-windows-pe-reader.sh
+step bash scripts/row-shim-windows-census.sh
 step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name

@@ -21220,3 +21220,47 @@ Nothing was deleted and nothing was widened: the same five claims are quoted, th
 - That the row's current wording is correct. It is the row's output, not a verdict on it; what the five lines claim is what entry 270 measured.
 - Which commit reworded the two lines, or whether they were ever right. That needs the repository's history, which this tree does not have.
 - That `log` is the right kind for every other `record` quote in the file. This entry changes one block, on the ground that its lines are a row's output.
+
+## 323. The Windows census, measured from the image and System32, with the Windows half waiting for CI
+
+### The hole this closes
+
+Entry 321 found that `crates/shim/build.rs` builds its host set with `nm` over six Linux `.so` paths, so on Windows the set is empty and every name a guest could call is classified as trapped. The only thing standing against that today is `crates/shim/windows-provided.txt`, a file a human typed - the thirteen socket names from entry 299. This bundle builds the measurement that file should have come from.
+
+### The reader, measured here
+
+`scripts/windows-pe.py` reads the PE headers itself: the section table, the RVA-to-file-offset mapping, the import directory and the export directory. It has three modes - `imports IMAGE`, `exports LIBRARY`, `census IMAGE --system-dir DIR --guest FILE [--baseline FILE]`. `scripts/make-synthetic-pe.py` writes a PE holding only those tables, so the parse is tested against a layout this tree controls rather than against whatever a compiler emits.
+
+`scripts/row-windows-pe-reader.sh` runs on every host and prints, from this run:
+
+    windows-pe: imports KERNEL32.dll: 2 name(s)
+    windows-pe: guest census 3 name(s), provided by the platform 2, trapped here 1
+    windows-pe: the baseline and the measurement agree on 2 name(s)
+    windows-pe: the platform provides GetLastError and the baseline does not list it
+    windows-pe: the baseline lists CloseHandle and the measurement does not find it provided
+    windows-pe: target/windows-pe/image.exe: the system directory target/windows-pe/empty holds no KERNEL32.dll
+    windows-pe reader: the import and export directories are read, drift is named in both directions, and both failures fail
+
+Four properties are measured, not asserted: the import directory is read as two names from the right library; the export directory is read as three names, which is the check that caught a wrong name-table offset while this was being written - the count was right and every name was empty, which is what a parser defect looks like from outside; the baseline comparison names each direction of drift separately rather than reporting that two sets differ; and the two failures fail. A library the image imports that the system directory does not hold is a hard error naming the library, because a census that answered zero for a wrong directory would look exactly like the state entry 321 found.
+
+Zero provided names is its own refusal: `windows-pe: the platform provides none of the census's names, which is the state entry 321 found and not a measurement of a real platform`.
+
+### The Windows half, and what it measures
+
+`scripts/row-shim-windows-census.sh` skips off Windows with the reason named - the import table of a PE image and the export tables in the system directory do not exist elsewhere - and on Windows it builds the shim's test binary, reads that image's imports, resolves each imported library out of `System32`, reads its exports, and compares the guest census's names against `crates/shim/windows-provided.txt` in both directions.
+
+Which image, and why it is not the shim: `crates/shim/Cargo.toml` declares `crate-type = ["staticlib", "rlib"]`, so on Windows there is no shim DLL whose imports could be read. The imports are those of the binary that links the shim, and the shim's own test binary is that binary today. The row prints `shim windows census: the image read is <path>, the shim's own test binary` so a reader is never left to guess which PE the number came from.
+
+### What was measured here and what waits for CI
+
+Measured here: the reader, the synthetic fixtures, the four properties above, the skip line on this host, and the row's own failure when there is no image - `shim windows census: cargo built no test binary at target/debug/deps/anyandroid_shim-*.exe, so there is no image to read`, exit 1.
+
+Not measured here: the number. This host has no Windows toolchain, no PE to read and no System32, so the census against a real image and a real system directory runs in the `gate-windows` job and nowhere else. The first Windows run is also the first comparison against `crates/shim/windows-provided.txt`, and it may disagree with that file: the file was written by hand and the measurement does not care why. If it disagrees, the log names every name in both directions and the fix is the file, in the next bundle, with that log as its evidence. This entry says that before the run rather than after it.
+
+### What this entry does not establish
+
+- That the Windows row passes. It has never run on Windows; the sentence above is the whole of what this bundle claims about it.
+- That the shim's test binary is the right image to census. It is the only image that exists today; when the guest host binary exists it is the better subject, because its imports are the ones a guest's call would reach.
+- Ordinal-only exports. The reader does not parse the ordinal table, and the line it prints says so instead of printing a zero that would be a count of what was never looked at.
+- Forwarded exports and API sets. A library that forwards a name to another library exports it, and this reader would count it as provided without following the forward; nothing here measured that case.
+- Anything about the ARM64 shim, or about a guest object that imports from a library the image does not import.
