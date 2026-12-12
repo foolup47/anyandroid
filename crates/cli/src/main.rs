@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid theme <app.apk> [--package NAME] [--style <style/Name|0xID>] [--json] [--aapt2-format] [--diff <aapt2-dump.txt>]   (what theme the app declares and what it resolves to; read-only)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR] [--window [--auto-close-ms N] [--verify-paint] [--frame-out PATH]]   (needs the `render` build feature; --window is Windows only)\n       anyandroid api-usage [--json] [--filter TEXT] <app.apk>   (which android.* and java.* members the app references)\n       anyandroid run-dex [--boot <boot.dex>] <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern] [--frame-out PATH]] <file.dex> <Lpkg/Activity;>   (no window yet)",
+        "AnyAndroid {}\nusage: anyandroid info [--json] <app.apk>\n       anyandroid resources <app.apk>   (dump resources.arsc like aapt2)\n       anyandroid theme <app.apk> [--package NAME] [--style <style/Name|0xID>] [--json] [--aapt2-format] [--diff <aapt2-dump.txt>]   (what theme the app declares and what it resolves to; read-only)\n       anyandroid layout <app.apk> <res/layout/x.xml>   (dump a compiled layout)\n       anyandroid render-layout <app.apk> <res/layout/x.xml> <out.png> [--size WxH] [--density D] [--fonts DIR] [--window [--auto-close-ms N] [--verify-paint] [--frame-out PATH]]   (needs the `render` build feature; --window is Windows only)\n       anyandroid api-usage [--json] [--filter TEXT] <app.apk>   (which android.* and java.* members the app references)\n       anyandroid run-dex [--boot <boot.dex>] [--native-library PATH]... <file.dex> <Lpkg/Class;>   (runs static main)\n       anyandroid run-activity [--boot <boot.dex>] [--native-library PATH]... [--package <name>] [--realtime | --window [--auto-close-ms N] [--apk app.apk --fonts DIR] [--click MS,X,Y] [--verify-paint] [--test-pattern] [--frame-out PATH]] <file.dex> <Lpkg/Activity;>   (no window yet)",
         env!("CARGO_PKG_VERSION")
     );
     ExitCode::from(2)
@@ -399,6 +399,9 @@ impl Drop for Sandbox {
 fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     // run-dex [--boot <boot.dex>]... <file.dex> <LClass;>
     let mut boot_paths: Vec<&String> = vec![];
+    // --native-library PATH: a library whose Java_* entry points the DEX's native methods reach. Loaded
+    // before the entry point runs, which is where System.loadLibrary would have done it.
+    let mut native_libraries: Vec<String> = vec![];
     let mut rest: Vec<&String> = vec![];
     let mut realtime = false;
     let mut trace = false;
@@ -479,6 +482,12 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
         } else if args[i] == "--package" {
             match args.get(i + 1) {
                 Some(p) => package = p.to_string(),
+                None => return usage(),
+            }
+            i += 2;
+        } else if args[i] == "--native-library" {
+            match args.get(i + 1) {
+                Some(p) => native_libraries.push(p.to_string()),
                 None => return usage(),
             }
             i += 2;
@@ -563,6 +572,24 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     if let Some(p) = apk_path.as_deref() {
         if let Err(e) = apkres::install(&mut vm, p) {
             eprintln!("error: {e}");
+            return ExitCode::from(1);
+        }
+    }
+    // The test library, before the entry point: a native method the DEX declares is resolved against
+    // these and nothing else, so a missing library is reported here rather than at the first call.
+    for path in &native_libraries {
+        if let Err(e) = vm.load_library_file(path) {
+            // A Java exception the host raised itself: print the class as Java names it, not as a
+            // descriptor, because this line is read by a person.
+            let text = match &e {
+                anyandroid_vm::VmError::Java { class, msg } => format!(
+                    "{}: {}",
+                    anyandroid_vm::java_name(class),
+                    msg.clone().unwrap_or_default()
+                ),
+                other => other.to_string(),
+            };
+            eprintln!("error: {text}");
             return ExitCode::from(1);
         }
     }

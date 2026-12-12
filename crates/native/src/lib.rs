@@ -15,6 +15,9 @@
 
 pub mod canary;
 pub mod fault;
+/// The JNI environment a loaded object's native method is called with: the VM's handles as the
+/// objects a `jobject` names, over the reference table in [`shim::jni`].
+pub mod jnienv;
 pub mod shim;
 pub mod syms;
 pub mod sys;

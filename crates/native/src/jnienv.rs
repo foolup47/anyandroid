@@ -1,0 +1,416 @@
+//! The JNI environment a loaded object's native method is called with, and the one place a `jobject`
+//! is defined in this tree.
+//!
+//! A native method is called with `(JNIEnv *env, jclass clazz | jobject this, ...)`. Two things have to
+//! be true before that call can be made at all, and they are what this module is:
+//!
+//! * **A `jobject` is a reference this environment issued, and the object behind it is the VM's own
+//!   handle.** The VM represents an object as a `u32` handle into its heap (0 is null). This
+//!   environment stores that handle, unchanged, as the object a reference names: nothing is copied,
+//!   nothing is remapped, and no second object table exists. What the reference adds is the lifetime
+//!   the JNI specification gives it, and that is `crate::shim::jni::Refs`, the slot-and-generation
+//!   table this tree already has (docs/DECISIONS.md entry 268): a handle is a slot plus the generation
+//!   that slot held, freeing a slot bumps the generation, and a stale handle is refused rather than
+//!   answered with whatever took the slot. There is one reference table in this tree and this module
+//!   does not add a second one.
+//! * **A `JNIEnv *` is a pointer to a word that points at the function table.** That is the layout the
+//!   specification gives and the one C code compiles against: `JNIEnv` is `const struct
+//!   JNINativeInterface *`, so a native method's `JNIEnv *env` is a pointer to that pointer and
+//!   `(*env)->NewLocalRef(env, ref)` is the call. `Env`'s first field is that word, so `&env` *is* the
+//!   `JNIEnv *`, and a table entry recovers the environment by casting its `env` argument back.
+//!
+//! What a native may call, and what it may not: the table is [`ENTRIES`] entries long, the length of
+//! the JNI 1.6 interface, and six of them answer - `GetVersion`, `IsSameObject`, `PushLocalFrame`,
+//! `PopLocalFrame`, `DeleteLocalRef` and `NewLocalRef`. Every other entry is [`refuse`], which prints
+//! the call it was asked for and ends the process: a native that needs `FindClass` or `GetMethodID` is
+//! not answered with a plausible value, because a wrong answer there is a wrong program rather than a
+//! missing feature. The refusal is the same shape the shim's own refusals take (entry 93).
+//!
+//! What this does not do, and the tests do not claim:
+//!
+//! * No global references (`NewGlobalRef`, `DeleteGlobalRef`), no weak references, no `EnsureLocalCapacity`.
+//! * No exceptions: this environment never has one pending, so the entries that report or clear one are
+//!   refusals rather than a `NULL` that would be a claim about the VM.
+//! * No `PopLocalFrame` capacity semantics beyond the table's own: the capacity is a floor, as the
+//!   interface says, and `Refs` grows as it always does.
+//! * Nothing about which thread a reference belongs to. `&mut self` keeps two threads off one
+//!   environment, and a reference carried to another environment is not detected as foreign.
+
+// The reference table this environment answers with, and the same file `shim.rs` declares as
+// `shim::jni`: one implementation compiled under two module paths, because `crates/vm` includes this
+// module by path (it may not depend on this crate) and would otherwise need a copy of the table.
+#[allow(clippy::duplicate_mod)]
+#[path = "shim/jni.rs"]
+mod refs;
+
+use core::ffi::c_void;
+use refs::Refs;
+use std::sync::OnceLock;
+
+/// The interface version this environment reports: JNI 1.6, the one `GetVersion` answers with.
+pub const JNI_VERSION_1_6: i32 = 0x0001_0006;
+
+/// The number of entries in the JNI 1.6 native interface table. The table is this long so an index is
+/// an index of the specification's table and not of a shorter one this module made up.
+pub const ENTRIES: usize = 232;
+
+/// The environment one native method call is made in: a reference table, the references it has handed
+/// out, and the function table word a `JNIEnv *` points at.
+#[repr(C)]
+pub struct Env {
+    /// First field on purpose: this is the word a `JNIEnv *` points at, so `&env` is the `JNIEnv *`
+    /// the specification describes, and the table entries recover `Env` from that address.
+    functions: *const usize,
+    refs: Refs,
+    /// The references this environment has handed to the native, in the order it issued them. A
+    /// `jobject` is one plus an index here: the reference itself - its slot, its generation, its
+    /// lifetime - is the table's, and this is only the name the native sees.
+    issued: Vec<refs::Handle>,
+}
+
+impl Default for Env {
+    fn default() -> Self {
+        Env::new()
+    }
+}
+
+impl Env {
+    /// An environment with the base frame open and no references issued.
+    pub fn new() -> Env {
+        Env {
+            functions: table().as_ptr(),
+            refs: Refs::new(),
+            issued: Vec::new(),
+        }
+    }
+
+    /// The `JNIEnv *` to call a native method with. The caller must not move the environment while the
+    /// native holds the pointer: a table entry recovers `Env` from this address.
+    pub fn as_jni_env(&mut self) -> *mut c_void {
+        self as *mut Env as *mut c_void
+    }
+
+    /// The reference a native sees for one of the VM's handles. `0` is null and stays null: the
+    /// specification's `NULL` is not a reference, so it is not issued one.
+    pub fn reference(&mut self, object: u32) -> Option<u64> {
+        if object == 0 {
+            return None;
+        }
+        let handle = self
+            .refs
+            .issue(std::num::NonZeroUsize::new(object as usize)?);
+        Some(self.name(handle))
+    }
+
+    /// The VM's handle a reference names, for a `jobject` a native returned or passed back. `0` is
+    /// null; a reference this environment did not issue, or one whose frame has been popped, is
+    /// refused with the table's own reason.
+    pub fn object(&mut self, reference: u64) -> Result<u32, String> {
+        let handle = self.handle(reference)?;
+        match handle {
+            None => Ok(0),
+            Some(handle) => match self.refs.object(handle) {
+                Ok(object) => Ok(object.get() as u32),
+                Err(e) => Err(format!("reference {reference} is {e}")),
+            },
+        }
+    }
+
+    /// `jobject NewLocalRef(JNIEnv *env, jobject ref)`: a second reference to the same object, in the
+    /// innermost open frame. `NULL` answers `NULL`.
+    pub fn new_local_ref(&mut self, reference: u64) -> Result<Option<u64>, String> {
+        let Some(handle) = self.handle(reference)? else {
+            return Ok(None);
+        };
+        match self.refs.new_local_ref(Some(handle)) {
+            Ok(Some(handle)) => Ok(Some(self.name(handle))),
+            Ok(None) => Ok(None),
+            Err(e) => Err(format!("reference {reference} is {e}")),
+        }
+    }
+
+    /// `void DeleteLocalRef(JNIEnv *env, jobject ref)`: free the one reference the name holds. Every
+    /// other reference to the same object stays live, and `NULL` does nothing, as the interface says.
+    pub fn delete_local_ref(&mut self, reference: u64) -> Result<(), String> {
+        let Some(handle) = self.handle(reference)? else {
+            return Ok(());
+        };
+        match self.refs.delete_local_ref(Some(handle)) {
+            Ok(()) => Ok(()),
+            Err(e) => Err(format!("reference {reference} is {e}")),
+        }
+    }
+
+    /// `jint PushLocalFrame(JNIEnv *env, jint capacity)`: open a frame. The capacity is a floor, not a
+    /// limit, as the interface says.
+    pub fn push_local_frame(&mut self, capacity: u32) {
+        self.refs.push_local_frame(capacity);
+    }
+
+    /// `jobject PopLocalFrame(JNIEnv *env, jobject result)`: close the innermost pushed frame, free the
+    /// references it issued and answer a fresh reference in the frame below for the object `result`
+    /// named, or `NULL` when `result` was `NULL`.
+    pub fn pop_local_frame(&mut self, reference: u64) -> Result<Option<u64>, String> {
+        let handle = self.handle(reference)?;
+        match self.refs.pop_local_frame(handle) {
+            Ok(Some(handle)) => Ok(Some(self.name(handle))),
+            Ok(None) => Ok(None),
+            Err(e) => Err(format!("PopLocalFrame: {e}")),
+        }
+    }
+
+    /// `jboolean IsSameObject(JNIEnv *env, jobject a, jobject b)`: whether two references name the same
+    /// object, with `NULL` equal to `NULL` and to nothing else.
+    pub fn is_same_object(&mut self, a: u64, b: u64) -> Result<bool, String> {
+        let left = self.handle(a)?;
+        let right = self.handle(b)?;
+        match (left, right) {
+            (None, None) => Ok(true),
+            (Some(x), Some(y)) => {
+                let ox = self
+                    .refs
+                    .object(x)
+                    .map_err(|e| format!("reference {a} is {e}"))?;
+                let oy = self
+                    .refs
+                    .object(y)
+                    .map_err(|e| format!("reference {b} is {e}"))?;
+                Ok(ox == oy)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// How many references are live.
+    pub fn live(&self) -> usize {
+        self.refs.live()
+    }
+
+    /// How many frames are open, the base frame included.
+    pub fn frames(&self) -> usize {
+        self.refs.frames()
+    }
+
+    /// The table this environment's `JNIEnv *` points at, as addresses. Exposed so a caller that has to
+    /// answer "which entries does this environment implement" can read it rather than count.
+    pub fn functions(&self) -> &'static [usize] {
+        table()
+    }
+
+    /// The name a reference is known by: one plus its index in `issued`.
+    fn name(&mut self, handle: refs::Handle) -> u64 {
+        self.issued.push(handle);
+        self.issued.len() as u64
+    }
+
+    /// The table handle a reference name stands for, or `None` for `NULL`.
+    fn handle(&self, reference: u64) -> Result<Option<refs::Handle>, String> {
+        if reference == 0 {
+            return Ok(None);
+        }
+        match self.issued.get((reference - 1) as usize) {
+            Some(handle) => Ok(Some(*handle)),
+            None => Err(format!(
+                "reference {reference} was never issued by this environment, which has issued {}",
+                self.issued.len()
+            )),
+        }
+    }
+}
+
+// The two facts the `JNIEnv *` cast rests on. A build where either moved would hand C a pointer that
+// does not point at the table, and every native call would read the wrong word.
+const _: () = assert!(std::mem::offset_of!(Env, functions) == 0);
+const _: () = assert!(std::mem::size_of::<refs::Handle>() == 8);
+
+/// The function table, built once. A `OnceLock` rather than a `static` array so the entries are written
+/// where they are named, and so the address a `JNIEnv *` carries is stable for the process.
+fn table() -> &'static [usize] {
+    static TABLE: OnceLock<[usize; ENTRIES]> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut t = [refuse as *const () as usize; ENTRIES];
+        t[4] = get_version as *const () as usize;
+        t[19] = push_local_frame as *const () as usize;
+        t[20] = pop_local_frame as *const () as usize;
+        t[23] = delete_local_ref as *const () as usize;
+        t[24] = is_same_object as *const () as usize;
+        t[25] = new_local_ref as *const () as usize;
+        t
+    })
+}
+
+/// The environment a table entry was called on.
+///
+/// # Safety
+/// `env` must be the address `Env::as_jni_env` returned for a live `Env`.
+unsafe fn env<'a>(env: *mut c_void) -> &'a mut Env {
+    unsafe { &mut *(env as *mut Env) }
+}
+
+/// `jint GetVersion(JNIEnv *env)`.
+unsafe extern "C" fn get_version(_env: *mut c_void) -> i32 {
+    JNI_VERSION_1_6
+}
+
+/// `jint PushLocalFrame(JNIEnv *env, jint capacity)`: 0 for success, which is the only answer this
+/// environment can give (a reservation that fails is the host allocator's abort, not a `jint`).
+unsafe extern "C" fn push_local_frame(env: *mut c_void, capacity: i32) -> i32 {
+    let e = unsafe { self::env(env) };
+    e.push_local_frame(capacity.max(0) as u32);
+    0
+}
+
+/// `jobject PopLocalFrame(JNIEnv *env, jobject result)`.
+unsafe extern "C" fn pop_local_frame(env: *mut c_void, result: *mut c_void) -> *mut c_void {
+    let e = unsafe { self::env(env) };
+    match e.pop_local_frame(result as u64) {
+        Ok(Some(reference)) => reference as *mut c_void,
+        Ok(None) => std::ptr::null_mut(),
+        Err(why) => stop(&why),
+    }
+}
+
+/// `void DeleteLocalRef(JNIEnv *env, jobject ref)`.
+unsafe extern "C" fn delete_local_ref(env: *mut c_void, reference: *mut c_void) {
+    let e = unsafe { self::env(env) };
+    if let Err(why) = e.delete_local_ref(reference as u64) {
+        stop(&why);
+    }
+}
+
+/// `jboolean IsSameObject(JNIEnv *env, jobject a, jobject b)`.
+unsafe extern "C" fn is_same_object(env: *mut c_void, a: *mut c_void, b: *mut c_void) -> u8 {
+    let e = unsafe { self::env(env) };
+    match e.is_same_object(a as u64, b as u64) {
+        Ok(same) => same as u8,
+        Err(why) => stop(&why),
+    }
+}
+
+/// `jobject NewLocalRef(JNIEnv *env, jobject ref)`.
+unsafe extern "C" fn new_local_ref(env: *mut c_void, reference: *mut c_void) -> *mut c_void {
+    let e = unsafe { self::env(env) };
+    match e.new_local_ref(reference as u64) {
+        Ok(Some(reference)) => reference as *mut c_void,
+        Ok(None) => std::ptr::null_mut(),
+        Err(why) => stop(&why),
+    }
+}
+
+/// Every entry this environment does not implement. A native that calls one is told which call it was
+/// and the process ends: the alternative is a value nobody computed, which is the defect the shim's
+/// refusals exist to avoid (docs/DECISIONS.md entry 93).
+unsafe extern "C" fn refuse(_env: *mut c_void) -> ! {
+    eprintln!(
+        "jni: a native called an entry of the JNIEnv table this environment does not implement; it answers GetVersion, IsSameObject, PushLocalFrame, PopLocalFrame, DeleteLocalRef and NewLocalRef, and refuses every other entry rather than answer it with a guess"
+    );
+    std::process::abort()
+}
+
+/// A reference this environment was asked about and cannot answer: the table's own refusal, printed,
+/// then the process ends rather than a reference being invented for it.
+fn stop(why: &str) -> ! {
+    eprintln!("jni: {why}");
+    std::process::abort()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An object address. The environment never dereferences one, so any non-zero number stands for an
+    /// object and two numbers stand for two objects.
+    fn object(handle: u32) -> u32 {
+        handle
+    }
+
+    #[test]
+    fn a_reference_names_the_vms_handle_it_was_issued_for() {
+        let mut env = Env::new();
+        let first = env.reference(object(7)).expect("a non-null handle");
+        let second = env.reference(object(7)).expect("a non-null handle");
+        assert_ne!(first, second, "two references are two names");
+        assert_eq!(env.object(first).unwrap(), 7);
+        assert_eq!(env.object(second).unwrap(), 7);
+        assert_eq!(env.live(), 2);
+    }
+
+    #[test]
+    fn null_is_not_a_reference() {
+        let mut env = Env::new();
+        assert_eq!(env.reference(0), None);
+        assert_eq!(env.object(0).unwrap(), 0);
+        assert_eq!(env.new_local_ref(0).unwrap(), None);
+        assert!(env.delete_local_ref(0).is_ok());
+        assert_eq!(env.live(), 0);
+    }
+
+    #[test]
+    fn a_name_this_environment_never_issued_is_refused() {
+        let mut env = Env::new();
+        let why = env.object(9).unwrap_err();
+        assert!(why.contains("never issued"), "{why}");
+    }
+
+    #[test]
+    fn a_reference_from_a_popped_frame_is_refused_and_not_answered_with_the_slot_that_took_it() {
+        let mut env = Env::new();
+        let outer = env.reference(object(1)).expect("a handle");
+        env.push_local_frame(1);
+        let inner = env.reference(object(2)).expect("a handle");
+        assert_eq!(env.pop_local_frame(0).unwrap(), None);
+        assert_eq!(
+            env.object(outer).unwrap(),
+            1,
+            "the frame below is untouched"
+        );
+        let why = env.object(inner).unwrap_err();
+        assert!(
+            why.contains("freed with its frame") || why.contains("gone"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_popped_frame_carries_its_result_into_the_frame_below() {
+        let mut env = Env::new();
+        env.push_local_frame(2);
+        let inside = env.reference(object(3)).expect("a handle");
+        let carried = env.pop_local_frame(inside).unwrap().expect("a reference");
+        assert_ne!(carried, inside, "the answer is a fresh reference");
+        assert_eq!(env.object(carried).unwrap(), 3);
+        assert!(
+            env.object(inside).is_err(),
+            "the reference it was made from is gone"
+        );
+        assert_eq!(env.frames(), 1);
+    }
+
+    #[test]
+    fn is_same_object_compares_the_object_not_the_reference() {
+        let mut env = Env::new();
+        let a = env.reference(object(4)).expect("a handle");
+        let b = env.new_local_ref(a).unwrap().expect("a reference");
+        assert!(env.is_same_object(a, b).unwrap());
+        assert!(!env.is_same_object(a, 0).unwrap());
+        assert!(env.is_same_object(0, 0).unwrap());
+        let other = env.reference(object(5)).expect("a handle");
+        assert!(!env.is_same_object(a, other).unwrap());
+    }
+
+    #[test]
+    fn the_table_is_the_length_of_the_interface_and_answers_six_entries() {
+        let env = Env::new();
+        let table = env.functions();
+        assert_eq!(table.len(), ENTRIES);
+        let refuse = refuse as *const () as usize;
+        let answering = table.iter().filter(|e| **e != refuse).count();
+        assert_eq!(
+            answering, 6,
+            "GetVersion, IsSameObject and the four reference calls"
+        );
+        for index in [4usize, 19, 20, 23, 24, 25] {
+            assert_ne!(table[index], refuse, "entry {index} answers");
+        }
+    }
+}

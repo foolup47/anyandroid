@@ -11,6 +11,11 @@ pub const DEFAULT_MAX_STEPS: u64 = 50_000_000;
 /// Native (Rust) stack the interpreter may use. Keep below the thread stack size.
 pub const DEFAULT_NATIVE_STACK: usize = 1 << 20;
 
+/// The access flag that makes a DEX method native: its body is a `Java_*` entry point in a loaded
+/// library, not code in the file. A native method has no code item, and this VM decides by the flag
+/// first so a fixture built by `anyandroid_dex::build` (which always writes a code item) declares one too.
+pub const ACC_NATIVE: u32 = 0x100;
+
 #[derive(Debug, thiserror::Error)]
 pub enum VmError {
     #[error("unimplemented opcode 0x{opcode:02x} at pc {pc} in {method}")]
@@ -135,6 +140,10 @@ fn builtin_supers(name: &str) -> &'static [&'static str] {
         }
         "Ljava/lang/NumberFormatException;" => &["Ljava/lang/IllegalArgumentException;"],
         "Ljava/lang/VirtualMachineError;" | "Ljava/lang/AssertionError;" => &["Ljava/lang/Error;"],
+        // Raised by the native-library bridge when a library or a `Java_*` symbol is missing, so Java
+        // code can catch it as the class it is (an Error, not a RuntimeException).
+        "Ljava/lang/LinkageError;" => &["Ljava/lang/Error;"],
+        "Ljava/lang/UnsatisfiedLinkError;" => &["Ljava/lang/LinkageError;"],
         "Ljava/lang/StackOverflowError;" | "Ljava/lang/OutOfMemoryError;" => {
             &["Ljava/lang/VirtualMachineError;"]
         }
@@ -203,6 +212,8 @@ pub struct Vm<'d> {
     stack: Vec<u32>,
     natives: HashMap<String, NativeFn>,
     native_statics: HashMap<String, u64>,
+    /// The native libraries this VM has loaded, and the `Java_*` entry points they export.
+    pub libs: crate::natives::Libraries,
     /// Shared boxes: the -128..127 cache of Integer/Long/Short/Byte, 0..127 of Character, both Booleans.
     box_cache: HashMap<(&'static str, i64), u32>,
     /// Handles the host holds across calls (the running Activity): extra GC roots.
@@ -395,6 +406,7 @@ impl<'d> Vm<'d> {
             stack: vec![],
             natives: HashMap::new(),
             native_statics: HashMap::new(),
+            libs: crate::natives::Libraries::new(),
             box_cache: HashMap::new(),
             host_roots: Vec::new(),
             uptime_ms: 0,
@@ -831,6 +843,13 @@ impl<'d> Vm<'d> {
             return Err(VmError::UnresolvedMethod(format!("{class}->{name}{proto}")));
         };
         self.ensure_init(def)?;
+        if m.access & ACC_NATIVE != 0 {
+            let declaring = self.declaring_class(def);
+            if let Some(f) = self.builtin_native(&declaring, name, proto) {
+                return f(self, args);
+            }
+            return self.call_java_native(&declaring, name, proto, true, args);
+        }
         let (dix, _) = self.class_table[def];
         let sig = self.sig_in(dix, m.method_idx);
         let code = m
@@ -838,6 +857,21 @@ impl<'d> Vm<'d> {
             .as_ref()
             .ok_or_else(|| VmError::UnresolvedMethod(format!("{sig} (abstract or native)")))?;
         self.execute(dix, code, args, &sig)
+    }
+
+    /// The built-in native registered for a method, if this VM implements it itself. Consulted before
+    /// a loaded library, so a library cannot shadow a native this tree provides.
+    fn builtin_native(&self, class: &str, name: &str, proto: &str) -> Option<NativeFn> {
+        self.natives
+            .get(&format!("{class}->{name}{proto}"))
+            .copied()
+    }
+
+    /// The descriptor of the class that declares a method: the class a `Java_*` symbol is named after,
+    /// which is not the receiver's class when a subclass inherits a native method.
+    fn declaring_class(&self, id: ClassId) -> String {
+        let dex = self.cdex(id);
+        dex.type_name(self.cdef(id).class_idx)
     }
 
     /// Keep the frames of an exception that left the VM uncaught, for [`Vm::uncaught_frames`].
@@ -925,6 +959,15 @@ impl<'d> Vm<'d> {
         let Some((def, m)) = self.find_by_name(&class, name, proto)? else {
             return Err(VmError::UnresolvedMethod(format!("{class}->{name}{proto}")));
         };
+        if m.access & ACC_NATIVE != 0 {
+            let declaring = self.declaring_class(def);
+            let mut all = vec![recv];
+            all.extend_from_slice(args);
+            if let Some(f) = self.builtin_native(&declaring, name, proto) {
+                return f(self, &all);
+            }
+            return self.call_java_native(&declaring, name, proto, false, &all);
+        }
         let (dix, _) = self.class_table[def];
         let sig = self.sig_in(dix, m.method_idx);
         let code = m
@@ -951,7 +994,7 @@ impl<'d> Vm<'d> {
             let mid = &d.methods[m.method_idx as usize];
             if d.string(mid.name_idx) == name
                 && d.proto_sig(mid.proto_idx as u32).ok().as_deref() == Some(proto)
-                && m.code.is_some()
+                && (m.code.is_some() || m.access & ACC_NATIVE != 0)
             {
                 return Ok(Some(m.clone()));
             }
@@ -1332,6 +1375,9 @@ impl<'d> Vm<'d> {
             .map_err(|e| VmError::Dex(e.to_string()))?;
         let mut start = d.type_name(id.class_idx as u32);
         let mut recv_class: Option<String> = None;
+        // The declaring class of a DEX-declared native method, when the resolution found one: the
+        // built-in natives are consulted first and the loaded libraries after them.
+        let mut native_class: Option<String> = None;
         if !is_static {
             let recv = args[0];
             if recv == 0 {
@@ -1359,12 +1405,17 @@ impl<'d> Vm<'d> {
         if recv_class.is_none() {
             if let Some((def, m)) = self.resolve_named(&start, &name, &proto)? {
                 self.ensure_init(def)?;
-                let (dex, _) = self.class_table[def];
-                let sig = self.sig_in(dex, m.method_idx);
-                let code = m.code.as_ref().ok_or_else(|| {
-                    VmError::UnresolvedMethod(format!("{sig} (abstract or native)"))
-                })?;
-                return self.execute(dex, code, &args, &sig);
+                if m.access & ACC_NATIVE == 0 {
+                    let (dex, _) = self.class_table[def];
+                    let sig = self.sig_in(dex, m.method_idx);
+                    let code = m.code.as_ref().ok_or_else(|| {
+                        VmError::UnresolvedMethod(format!("{sig} (abstract or native)"))
+                    })?;
+                    return self.execute(dex, code, &args, &sig);
+                }
+                // A native method: the VM's own registry answers first, so a library cannot shadow a
+                // method this tree implements itself, and the library table answers after it.
+                native_class = Some(self.declaring_class(def));
             }
         }
         if is_static {
@@ -1392,6 +1443,9 @@ impl<'d> Vm<'d> {
             if self.is_throwable_name(&cn) {
                 return self.throwable_method(&name, &rest, &args);
             }
+        }
+        if let Some(class) = native_class {
+            return self.call_java_native(&class, &name, &proto, is_static, &args);
         }
         Err(VmError::UnresolvedMethod(sig.to_string()))
     }

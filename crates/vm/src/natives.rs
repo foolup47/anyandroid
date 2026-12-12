@@ -2,7 +2,7 @@
 //! The VM checks the argument word count against the method's proto before calling these, so
 //! indexing `a[..]` by the signature's arity is safe.
 
-use crate::{heap::Obj, java, Vm, VmError};
+use crate::{heap::Obj, java, java_name, Vm, VmError};
 
 type Ret = Result<Option<u64>, VmError>;
 
@@ -1376,6 +1376,8 @@ pub fn register(vm: &mut Vm) {
             "Ljava/lang/System;->arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V",
             sys_arraycopy,
         ),
+        ("Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V", sys_load_library),
+        ("Ljava/lang/System;->load(Ljava/lang/String;)V", sys_load_library),
         ("Ljava/lang/System;->currentTimeMillis()J", sys_millis),
         ("Ljava/lang/System;->nanoTime()J", sys_nanos),
     ];
@@ -1397,5 +1399,952 @@ pub fn register(vm: &mut Vm) {
     ];
     for (arg, f) in appends {
         vm.register_native(&format!("{SB}->append({arg}){SB}"), *f);
+    }
+}
+
+// ----- loaded native libraries and the `Java_*` entry points they export --------------------------
+
+/// The JNI environment a native method is called with: the native crate's own module.
+///
+/// It is included by path rather than depended on because `crates/vm` may not depend on
+/// `crates/native` - that crate has no dependencies on purpose (docs/DECISIONS.md entry 82) and the
+/// workspace's `Cargo.toml` files are outside this change's allowed set. The file is the same file and
+/// not a second implementation: `crates/native` compiles it as `anyandroid_native::jnienv`, this crate
+/// compiles it here, and the reference table behind both is `crates/native/src/shim/jni.rs` either way.
+/// One line of `Cargo.toml` would make this a normal `use`; the report names it.
+// The whole surface of that module is exercised by its own tests and by `crates/native`; this crate
+// calls a subset of it, and the subset is what the dispatch below uses.
+#[allow(dead_code)]
+#[path = "../../native/src/jnienv.rs"]
+mod jnienv;
+
+/// The class of the exception a missing library or a missing `Java_*` symbol raises. It is raised
+/// through the existing Throwable path, so Java code can catch it (see `Vm::into_throwable`).
+pub const UNSATISFIED_LINK: &str = "Ljava/lang/UnsatisfiedLinkError;";
+
+/// Open one library and answer a handle to it, or the loader's own reason.
+pub type OpenFn = fn(&str) -> Result<usize, String>;
+
+/// The address of one symbol in a library opened by [`OpenFn`], or `None` when it does not export it.
+pub type SymbolFn = fn(usize, &str) -> Option<usize>;
+
+/// Why a native method has no entry point.
+#[derive(Debug)]
+pub enum Lookup {
+    /// The libraries that are loaded export neither form of the name.
+    NoSymbol { symbol: String },
+}
+
+/// One library this VM has loaded.
+pub struct Loaded {
+    /// The name it was loaded under, which is the file the loader opened.
+    pub name: String,
+    handle: usize,
+}
+
+/// The libraries this VM has loaded, and the two host calls that reach into one.
+///
+/// One table and one policy: a library enters it through [`Libraries::open`] - which is what
+/// `System.loadLibrary` and the CLI's `--native-library` call - and a native method reaches it through
+/// [`Libraries::lookup`], which mangles the class descriptor, the method name and the signature into
+/// the two names the JNI specification gives and asks each loaded library in the order it was loaded.
+///
+/// The two host calls are function pointers rather than calls into a crate, so a different loader can
+/// be installed without touching this table: the default is the host's own dynamic loader, which is
+/// what loads a fixture compiled by the host's compiler, and the Android `.so` loader in
+/// `crates/native` is the one a real APK needs.
+pub struct Libraries {
+    loaded: Vec<Loaded>,
+    failures: Vec<(String, String)>,
+    open: OpenFn,
+    symbol: SymbolFn,
+}
+
+impl Default for Libraries {
+    fn default() -> Self {
+        Libraries::new()
+    }
+}
+
+impl Libraries {
+    /// A table whose loader is the host's own.
+    pub fn new() -> Libraries {
+        Libraries::with_loader(host_open, host_symbol)
+    }
+
+    /// A table with the loader given. A test uses this to answer a symbol with a function it wrote,
+    /// so the table, the mangling and the call are proved without a compiler in the loop.
+    pub fn with_loader(open: OpenFn, symbol: SymbolFn) -> Libraries {
+        Libraries {
+            loaded: Vec::new(),
+            failures: Vec::new(),
+            open,
+            symbol,
+        }
+    }
+
+    /// The libraries that loaded, oldest first.
+    pub fn loaded(&self) -> &[Loaded] {
+        &self.loaded
+    }
+
+    /// The names of the libraries that loaded, for a message that has to say what was there.
+    pub fn names(&self) -> Vec<String> {
+        self.loaded.iter().map(|l| l.name.clone()).collect()
+    }
+
+    /// The loads that failed, as (requested name, loader's reason).
+    pub fn failures(&self) -> &[(String, String)] {
+        &self.failures
+    }
+
+    /// Open a library. The name is tried as given, then as the platform's file name for it
+    /// (`lib<name>.so`, `<name>.dll`), which is what `System.loadLibrary` means by a library name.
+    /// Answers the name it loaded under.
+    pub fn open(&mut self, requested: &str) -> Result<String, String> {
+        let mut reason = String::new();
+        for candidate in candidates(requested) {
+            match (self.open)(&candidate) {
+                Ok(handle) => {
+                    self.loaded.push(Loaded {
+                        name: candidate.clone(),
+                        handle,
+                    });
+                    return Ok(candidate);
+                }
+                Err(why) => reason = why,
+            }
+        }
+        self.failures.push((requested.to_string(), reason.clone()));
+        Err(reason)
+    }
+
+    /// Add a library a caller has already opened, without going through the loader.
+    pub fn add(&mut self, name: &str, handle: usize) {
+        self.loaded.push(Loaded {
+            name: name.to_string(),
+            handle,
+        });
+    }
+
+    /// The address of the entry point for a DEX-declared native method.
+    pub fn lookup(&self, class: &str, name: &str, proto: &str) -> Result<usize, Lookup> {
+        let short = jni_symbol(class, name, proto);
+        let long = jni_symbol_with_signature(class, name, proto);
+        for library in &self.loaded {
+            for symbol in [&short, &long] {
+                if let Some(address) = (self.symbol)(library.handle, symbol) {
+                    return Ok(address);
+                }
+            }
+        }
+        Err(Lookup::NoSymbol { symbol: short })
+    }
+}
+
+/// The file names a library name is tried as, in order.
+fn candidates(requested: &str) -> Vec<String> {
+    let mut names = vec![requested.to_string()];
+    let path = requested.contains('/') || requested.contains('\\');
+    if !path {
+        if cfg!(windows) {
+            names.push(format!("{requested}.dll"));
+        } else {
+            names.push(format!("lib{requested}.so"));
+        }
+    }
+    names
+}
+
+/// `Java_<class>_<name>`: the name a native method is looked up by, from the class descriptor, the
+/// method name and the signature.
+///
+/// The JNI specification's mangling: `/` becomes `_`, and `_`, `;` and `[` are escaped as `_1`, `_2`
+/// and `_3`, because those four are the characters a class descriptor is made of. A character that is
+/// neither alphanumeric nor one of those is written `_0` and four lowercase hex digits.
+pub fn jni_symbol(class: &str, name: &str, _proto: &str) -> String {
+    // The short name is the same whatever the signature: the specification's overloaded form adds the
+    // signature, and that is `jni_symbol_with_signature`.
+    format!("Java_{}_{}", mangle_class(class), mangle(name))
+}
+
+/// The overloaded form: `Java_<class>_<name>__<mangled parameter types>`. The JNI specification has a
+/// VM try the short name first and this one second, because two Java methods may share a name.
+pub fn jni_symbol_with_signature(class: &str, name: &str, proto: &str) -> String {
+    let mut symbol = jni_symbol(class, name, proto);
+    symbol.push_str("__");
+    for param in params_of(proto) {
+        symbol.push_str(&mangle(&param));
+    }
+    symbol
+}
+
+/// A class descriptor as the mangled class in a symbol: `Lanyandroid/fixture/NativeProbe;` becomes
+/// `anyandroid_fixture_NativeProbe`. An array descriptor keeps its leading `[`, as the specification
+/// says (`[Ljava/lang/String;` is `_3Ljava_lang_String_2`).
+fn mangle_class(descriptor: &str) -> String {
+    let inner = descriptor
+        .strip_prefix('L')
+        .and_then(|d| d.strip_suffix(';'))
+        .unwrap_or(descriptor);
+    mangle(inner)
+}
+
+/// The specification's mangling, applied to a name or to a type descriptor.
+fn mangle(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '/' => out.push('_'),
+            '_' => out.push_str("_1"),
+            ';' => out.push_str("_2"),
+            '[' => out.push_str("_3"),
+            c if c.is_ascii_alphanumeric() || c == '$' => out.push(c),
+            c => out.push_str(&format!("_0{:04x}", c as u32)),
+        }
+    }
+    out
+}
+
+/// The parameter descriptors of a method proto: `(ILjava/lang/String;)V` gives `I` and
+/// `Ljava/lang/String;`.
+pub fn params_of(proto: &str) -> Vec<String> {
+    let inside = proto
+        .split_once('(')
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(params, _)| params)
+        .unwrap_or("");
+    let b = inside.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let start = i;
+        while i < b.len() && b[i] == b'[' {
+            i += 1;
+        }
+        if i < b.len() && b[i] == b'L' {
+            while i < b.len() && b[i] != b';' {
+                i += 1;
+            }
+        }
+        i += 1;
+        if i <= b.len() {
+            out.push(inside[start..i.min(b.len())].to_string());
+        }
+    }
+    out
+}
+
+/// The return descriptor of a method proto.
+fn return_of(proto: &str) -> &str {
+    proto.split_once(')').map(|(_, ret)| ret).unwrap_or("V")
+}
+
+/// `probeAdd(int, int)`: the method as a reader of the exception message needs it.
+fn method_tail(name: &str, proto: &str) -> String {
+    let types: Vec<String> = params_of(proto).iter().map(|p| java_type(p)).collect();
+    format!("{name}({})", types.join(", "))
+}
+
+/// A descriptor as Java writes the type: `I` is `int`, `Ljava/lang/String;` is `java.lang.String`.
+fn java_type(desc: &str) -> String {
+    if let Some(rest) = desc.strip_prefix('[') {
+        return format!("{}[]", java_type(rest));
+    }
+    match desc {
+        "I" => "int".into(),
+        "J" => "long".into(),
+        "Z" => "boolean".into(),
+        "B" => "byte".into(),
+        "C" => "char".into(),
+        "S" => "short".into(),
+        "F" => "float".into(),
+        "D" => "double".into(),
+        "V" => "void".into(),
+        other => java_name(other),
+    }
+}
+
+/// The exception a missing library or a missing symbol raises: a catchable `UnsatisfiedLinkError`
+/// with the message the caller wrote, never a fallback value and never a panic.
+fn unsatisfied(msg: String) -> VmError {
+    VmError::Java {
+        class: UNSATISFIED_LINK.to_string(),
+        msg: Some(msg),
+    }
+}
+
+impl Vm<'_> {
+    /// Load a library by the name `System.loadLibrary` is given. A failure is the library half of this
+    /// bridge's error behaviour: a catchable `UnsatisfiedLinkError` whose message names the library.
+    pub fn load_library(&mut self, requested: &str) -> Result<String, VmError> {
+        match self.libs.open(requested) {
+            Ok(name) => Ok(name),
+            Err(why) => {
+                let tried = candidates(requested);
+                let named = tried
+                    .last()
+                    .cloned()
+                    .unwrap_or_else(|| requested.to_string());
+                Err(unsatisfied(format!(
+                    "no {named} in java.library.path: {why}"
+                )))
+            }
+        }
+    }
+
+    /// Load one library by path, which is what `--native-library` does: the file named is the file
+    /// opened, with no `lib<name>.so` substitution.
+    pub fn load_library_file(&mut self, path: &str) -> Result<(), VmError> {
+        match self.libs.open(path) {
+            Ok(_) => Ok(()),
+            Err(why) => Err(unsatisfied(format!("{path}: {why}"))),
+        }
+    }
+
+    /// Call the `Java_*` entry point a loaded library exports for a DEX-declared native method.
+    ///
+    /// The callee is host code - a fixture the host's compiler built, loaded by the host's loader - so
+    /// the call uses the host's own C convention. When the Android loader in `crates/native` provides
+    /// the library instead, this is the crossing A4 describes and the call needs the System V thunk;
+    /// nothing here pretends that is done.
+    pub(crate) fn call_java_native(
+        &mut self,
+        class: &str,
+        name: &str,
+        proto: &str,
+        is_static: bool,
+        args: &[u32],
+    ) -> Ret {
+        let entry = match self.libs.lookup(class, name, proto) {
+            Ok(entry) => entry,
+            Err(Lookup::NoSymbol { symbol }) => {
+                return Err(unsatisfied(format!(
+                    "no {symbol} in any loaded library: {}.{}",
+                    java_name(class),
+                    method_tail(name, proto)
+                )))
+            }
+        };
+        let mut env = jnienv::Env::new();
+        let mut abi: Vec<u64> = Vec::new();
+        let receiver = if is_static {
+            self.heap.alloc(Obj::ClassRef(class.to_string()))?
+        } else {
+            args.first().copied().unwrap_or(0)
+        };
+        abi.push(env.reference(receiver).unwrap_or(0));
+        let mut word = usize::from(!is_static);
+        for param in params_of(proto) {
+            let Some(&first) = args.get(word) else {
+                return Err(VmError::BadCode(format!(
+                    "native {class}->{name}{proto}: the call passes fewer argument words than the signature takes"
+                )));
+            };
+            match param.as_str() {
+                "I" | "Z" | "B" | "C" | "S" => {
+                    abi.push(first as u64);
+                    word += 1;
+                }
+                "J" => {
+                    let second = args.get(word + 1).copied().unwrap_or(0);
+                    abi.push(first as u64 | (second as u64) << 32);
+                    word += 2;
+                }
+                "F" | "D" => {
+                    return Err(VmError::Internal(format!(
+                        "native {class}->{name}{proto}: a {param} parameter is not marshalled, because it has to travel in a vector register and this bridge passes integer registers only"
+                    )))
+                }
+                other if other.starts_with('L') || other.starts_with('[') => {
+                    abi.push(env.reference(first).unwrap_or(0));
+                    word += 1;
+                }
+                other => {
+                    return Err(VmError::Internal(format!(
+                        "native {class}->{name}{proto}: parameter type {other} is not marshalled"
+                    )))
+                }
+            }
+        }
+        let env_ptr = env.as_jni_env();
+        let address = entry as *const ();
+        // The callee's return type is part of the convention: a floating point answer comes back in a
+        // vector register and an integer one in RAX, so the call is made with the type the signature
+        // names rather than with one type and a cast afterwards.
+        macro_rules! call {
+            ($ret:ty) => {
+                match abi.len() {
+                    0 => unsafe {
+                        let callee: unsafe extern "C" fn(*mut std::ffi::c_void) -> $ret =
+                            std::mem::transmute(address);
+                        callee(env_ptr)
+                    },
+                    1 => unsafe {
+                        let callee: unsafe extern "C" fn(*mut std::ffi::c_void, u64) -> $ret =
+                            std::mem::transmute(address);
+                        callee(env_ptr, abi[0])
+                    },
+                    2 => unsafe {
+                        let callee: unsafe extern "C" fn(*mut std::ffi::c_void, u64, u64) -> $ret =
+                            std::mem::transmute(address);
+                        callee(env_ptr, abi[0], abi[1])
+                    },
+                    3 => unsafe {
+                        let callee: unsafe extern "C" fn(*mut std::ffi::c_void, u64, u64, u64) -> $ret =
+                            std::mem::transmute(address);
+                        callee(env_ptr, abi[0], abi[1], abi[2])
+                    },
+                    4 => unsafe {
+                        let callee: unsafe extern "C" fn(*mut std::ffi::c_void, u64, u64, u64, u64) -> $ret =
+                            std::mem::transmute(address);
+                        callee(env_ptr, abi[0], abi[1], abi[2], abi[3])
+                    },
+                    5 => unsafe {
+                        let callee: unsafe extern "C" fn(*mut std::ffi::c_void, u64, u64, u64, u64, u64) -> $ret =
+                            std::mem::transmute(address);
+                        callee(env_ptr, abi[0], abi[1], abi[2], abi[3], abi[4])
+                    },
+                    6 => unsafe {
+                        let callee: unsafe extern "C" fn(*mut std::ffi::c_void, u64, u64, u64, u64, u64, u64) -> $ret =
+                            std::mem::transmute(address);
+                        callee(env_ptr, abi[0], abi[1], abi[2], abi[3], abi[4], abi[5])
+                    },
+                    7 => unsafe {
+                        let callee: unsafe extern "C" fn(*mut std::ffi::c_void, u64, u64, u64, u64, u64, u64, u64) -> $ret =
+                            std::mem::transmute(address);
+                        callee(env_ptr, abi[0], abi[1], abi[2], abi[3], abi[4], abi[5], abi[6])
+                    },
+                    n => {
+                        return Err(VmError::Internal(format!(
+                            "native {class}->{name}{proto}: {n} argument values is more than this bridge marshals (7, the receiver included)"
+                        )))
+                    }
+                }
+            };
+        }
+        let result = match return_of(proto) {
+            "V" => {
+                call!(());
+                None
+            }
+            "J" => Some(call!(u64)),
+            "D" => Some(call!(f64).to_bits()),
+            "F" => Some(call!(f32).to_bits() as u64),
+            "I" | "Z" | "B" | "C" | "S" => Some(call!(u64) & 0xffff_ffff),
+            other if other.starts_with('L') || other.starts_with('[') => {
+                let reference = call!(u64);
+                let object = env.object(reference).map_err(|why| {
+                    VmError::Internal(format!(
+                        "native {class}->{name}{proto} returned a reference this environment cannot resolve: {why}"
+                    ))
+                })?;
+                Some(object as u64)
+            }
+            other => {
+                return Err(VmError::Internal(format!(
+                    "native {class}->{name}{proto}: return type {other} is not marshalled"
+                )))
+            }
+        };
+        Ok(result)
+    }
+}
+
+/// `System.loadLibrary(String)`: the library half of the bridge, raised as the Java exception rather
+/// than a VM error, so Java code catches it.
+fn sys_load_library(vm: &mut Vm, a: &[u32]) -> Ret {
+    if a[0] == 0 {
+        return Err(java(
+            "Ljava/lang/NullPointerException;",
+            Some("library name is null"),
+        ));
+    }
+    let name = vm.display(a[0])?;
+    vm.load_library(&name)?;
+    Ok(None)
+}
+
+// ----- the host's own dynamic loader --------------------------------------------------------------
+
+#[cfg(unix)]
+fn host_open(name: &str) -> Result<usize, String> {
+    use std::ffi::{c_char, c_void, CString};
+    extern "C" {
+        fn dlopen(file: *const c_char, mode: i32) -> *mut c_void;
+        fn dlerror() -> *mut c_char;
+    }
+    let path = CString::new(name).map_err(|_| format!("{name}: the name holds a NUL"))?;
+    // RTLD_NOW | RTLD_LOCAL: every undefined symbol has to resolve at load time, and nothing this
+    // library defines is offered to a later one.
+    let handle = unsafe { dlopen(path.as_ptr(), 2) };
+    if handle.is_null() {
+        let why = unsafe { dlerror() };
+        return Err(if why.is_null() {
+            "dlopen failed with no reason".to_string()
+        } else {
+            unsafe { std::ffi::CStr::from_ptr(why) }
+                .to_string_lossy()
+                .into_owned()
+        });
+    }
+    Ok(handle as usize)
+}
+
+#[cfg(unix)]
+fn host_symbol(handle: usize, symbol: &str) -> Option<usize> {
+    use std::ffi::{c_char, c_void, CString};
+    extern "C" {
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+    let name = CString::new(symbol).ok()?;
+    let address = unsafe { dlsym(handle as *mut c_void, name.as_ptr()) };
+    if address.is_null() {
+        None
+    } else {
+        Some(address as usize)
+    }
+}
+
+#[cfg(windows)]
+fn host_open(name: &str) -> Result<usize, String> {
+    use std::ffi::{c_void, CString};
+    extern "system" {
+        fn LoadLibraryA(name: *const u8) -> *mut c_void;
+        fn GetLastError() -> u32;
+    }
+    let path = CString::new(name).map_err(|_| format!("{name}: the name holds a NUL"))?;
+    let handle = unsafe { LoadLibraryA(path.as_ptr() as *const u8) };
+    if handle.is_null() {
+        return Err(format!("LoadLibraryA failed with error {}", unsafe {
+            GetLastError()
+        }));
+    }
+    Ok(handle as usize)
+}
+
+#[cfg(windows)]
+fn host_symbol(handle: usize, symbol: &str) -> Option<usize> {
+    use std::ffi::{c_void, CString};
+    extern "system" {
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+    }
+    let name = CString::new(symbol).ok()?;
+    let address = unsafe { GetProcAddress(handle as *mut c_void, name.as_ptr() as *const u8) };
+    if address.is_null() {
+        None
+    } else {
+        Some(address as usize)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn host_open(name: &str) -> Result<usize, String> {
+    Err(format!(
+        "{name}: this host has no dynamic loader wired into the VM"
+    ))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn host_symbol(_handle: usize, _symbol: &str) -> Option<usize> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyandroid_dex::build::{build, Class, Method, Op};
+    use anyandroid_dex::Dex;
+    use std::cell::RefCell;
+    use std::ffi::c_void;
+    use std::io::Write;
+    use std::rc::Rc;
+
+    /// The fixture class the project author pinned: `anyandroid.fixture.NativeProbe.probeAdd(int, int)`.
+    const PROBE: &str = "Lanyandroid/fixture/NativeProbe;";
+    const PROBE_SYMBOL: &str = "Java_anyandroid_fixture_NativeProbe_probeAdd";
+    const OUT: &str = "Ljava/lang/System;->out:Ljava/io/PrintStream;";
+
+    #[derive(Clone, Default)]
+    struct Buf(Rc<RefCell<Vec<u8>>>);
+    impl Write for Buf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.borrow_mut().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Buf {
+        fn text(&self) -> String {
+            String::from_utf8_lossy(&self.0.borrow()).into_owned()
+        }
+    }
+
+    /// The DEX a Java side would compile to: a class that declares the native method and a `main` that
+    /// calls it and prints what came back. `build` always writes a code item, so the method carries
+    /// `ACC_NATIVE` and no instructions: the flag is what makes it native.
+    fn probe_dex(a: i16, b: i16) -> Vec<u8> {
+        let native = Method {
+            sig: "Lanyandroid/fixture/NativeProbe;->probeAdd(II)I",
+            access: 0x109, // public static native
+            regs: 2,
+            ins: 2,
+            outs: 0,
+            direct: true,
+            code: vec![],
+        };
+        let main = Method {
+            sig: "Lanyandroid/fixture/NativeProbe;->main([Ljava/lang/String;)V",
+            access: 9, // public static
+            regs: 4,
+            ins: 1,
+            outs: 2,
+            direct: true,
+            code: vec![
+                // `const/4` holds a signed four-bit literal, so anything above 7 needs `const/16`.
+                Op::Const16(0, a),
+                Op::Const16(1, b),
+                Op::InvokeStatic(
+                    vec![0, 1],
+                    "Lanyandroid/fixture/NativeProbe;->probeAdd(II)I",
+                ),
+                Op::MoveResult(2),
+                Op::SgetObject(3, OUT),
+                Op::InvokeVirtual(vec![3, 2], "Ljava/io/PrintStream;->println(I)V"),
+                Op::ReturnVoid,
+            ],
+        };
+        build(&[Class {
+            name: PROBE,
+            superclass: "Ljava/lang/Object;",
+            methods: vec![native, main],
+        }])
+    }
+
+    /// A DEX whose `main` asks for a library by name, which is where a missing library is reported.
+    fn load_library_dex(name: &'static str) -> Vec<u8> {
+        build(&[Class {
+            name: "Lload/Loader;",
+            superclass: "Ljava/lang/Object;",
+            methods: vec![Method {
+                sig: "Lload/Loader;->main([Ljava/lang/String;)V",
+                access: 9,
+                regs: 2,
+                ins: 1,
+                outs: 1,
+                direct: true,
+                code: vec![
+                    Op::ConstString(0, name),
+                    Op::InvokeStatic(
+                        vec![0],
+                        "Ljava/lang/System;->loadLibrary(Ljava/lang/String;)V",
+                    ),
+                    Op::ReturnVoid,
+                ],
+            }],
+        }])
+    }
+
+    fn run(dex_bytes: Vec<u8>, entry: &str, libs: Libraries) -> (Result<(), VmError>, String) {
+        let dex = Dex::parse(dex_bytes).expect("the fixture parses");
+        let out = Buf::default();
+        let mut vm = Vm::with_output(&dex, Box::new(out.clone()));
+        vm.libs = libs;
+        let result = vm.run_main(entry);
+        (result, out.text())
+    }
+
+    // ----- the loader the tests install ---------------------------------------------------------
+
+    fn open_nothing(_name: &str) -> Result<usize, String> {
+        Err("no such file or directory".to_string())
+    }
+
+    fn open_always(_name: &str) -> Result<usize, String> {
+        Ok(0x1000)
+    }
+
+    /// Opens only the platform's file name for a library, so the order the candidates are tried in is
+    /// the thing under test.
+    fn open_prefixed(name: &str) -> Result<usize, String> {
+        if name.starts_with("lib") || name.contains('/') {
+            Ok(0x1000)
+        } else {
+            Err(format!("{name}: not a file name this loader opens"))
+        }
+    }
+
+    fn no_symbols(_handle: usize, _symbol: &str) -> Option<usize> {
+        None
+    }
+
+    /// An entry point written in Rust that does what a C one does: read the table through the
+    /// `JNIEnv *` it was handed, use it, and compute the answer from both arguments.
+    unsafe extern "C" fn probe_entry(env: *mut c_void, clazz: u64, a: i32, b: i32) -> i32 {
+        if env.is_null() || clazz == 0 {
+            return -1;
+        }
+        let table = unsafe { *(env as *const *const usize) };
+        let get_version: unsafe extern "C" fn(*mut c_void) -> i32 =
+            unsafe { std::mem::transmute(*table.add(4)) };
+        if unsafe { get_version(env) } != jnienv::JNI_VERSION_1_6 {
+            return -2;
+        }
+        let new_local_ref: unsafe extern "C" fn(*mut c_void, u64) -> u64 =
+            unsafe { std::mem::transmute(*table.add(25)) };
+        let is_same_object: unsafe extern "C" fn(*mut c_void, u64, u64) -> u8 =
+            unsafe { std::mem::transmute(*table.add(24)) };
+        let delete_local_ref: unsafe extern "C" fn(*mut c_void, u64) =
+            unsafe { std::mem::transmute(*table.add(23)) };
+        let second = unsafe { new_local_ref(env, clazz) };
+        if second == 0 || unsafe { is_same_object(env, second, clazz) } != 1 {
+            return -3;
+        }
+        unsafe { delete_local_ref(env, second) };
+        a * 31 + b * 17 + 1
+    }
+
+    fn short_symbol(_handle: usize, symbol: &str) -> Option<usize> {
+        (symbol == PROBE_SYMBOL).then_some(probe_entry as *const () as usize)
+    }
+
+    /// Answers only the overloaded form, which is the name the JNI specification says a VM tries second.
+    fn overloaded_symbol(_handle: usize, symbol: &str) -> Option<usize> {
+        (symbol == "Java_anyandroid_fixture_NativeProbe_probeAdd__II")
+            .then_some(probe_entry as *const () as usize)
+    }
+
+    fn library(symbol: SymbolFn) -> Libraries {
+        let mut libs = Libraries::with_loader(open_always, symbol);
+        libs.open("probe")
+            .expect("the loader in this test always opens");
+        libs
+    }
+
+    // ----- the symbol ---------------------------------------------------------------------------
+
+    #[test]
+    fn the_symbol_is_mangled_from_the_class_the_name_and_the_signature() {
+        assert_eq!(
+            jni_symbol(PROBE, "probeAdd", "(II)I"),
+            PROBE_SYMBOL,
+            "the pinned fixture's one correct spelling"
+        );
+        assert_eq!(
+            jni_symbol_with_signature(PROBE, "probeAdd", "(II)I"),
+            "Java_anyandroid_fixture_NativeProbe_probeAdd__II",
+            "the overloaded form appends the mangled parameter types"
+        );
+        assert_eq!(
+            jni_symbol("La_b/C$D;", "a_b", "()V"),
+            "Java_a_1b_C$D_a_1b",
+            "an underscore in a name is escaped, because it is the separator"
+        );
+        assert_eq!(
+            jni_symbol_with_signature("Lx/Y;", "m", "([ILjava/lang/String;)V"),
+            "Java_x_Y_m___3ILjava_lang_String_2",
+            "an array keeps its bracket escaped and a class keeps its semicolon escaped"
+        );
+    }
+
+    // ----- the table ----------------------------------------------------------------------------
+
+    #[test]
+    fn the_table_keeps_the_libraries_it_loaded_and_the_ones_that_failed() {
+        let mut libs = Libraries::with_loader(open_prefixed, no_symbols);
+        assert_eq!(libs.names(), Vec::<String>::new());
+        assert_eq!(
+            libs.open("probe").unwrap(),
+            "libprobe.so",
+            "the platform file name is tried"
+        );
+        assert_eq!(
+            libs.open("/tmp/libother.so").unwrap(),
+            "/tmp/libother.so",
+            "a path is used as given"
+        );
+        assert_eq!(libs.names(), vec!["libprobe.so", "/tmp/libother.so"]);
+        assert_eq!(libs.failures().len(), 0);
+
+        let mut failing = Libraries::with_loader(open_nothing, no_symbols);
+        assert!(failing.open("probe").is_err());
+        assert_eq!(failing.names().len(), 0, "a failed load registers nothing");
+        assert_eq!(failing.failures().len(), 1);
+        assert_eq!(failing.failures()[0].0, "probe");
+        assert!(failing.failures()[0].1.contains("no such file"));
+    }
+
+    #[test]
+    fn the_entry_point_is_looked_up_in_every_loaded_library_in_order() {
+        let mut libs = Libraries::with_loader(open_always, no_symbols);
+        libs.open("first").unwrap();
+        libs.open("second").unwrap();
+        assert!(matches!(
+            libs.lookup(PROBE, "probeAdd", "(II)I"),
+            Err(Lookup::NoSymbol { .. })
+        ));
+        let mut with_symbol = Libraries::with_loader(open_always, short_symbol);
+        with_symbol.open("first").unwrap();
+        assert_eq!(
+            with_symbol.lookup(PROBE, "probeAdd", "(II)I").unwrap(),
+            probe_entry as *const () as usize
+        );
+    }
+
+    // ----- the library half of the error behaviour ----------------------------------------------
+
+    #[test]
+    fn a_library_that_cannot_be_opened_raises_unsatisfied_link_naming_the_library() {
+        let dex = Dex::parse(load_library_dex("probe")).expect("the fixture parses");
+        let mut vm = Vm::with_output(&dex, Box::new(Buf::default()));
+        vm.libs = Libraries::with_loader(open_nothing, no_symbols);
+        match vm.run_main("Lload/Loader;") {
+            Err(VmError::Uncaught { class, message }) => {
+                assert_eq!(class, "java.lang.UnsatisfiedLinkError");
+                assert!(
+                    message.contains("libprobe.so"),
+                    "the message names the library: {message}"
+                );
+                assert!(!message.is_empty());
+            }
+            other => panic!("expected an uncaught UnsatisfiedLinkError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_library_that_fails_to_load_raises_unsatisfied_link_naming_the_library() {
+        let dex = Dex::parse(load_library_dex("probe")).expect("the fixture parses");
+        let mut vm = Vm::with_output(&dex, Box::new(Buf::default()));
+        vm.libs = Libraries::with_loader(open_nothing, no_symbols);
+        match vm.load_library("probe") {
+            Err(VmError::Java { class, msg }) => {
+                assert_eq!(class, UNSATISFIED_LINK);
+                let msg = msg.expect("a message");
+                assert!(
+                    msg.contains("libprobe.so") && msg.contains("no such file"),
+                    "{msg}"
+                );
+            }
+            other => panic!("expected a Java UnsatisfiedLinkError, got {other:?}"),
+        }
+    }
+
+    // ----- the symbol half of the error behaviour ----------------------------------------------
+
+    #[test]
+    fn a_native_method_with_no_matching_symbol_raises_unsatisfied_link_naming_the_method() {
+        let (result, printed) = run(
+            probe_dex(3, 4),
+            PROBE,
+            Libraries::with_loader(open_always, no_symbols),
+        );
+        match result {
+            Err(VmError::Uncaught { class, message }) => {
+                assert_eq!(
+                    class, "java.lang.UnsatisfiedLinkError",
+                    "the runtime class name"
+                );
+                assert!(
+                    message.contains(PROBE_SYMBOL),
+                    "the message names the symbol: {message}"
+                );
+                assert!(
+                    message.contains("probeAdd(int, int)"),
+                    "and the method as Java writes it: {message}"
+                );
+            }
+            other => panic!("expected an uncaught UnsatisfiedLinkError, got {other:?}"),
+        }
+        assert_eq!(
+            printed, "",
+            "nothing was printed: no fallback value was returned"
+        );
+    }
+
+    #[test]
+    fn the_library_message_and_the_symbol_message_are_different_and_each_names_its_own_thing() {
+        let dex = Dex::parse(load_library_dex("probe")).expect("the fixture parses");
+        let mut vm = Vm::with_output(&dex, Box::new(Buf::default()));
+        vm.libs = Libraries::with_loader(open_nothing, no_symbols);
+        let library = match vm.load_library("probe") {
+            Err(VmError::Java { msg, .. }) => msg.expect("a message"),
+            other => panic!("expected a Java UnsatisfiedLinkError, got {other:?}"),
+        };
+        let (result, _) = run(
+            probe_dex(1, 2),
+            PROBE,
+            Libraries::with_loader(open_always, no_symbols),
+        );
+        let symbol = match result {
+            Err(VmError::Uncaught { message, .. }) => message,
+            other => panic!("expected an uncaught UnsatisfiedLinkError, got {other:?}"),
+        };
+        assert_ne!(library, symbol);
+        assert!(!library.is_empty() && !symbol.is_empty());
+        assert!(library.contains("libprobe.so") && !library.contains("probeAdd"));
+        assert!(symbol.contains("probeAdd") && !symbol.contains("libprobe.so"));
+    }
+
+    // ----- the call -----------------------------------------------------------------------------
+
+    #[test]
+    fn a_native_method_reaches_the_entry_point_a_library_exports() {
+        let (result, printed) = run(probe_dex(3, 4), PROBE, library(short_symbol));
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            printed, "162\n",
+            "3 * 31 + 4 * 17 + 1, computed inside the entry point"
+        );
+        let (result, printed) = run(probe_dex(10, 20), PROBE, library(short_symbol));
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            printed, "651\n",
+            "a different pair, so the value is not a constant"
+        );
+    }
+
+    #[test]
+    fn the_overloaded_symbol_name_answers_when_the_short_one_is_absent() {
+        let (result, printed) = run(probe_dex(3, 4), PROBE, library(overloaded_symbol));
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(printed, "162\n");
+    }
+
+    #[test]
+    fn the_environment_a_native_sees_answers_through_the_c_layout() {
+        // Read the table the way C reads it: the JNIEnv * points at the word that points at it.
+        let mut env = jnienv::Env::new();
+        let pointer = env.as_jni_env();
+        let table = unsafe { *(pointer as *const *const usize) };
+        assert_eq!(env.functions().as_ptr(), table, "the word is the table");
+        let get_version: unsafe extern "C" fn(*mut c_void) -> i32 =
+            unsafe { std::mem::transmute(*table.add(4)) };
+        assert_eq!(unsafe { get_version(pointer) }, jnienv::JNI_VERSION_1_6);
+        let new_local_ref: unsafe extern "C" fn(*mut c_void, u64) -> u64 =
+            unsafe { std::mem::transmute(*table.add(25)) };
+        let delete_local_ref: unsafe extern "C" fn(*mut c_void, u64) =
+            unsafe { std::mem::transmute(*table.add(23)) };
+        let push_local_frame: unsafe extern "C" fn(*mut c_void, i32) -> i32 =
+            unsafe { std::mem::transmute(*table.add(19)) };
+        let pop_local_frame: unsafe extern "C" fn(*mut c_void, u64) -> u64 =
+            unsafe { std::mem::transmute(*table.add(20)) };
+        let issued = env.reference(7).expect("a reference the VM issued");
+        assert_eq!(unsafe { push_local_frame(pointer, 4) }, 0);
+        let first = unsafe { new_local_ref(pointer, issued) };
+        assert_ne!(
+            first, 0,
+            "the reference the VM passed is a reference this environment knows"
+        );
+        assert_eq!(unsafe { new_local_ref(pointer, 0) }, 0, "NULL answers NULL");
+        unsafe { delete_local_ref(pointer, first) };
+        assert_eq!(unsafe { pop_local_frame(pointer, 0) }, 0);
+        assert_eq!(
+            env.live(),
+            1,
+            "the reference the VM issued is the only one left"
+        );
+        assert_eq!(env.frames(), 1);
     }
 }
