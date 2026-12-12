@@ -243,7 +243,7 @@ jobs:
       # records, and the lines a row printed at a commit whose log has expired (docs/DECISIONS.md entry 140). A sha
       # that does not resolve fails this step, so a shallow clone cannot turn the check into a skip.
       - name: The record quotes of every entry the gate's record row names, against this repository's history
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 286 --entry 284
       - name: No printed line is quoted inline where the block guard cannot read it
         run: bash scripts/ci-log.sh python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
       - uses: actions/upload-artifact@v4

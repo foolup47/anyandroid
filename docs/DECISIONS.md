@@ -16150,3 +16150,44 @@ The context is opaque here - the harness allocates 1024 zeroed bytes and never r
 - That the gate's summary is right about the real run's rows beyond the three stubs the row uses. It proves the mechanism, and the mechanism is the same one the gate uses because it is the same file.
 - That the streaming context is laid out as bionic's or OpenSSL's headers say. The object built it and used it; the harness only gave it memory.
 - That the object's other exports work, or that any of this holds on Windows.
+
+## 286. A forwarded name called through the object, and the stdio defect it found
+
+### The probe, and why it is in the tree while it is red
+
+`scripts/row-a5-forwarded.sh` calls the names the shim leaves to the host through the object's own code rather than merely resolving them: `CRYPTO_malloc` and `CRYPTO_free`, which reach `malloc` and `free` inside the shim, and `BIO_new_file`, `BIO_printf` and `BIO_free`, which reach `fopen`, `fprintf` and `fclose`. The allocator half passes:
+
+```record
+a5 forwarded: CRYPTO_malloc/CRYPTO_free moved 64 bytes and freed, then allocated and freed 4096 more
+```
+
+The stdio half stops the process inside the shim:
+
+```record
+stub called: stream not owned by this shim
+caller: ... in /tmp/anyandroid-a5/extract/lib/x86_64/libosslspeedtest.so
+```
+
+The probe is committed while it is red and is deliberately **not** a row in `scripts/gate.sh`: a knowingly red case is never a gate row. It is here because a finding that lives only in a message dies with the log, and whoever touches the stream table next has to be able to run the thing that showed it.
+
+### Which of the two it is, measured
+
+Two failures were possible and they are different defects with different fixes: the shim's `fopen` handing back a stream its own `fwrite` does not recognise, or the stream coming from the host despite the `LIBC` alias. A separate probe settles it without the object in the way: `dlopen` the shim, `dlsym` its `fopen`, `fwrite` and `fclose`, open `/dev/null` through the shim's own `fopen`, and write to the stream it returned.
+
+```record
+shim fopen returned 0x7fc21aba36c0
+stub called: stream not owned by this shim
+```
+
+The stream is the shim's own - it is the only `fopen` in that process - and the shim's own `fwrite` refuses it. **So it is the first defect: the ownership bookkeeping is wrong, and the interposition is not what failed here.** The object reached `fwrite` through the shim as its references say it would (`fopen@LIBC`, `fwrite@LIBC`, `fprintf@LIBC`, `fclose@LIBC`, `fflush@LIBC`, and nothing else stream-shaped).
+
+### What a fix has to do, stated now so the fix is judged against it
+
+The stream table is the shim's own and every stream call consults it: a stream `fopen` returns is entered in it, a stream `fclose` releases is removed from it, and ownership is never inferred from a host `FILE*`. Fixing the interposition instead would leave this defect live, and fixing this one would leave an interposition defect live if there were one - the measurement says there is not, for this object.
+
+### What this entry does not establish
+
+- That the fix is small. The measurement names the defect, not its size.
+- That the other four stream names are correct. Only `fopen`, `fwrite` and `fclose` were exercised; `fprintf` and `fflush` were not reached.
+- That the object's other stdio paths behave. It uses `opendir` too, which this probe never calls.
+- That the allocator half proves the forward is correct in general. It proves 64 bytes and 4096 bytes survived a round trip and a free.
