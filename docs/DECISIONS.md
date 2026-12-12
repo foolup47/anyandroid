@@ -21129,3 +21129,23 @@ That output is the line exercised directly with the path absent, not a run of th
 - That `build-shim.sh` works on Windows. It builds with `cc -shared`, `-Wl,--whole-archive` and a version script, which are ELF mechanisms; nothing in this bundle touches that, and 323's entry is where it is answered.
 - That the missing-artifact message is reached in the real script. It is reached by the same line with a path that does not exist; the script's own run of that branch is unmeasured here.
 - Anything about the census numbers themselves. They are printed by the row and the row's own arithmetic check is what this entry is about.
+
+## 325. The count line's citation pointed at an entry that does not exist
+
+`crates/vm/src/host.rs` line 191 carried this comment:
+
+    // A message the app posted itself has just run and changed the count view's text. This
+    // is printed, not asserted: it is the line the key run's evidence reads, and what it
+    // says is the app's own output, whatever that output is (docs/DECISIONS.md entry 59).
+
+There is no entry 59. The document's entries go 57, 58, 60 - the number was wrong when it was written, not renumbered since, and nothing checked it until `scripts/row-entry-citations.sh` ran on a host where that row could run.
+
+The entry that does document this is 60, "A key event through the app's own dispatch path (bundle AA)", which says in its first paragraph that the bundle added "a printed line in the pump when a delivered message changes the count view's text", quotes the line itself as `count: a delivered post set the count text Some("") -> Some("1\n1")`, and says at the end of its evidence bullet: "Nothing in the host writes into the Editable: the only write is the key path, and the count text is the app's own output." That is the claim the comment makes, in the entry the comment should have named, so the fix is the number: `entry 59` is now `entry 60`.
+
+Nothing else in the comment changed. The line it describes, the fact that the line is printed rather than asserted, and the reason - that what it says is the app's own output - all stand as written, and entry 60 is what established them.
+
+### What this entry does not establish
+
+- That every other citation in the tree is correct. This row found one; it says nothing about the ones it resolved.
+- That the comment is accurate about the code as it stands today. Entry 60 documents the line when it was added; whether the pump still prints it for the same reason is what the key rows measure, not what this entry checked.
+- Why the number was wrong. A mis-typed number and a number written before the entry it meant were renumbered look the same from here, and the entries either side of 60 do not say.

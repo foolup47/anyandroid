@@ -188,7 +188,7 @@ impl ActivityHost {
         if before != after {
             // A message the app posted itself has just run and changed the count view's text. This
             // is printed, not asserted: it is the line the key run's evidence reads, and what it
-            // says is the app's own output, whatever that output is (docs/DECISIONS.md entry 59).
+            // says is the app's own output, whatever that output is (docs/DECISIONS.md entry 60).
             eprintln!("count: a delivered post set the count text {before:?} -> {after:?}");
         }
         self.report_layout(vm)?;
