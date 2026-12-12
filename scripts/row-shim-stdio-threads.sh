@@ -4,6 +4,8 @@
 # 64 threads released together by a barrier, then opens through fopen from the same 64, and counts what came back:
 # distinct streams, distinct descriptors, every slot returned.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "shim stdio threads" "compiles a C fixture against the shim and dlopens the Linux .so"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 

@@ -15,6 +15,8 @@
 # Both fixtures are compiled or assembled here and their code relocations applied by scripts/arm64-reloc.py: an
 # unapplied `bl` is a branch to itself, which is a loop rather than an answer.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 b6f" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

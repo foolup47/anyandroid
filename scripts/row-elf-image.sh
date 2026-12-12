@@ -14,6 +14,8 @@
 # The same run re-reads the APK's ARM64 library, so the parser numbers from entry 186 are still the ones this
 # tree produces, and asks the x86_64-only entry point to refuse the fixture by machine.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "elf-image" "maps an ELF object built by the host toolchain"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

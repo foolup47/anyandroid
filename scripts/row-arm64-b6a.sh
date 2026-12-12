@@ -13,6 +13,8 @@
 # pointer, or an interpreter that shared one thread pointer between machines, would put both threads in the
 # same block and report the same seeded word twice.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 b6a" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

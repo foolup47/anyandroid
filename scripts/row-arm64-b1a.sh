@@ -10,6 +10,8 @@
 # Coverage is a list of groups and not a case count: a case is named `case_<group>_<what>`, the row collects the
 # group of every case it ran, prints them with an `(n of m)`, and fails when a group in the list has no case.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 b1a" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 # This host keeps its LLVM in $HOME/llvm; CI installs clang and LLVM on the path instead.
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"

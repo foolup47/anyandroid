@@ -14,6 +14,8 @@
 # locals live on the stack, so a machine that shared one thread pointer or one stack between threads would
 # report one block filled and the other empty, or a sum built from another thread's slots.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 b6b" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

@@ -78,17 +78,17 @@ step bash scripts/editor-key-delivery.sh
 # itself, entry 87 for the object that names a dependency and imports versioned symbols, and entry 88 for
 # the object that runs code of its own before anything calls into it). The fixture row prints the compiler and each object's size and sha256, so the object a block
 # quotes is attributable to the compiler that built it (entry 84).
-step bash scripts/native-fixture.sh
+step_linux "builds its fixtures as ELF objects with the host cc" bash scripts/native-fixture.sh
 # The guest object the TLS gate loads (docs/DECISIONS.md entry 112). It is built here because the gate
 # runs on Windows and the object has to be an ELF64 x86_64 shared object; the artifact carries it to that
 # job. The census over it is the coverage claim: an initial-exec access, the general-dynamic pair, the
 # canary and the __tls_get_addr import, each named so a partial pass cannot read as a whole one.
-step bash scripts/tls-gate-guest.sh
+step_linux "builds its fixtures as ELF objects with the host cc" bash scripts/tls-gate-guest.sh
 # The TLS gate's own crate (docs/DECISIONS.md entry 113): the block arithmetic as tests, and the plan the
 # loader will follow, printed from the object the row above just built. Both run on any host, which is the
 # point: the arithmetic and the parse are checked where the bundle is cut, and only the %fs base needs Windows.
 step cargo test --manifest-path spike/fsgate/Cargo.toml -- --nocapture
-step cargo run --manifest-path spike/fsgate/Cargo.toml -- --inspect target/native-fixture/libtlsgate.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run --manifest-path spike/fsgate/Cargo.toml -- --inspect target/native-fixture/libtlsgate.so
 # The Windows half, compiled where the bundle is cut: `check` does not link, so no MSVC linker is needed, and
 # the fixture job already installs the target. Without this row the first Windows run is where a type error
 # in the loader would be found, and a red row for a reason that is not the gate is the thing this row set
@@ -97,96 +97,96 @@ step cargo check --manifest-path spike/fsgate/Cargo.toml --target x86_64-pc-wind
 # A1's acceptance rows (docs/DECISIONS.md entry 121): the object the plan asks for is built here and loaded by
 # the probe beside it, so the four acceptance lines and the widening row are printed into this log rather than
 # asserted somewhere the guard cannot read.
-step bash scripts/loader-fixture.sh
-step cargo run -p anyandroid-loader --example a1 -- target/loader-fixture/liba1fixture.so
-step cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
-step cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
+step_linux "builds its fixtures as ELF objects with the host cc" bash scripts/loader-fixture.sh
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-loader --example a1 -- target/loader-fixture/liba1fixture.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example probe -- target/native-fixture/libtlsfixture.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example undefined -- target/native-fixture/libundef.so
 # The resolver's two answers to a name nothing provides (docs/DECISIONS.md entry 126): the object whose imports
 # are global is refused five times, each time naming the name the host table left out, and the object whose
 # imports are weak loads with its three slots at zero, one call through a zero slot in a child, and one of the
 # three provided so the weak rule is shown to apply only when nothing defines the name.
-step cargo run -p anyandroid-native --example weak -- target/native-fixture/libweakstrong.so target/native-fixture/libweak.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example weak -- target/native-fixture/libweakstrong.so target/native-fixture/libweak.so
 # The object with the shape a real one has: a DT_NEEDED dependency, the GNU hash table as its only
 # symbol table, and versioned references, one of which the host first offers at the wrong version
 # (docs/DECISIONS.md entry 87). It takes two paths because the dependency is loaded first.
-step cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example real -- target/native-fixture/libreal.so target/native-fixture/libdep.so
 # The object's own start-up code and the protection around its GOT (docs/DECISIONS.md entry 88): the
 # constructors and destructors in the order a loader runs them, the read-only page read back from the
 # platform rather than asserted, and the flags the file sets, with one object built to set a flag the
 # loader refuses. Two paths: the second object exists only to be refused.
-step cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example init -- target/native-fixture/libinit.so target/native-fixture/libinitnodelete.so
 # The shim's first slice (docs/DECISIONS.md entry 89): the table, with its count; the object that imports
 # a name outside the table refused by name; the same object loaded once that name is added; and every
 # routine it imported checked from its own code. The calls are real calls because the fixture is built
 # -fno-builtin, so this row fails if the shim forwards to anything that is not the host's own runtime.
-step cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example shim -- target/native-fixture/libshimfixture.so
 # The widened table (docs/DECISIONS.md entry 90): one object that calls a name from each family the table
 # gained, loaded twice - once with the table as it is, which has to refuse snprintf by name because it is
 # variadic, and once with a formatter the probe supplies for that one call site, after which every value the
 # object computes is checked.
-step cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example shimwide -- target/native-fixture/libshimwide.so
 # Bionic's FILE and the stdio family on top of it (docs/DECISIONS.md entry 92): the layout printed field by
 # field from offset_of! against the size the header declares, then an object that imports __sF and indexes
 # it with its own copy of that layout, with every call it makes checked against a number the row prints.
-step cargo run -p anyandroid-native --example stdio -- target/native-fixture/libstdiofixture.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example stdio -- target/native-fixture/libstdiofixture.so
 # The platform stand-ins (docs/DECISIONS.md entry 93): the object that imports a platform name and never
 # calls it loads, the object that calls one runs as a child process, and the row reads the child's exit
 # status and the exact line the stand-in printed. Tolerance at load, refusal at call.
-step cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example platform -- target/native-fixture/libplatform.so target/native-fixture/libplatformcall.so
 # What a refused call does to the process (docs/DECISIONS.md entry 105): the refusal in a child and a plain
 # std::process::abort() in another child of the same binary, both statuses printed side by side. On this host the
 # children die on a signal, so this row's lines here are what the unix side of that question looks like.
-step cargo run -p anyandroid-native --example refusal_status -- target/native-fixture/libplatformcall.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example refusal_status -- target/native-fixture/libplatformcall.so
 # The C++ ABI's atexit list (docs/DECISIONS.md entry 95): the order the handlers run in, the dso scoping,
 # the thread-local variant, and the loader's unload path. The expected orders come from the fixture's source.
-step cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example atexit -- target/native-fixture/libatexitfixture.so
 # The pthread subset (docs/DECISIONS.md entry 96): Bionic's layouts printed, a mutex with a canary after it,
 # a thread whose return value comes back through join, the once flag and a key's destructor at thread exit.
-step cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example pthread -- target/native-fixture/libpthreadfixture.so
 # The variadic entries (docs/DECISIONS.md entry 97): the save area the stubs build, and four calls whose
 # produced bytes are compared with literals the fixture wrote out.
-step cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example variadic -- target/native-fixture/libvariadicfixture.so
 # Bionic's struct tm and the time calls that fill it (docs/DECISIONS.md entry 101): the layout printed field by
 # field against the header's declaration, the host's sizeof(struct tm) from the same object beside it, and the
 # fields the shim filled for the epoch and for a date that went out through timegm, read back out of the object's
 # own memory at those offsets.
-step cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example time -- target/native-fixture/libtimefixture.so
 # The honest measurement (docs/DECISIONS.md entry 89): one real x86_64 Android object, fetched at run
 # time from a pinned URL, never committed, counted rather than loaded: its soname, what it needs, the
 # symbol table it carries, its imports, how many the shim satisfies, the refusal, and the gap grouped by
 # Bionic header. The row fails if the fetch fails: a measurement that quietly measured nothing is worse
 # than a red row.
-step bash scripts/android-object.sh
-step cargo run -p anyandroid-native --example android -- target/android-object/libmain.so crates/native/tests/fixture/bionic-headers.txt
+step_linux "builds its fixtures as ELF objects with the host cc" bash scripts/android-object.sh
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example android -- target/android-object/libmain.so crates/native/tests/fixture/bionic-headers.txt
 # Which of the probe job's objects call a name that can end the process, and how each row observes it
 # (docs/DECISIONS.md entry 102). The rows are read from the workflow, so a step added there is covered here
 # without anyone remembering to add it, and an undeclared name fails this row. It runs after the row above
 # because the chain row reads the pinned APK's own object, and a sweep that runs before the object is fetched
 # skips that row with "could not be read" and passes on an object it never opened (docs/DECISIONS.md entry 136).
-step bash scripts/probe-refusals.sh
+step_linux "builds its fixtures as ELF objects with the host cc" bash scripts/probe-refusals.sh
 # The measured object's own start-up code (docs/DECISIONS.md entry 94): the load runs DT_INIT and
 # DT_INIT_ARRAY, so this is the first time a real third-party object's code runs under the loader. The row
 # runs it in a child with a hard timeout and reports what happened, including a hang.
-step cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example objectinit -- target/android-object/libmain.so target/native-fixture/libinit.so
 # Which of the names nothing provides the app's own start-up code reaches (docs/DECISIONS.md entry 133): a probe
 # row, not the loader's behaviour. Every name nothing provides is bound to a fatal trap in a host table built for
 # this row alone, the object is loaded in a child, and the trap that ends the child names what it was bound to.
 # The trap returns no value, so a name it reaches is a name the app really called.
-step cargo run -p anyandroid-native --example chain -- target/android-object/libmain.so
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example chain -- target/android-object/libmain.so
 # The first value the measured object's own code returns to a caller (docs/DECISIONS.md entry 147): the object is
 # loaded in a child, `GetVersionString` is called through its exported entry point, and the row fails unless the
 # returned string occurs in the object and in neither dex, so Java cannot have produced it. It runs after the row
 # that fetches the object and the two dexes, and next to the chain row it extends.
-step cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so target/android-object/classes.dex target/android-object/classes2.dex
+step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so target/android-object/classes.dex target/android-object/classes2.dex
 # A2's census (docs/DECISIONS.md entries 124, 127 and 128): the surface the measured app's own x86_64 libraries
 # need, read out of the pinned APK rather than recalled, and attributed to the object's version need, to a platform
 # library's own export list, or to nothing, so every count in the entries is printed by a row in this log. The row
 # fetches the eight version scripts first, at the tag pinned by sha256.
-step bash scripts/bionic-census.sh
+step_linux "reads a Linux ELF object with objdump and nm" bash scripts/bionic-census.sh
 # The retry rule behind that row (docs/DECISIONS.md entry 130): a host that answers 503, resets or times out gets
 # three attempts and a message about the host, while a 404, a 403 or bytes that are not the pinned ones fail on
 # their first answer with a message about the pin. No network: the cases are made by a fake opener.
-step python3 scripts/bionic-maps-retry-test.py
+step_linux "reads /proc/<pid>/maps" python3 scripts/bionic-maps-retry-test.py
 # The relocation census behind the TLS gate (docs/DECISIONS.md entry 110): the counter is proved on three
 # control objects, one per TLS access model, and each has to land in the bucket its model predicts before the
 # app is measured. Then every x86_64 library in the measured app, with the %fs: accesses a relocation count
@@ -304,13 +304,13 @@ step bash scripts/row-gate-skip-count.sh
 step bash scripts/row-a5-forwarded.sh
 step bash scripts/row-guest-surface.sh
 step python3 scripts/entry-fence-coverage.py --strict
-step bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 282 --entry 283 --entry 285 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 271 --entry 273 --entry 279 --entry 280
+step_linux "checks entry blocks against a log the Linux rows produced" bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 282 --entry 283 --entry 285 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292
+step_linux "checks entry blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 121 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 271 --entry 273 --entry 279 --entry 280
 # The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
 # (docs/DECISIONS.md entry 140). This tree is not a repository, so the row prints how many it did not check and why;
 # CI has the repository and fails there instead, including on a sha that does not resolve.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284 --entry 286 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284 --entry 286 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292
 # Every entry that carries a fence has to be named by a guard list of that kind. The guard reads only the entries it
 # is handed, so an entry in no list is checked by nothing and the run prints green anyway: entries 93 to 106 and 136
 # carried 47 blocks between them and 25 of those no longer reproduced (docs/DECISIONS.md entry 140).

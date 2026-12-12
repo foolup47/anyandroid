@@ -8,6 +8,8 @@
 # and fopen/fprintf/fclose inside the shim, and checks what comes back against values computed here (docs/DECISIONS.md
 # entry 286). It skips with a named reason when the pinned artifact is unavailable, the same contract as the A5 row.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "a5 forwarded" "loads an Android ELF object and a Linux .so built by this row"
 cd "$(dirname "$0")/.."
 
 url=${A5_URL:-https://f-droid.org/repo/de.blinkt.openvpn_225.apk}

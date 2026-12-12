@@ -15,6 +15,8 @@
 # The negative control is part of the row: the same source with the noinline attributes removed must be refused by
 # name, or the positive case proves nothing.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 b3frames" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

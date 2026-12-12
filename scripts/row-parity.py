@@ -69,6 +69,12 @@ def gate_rows(path: str) -> list:
     rows = []
     for line in open(path, encoding="utf-8"):
         command = line.strip()
+        # A step that carries a platform condition is the same row: `step_linux "<reason>" <command>` runs the command
+        # on Linux and prints the same skip line elsewhere, so the reason argument is stripped and the command compared
+        # (docs/DECISIONS.md entry 292). A wrapper the check cannot see is the defect entry 111 is about.
+        if command.startswith("step_linux "):
+            rest = command[len("step_linux ") :]
+            command = "step " + rest.split("\" ", 1)[1] if '\" ' in rest else command
         if not command.startswith("step "):
             continue
         rows.append(normalise(command[len("step ") :]))

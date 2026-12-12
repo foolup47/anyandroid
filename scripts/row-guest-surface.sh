@@ -10,6 +10,8 @@
 # The skip contract is the A5 rows': an unavailable artifact skips with a named reason and exit 0, a digest that does
 # not match the pin fails.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "guest surface" "loads an Android ELF object and a Linux .so built by this row"
 cd "$(dirname "$0")/.."
 
 url=${A5_URL:-https://f-droid.org/repo/de.blinkt.openvpn_225.apk}

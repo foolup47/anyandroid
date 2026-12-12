@@ -17,6 +17,8 @@
 # This is B3 groundwork, not B7 acceptance and not exception handling: no personality routine, no landing pad, no
 # throw, and every CFI form this fixture does not use is refused by name rather than guessed at.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 b3cfi" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

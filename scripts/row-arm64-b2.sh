@@ -12,6 +12,8 @@
 # widest CPU model: the library's default model predates LSE and raises an undefined-instruction exception on
 # those words, so the default would report the fixture as illegal rather than run it.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 b2" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 # This host keeps its LLVM in $HOME/llvm; CI installs clang and LLVM on the path instead.
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"

@@ -6,6 +6,8 @@
 # each name the osslspeedtest guest asks for with a passing case and checks the bytes that come back, then proves one
 # violation aborts (docs/DECISIONS.md entry 282).
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "shim fortify" "compiles a C fixture against the shim and dlopens the Linux .so"
 cd "$(dirname "$0")/.."
 
 d=$(mktemp -d)

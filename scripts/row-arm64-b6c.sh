@@ -18,6 +18,8 @@
 # both modules' values in one block; one that answered for the wrong thread would put two threads' values in one
 # block; and a stack shared between two tasks of one thread would return one task to the other's stop address.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 b6c" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

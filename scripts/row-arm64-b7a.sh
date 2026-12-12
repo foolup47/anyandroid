@@ -16,6 +16,8 @@
 # personality routine or landing pad is involved: it is the frame chain, which is what a debugger or a profiler
 # walks first.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 b7a" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

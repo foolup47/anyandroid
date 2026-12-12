@@ -3,6 +3,8 @@
 # must print its own name and the address that called it and stop, and must never return a value
 # (docs/NATIVE_SHIM_PLAN.md, section 7).
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "shim trap" "compiles a C fixture against the shim and dlopens the Linux .so"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 

@@ -7,6 +7,8 @@
 # a fetch that times out - and it says which it did in its own output, so a green gate never implies the row ran.
 # A digest that does not match the pin is not unavailability: the artifact changed, and that fails.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "a5 sha256" "loads an Android ELF object and a Linux .so built by this row"
 cd "$(dirname "$0")/.."
 
 url=${A5_URL:-https://f-droid.org/repo/de.blinkt.openvpn_225.apk}

@@ -16383,3 +16383,41 @@ Same as the A5 rows: an unavailable artifact skips with a named reason and exit 
 - That the object's other exports behave. Four paths are exercised: allocator, BIO file stdio, streaming SHA-256 and the shim's stream table. Its cipher, TLS, DEX and JNI paths are not.
 - That a green run means the digest was computed by the object rather than by the shim's own code path: the comparison is against a digest computed outside the process, but which of the two produced the bytes is a question about the object's internals this row does not open.
 - Anything about a real guest's threading. The threads half calls the shim's own exported allocator directly, as entry 289 explains.
+
+## 292. The gate on a platform that is not Linux: rows and steps that say so instead of failing
+
+### Why
+
+The Windows job runs `bash scripts/gate.sh`, and most of this gate is Linux by construction: rows that compile an ELF fixture with the host `cc`, `dlopen` a Linux `.so`, read `/proc`, or read object symbols with `objdump` and `nm`. Run as it was, a Windows job would come back with forty red rows for reasons that have nothing to do with the milestone, and the one red row that mattered would be indistinguishable from them. So the gate now uses the skip contract it already had for unavailable artifacts: a row or a step that cannot run on the platform it is on prints `<name>: skipped, <reason> - this row needs Linux` and exits zero, and the summary counts it.
+
+### The mechanism
+
+- `scripts/platform.sh`, sourced by a row right after `set -euo pipefail`: `require_linux "<name>" "<reason>"` exits 0 with the skip line when `uname -s` is not `Linux`. `ANYANDROID_PLATFORM` overrides the detection so the skip path can be exercised on a Linux host.
+- `step_linux "<reason>" <command>` in `scripts/gate-step.sh` for a gate step that is not a row: on Linux it is `step`, elsewhere it prints the same skip line and counts itself, naming a script, a cargo example, or the object a cargo step was pointed at.
+- `scripts/row-parity.py` strips the `step_linux "<reason>" ` prefix before comparing, so a step behind the platform wrapper is still the same row to the check that says every gate row runs in a job (the wrapper-invisibility defect of entry 111).
+- The two `--kind log` entry-block checks run under `step_linux`: they compare an entry's quoted lines against the log of the same run, and on a platform where those rows skip the lines are not in the log. The `--kind record` checks are platform-independent and stay as they are.
+
+### Which rows skip on Windows, and why each is Linux-only
+
+38 rows carry `require_linux`:
+
+- the 26 `arm64` rows (`b1a`, `b2`, `b2contend`, `b3cfi`, `b3frames`, `b4`, `b4b`, `b5a` to `b5k`, `b6a`, `b6b`, `b6c`, `b6e`, `b6f`, `b6g`, `b7a`, `refusals`): they build an AArch64 fixture with the host assembler and linker and read the object it produced. The host toolchain they drive is the Linux one; there is no AArch64 linker on this host at all (entry 187), and the fixture is produced by the same scripts.
+- `elf-aarch64`, `elf-image`, `elf-run`: they read and map an ELF object the host toolchain built.
+- `a5-forwarded`, `a5-sha256`, `guest-surface`: they fetch an Android ELF object and load it against a Linux `.so` this row builds.
+- `shim trap`, `shim pthread`, `shim linked`, `shim fortify`, `shim stdio`, `shim stdio threads`: they compile a C fixture against the shim and `dlopen` the Linux `.so` (or link and run the Linux binary).
+
+29 steps carry `step_linux`: the fixture builders (`native-fixture`, `loader-fixture`, `tls-gate-guest`, `android-object`, `probe-refusals`), the Rust examples pointed at `target/native-fixture`, `target/android-object` and `target/loader-fixture`, the `spike/fsgate` inspection of a Linux `.so`, `bionic-census` (reads a Linux ELF object with `objdump` and `nm`), `bionic-maps-retry-test` (reads `/proc/<pid>/maps`), and the two log-kind entry-block checks.
+
+Rows that do not skip: `shim report-sum`, `shim nm-status`, `gate-skip-count`, `vm-native-dispatch`, and every cargo, fmt, clippy and syntax step.
+
+### Measured
+
+Linux, after the change: `gate: all rows passed (90 rows, 0 skipped)` - the same count as before, so nothing that ran stopped running.
+
+With `ANYANDROID_PLATFORM=Windows` on this Linux host, which is the skip path and not a Windows run: `gate: all rows passed (90 rows, 67 skipped: native-fixture, tls-gate-guest, cargo libtlsgate, loader-fixture, cargo example a1, ...)`, exit 0. The rows that did run there are the portable ones; the simulation says the mechanism counts and names what it skipped, not that the gate passes on Windows.
+
+### What this entry does not establish
+
+- That the gate passes on Windows. Nothing here has run on Windows. The simulation shows the skip path and the counting; the first real run is the measurement, and its log is the deliverable.
+- That the rows left to run on Windows will pass. `cargo test --all`, `cargo clippy`, `syntax-check`, `vm-native-dispatch` and the three portable rows are expected to run there, and their failures - if any - are real portability questions rather than a row written for another operating system.
+- That the reasons are exhaustive. A row classified as portable that turns out to need Linux will fail on the first Windows run and be classified then; the list above is what this tree knows today.

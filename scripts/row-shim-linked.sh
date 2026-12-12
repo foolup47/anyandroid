@@ -3,6 +3,8 @@
 # shim at link time and forward to the host from there. This is the shape a real guest has
 # (docs/NATIVE_SHIM_PLAN.md, section 7).
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "shim linked" "links a C fixture against the shim and runs the Linux binary"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 

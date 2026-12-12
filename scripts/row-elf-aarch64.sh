@@ -10,6 +10,8 @@
 # caller that maps or runs a file keeps using it, which this row checks by asking the strict entry point to
 # refuse the ARM64 file by name.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "elf-aarch64" "reads an ELF object with the host toolchain"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

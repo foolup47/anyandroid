@@ -10,6 +10,8 @@
 # deferred relocation unless it is told to, and when it is told to, the call through that slot jumps to address
 # 0 and the run fails loudly instead of returning a plausible number.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "elf-run" "runs an ELF object built by the host toolchain"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

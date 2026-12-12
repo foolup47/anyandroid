@@ -15,6 +15,8 @@
 # wrong answer from both would still fail: the fixture stores the seed at the resolved address, reads it back,
 # and adds one, and the variable must hold the seed at offset 0x18 of the thread's block.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 b6e" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

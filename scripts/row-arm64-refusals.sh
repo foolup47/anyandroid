@@ -18,6 +18,8 @@
 # the families they belong to, and are not asserted either way: absence from the fixtures is not evidence
 # that a word should trap, since the same implemented operation appears with other registers and immediates.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 refusals" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"

@@ -26,7 +26,37 @@ step() {
   return "$rc"
 }
 
-# The gate's last line: what ran, and what did not measure.
+# A step that cannot run on the platform it is on says so and counts as skipped, the same way a row does. Without it a
+# Windows run is a wall of red for reasons that have nothing to do with the milestone, and the one red line that matters
+# cannot be seen among them (docs/DECISIONS.md entry 292).
+step_linux() {
+  local reason=$1; shift
+  if [ "${ANYANDROID_PLATFORM:-$(uname -s)}" = "Linux" ]; then
+    step "$@"
+    return
+  fi
+  local name
+  name=$(basename "${1}")
+  if [ "$name" = "bash" ]; then
+    name=$(basename "${2}" .sh)
+  elif [ "$name" = "cargo" ]; then
+    local prev="" last=""
+    for a in "$@"; do
+      if [ "$prev" = "--example" ]; then name="cargo example $a"; fi
+      prev=$a
+      last=$a
+    done
+    # A cargo step with no example is named after the object it was pointed at, so two of them cannot read as one.
+    [ "$name" = "cargo" ] && name="cargo $(basename "$last" | sed 's/\.[a-z]*$//')"
+  fi
+  name=$(printf '%s' "$name" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9 _-]//g; s/  */ /g; s/ $//')
+  rows=$((rows + 1))
+  skipped=$((skipped + 1))
+  skipped_names="${skipped_names:+$skipped_names, }$name"
+  { echo "==== $*"; echo "$name: skipped, $reason - this step needs Linux"; } | tee -a "$GATE_LOG"
+}
+
+# The gate's last line: what did run, and what did not measure.
 gate_summary() {
   if [ "$skipped" -eq 0 ]; then
     echo "gate: all rows passed ($rows rows, 0 skipped)"

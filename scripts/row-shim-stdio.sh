@@ -2,6 +2,8 @@
 # The stream a guest writes to is the object this shim exports, not a host FILE*: that is the measurement that
 # decided the stdio design (docs/NATIVE_SHIM_SPIKE.md, 3.3), so the row asserts it rather than describing it.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "shim stdio" "compiles a C fixture against the shim and dlopens the Linux .so"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 

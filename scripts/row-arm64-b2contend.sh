@@ -10,6 +10,8 @@
 #   disjoint  two threads, addresses eight bytes apart: each counter is 1 and both stores succeed
 #   self      one thread that clears its own monitor with a plain store: the store-exclusive fails, status 1
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "arm64 b2contend" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$PATH"

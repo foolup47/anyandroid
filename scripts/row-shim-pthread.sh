@@ -3,6 +3,8 @@
 # a fixture that allocates four bytes and uses it as a mutex, because a fixture that used glibc's object would test
 # the wrong thing (docs/NATIVE_SHIM_SPIKE.md, 3.1).
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "shim pthread" "compiles a C fixture against the shim and dlopens the Linux .so"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
