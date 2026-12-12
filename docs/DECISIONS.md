@@ -15741,3 +15741,36 @@ So the boundary this entry records, so that a later window does not cross it for
 - Which class `getLanguage` was called on: the probe printed the method and signature but not the handle it was given, and the next run records that rather than inferring it.
 - Anything about a VM that answers honestly: the probe answers everything with a valid handle, so the sequence is evidence about what the guest asks for, not about how it behaves when a call fails.
 - Anything about the framework side of the superclass problem, which is A3's work and not measured here.
+
+## 278. The class namespace belongs to the runtime, not to the shim: a placement decision, and the sentence in 277 it corrects
+
+Entry 277 recorded four `FindClass` names and drew a sequencing conclusion from them. One more measurement shows the conclusion was drawn from too narrow a set, and the placement question behind it is settled here rather than left to the next window.
+
+### What the measurement showed
+
+The probe now gives every handle it creates an origin and prints the origin of any handle it is asked about. The run then reports:
+
+- the same four `FindClass` calls, in the same order, and `JNI_OnLoad` returning 65540 (`0x10004`) again;
+- and `GetMethodID: getLanguage ()Ljava/lang/String;` **on a class that came from `GetObjectClass` applied to an object the probe did not create** - not from any of the four `FindClass` calls.
+
+So the four `FindClass` names are not the list of classes the guest uses. A guest also reaches classes through objects it holds, and entry 277's sentence that the remaining gap is "a class namespace for four of the guest's own classes plus whatever their superclasses require" was too small: the framework surface cannot be sized from class lookups alone, and this entry corrects that sentence in the open rather than editing it.
+
+### The placement
+
+**JNI is not part of the bionic ABI.** A guest does not import `FindClass` or `RegisterNatives` from a shared object: it receives them as function pointers in a table the runtime hands it, which is why the object measurement in entry 276 found `libluanti.so` importing nothing JNI-shaped at all. The shim's job is the ABI a bionic object links against - the symbols, their version node, the streams, the property store, the logger, the C runtime pieces the host cannot answer. A class namespace is what a runtime is, so it belongs to the runtime.
+
+Three consequences, and they simplify the work:
+
+- The DEX-backed `FindClass` belongs to A3, in the runtime's own JNI implementation, where the class loader and the interpreter already are. The shim does not gain a dependency on `crates/dex`, does not answer `FindClass`, and forwards nothing JNI-shaped, because there is nothing of ours for it to forward.
+- The probe is a stand-in for the runtime. Every result it produces is evidence about what the guest demands of a runtime, not about the shim - and that is the sentence that belongs beside the class list, not only in a caveat at the end of it.
+- The shim's remaining work on this path is small: the four rows pass, the load is green, and nothing about the guest's Java touches the shim.
+
+### The boundary, restated where a later window will read it
+
+No framework class is implemented, vendored, generated or fetched here - not `android.app.Activity`, not `BaseInputConnection`, not a minimal stand-in, and not from AOSP, a decompiled jar or a stub jar. Where the framework surface comes from is a licensing and project-identity decision that belongs to the user, and it is not one this workstream can make for speed.
+
+### What this entry does not establish
+
+- Which class `getLanguage`'s handle actually names. The origin is measured as "an object the probe did not create"; the class behind that object is not, and the probe cannot see it because the object came from a table entry that answers everything with a default.
+- The size of the framework surface. That is the open question the boundary above leaves to the user, and nothing here narrows it beyond showing that class lookups alone do not measure it.
+- That the placement decision changes anything about the guest's behaviour: nothing in this tree changed for it. The shim's four rows and the load are exactly as entry 276 left them.
