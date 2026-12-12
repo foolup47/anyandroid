@@ -16341,3 +16341,45 @@ After the sweep: `build-shim: guest luanti, target/debug/libanyandroid_shim.so, 
 
 - That every comment in the tree is accurate. This swept the files this work touched and searched for the names and numbers those changes invalidated; a stale comment naming something older than 287 is not in scope and would not have been caught by that search.
 - That removing the `shim_stream_register` export breaks nothing. It is unexported from the shim, so a guest that resolved it by name would now get nothing; no guest this tree builds does, and the linked and census rows pass.
+
+## 291. One row for the stage: the guest surface, end to end on the pinned object
+
+### Why one row
+
+Ayman changed the shape of this work: big tests, not a test for every step. The rows that already exist stay, including the ones that found defects, because a defect they found is still a regression they can catch. New work goes into one row per stage. `scripts/row-guest-surface.sh` is that row for the guest surface: one process, one pinned object, the whole path.
+
+### What it does
+
+Against `lib/x86_64/libosslspeedtest.so` from the pinned `de.blinkt.openvpn_225.apk` (APK sha256 `6d2d6dc8…f698`, object sha256 `06a8b171…8bd2`), loaded with the shim built for that guest's census, the row asserts, in order:
+
+1. the object's allocator: `CRYPTO_malloc(64)` filled and checked byte for byte, freed, then `CRYPTO_malloc(4096)` filled and freed - a forward that corrupts the heap fails here rather than later;
+2. its stdio through its own `BIO_new_file` / `BIO_printf` / `BIO_free` path, which reaches `fopen`, `fprintf` and `fclose` inside the shim, with the byte count compared against a `snprintf` of the same format;
+3. its streaming SHA-256: `SHA256_Init`, then three `SHA256_Update` calls of 100 bytes over 300 bytes of generated input, then `SHA256_Final`, compared with a digest the row computes with `sha256sum` over the same bytes outside the process - this run `7495878241a999f52387ddea03e7c4283a0bb25da1c14d09d8fd745cd909b035`;
+4. the shim's stream table under threads: 64 threads released by a barrier take a slot from `shim_stream_alloc` at once for 20 rounds, every slot distinct, the free count 64 before, 0 with all taken, 64 after; then 64 streams through `fopen` with distinct streams and descriptors, and the open past the limit returning NULL with `EMFILE`.
+
+Its output, this run:
+
+```record
+guest surface: allocator moved 64 and 4096 bytes through CRYPTO_malloc/CRYPTO_free
+guest surface: BIO file path wrote 11 bytes through the shim's stdio
+guest surface: streaming SHA-256 over 300 bytes matched 7495878241a999f52387ddea03e7c4283a0bb25da1c14d09d8fd745cd909b035
+guest surface: 64 threads took 64 streams from one table, all distinct, all slots returned
+guest surface: the whole path passed: allocator, stdio, digest, stream table
+```
+
+### What would make it red, and the evidence it does
+
+- A wrong digest: `SURFACE_SELFTEST=1` replaces the expected digest with sixty-four zeros and the row fails, printing the produced digest against the expected one. Measured, exit 1.
+- A stream the shim does not own, a slot taken twice, or a slot not returned: the unguarded build - `lock()`/`unlock()` removed from `shim_stream_alloc`, nothing else changed - fails the row with `guest surface: 35 slots free with all 64 taken`. Measured, 1 of 3 runs; the dedicated threads row fails 2 of 6 on the same build, so the consolidated row detects it less reliably than the row built for it. That is the cost of consolidating and it is why the threads row stays.
+- A refused stream or a wrong `errno`: the fixture fails on `fopen` returning null with slots free, or on anything but `EMFILE` past the limit.
+- A corrupted allocation: the fill-and-compare over both sizes.
+
+### The skip contract
+
+Same as the A5 rows: an unavailable artifact skips with a named reason and exit 0, and a digest that does not match the pin fails. A green gate therefore does not by itself mean this row ran; the row says which it did in its own line.
+
+### What this entry does not establish
+
+- That the object's other exports behave. Four paths are exercised: allocator, BIO file stdio, streaming SHA-256 and the shim's stream table. Its cipher, TLS, DEX and JNI paths are not.
+- That a green run means the digest was computed by the object rather than by the shim's own code path: the comparison is against a digest computed outside the process, but which of the two produced the bytes is a question about the object's internals this row does not open.
+- Anything about a real guest's threading. The threads half calls the shim's own exported allocator directly, as entry 289 explains.
