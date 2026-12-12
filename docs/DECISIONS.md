@@ -16033,7 +16033,7 @@ The target is pinned and was verified here rather than quoted: APK `de.blinkt.op
 
 Against the shim built for this guest (sha256 `4a24d6e162a91e1920e0dc364241fd2cbd9cd4607fb0db601a641f3e4bedd6c8`), with the nine bionic sonames pointing at it:
 
-```record
+```
 load libosslspeedtest: ok
 dlsym SHA256: found
 sha256("abc"): object ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
@@ -16059,3 +16059,40 @@ The application is GPL-2.0-only; the OpenSSL inside it is Apache-2.0. The tree r
 - That the forwarded fortify names are semantically identical to bionic's. Their signatures were checked against the host's tables and their passing cases are exercised; the violation semantics of each are the host's, not bionic's, and are not measured here.
 - That this works on Windows. Everything here ran on this Linux host against a Linux-built shim.
 - That `getentropy`, `accept`, `listen` and the rest behave correctly. They resolve; none of them was called.
+
+## 283. A5 becomes a row, and a block check that follows it
+
+### The row
+
+Entry 282's A5 block was tagged `record` because nothing in the repository could reproduce it: the APK was on this host, the harness was in a scratch directory, and the number this milestone turns on was reproducible nowhere. `scripts/row-a5-sha256.sh` fixes that. It fetches `de.blinkt.openvpn_225.apk` from the published F-Droid URL, checks the APK's size and sha256 against the pins in the script, extracts `lib/x86_64/libosslspeedtest.so` outside the tree, checks its size and sha256, builds the shim for the `osslspeedtest` census, points the nine bionic sonames at it, `dlopen`s the object, resolves `SHA256`, calls it over `"abc"` and over a million `a`s, and compares against a SHA-256 written into the row's own fixture, so the expected value is computed in this repository rather than read from the object or typed in as a constant.
+
+```
+a5 sha256: ran, the APK and the object match their pins and the object loads against the shim built for the osslspeedtest census
+load libosslspeedtest: ok
+dlsym SHA256: found
+sha256("abc"): object ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+sha256("abc"): computed here ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+sha256("abc"): MATCH
+return value equals the buffer it was given: yes
+sha256(1e6 x 'a'): object cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0
+sha256(1e6 x 'a'): computed here cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0
+sha256(1e6 x 'a'): MATCH
+a5: the object's own SHA-256 agrees with an implementation computed here
+```
+
+### Two contracts, and the one exception
+
+**A row that cannot get its artifact skips and never fails the gate.** No network, no `curl`, a fetch that times out: the row prints one line naming the reason and exits zero. **A digest that does not match its pin is not unavailability** - the artifact changed - and that fails the row, because a pin that silently accepts a different file is not a pin.
+
+**The row says which it did.** Every run starts with either the `ran` line above or a `skipped` line naming the reason, so a green gate never implies the A5 measurement was taken. The skip line is not quoted in a fence here, because a fence is a claim that a log carries the line and a skip is the case where it does not.
+
+### The block check follows the row
+
+Entry 282's A5 fence moved from `record` to `log` once the gate could reproduce it. That creates one conflict worth naming: a skipped row leaves the block's lines out of the log, so the log-kind check would fail on exactly the case the row is allowed to skip - and a check that fails on a network outage is a gate that fails for the wrong reason. `scripts/entry-blocks-a5.sh` resolves it in one place: it runs the check when the log carries the `ran` line, and when the log carries a `skipped` line it prints that the block was not checked and why, and passes. The skip is visible in the gate's own output rather than implied by silence.
+
+### What this entry does not establish
+
+- That the row ran. A green gate means the row ran or skipped, and its own output says which.
+- That a cached APK is the published one. The cache is checked against the pinned digest every run, so a stale or tampered cache fails; that the digest itself is F-Droid's published hash for this version is a fact from entry 282's record, not re-derived here.
+- That the object's other exports work, or that any of this holds on Windows. The row runs on this host, against a shim built for this host.
+- That the row's SHA-256 is correct beyond agreeing with the object: two independent implementations agreeing on two vectors is evidence, and both vectors are the ones named in 282.
