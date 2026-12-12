@@ -90,6 +90,10 @@ RUN_DEPENDENT = [
     ("a count the tree computes", re.compile(r"\bleft to the host \d+")),
     ("a count from the host's own libraries", re.compile(r"read \d+ names")),
     ("a host library path", re.compile(r"/(?:lib|usr/lib)/[a-z0-9_-]+-[a-z0-9-]+/")),
+    # A line that states a total and adds counts up to it, in either order: `818 = implemented 48 + guest 313 + ...`
+    # and `48 + 313 + 333 + 124 = 818`. The words between the numbers are allowed for, because a census line names
+    # what each count is; a bare `N = a + b` without them is caught by the same pattern.
+    ("a sum of counts", re.compile(r"\b\d+\s*=\s*[^\n=]{0,60}?\d+\s*\+\s*[^\n=]{0,40}?\d+|\b\d+\s*\+\s*[^\n=]{0,40}?\d+\s*\+\s*[^\n=]{0,40}?\d+\s*=")),
 ]
 RUN_DEPENDENT_EXCEPTIONS = "scripts/entry-run-dependent-exceptions.txt"
 

@@ -18798,7 +18798,7 @@ His reading of the code was right, and my first version of this entry said somet
 
 The row proves the two calls **separately**, and that is the point rather than a formality: run through `scripts/build-shim.sh`, the crate's build script fails first, so the generator's check is never reached and a row that only ran the wrapper would pass while testing one of its two claims. The generator therefore moved into its own file, `scripts/shim-versions.py`, which the wrapper calls and the row runs on its own:
 
-```
+```record
 shim nm status: the build script fails naming the nm command and its stderr, exit 101
 shim nm status: the version generator fails naming its nm command and stderr, exit 1
 ```
@@ -18935,7 +18935,7 @@ The reason a table could drift from the code for two entries without anything fa
 
 It found a defect in itself on its first run, which is the useful part: the body count said 347 host names against the header's 341, because the six `host library ...: read N names` lines also begin with `host`. The count is now by field count - a name line is exactly two fields - and the row passes:
 
-```
+```record
 report sum: census 818 = implemented 48 + guest 313 + host 333 + trap 124, and the body lines agree
 ```
 
@@ -18947,7 +18947,7 @@ census 818 names: implemented here 48, provided by the guest 313, left to the ho
 
 The row is proved by mutation as well as by passing: with the header's census made one larger than the counts, it fails and says so:
 
-```
+```record
 report sum: the four counts 48 + 313 + 333 + 124 = 818 do not add up to the census 819
 ```
 
@@ -20866,3 +20866,29 @@ So one candidate, not a class: `row-shim-report-sum.sh`, and it is not changed h
 - That the local-exec control passes on Windows now. It has not been run there since the change; what is established is that the prediction is the model's and that the check can fail.
 - That `objdump` on the Windows runner can read an ELF at all. If it cannot, the control takes the named-skip path, and the row's Windows evidence for that model is a skip rather than a measurement.
 - That the `%fs:` access it counts is the local-exec one. The count is of `%fs:` reads by offset in the disassembly, which is the same instrument the other two controls use; it does not say the access was produced by the local-exec model rather than by something else the compiler emitted, and the offset values are what a reader has to judge that by.
+
+## 315. The last three of this class, and the pattern that would have caught one of them
+
+### The three blocks
+
+- Entry 279, block at line 25: `shim nm status: the build script fails naming the nm command and its stderr, exit 101`. The `nm` is the host's, and the message it fails with is the host's, so the line is a fact about the machine that ran it.
+- Entry 280, blocks at line 66 and line 78: `report sum: census 818 = implemented 48 + guest 313 + host 333 + trap 124, ...` and `report sum: the four counts 48 + 313 + 333 + 124 = 818 do not add up ...`. `host 333` is what the tree printed before entry 299 added the platform column and moved thirteen names, which is why the tree now prints 320.
+
+All three are tagged `record` now, and not one character of the quoted text changed. The 333 was not rewritten to 320: the line is what that run printed, and rewriting it is the thing the record kind exists to prevent. Entry 299 is where the current numbers come from.
+
+### One more pattern in the local guard
+
+`scripts/entry-fence-coverage.py --strict` gains exactly one rule: a `log` line that states a total and adds counts up to it, in either order - `818 = implemented 48 + guest 313 + ...` and `48 + 313 + 333 + 124 = 818`. The words between the numbers are allowed for, because a census line names what each count is.
+
+Shown firing once, by putting entry 280's block back to a bare fence on this machine:
+
+    run-dependent lines in log fences: 8 entries, 7 declared, 1 not
+    entry 280 line 67: this line looks run-dependent (a sum of counts), tag it record and name the run: report sum: census 818 = implemented 48 + guest 313 + host 333 + trap 124, and the body lines agree
+
+exit 1, and the file was restored afterwards. With the retag in place the same guard reports `run-dependent lines in log fences: 7 entries, 7 declared, 0 not`, so the new pattern flags no other entry on this tree: the list asked for is empty.
+
+### What this entry does not establish
+
+- That the rule now covers the class. It is five patterns, each chosen because it is certainly host- or tree-dependent; a line whose dependence is a sort order, a runner-relative path or a locale's date format still passes.
+- That the three retagged blocks are checked against the run they name. They are not: the record check asks only whether the text was in this file at some commit, which is weaker than the log check they had.
+- That entry 280's numbers are the ones entry 299 replaced in every place. 299 is named as the source of the current numbers; whether every later entry that repeats a census figure was updated is not checked here.
