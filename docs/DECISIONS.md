@@ -15332,3 +15332,37 @@ Rather than make the model match the oracle, the three cases moved out of the ro
 ### The unsupported list changed with the family
 
 Two words left `fixtures/arm64/refusals/unsupported.s` because they are implemented now - `rev64 v0.16b` from the family sample and the census word `0x4e200822` - and two took their place: `0x4ee00822` is REV64 at size=11, which has no 2D form, and `0x4e601822` is REV16 at size=01, which REV16 does not have. Both are arrangements the architecture leaves undefined and both are refused, so the family stays guarded against a mask widened past what is implemented. The row prints `66 words in the unsupported list, 66 refused` and `1018 distinct words in the rung fixtures, 1017 executed`.
+
+## 268. The JNI local reference table, and a second machine that agrees with this one to the test name
+
+The first change in this record that was written somewhere else. It comes from Abdo, working from a clean checkout of `71bd5dc`, and it is the piece the A5 survey found missing: no Java code in this tree can call a loaded object today, and before an environment can answer `NewLocalRef`, `DeleteLocalRef`, `PushLocalFrame` and `PopLocalFrame` at all, something has to model the reference lifetime those four calls are about.
+
+### What the change is
+
+`crates/native/src/shim/jni.rs`, 553 lines, plus one line in `crates/native/src/shim.rs` that declares the module. A slot-and-generation table: a handle is a slot index and the generation that slot held when the handle was issued, freeing a slot bumps its generation, and a stale handle is refused rather than answered with whatever took the slot. Frames record the `(slot, generation)` pairs they issued rather than a watermark, so a slot freed and reused inside one frame is freed exactly once when that frame pops.
+
+The design decisions here are Abdo's, and three of them are worth naming because they are choices rather than transcriptions: pairs instead of a watermark, a refused `PopLocalFrame` result leaving the frame open, and carrying a result from an older frame as a fresh reference in the previous frame. The interface's own decisions - what `NULL` does in each call, that `PushLocalFrame`'s capacity is a floor and not a limit, that a pop answers a reference in the frame below - are the specification's, quoted with their index numbers in the module doc.
+
+### The review
+
+Three things were checked in the code rather than in the tests.
+
+- A refused result does not pop the frame: `pop_local_frame` resolves the result before it pops and returns the error without touching the frame. The interface does not say what happens to the frame when the argument is not live, so this is a choice, and it is the conservative one: nothing is freed that the caller did not ask to free.
+- A slot's generation cannot be confused across frames: `release` frees only when the slot is live and still holds the generation the caller saw, and `resolve` separates a freed handle from one whose slot now holds a later reference.
+- Growth cannot move a handle: a handle is a slot index, not an address, so a `Vec` that reallocates changes nothing a handle names.
+
+Two of the fifteen tests were read for mechanism rather than for a green tick, because a test whose slot happens never to be reused would pass while asserting nothing. Both assert the reuse before they assert the refusal: `a_handle_from_a_popped_frame_never_answers_the_reference_that_took_its_slot` asserts that the new handle's slot equals the old one's, and `a_slot_freed_and_reused_inside_one_frame_is_freed_once_when_the_frame_pops` asserts the same before it pops. Both then fail if the generation check is removed, which is what makes them evidence.
+
+### The second machine
+
+`cargo test -p anyandroid-native` on this host and on Abdo's produce the same 33 test names, in the same order, with the same counts: 23 unit tests, 7 refusal tests, 3 syscall tests and an empty doc-test harness, all passing. The `jni.rs` under test is byte-identical on both, sha256 `0e4ef3a41205e75f7da106324e42cc2ae881f1443c161a43e07f1819a5d071c3`, and both hosts report rustc 1.100.1, cargo 1.100.1 and kernel 7.3.4. This is the first time a result in this record has been reproduced somewhere other than the build host.
+
+The full gate on this tree, with the change applied, is unchanged: 76 rows, exit 0, row parity 76 / 67 / 66 plus the one declared job-only.
+
+### What this entry does not establish
+
+- That anything calls these four functions. The module registers no name in `super::entries()`, so no loaded object can reach it yet; this is the table, not the interface.
+- That the guest path works. Nothing here runs under the interpreter, and no fixture exercises it.
+- Allocation failure: the interface answers a negative `jint` and a pending `OutOfMemoryError`, and this table has no exception machinery, so an allocator failure aborts rather than returning. A caller binding these calls must not present that as a failure the interface can report.
+- Generation wrap: a slot freed and reused 2^32 times would let a stale handle match again. Nothing tests that, and it is not reachable in a test.
+- Windows, hardware, or any host other than the two Linux machines above.

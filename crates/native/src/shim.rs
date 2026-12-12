@@ -16,6 +16,7 @@ pub mod appdep;
 pub mod atexit;
 pub mod bionic;
 pub mod crt;
+pub mod jni;
 pub mod math;
 pub mod own;
 pub mod platform;
