@@ -53,3 +53,4 @@ strlcpy
 uselocale
 wcslcat
 wcslcpy
+__strncpy_chk2

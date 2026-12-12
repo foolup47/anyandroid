@@ -1,3 +1,8 @@
+# luanti: the undefined dynamic symbols of the guest object(s) below, one name per line.
+# Derived with nm -D -u <object>; the build reads this file as the census for this guest.
+# lib/x86_64/libluanti.so            23c24e3181557f2281ffeb6e3a83a834fcf46eeb33992cdf16d19da8162d20b2 20555728 bytes
+# lib/x86_64/libc++_shared.so        39faf2d59346e65a18980f207794fab2f1faff8a8de3f087b8319a181fa16fbd 1390752 bytes
+# 818 names
 AAssetManager_fromJava
 AAssetManager_open
 AAsset_close

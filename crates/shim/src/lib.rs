@@ -15,5 +15,5 @@ mod pthread;
 mod stdio;
 
 // One trap per symbol the census found that this crate does not implement. Generated at build time from
-// symbols.txt and implemented.txt so the set cannot drift from the list by hand.
+// the guest census and implemented.txt so the set cannot drift from the list by hand.
 include!(concat!(env!("OUT_DIR"), "/traps.rs"));

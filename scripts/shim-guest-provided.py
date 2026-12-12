@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write crates/shim/guest-provided.txt: the census names the guest's own objects define.
+"""Write crates/shim/census/<guest>.guest-provided.txt: the census names the guest's own objects define.
 
 A name the guest's own libraries export is neither ours to forward nor ours to trap. It resolves inside the guest's
 own set, and a shim that exported it would sit in the guest's own resolution path for its own C++ runtime - the shim
@@ -38,7 +38,9 @@ def main(argv):
         got = defined(path)
         print("shim-guest-provided: %s defines %d names" % (path, len(got)))
         guest |= got
-    census = [l.strip() for l in open("crates/shim/symbols.txt") if l.strip()]
+    guest = os.environ.get("SHIM_GUEST", "luanti")
+    census = [l.strip() for l in open("crates/shim/census/%s.symbols.txt" % guest)
+              if l.strip() and not l.startswith("#")]
     shared = sorted(set(census) & guest)
     # The header travels with the list: this file is a snapshot tied to those two objects, it is committed, and it
     # outlives the context that produced it. A reader should not have to run anything to learn what it came from.
@@ -49,9 +51,10 @@ def main(argv):
         b = open(path, "rb").read()
         header.append("# %-16s %s %d bytes" % (os.path.basename(path), hashlib.sha256(b).hexdigest(), len(b)))
     header.append("# %d of %d census names" % (len(shared), len(census)))
-    with open("crates/shim/guest-provided.txt", "w") as f:
+    out = "crates/shim/census/%s.guest-provided.txt" % guest
+    with open(out, "w") as f:
         f.write("\n".join(header) + "\n" + "\n".join(shared) + "\n")
-    print("shim-guest-provided: census %d names, defined by the guest %d, written to crates/shim/guest-provided.txt" % (len(census), len(shared)))
+    print("shim-guest-provided: census %d names, defined by the guest %d, written to %s" % (len(census), len(shared), out))
 
 
 if __name__ == "__main__":

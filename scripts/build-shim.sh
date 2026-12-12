@@ -7,6 +7,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
+guest=${SHIM_GUEST:-luanti}
+export SHIM_GUEST="$guest"
 out=${1:-target/debug/libanyandroid_shim.so}
 mkdir -p "$(dirname "$out")" target/shim-build
 
@@ -17,6 +19,7 @@ static=$(ls -t target/debug/libanyandroid_shim.a | head -1)
 objdir=$(mktemp -d)
 trap 'rm -rf "$objdir"' EXIT
 cc -O2 -fPIC -c -o "$objdir/versions.o" crates/shim/c/versions.c
+cc -O2 -fPIC -c -o "$objdir/fortify.o" crates/shim/c/fortify.c
 # The versioned alias set is generated from the requirement list by scripts/shim-versions.py, with the precedence the plan states:
 # implemented beats forwarded beats trapped, and every required name ends up at bionic's node exactly once.
 python3 scripts/shim-versions.py
@@ -24,8 +27,8 @@ cc -O2 -fPIC -c -o "$objdir/versions_gen.o" target/shim-build/versions_gen.c
 
 cc -shared -o "$out" \
   -Wl,--whole-archive "$static" -Wl,--no-whole-archive \
-  "$objdir/versions.o" "$objdir/versions_gen.o" \
+  "$objdir/versions.o" "$objdir/fortify.o" "$objdir/versions_gen.o" \
   -Wl,--version-script=crates/shim/c/libc.map \
   -ldl -lm -lpthread -lrt
 
-echo "build-shim: $out"
+echo "build-shim: guest $guest, $out"

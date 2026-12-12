@@ -15979,3 +15979,83 @@ gate: all rows passed
 - That the gate passes in CI. It passed on this host with a workaround for a tool CI already has, and the Windows job was not run here.
 - That the re-tag rule is followed by a later window. It is written here; nothing enforces it except the check that fails when a fence is neither named nor covered.
 - That 83 rows is the whole gate. The Windows job's rows and the probe-log rows run elsewhere and are not counted here.
+
+## 282. A census per guest, the 23 names it found, and A5 measured on a real object with no Java
+
+### The census was one guest's, not the bionic surface's
+
+`crates/shim/symbols.txt` was the undefined symbol set of the Luanti object, 818 names, and the shim classified exactly those. Building the same shim against the new A5 guest - OpenVPN for Android's `libosslspeedtest.so` - made that visible as a load failure rather than as a theory: of that object's 143 undefined names, **23 were not in the census at all**, so the shim neither implemented, forwarded nor trapped them, and with `BIND_NOW` set the object did not load. The 23:
+
+`__cmsg_nxthdr`, `__memmove_chk`, `__read_chk`, `__strncpy_chk`, `__strncpy_chk2`, `accept`, `alarm`, `getauxval`, `getentropy`, `gethostbyname`, `getnameinfo`, `listen`, `madvise`, `mlock`, `pthread_attr_destroy`, `pthread_exit`, `pthread_rwlock_destroy`, `pthread_rwlock_init`, `recvmmsg`, `sendmmsg`, `shutdown`, `sleep`, `times`
+
+That is the first measurement that says the census described one guest rather than the surface, and it is A2's question with a number attached.
+
+### The decision: per guest, not a union
+
+A union of both objects' names was rejected. It would make the shim carry, and export, names for a guest that is not running - each one an interposition risk and a claim the record would then have to justify for a guest that never asked - and it accumulates: the next guest adds its names, nobody can tell which guest needed which, and the census stops being derived from an object in front of you. That is the same failure as the two reports that disagreed by rule in entry 281, one level up.
+
+So the census is a file per guest, generated from that guest's own objects with their digests in the header, and the build takes the guest as an input:
+
+- `crates/shim/census/luanti.symbols.txt` (818 names) and `census/luanti.libc-needs.txt` (378), the Luanti fixture, kept so the Luanti rows cannot regress while the A5 guest is the one being built;
+- `crates/shim/census/osslspeedtest.symbols.txt` (143) and `census/osslspeedtest.libc-needs.txt` (141), derived from `libosslspeedtest.so` alone;
+- `census/<guest>.guest-provided.txt` per guest, empty for this one because no name in its census is defined by its own objects;
+- `SHIM_GUEST` selects the guest (default `luanti`), `build.rs` reads `census/<guest>.symbols.txt`, `scripts/shim-versions.py` reads `census/<guest>.libc-needs.txt`, and `exports-report.txt` carries a `census-guest <name>` line so a report always says which guest it is about.
+
+Both guests, built here, with the report's own header:
+
+```record
+build-shim: 141 required at LIBC, implemented 27, forwarded 114, trapped 0
+build-shim: guest osslspeedtest, target/debug/libanyandroid_shim.so
+census 143 names: implemented here 28, provided by the guest 0, left to the host 115, trapped here 0
+census-guest osslspeedtest
+```
+
+and the Luanti fixture is unchanged by the restructure: 818 names, 48 implemented, 313 guest, 333 host, 124 trapped, 378 required at `LIBC` with 46 implemented and 332 forwarded.
+
+### `__strncpy_chk2`, the one name the host cannot answer
+
+Of the 23, 22 classify through the existing machinery: the host exports `__cmsg_nxthdr`, `__memmove_chk`, `__read_chk` and `__strncpy_chk`, so they forward, and the sockets, pthread, time and memory names forward too. `__strncpy_chk2` has no host equivalent - it takes the source bound, which glibc's `__strncpy_chk` does not - so it is implemented here rather than trapped: a trap aborts on a call the guest makes in normal operation, since every fortified `strncpy` in a bionic object goes through that name.
+
+`crates/shim/c/fortify.c` implements it as the name states: refuse when the copy would exceed the destination, never read past the declared source bound, copy at most n bytes and zero fill to n, and abort through the host's `__chk_fail` so a violation looks the same whichever side raised it. The signatures of the four forwarded names were read from the host's own tables before forwarding rather than assumed.
+
+A row exercises them, because a check that only fires on a violation passes every row we had:
+
+```
+shim fortify: __memcpy_chk, __memmove_chk, __read_chk, __strncpy_chk and __strncpy_chk2 each did the work with the bound satisfied
+shim fortify: a copy past the destination bound aborted, by signal
+```
+
+The row checks bytes, not just exit status: what each function moved, that `__strncpy_chk` zero fills, that `__strncpy_chk2` zero fills to n without writing past it, that it respects a source bound with no terminator inside it, and that a violation aborts.
+
+### A5, measured
+
+The target is pinned and was verified here rather than quoted: APK `de.blinkt.openvpn_225.apk`, 39458110 bytes, sha256 `6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698`; the object `lib/x86_64/libosslspeedtest.so`, 5685872 bytes, sha256 `06a8b171fae6662e86d771f4963cb1ab681b7a26eaf88f7cc3c9858c8e3d8bd2`; ELF64, DYN, EM_X86_64, no `PT_INTERP`, `NEEDED` liblog/libm/libdl/libc, `BIND_NOW`, 7034 defined dynamic symbols, 143 undefined, zero TLS relocations. The object stays outside the tree.
+
+Against the shim built for this guest (sha256 `4a24d6e162a91e1920e0dc364241fd2cbd9cd4607fb0db601a641f3e4bedd6c8`), with the nine bionic sonames pointing at it:
+
+```record
+load libosslspeedtest: ok
+dlsym SHA256: found
+sha256("abc"): object ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+sha256("abc"): computed here ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+sha256("abc"): MATCH
+return value equals the buffer it was given: yes
+sha256(1e6 x 'a'): object cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0
+sha256(1e6 x 'a'): computed here cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0
+sha256(1e6 x 'a'): MATCH
+a5: the object's own SHA-256 agrees with an implementation computed here
+```
+
+The "computed here" digest is produced by a SHA-256 in the harness itself, so the comparison is between two implementations rather than against a constant typed into source. The object's own code ran in our address space with no Java, no VM and no framework class anywhere in the path.
+
+### Licences
+
+The application is GPL-2.0-only; the OpenSSL inside it is Apache-2.0. The tree redistributes neither: the APK and the object are fixtures, fetched from F-Droid's published URL, pinned by digest in this record and kept out of the repository. Nothing of either is committed, linked into a shipped artifact, or relicensed.
+
+### What this entry does not establish
+
+- That the object's whole code path works. One exported function was called, twice; the rest of its 7034 exports are unexercised.
+- That the shim's census is now the bionic surface. It is two guests' censuses, derived from two objects; a third guest will find names neither has, and the mechanism is what makes that a build failure rather than a surprise.
+- That the forwarded fortify names are semantically identical to bionic's. Their signatures were checked against the host's tables and their passing cases are exercised; the violation semantics of each are the host's, not bionic's, and are not measured here.
+- That this works on Windows. Everything here ran on this Linux host against a Linux-built shim.
+- That `getentropy`, `accept`, `listen` and the rest behave correctly. They resolve; none of them was called.

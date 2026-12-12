@@ -46,6 +46,11 @@ check() {
 
 # The header and the candidate lines are printed, so an entry quoting them is quoting this row's log.
 head -1 "$report"
+# Which guest's census this build classified. The census is per guest, so a report that does not say which guest it
+# is about cannot be read against the right object.
+guestline=$(sed -n 's/^census-guest \([a-z0-9_]*\)$/\1/p' "$report" | head -1)
+[ -n "$guestline" ] || { echo "report sum: the report does not name the guest its census came from"; exit 1; }
+echo "census-guest $guestline"
 grep '^host library ' "$report" || true
 check "$report"
 
