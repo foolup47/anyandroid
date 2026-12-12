@@ -1,0 +1,36 @@
+# The gate's step function and its counters, in one place because two things read them: the gate itself, and the row
+# that proves the counting works (scripts/row-gate-skip-count.sh). A counter nothing tests is a number an entry quotes
+# on trust (docs/DECISIONS.md entry 285).
+#
+# A row declares a skip by printing one line of the form "<row name>: skipped, <reason>"; the count is read from the
+# rows' own output, so it cannot drift from the rows.
+rows=0
+skipped=0
+skipped_names=""
+
+step() {
+  rows=$((rows + 1))
+  echo "==== $*" | tee -a "$GATE_LOG"
+  local out rc names
+  out=$(mktemp)
+  set +e
+  "$@" 2>&1 | tee -a "$GATE_LOG" > "$out"
+  rc=${PIPESTATUS[0]}
+  set -e
+  names=$(sed -n 's/^\([a-z0-9][a-z0-9 _-]*\): skipped,.*/\1/p' "$out" | sort -u | paste -sd', ' -)
+  if [ -n "$names" ]; then
+    skipped=$((skipped + 1))
+    skipped_names="${skipped_names:+$skipped_names, }$names"
+  fi
+  rm -f "$out"
+  return "$rc"
+}
+
+# The gate's last line: what ran, and what did not measure.
+gate_summary() {
+  if [ "$skipped" -eq 0 ]; then
+    echo "gate: all rows passed ($rows rows, 0 skipped)"
+  else
+    echo "gate: all rows passed ($rows rows, $skipped skipped: $skipped_names)"
+  fi
+}

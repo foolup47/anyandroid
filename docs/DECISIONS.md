@@ -16119,3 +16119,34 @@ The block check for the A5 fences follows the same contract. `scripts/entry-bloc
 - That a skipped row is harmless. It establishes that the gate says so, not that the measurement can be dispensed with.
 - That every row keeps the contract. A row that skips without printing the line is counted as a row that ran, so the count is only as good as the rows' own discipline; the A5 row is the only one that skips today.
 - That the Windows job's summary is the same. It runs the same `scripts/gate.sh` through `scripts/ci-log.sh`, and that is the only reason to expect it to be.
+
+## 285. The counting is proved by a row, and the object is called through its streaming entry points
+
+### The counter
+
+Entry 284's two summary lines came from two runs, one of them by hand with an unreachable URL, and a hand run is not a row: nothing in the gate proved that the counter counted. `scripts/gate-skip-count.sh` does, the way the report-sum row proves its own teeth on a doctored report. It runs three stubs through the real `step` function in a subshell of its own: one prints a skip line, one prints nothing and must be counted as a row that ran, and one prints ordinary output plus a line that contains a skip inside it but does not begin with it and must be ignored. It asserts the summary exactly, and it asserts that the lines the counter read are lines the log carries, because a counter reading output the log does not hold would be counting something else.
+
+```
+gate skip count: gate: all rows passed (3 rows, 1 skipped: a5 sha256)
+```
+
+The step function and its counters moved to `scripts/gate-step.sh` for this: the gate sources it and the row sources it, so there is one definition of what a row is and one definition of what a skip is, and a change to either is a change to the thing the row tests.
+
+### The second export
+
+The A5 row now also calls the object's streaming entry points - `SHA256_Init`, `SHA256_Update`, `SHA256_Final` - over a 300-byte input the harness builds, delivered in three updates of 100 bytes, and compares against the SHA-256 written into the harness. That is what a real consumer of this object uses, and it exercises the context the object builds rather than one one-shot call:
+
+```
+sha256 stream (Init, three Updates, Final): object 04773f8726c81cafcfa1a09a82664b98b00d2021031a1715bca1154f2dad3472
+sha256 stream (Init, three Updates, Final): computed here 04773f8726c81cafcfa1a09a82664b98b00d2021031a1715bca1154f2dad3472
+sha256 stream (Init, three Updates, Final): MATCH
+sha256 stream: each call returned 1: yes
+```
+
+The context is opaque here - the harness allocates 1024 zeroed bytes and never reads them - which is honest about what this proves and what it does not: the object's own state machine ran to a correct digest across three updates, and nothing here says the layout of that state matches any header we do not have.
+
+### What this entry does not establish
+
+- That the gate's summary is right about the real run's rows beyond the three stubs the row uses. It proves the mechanism, and the mechanism is the same one the gate uses because it is the same file.
+- That the streaming context is laid out as bionic's or OpenSSL's headers say. The object built it and used it; the harness only gave it memory.
+- That the object's other exports work, or that any of this holds on Windows.

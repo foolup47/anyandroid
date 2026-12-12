@@ -129,6 +129,34 @@ int main(int argc, char **argv) {
     printf("sha256(1e6 x 'a'): %s\n", memcmp(md, want, 32) ? "MISMATCH" : "MATCH");
     ok = ok && !memcmp(md, want, 32);
     free(big);
+
+    /* The streaming entry points, which are what a real consumer of this object uses: the context the object builds
+     * is exercised across three updates rather than one shot. */
+    typedef struct { unsigned char opaque[1024]; } ctx_t;
+    int (*init)(ctx_t *) = (int (*)(ctx_t *))dlsym(h, "SHA256_Init");
+    int (*update)(ctx_t *, const void *, size_t) = (int (*)(ctx_t *, const void *, size_t))dlsym(h, "SHA256_Update");
+    int (*finish)(unsigned char *, ctx_t *) = (int (*)(unsigned char *, ctx_t *))dlsym(h, "SHA256_Final");
+    if (!init || !update || !finish) {
+        printf("sha256 stream: the object does not export SHA256_Init, SHA256_Update and SHA256_Final together\n");
+        return 1;
+    }
+    unsigned char msg[300];
+    for (size_t i = 0; i < sizeof msg; i++) msg[i] = (unsigned char)(i * 7 + 3);
+    sha256(msg, sizeof msg, want); hex(want, w);
+    ctx_t ctx;
+    memset(&ctx, 0, sizeof ctx);
+    int rc = init(&ctx);
+    rc = update(&ctx, msg, 100) && rc;
+    rc = update(&ctx, msg + 100, 100) && rc;
+    rc = update(&ctx, msg + 200, 100) && rc;
+    rc = finish(md, &ctx) && rc;
+    hex(md, g);
+    printf("sha256 stream (Init, three Updates, Final): object %s\n", g);
+    printf("sha256 stream (Init, three Updates, Final): computed here %s\n", w);
+    printf("sha256 stream (Init, three Updates, Final): %s\n", memcmp(md, want, 32) ? "MISMATCH" : "MATCH");
+    printf("sha256 stream: each call returned 1: %s\n", rc ? "yes" : "no");
+    ok = ok && !memcmp(md, want, 32) && rc;
+
     printf("a5: %s\n", ok ? "the object's own SHA-256 agrees with an implementation computed here"
                          : "the object's own SHA-256 disagrees");
     return ok ? 0 : 1;
