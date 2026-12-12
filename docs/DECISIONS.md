@@ -15414,7 +15414,7 @@ Five files: `crates/native/src/jnienv.rs` (new, 17840 bytes), `crates/native/src
 
 `scripts/row-vm-native-dispatch.sh` runs the fixture through the CLI twice, once with no library and once with `--native-library`, and asserts four observations the guest prints itself:
 
-```
+```record 8fd6845
 native dispatch: a library that cannot exist is caught in Java as java.lang.UnsatisfiedLinkError naming the file
 native dispatch: the native method with nothing loaded is caught as the same type, naming the symbol and the method
 native dispatch: the two messages differ, so the two causes are distinguishable to a Java caller
@@ -15516,3 +15516,50 @@ The members were read for the failure this project keeps finding: a member that 
 - That the A1 table is now empty. It is smaller; the members this change adds are the ones listed above, and the deferred `Parcelable` members are the ones still missing.
 - That any of it is exercised by a real APK. The suites are the Java library's own tests, run on the JVM and the interpreter.
 - Anything about Windows, hardware, or a cold gate: the cold run on this line of work is the verifier's.
+
+## 273. Two defects the first cold run found on a tree we had gated ourselves: a tool's silence read as the code's verdict, and entry 270's own fence in no list
+
+Both came from the independent verifier's first cold run, and both are recorded here rather than quietly fixed, because that is what the arrangement is for: a tree we had gated ourselves still carried a guard row that fails on it and an entry that says it does not.
+
+### The first defect: a tool that cannot load its library was read as a missing symbol
+
+On his machine `llvm-nm-14` was on PATH and could not load `libLLVM-14.so.1`. `command -v` found it, so the row used it; running it produced no output, and the row that was looking for a COFF symbol reported the symbol missing. The accusation landed on the code and the cause was a tool that never ran.
+
+`scripts/llvm-tool.sh` is new. `llvm_tool` resolves a candidate (`want`, then `want-14` through `want-19`), then proves it runs by asking it `--version`, and on failure prints a setup line naming the tool, the loader's own message and what to install, and returns 1. Four call sites now use it: `scripts/windows-build.sh` (the llvm-nm symbol loop), `scripts/row-arm64-refusals.sh` (llvm-objdump), and `scripts/row-elf-aarch64.sh` (llvm-readelf, whose five direct `llvm-readelf-14` calls are now 0 and go through the helper).
+
+Measured here, by mutation, rather than read from his report. A stand-in `llvm-nm` that fails to load its library:
+
+```
+setup: llvm-nm does not run, so nothing can be concluded from it. The loader said:
+llvm-nm: error while loading shared libraries: libLLVM-14.so.1: cannot open shared object file: No such file or directory
+setup: install the LLVM runtime that provides the shared library above, for example apt install libllvm-14
+```
+
+and the helper's exit is 1. `scripts/row-elf-aarch64.sh` now performs this probe itself on every run, so the block above is row output and is checked against the gate log like any other row's, rather than a line typed here from a one-off. The old shape on the same stand-in, `out=$(llvm-nm --version 2>&1)`, exits 127 and puts the loader's text in a variable that nothing prints: the row then reads an empty answer as a missing symbol. That is the defect in one line.
+
+This host reproduces his failure for real, which is why the probe is worth keeping: with `$HOME/llvm/usr/bin` on PATH and no `LD_LIBRARY_PATH`, `llvm-nm-14` here prints exactly `error while loading shared libraries: libLLVM-14.so.1`. The rows set `LD_LIBRARY_PATH` themselves, which is the only reason they pass; the helper is what makes the difference visible on a machine where they do not.
+
+### The second defect: entry 270 said the fence-coverage guard passed on this tree, and it did not
+
+His cold run on `da9c794` failed at row 74 with `entry 270: 1 log: NO LIST, UNCOVERED log`. Checked here rather than taken from him: `scripts/gate.sh`'s log list named 93 to 138, 147 and 264 to 267; `.github/workflows/native-loader.yml` named the same set; `scripts/entry-fence-exceptions.txt` held 78 declarations and 270 was not one of them. `python3 scripts/entry-fence-coverage.py --strict` exits 1 on the `8ac6186` tree.
+
+Of the two explanations, it is the first: the guard was run before entry 270 existed, not against a different input. The file times say so, and this is the whole of the evidence for it: the coverage run is `/tmp/cov.log` at 07:23:32 and entry 270's text was written at 07:36:35, thirteen minutes later. So the sentence in entry 270, that every check in the gate had passed on this tree and that the fence-coverage guard was one of the two steps run afterwards that exited 0, described a tree that did not yet carry the entry making the claim. It is corrected here rather than amended there.
+
+### The fix, and the entry that was behind it
+
+Entry 270 was not the only uncovered one. The guard's next uncovered entry was 271, whose fence is the two raw symbol messages: the row printed its own summary sentences and those two lines came from a hand-run probe, so they were checked by nothing either.
+
+- 271 is now named by the log list in `scripts/gate.sh` and in `.github/workflows/native-loader.yml`, and `scripts/row-vm-native-dispatch.sh` prints the two messages it already captured, so the fence is row output and is checked against the run's log like every other row's.
+- 270's block is re-tagged `record 8fd6845` and named by the record job in both files. The row's summary wording changed in entry 271 by design, so 270's five lines are a quote of the record as it stood at the commit that carried it, which is what the record kind exists for (entry 140). On this host the record job prints `not checked: no repository in this tree`; CI checks it, and the workflow's checkout is `fetch-depth: 0`.
+
+The guard on the tree now: `--strict` exits 0, down from 1; the `NO LIST` lines go from 80 to 78, and those 78 are the declared entries, unchanged; entry 270 reports `1 record: record` and entry 271 `1 log: log`; the log job finds 0 missing lines in 271's block, and the record job reports 270's quote not checked here for the reason above.
+
+Two things about that second bullet, said plainly because together with the sentence above they read as a contradiction otherwise. 270's block was re-tagged from `log` to `record 8fd6845` in place: that is an edit inside an existing entry, and it changes what checks those five lines, not what they claim. The reason is the row's wording changing by design in 271, so 270's lines can only be a quote of the record at the commit that carried them, which is exactly what the record kind exists for. The sentence earlier in this entry about not amending the claim is the narrower statement it is meant to be: the claim stands as written, and what moved is the evidence that checks it.
+
+### What this entry does not establish
+
+- `scripts/windows-build.sh` cannot run on this host, so its `llvm-nm` path is not measured here. What is measured is the helper, by the stand-in above.
+- The record quote of 270's block is not verified on this host, because this tree has no repository. It is verified in CI or not at all.
+- `fetch-depth: 0` is read from the workflow file, not observed in a CI run.
+- This shows these two entries are now named and their blocks checked. It does not show that every other entry's fence is in the right list; the guard says the set is complete, which is a claim about lists and not about whether each list is the correct one for its entry.
+- No complete gate run was made after this change. A full `scripts/gate.sh` does not fit this host's execution window, so the patched rows were re-run individually and the guard and the two block jobs were run directly; the independent cold run remains the evidence for a complete run.

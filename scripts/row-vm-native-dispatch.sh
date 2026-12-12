@@ -46,6 +46,8 @@ byname=$(grep -c "^byname 14$" "$work/loaded.txt" || true)
 bare_msg=$(grep -m1 "^symbol-bare" "$work/bare.txt")
 after_msg=$(grep -m1 "^symbol-after" "$work/bare.txt")
 [ "$bare_msg" != "$after_msg" ] || { echo "native dispatch: the two symbol messages are identical, so a failed load is invisible"; exit 1; }
+echo "$bare_msg"
+echo "$after_msg"
 
 echo "native dispatch: a library that cannot exist is caught in Java as java.lang.UnsatisfiedLinkError naming the file"
 echo "native dispatch: the native method with nothing asked for names the symbol and the method, and says no library was ever requested"
