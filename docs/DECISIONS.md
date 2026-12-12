@@ -16421,3 +16421,24 @@ With `ANYANDROID_PLATFORM=Windows` on this Linux host, which is the skip path an
 - That the gate passes on Windows. Nothing here has run on Windows. The simulation shows the skip path and the counting; the first real run is the measurement, and its log is the deliverable.
 - That the rows left to run on Windows will pass. `cargo test --all`, `cargo clippy`, `syntax-check`, `vm-native-dispatch` and the three portable rows are expected to run there, and their failures - if any - are real portability questions rather than a row written for another operating system.
 - That the reasons are exhaustive. A row classified as portable that turns out to need Linux will fail on the first Windows run and be classified then; the list above is what this tree knows today.
+
+## 293. The Windows job is in the workflow
+
+### What changed
+
+`.github/workflows/native-loader.yml` gains one job, `gate-windows`, on `windows-latest` with `shell: bash`: it checks out the repository, installs the Rust toolchain, installs LLVM (the shim's rows read object symbols with it), and runs `bash scripts/gate.sh`. Nothing else. It reads no token, no secret and no environment value, and it depends on nothing but the repository's own contents.
+
+It goes in now because the repository is public as of 10:18 EET and standard GitHub-hosted runners are free for public repositories. The budget route is closed: the account has no payment method, and the three runs before this one were rejected in two seconds with "recent account payments have failed or your spending limit needs to be increased". Whether CI runs at all is unproven until a job starts, and this push is the test.
+
+### What the first run has to answer, in order
+
+1. whether the job starts at all;
+2. the gate's last line, with its ran and skipped counts - on a Windows runner the skip list is expected to be the Linux-only rows and steps entry 292 names;
+3. the names of any row that stopped rather than skipped. Those names are the answer to A1 and A4, and they are the only red lines worth reading in that log.
+
+### What this entry does not establish
+
+- That the job starts, that the Windows gate passes, or which rows stop there. Nothing here has run on Windows.
+- That the skip list on Windows is exactly entry 292's list. A row classified as portable that turns out to need Linux stops instead of skipping, and that is the answer the first run gives.
+- That the runner's LLVM, Rust and bash versions match the ones the gate was developed against. The job names no versions beyond the stable toolchain.
+- That the workflow's path filters fire on this push: the job runs when `scripts/**`, `crates/native/**`, `docs/DECISIONS.md` or the workflow itself changes, and this push changes two of those.
