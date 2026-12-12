@@ -20629,3 +20629,36 @@ exit status 1. That is the red case, run once on purpose, and the file was resto
 - That `scripts/fetch-r8.sh` was exercised against a cold cache here. The jar was already in `target/tools` on this host, so the fetch path and its failure message were not run; only the verify path was.
 - That the Dolphin APK fetch works from a cold cache here, for the same reason: the object was already unpacked, so the rows took the "already there" path.
 - That the guard's idea of a read is complete. It skips comments and `rm` lines, and it recognises the jar through `$R8_JAR` and the path; a script that reached the same input through a different variable would be missed.
+
+## 308. The frame capture and the walk, printed side by side with the deltas
+
+### What the row did before
+
+`scripts/row-arm64-b3cfi.sh` captured the guest's registers at one program counter, had the walk derived from that capture, printed both, and then compared the whole printed text against a block of lines recorded from an earlier run of the same row. A mismatch produced one line saying the capture no longer matches the compiled call sites, with no frame, no value and no delta. That is the shape that made this row unreadable on the failing runner.
+
+### What it does now
+
+`scripts/arm64-frame-table.py` (new) reads the capture and the walk and prints them together: frame 0's pc, sp and fp from the capture beside the walk's, the walk's recovered return address beside the capture's `lr`, and for every later frame the walk's pc, sp, fp, cfa and rule, its sp against the previous frame's cfa, and the stack word the capture holds at the slot the walk read, against the value the walk recovered. Every one of those lines carries a delta, and the row fails naming the frame and the byte count when a delta is not zero.
+
+The row calls it before the recorded-line comparison and fails there, so a future disagreement is attributable to a frame rather than to the row. On this host:
+
+    frame-table: capture pc 0x10058 sp 0x20fbc0 fp 0x20fbc0 lr 0x10044
+    frame-table:   pc: capture 0x10058 walk 0x10058 delta +0
+    frame-table:   sp: capture 0x20fbc0 walk 0x20fbc0 delta +0
+    frame-table:   fp: capture 0x20fbc0 walk 0x20fbc0 delta +0
+    frame-table:   return address: walk 0x10044, capture lr 0x10044, delta +0
+    frame-table: frame 1 pc 0x10044 sp 0x20fbd0 fp 0x20fbd0 cfa 0x20fbe0 rule cfa = x29 + 16, return address at cfa -8
+    frame-table:   the capture holds 0x10028 at slot 0x20fbd8 and the walk recovered 0x10028, delta +0
+    frame-table: 5 frame(s) compared, 0 disagreement(s)
+
+### What the reported disagreement looks like from the source
+
+The row captures the guest once: `scripts/arm64-framecap.py` is called at one program counter (`0x58`), and it prints one `captured` line. What reads as a second capture is the recorded expectation block, which is a copy of an earlier run of the same capture, not a second run of the guest. So a log where one set of numbers is `sp 0x20fbd0 fp 0x20fbd0 lr 0x10040` and the other is `sp 0x20fbc0 fp 0x20fbc0 lr 0x10044` is not two captures of one moment: the two differ by one frame in sp and fp - `0x20fbd0` is exactly frame 0's canonical frame address here - and by four bytes in the return address, which is the difference between a call site and the address a `bl` returns to. On this tree the fixture's own disassembly puts the innermost call at `+0x40`, so `0x10044` is the return address and `0x10040` is the call.
+
+Two readings fit that pair, and they have different fixes: either the walk started at the caller of the captured frame, which would also explain sp being the captured frame's cfa, or the walker looked up the FDE by the call-site address and reported it as the return address. The first would be the row handing the walk a frame it did not capture; the second would be the walk's rule. Which one it is cannot be read out of the numbers in a report: it needs the failing log's own frame lines, and this entry does not claim either.
+
+### What this entry does not establish
+
+- Which of the two readings above produced the reported numbers. The table above is this host's run, where every delta is zero; the failing host's table has not been seen.
+- That the recorded expectation block is worth keeping now that the table exists. It is still compared, and it still pins the exact text, which is what makes the row fail when the walk's *wording* changes; the table is what makes the failure legible.
+- That the capture is taken at the same point in the prologue on every toolchain. The fixture is compiled by the host's clang at `-O1` and the row prints the version; a different clang that put the frame together differently would move the captured sp, and the table would show it as a frame-0 delta rather than as a mismatch.

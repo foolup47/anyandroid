@@ -244,6 +244,10 @@ open(sys.argv[2], "w").write("frame %#x %#x %#x\n" % (pc, sp, fp))
 CAPFRAME
 python3 scripts/arm64-cfi.py --unwind "$work/nest.eh" 0x10000 "$work/nest.stack" "$work/nest.frames" 5 > "$work/nest.unwind" 2>&1
 cat "$work/nest.unwind"
+# The capture and the walk, side by side with the delta of every value, before anything is compared to a recorded
+# line: a failing row has to say which frame and how many bytes, not only that two numbers differ (entry 308).
+python3 scripts/arm64-frame-table.py "$work/nest.cap" "$work/nest.unwind" || {
+  echo "arm64 b3cfi: the walk and the guest capture disagree, frame by frame above"; exit 1; }
 for line in \
   'stack window 0x200000..0x210000' \
   'captured pc 0x10058 sp 0x20fbc0 fp 0x20fbc0 lr 0x10044 x0 0xc' \
