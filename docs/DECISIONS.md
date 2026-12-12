@@ -20416,3 +20416,38 @@ The library message and the symbol message stay different and each keeps naming 
 - That a Windows run passes the four tests. This host cannot run them; the change is that the two failures with a real cause are fixed at the cause.
 - That `lib<name>.so` is the whole of Android's search. `candidates()` still tries the requested name first and the host-shaped name last on Windows; the search order inside a real APK's `nativeLibraryDir` is the loader's business, not this table's.
 - That the host's text in the message is stable. It is not, and nothing asserts it.
+
+## 303. The dexer one script assumed another had fetched
+
+### What failed and why
+
+`native-loader`'s fixture job failed at step 64 with `native dispatch: no target/tools/r8-8.3.37.jar to dex with`. The tree was fine; the script was not. `scripts/native-dispatch-fixtures.sh` checked for the jar and exited, while `build-boot-dex.sh`, `activity-fixtures.sh`, `java-lib-test.sh`, `boot-dex-spike.sh` and `diff-test.sh` each fetch it on demand. So the row worked on a machine where some earlier script had already populated `target/tools`, and failed on a runner whose cache missed - one component assuming another had done the work, which is the same class as the census and the two `fd_of` functions.
+
+The message made it worse: "the fixtures did not build or the checked-in dex is stale" is a statement about the tree when the fact was about a download.
+
+### The change
+
+`scripts/native-dispatch-fixtures.sh` now fetches the jar itself: the same version (8.3.37), the same sha256 (`59753e70a74f918389cc87f1b7d66b5c0862932559167425708ded159e3de439`), the same URL and the same path the other scripts use, verified after the fetch. A failed download says so - `the dexer download failed: <url>` - and a missing `curl` says that instead. A checksum that does not match fails with its own line.
+
+### Measured, cold
+
+`rm -rf target/tools` and then the row on its own:
+
+    native dispatch: fixtures/native-dispatch/classes.dex.hex matches the Java source, 5361 bytes of hex
+    native dispatch: dex 193a2054ab43ae7ae4075d81c1e808e84bc24555faabcf9c3105b790492ec615 fixtures/native-dispatch/classes.dex.hex
+    native dispatch: so  fdba8068a8c6a1177bde094c135ea2370b859084cf80ff529fe0571bb41429f3 target/native-dispatch/libnativeprobe.so
+
+Indented rather than fenced: this is a cold local run of one script, not a line of the gate log, and a fence is a
+promise a guard can find the line in a log this repository produces.
+
+exit 0, with the jar fetched and checked in that run. Then the whole gate: `gate: all rows passed (93 rows, 0 skipped)`, and `cargo test --all` 53 test binaries ok.
+
+### Scripts with the same assumption, noted and not changed here
+
+`scripts/activity-fixtures.sh`, `scripts/concurrency-fixtures.sh` and `scripts/file-fixtures.sh` all set `R8_JAR=target/tools/r8-$R8_VERSION.jar` and none of them fetches it (`grep -c curl` = 0 in each). `java-lib-test.sh`, `editor-layout-tags.sh`, `boot-dex-spike.sh` and `diff-test.sh` do fetch. The gate's clean step removes `target/tools`, so those three depend on a fetch earlier in the same run - which is why they pass today and would fail if their order changed.
+
+### What this entry does not establish
+
+- That the download-failure message was exercised: this run had a working network, so the success path is what was measured. The failure path is code that has not run.
+- That the three noted scripts are the only ones with the assumption: the check was a grep for `target/tools` and `curl`, not a cold run of every script.
+- That the jar's contents are what the pin says beyond the sha256: the digest is the check.
