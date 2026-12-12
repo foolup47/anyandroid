@@ -313,7 +313,10 @@ step bash scripts/row-gate-skip-count.sh
 step bash scripts/row-a5-forwarded.sh
 step bash scripts/row-guest-surface.sh
 step python3 scripts/entry-fence-coverage.py --strict
-step_linux "checks entry blocks against a log the Linux rows produced" bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 282 --entry 283 --entry 285 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300
+step_linux "checks entry blocks against a log the Linux rows produced" bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300
+# Entries 282, 283 and 285 quote rows that run here and in the probe-guard job, not in the fixture job: their fences
+# are tagged for that log and checked by it (docs/DECISIONS.md entry 311).
+step_linux "checks the probe-guard rows' blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind probe-guard --entry 282 --entry 283 --entry 285
 step_linux "checks entry blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 271 --entry 273 --entry 279 --entry 280
 # The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts

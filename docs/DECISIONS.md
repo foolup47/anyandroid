@@ -19097,7 +19097,7 @@ build-shim: 141 required at LIBC, implemented 27, forwarded 114, trapped 0
 build-shim: guest osslspeedtest, target/debug/libanyandroid_shim.so
 census 143 names: implemented here 28, provided by the guest 0, left to the host 115, trapped here 0
 census-guest osslspeedtest
-```
+```probe-guard
 
 and the Luanti fixture is unchanged by the restructure: 818 names, 48 implemented, 313 guest, 333 host, 124 trapped, 378 required at `LIBC` with 46 implemented and 332 forwarded.
 
@@ -19109,10 +19109,10 @@ Of the 23, 22 classify through the existing machinery: the host exports `__cmsg_
 
 A row exercises them, because a check that only fires on a violation passes every row we had:
 
-```
+```probe-guard
 shim fortify: __memcpy_chk, __memmove_chk, __read_chk, __strncpy_chk and __strncpy_chk2 each did the work with the bound satisfied
 shim fortify: a copy past the destination bound aborted, by signal
-```
+```probe-guard
 
 The row checks bytes, not just exit status: what each function moved, that `__strncpy_chk` zero fills, that `__strncpy_chk2` zero fills to n without writing past it, that it respects a source bound with no terminator inside it, and that a violation aborts.
 
@@ -19122,7 +19122,7 @@ The target is pinned and was verified here rather than quoted: APK `de.blinkt.op
 
 Against the shim built for this guest (sha256 `4a24d6e162a91e1920e0dc364241fd2cbd9cd4607fb0db601a641f3e4bedd6c8`), with the nine bionic sonames pointing at it:
 
-```
+```probe-guard
 load libosslspeedtest: ok
 dlsym SHA256: found
 sha256("abc"): object ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
@@ -19133,7 +19133,7 @@ sha256(1e6 x 'a'): object cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39
 sha256(1e6 x 'a'): computed here cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0
 sha256(1e6 x 'a'): MATCH
 a5: the object's own SHA-256 agrees with an implementation computed here
-```
+```probe-guard
 
 The "computed here" digest is produced by a SHA-256 in the harness itself, so the comparison is between two implementations rather than against a constant typed into source. The object's own code ran in our address space with no Java, no VM and no framework class anywhere in the path.
 
@@ -19185,7 +19185,7 @@ The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so t
 
 Entry 282's A5 block was tagged `record` because nothing in the repository could reproduce it: the APK was on this host, the harness was in a scratch directory, and the number this milestone turns on was reproducible nowhere. `scripts/row-a5-sha256.sh` fixes that. It fetches `de.blinkt.openvpn_225.apk` from the published F-Droid URL, checks the APK's size and sha256 against the pins in the script, extracts `lib/x86_64/libosslspeedtest.so` outside the tree, checks its size and sha256, builds the shim for the `osslspeedtest` census, points the nine bionic sonames at it, `dlopen`s the object, resolves `SHA256`, calls it over `"abc"` and over a million `a`s, and compares against a SHA-256 written into the row's own fixture, so the expected value is computed in this repository rather than read from the object or typed in as a constant.
 
-```
+```probe-guard
 a5 sha256: ran, the APK and the object match their pins and the object loads against the shim built for the osslspeedtest census
 load libosslspeedtest: ok
 dlsym SHA256: found
@@ -19197,7 +19197,7 @@ sha256(1e6 x 'a'): object cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39
 sha256(1e6 x 'a'): computed here cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0
 sha256(1e6 x 'a'): MATCH
 a5: the object's own SHA-256 agrees with an implementation computed here
-```
+```probe-guard
 
 ### Two contracts, and the one exception
 
@@ -19305,9 +19305,9 @@ The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so t
 
 Entry 284's two summary lines came from two runs, one of them by hand with an unreachable URL, and a hand run is not a row: nothing in the gate proved that the counter counted. `scripts/gate-skip-count.sh` does, the way the report-sum row proves its own teeth on a doctored report. It runs three stubs through the real `step` function in a subshell of its own: one prints a skip line, one prints nothing and must be counted as a row that ran, and one prints ordinary output plus a line that contains a skip inside it but does not begin with it and must be ignored. It asserts the summary exactly, and it asserts that the lines the counter read are lines the log carries, because a counter reading output the log does not hold would be counting something else.
 
-```
+```probe-guard
 gate skip count: gate: all rows passed (3 rows, 1 skipped: a5 sha256)
-```
+```probe-guard
 
 The step function and its counters moved to `scripts/gate-step.sh` for this: the gate sources it and the row sources it, so there is one definition of what a row is and one definition of what a skip is, and a change to either is a change to the thing the row tests.
 
@@ -19315,12 +19315,12 @@ The step function and its counters moved to `scripts/gate-step.sh` for this: the
 
 The A5 row now also calls the object's streaming entry points - `SHA256_Init`, `SHA256_Update`, `SHA256_Final` - over a 300-byte input the harness builds, delivered in three updates of 100 bytes, and compares against the SHA-256 written into the harness. That is what a real consumer of this object uses, and it exercises the context the object builds rather than one one-shot call:
 
-```
+```probe-guard
 sha256 stream (Init, three Updates, Final): object 04773f8726c81cafcfa1a09a82664b98b00d2021031a1715bca1154f2dad3472
 sha256 stream (Init, three Updates, Final): computed here 04773f8726c81cafcfa1a09a82664b98b00d2021031a1715bca1154f2dad3472
 sha256 stream (Init, three Updates, Final): MATCH
 sha256 stream: each call returned 1: yes
-```
+```probe-guard
 
 The context is opaque here - the harness allocates 1024 zeroed bytes and never reads them - which is honest about what this proves and what it does not: the object's own state machine ran to a correct digest across three updates, and nothing here says the layout of that state matches any header we do not have.
 
@@ -20731,3 +20731,31 @@ and the granule row still reports `a1 granule: 5 named page(s), 0 where the hard
 - That the fixture built by a cross clang is byte-identical to the one built by Linux's cc. The granule row compares pages, protection and bytes against the file it was given, so it stays meaningful either way, but the two objects are different artifacts and this entry does not claim they match.
 - That every row needing an ELF goes through the helper. The rows that build AArch64 fixtures still select their own clang (`row-arm64-b3cfi.sh` and its neighbours do it inline), and they are Linux-only by `require_linux`; folding them into this helper is not done here.
 - That the skip path was exercised. `elf-cc.sh` exit 3 needs a host with no compiler at all, which this host is not.
+
+## 311. Three entries were tagged for a log their rows never reach
+
+### What the guard said, and why it was right
+
+The fixture job's A5 block guard named five blocks in entries 282, 283 and 285 whose lines it could not find. The guard was correct: those lines are printed by rows the fixture job does not run.
+
+### The mapping, row by row
+
+Every one of the five blocks comes from one of three rows, and each of those rows runs in two places and in neither case in the fixture job:
+
+- `shim fortify: __memcpy_chk, ...` (entry 282, block at line 41) is printed by `scripts/row-shim-fortify.sh`, which `scripts/gate.sh` runs and which the `probe-guard` job runs.
+- `load libosslspeedtest: ok` (entry 282, block at line 54) and `a5 sha256: ran, ...` (entry 283, block at line 7) and `sha256 stream (Init, three Updates, Final): object 04773f87...` (entry 285, block at line 17) are printed by `scripts/row-a5-sha256.sh`, in the same two places.
+- `gate skip count: gate: all rows passed (3 rows, 1 skipped: a5 sha256)` (entry 285, block at line 7) is printed by `scripts/row-gate-skip-count.sh`, in the same two places.
+
+So no row is orphaned: all three run in the local gate and in `probe-guard`. What was wrong was the tag and the list, not the evidence.
+
+### Before and after
+
+Before: the five fences were bare, which `scripts/entry-blocks.py` reads as kind `log`, and entries 282, 283 and 285 were named in the fixture job's `--kind log` list and in the gate's. The fixture job never runs those three rows, so the guard could not find their lines there.
+
+After: the five fences are tagged `probe-guard` - the tag is metadata and not one character of the quoted text changed - and `scripts/entry-blocks.py` has a fourth kind that reads them. They are removed from the fixture job's `--kind log` list and from the gate's. The `probe-guard` job now writes its rows to `probe-log/probe-guard.log` through `scripts/ci-log.sh` and checks those three entries against it, and `scripts/gate.sh` checks the same three against its own log, so the local gate keeps the coverage it had.
+
+### What this entry does not establish
+
+- That the `probe-guard` job's new logging works. It has not run: the change is in the workflow, and the next CI run is the measurement. What is established here is the local half - the gate runs those three rows and the new gate step finds their lines in its own log.
+- That the retag was the only problem with these entries. It is the only problem the guard named; whether the blocks are complete against their rows' output is what the guard checks once the job runs, and it has not.
+- That a row running in two places should have one tag. It has one tag and two checks, and a future change that removes one of the two would leave the other still checking - which is the point of adding the gate step rather than only moving the job's list.

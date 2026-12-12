@@ -4,10 +4,12 @@
     scripts/entry-blocks.py docs/DECISIONS.md /path/to/a/log --kind log|probe-log|record [--entry N ...]
                             [--allow-missing-repo]
 
-Three kinds, because three things print the lines the entries quote. A fence written bare (or with the info
+Four kinds, because four things print the lines the entries quote. A fence written bare (or with the info
 string `log`) is checked against the fixture job's log, which is where every block written before entry 104
 came from. A fence whose info string is `probe-log` is checked against the probe job's log, which is where the
-lines a Windows host prints live. `--kind` is required and has no default: a job that forgets it fails instead
+lines a Windows host prints live. A fence whose info string is `probe-guard` is checked against the probe-guard
+job's log, which is where the rows that need the probe's artifacts run - entries 282, 283 and 285 quoted rows
+that job runs and the fixture job does not, and they were tagged for the wrong log until entry 311. `--kind` is required and has no default: a job that forgets it fails instead
 of silently checking the other job's log. Only blocks of the requested kind are checked, and the line this
 prints names the kind and counts the blocks it did not check, so one job's line still shows the whole picture.
 
@@ -53,9 +55,9 @@ def parse_arguments() -> tuple:
         at = arguments.index("--kind")
         kind = arguments[at + 1] if at + 1 < len(arguments) else None
         del arguments[at : at + 2]
-    if len(arguments) != 2 or kind not in ("log", "probe-log", "record"):
+    if len(arguments) != 2 or kind not in ("log", "probe-log", "probe-guard", "record"):
         print(
-            "usage: entry-blocks.py docs/DECISIONS.md <log> --kind log|probe-log|record [--entry N ...] "
+            "usage: entry-blocks.py docs/DECISIONS.md <log> --kind log|probe-log|probe-guard|record [--entry N ...] "
             "(the kind is required)"
         )
         sys.exit(2)
@@ -84,7 +86,7 @@ def blocks_in(entry: str, number: int) -> list:
         stripped = lines[index].lstrip()
         if stripped.startswith("```"):
             info = stripped[3:].strip()
-            if info not in ("", "log", "probe-log", "record") and not info.startswith("record "):
+            if info not in ("", "log", "probe-log", "probe-guard", "record") and not info.startswith("record "):
                 print("entry-blocks: entry {} has a fence this guard does not understand: {!r}".format(number, info))
                 sys.exit(1)
             body = []
@@ -104,6 +106,8 @@ def kind_of(info: str) -> str:
         return "log"
     if info == "probe-log":
         return "probe-log"
+    if info == "probe-guard":
+        return "probe-guard"
     return "record"
 
 

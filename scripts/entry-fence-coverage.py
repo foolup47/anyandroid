@@ -51,6 +51,8 @@ def fences_in(entry):
             kinds.append("log")
         elif info == "probe-log":
             kinds.append("probe-log")
+        elif info == "probe-guard":
+            kinds.append("probe-guard")
         elif info == "record" or info.startswith("record "):
             kinds.append("record")
         else:
@@ -103,7 +105,7 @@ def exceptions_in():
             continue
         number = int(parts[0])
         kind = parts[1]
-        if kind not in ("log", "probe-log", "record"):
+        if kind not in ("log", "probe-log", "probe-guard", "record"):
             defects.append("entry {}: unknown kind {}".format(number, kind))
             continue
         declared.setdefault(number, set()).add(kind)
