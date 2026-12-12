@@ -15591,7 +15591,7 @@ The traps are generated at build time from `crates/shim/symbols.txt` (818 names,
 
 The three rows, run on this tree, each line printed by the row itself:
 
-```
+```record
 shim trap: an unimplemented symbol aborts with its own name and its caller's frame, exit 134
 shim trap: a stream the shim does not own stops rather than being guessed at, exit 134
 shim pthread: a four-byte mutex locks, refuses a second lock with EBUSY, unlocks, and its attributes round-trip
@@ -15675,7 +15675,7 @@ The number that matters is 437 traps, not the zero in the first row: the first t
 
 `LD_LIBRARY_PATH` pointed nine bionic sonames (`libc`, `libm`, `libdl`, `liblog`, `libandroid`, `libz`, `libGLESv2`, `libOpenSLES`, `libGLESv1_CM`) at this shim, and a harness loaded the guest by digest - `libluanti.so` `23c24e3181557f2281ffeb6e3a83a834fcf46eeb33992cdf16d19da8162d20b2`, `libc++_shared.so` `39faf2d59346e65a18980f207794fab2f1faff8a8de3f087b8319a181fa16fbd` - and then called `main` with `--version`:
 
-```
+```record
 load libc++_shared: ok
 load libluanti: ok
 dlsym main: found
@@ -15785,7 +15785,7 @@ The gate has 81 rows; the fixture job has 68. The four shim rows added in entrie
 
 The fix is structural rather than a second list: the comparator now reads **every job in the workflow** and requires each gate row to appear in one of them (or, as before, in another workflow), and a job whose rows it cannot see is a failure with the job's name rather than a silence. A row added to any job is covered by construction, and a fifth job cannot reintroduce the hole.
 
-```
+```record
 row parity: rows in scripts/gate.sh 82, in the fixture job of .github/workflows/native-loader.yml 68, compared one for one 67, declared job-only 1: rustup target add x86_64-pc-windows-msvc
 row parity: the gate's other 15 rows are each found in a job of .github/workflows/native-loader.yml or in another workflow, so no row runs only in the gate
 row parity: the same rows in the same order
@@ -15806,7 +15806,7 @@ shim nm status: the version generator fails naming its nm command and stderr, ex
 
 `exports-report.txt` now also carries one line per candidate library saying what came out of it, because the absence of that line is what made the defect hard to see: a host that keeps its libraries somewhere else would report "the host answers nothing" and look exactly like a host whose `nm` failed. Absence is legitimate and does not fail the build, but it is never silent:
 
-```
+```record
 host library /lib/x86_64-linux-gnu/libc.so.6: read 3006 names
 host library /lib/x86_64-linux-gnu/libm.so.6: read 1195 names
 host library /lib/x86_64-linux-gnu/libdl.so.2: read 6 names
@@ -15840,3 +15840,142 @@ Those are separate claims from the stopped end-to-end run, and they are recorded
 - That the `nm` rule covers every way a symbol table can be unreadable: it covers a non-zero exit, which is what `nm` reports for the cases measured, and not a truncated but successful read.
 - That the census table in entry 276 is corrected. This entry records what the tree measures now and names the two changes that moved it; the table itself stays as it was written, and a reader comparing the two has to read both.
 - That the seven-library candidate list is right. The 64 names it moves from trapped to forwarded are `libstdc++` C++ ABI names, and whether a guest should reach the host's C++ runtime at all is open.
+
+## 280. A third class ahead of forwarded: names the guest's own objects define, and the census table 276 got wrong
+
+### The class, and why it comes first
+
+A name that the guest's own libraries export is neither ours to forward nor ours to trap. It resolves inside the guest's own set, and a shim that exported it would sit in the guest's own resolution path for its own C++ runtime, because the shim is loaded under nine names (section 6a of the plan). The classification order is therefore: implemented here, then provided by the guest, then left to the host, then trapped.
+
+This is what the 64 `libstdc++` names in entry 279 actually are. `_ZSt17__throw_bad_allocv`, `_ZNSt11logic_errorC1EPKc` and the `_ZTI*` family are the Itanium C++ ABI that libc++ and libstdc++ share by name; the guest's `libc++_shared.so` is what answers them on a device, and forwarding them to the host's libstdc++ hands a guest call to a different implementation of the same-named class, whose objects are not the ones the guest built.
+
+The class is derived, not chosen, with the same command and the same parse the host set uses: `nm -D --defined-only` on the guest's two objects. `scripts/shim-guest-provided.py` writes the intersection with the census to `crates/shim/guest-provided.txt`, which `build.rs` reads. The objects are not committed and their digests are in the script:
+
+In this window that run printed that `libluanti.so` defines 18130 names and `libc++_shared.so` 2331, and that 313 of the 818 census names are defined by the guest. Those three lines are not quoted in a fence here because no gate row can reproduce them: the objects are not in the tree, so the derivation is a step a reader runs, not a line the gate prints. What the gate does print is the header of `guest-provided.txt`, which carries the same digests and the same count.
+
+### The candidate list: `libstdc++` dropped
+
+`/usr/lib/x86_64-linux-gnu/libstdc++.so.6` is no longer read as a host library. A second C++ runtime is not a host library for a libc++ guest; it is a different implementation that happens to share symbol names. `libgcc_s` stays, because unwinding is genuinely shared. The measured effect is nothing, and that is worth stating rather than leaving as a claim: with the guest class in place, the census split is identical with the seven candidates and with the six, because every one of the 64 names `libstdc++` used to answer is defined by `libc++_shared.so` and now classifies as guest first.
+
+### Correcting entry 276's table
+
+Entry 276 records the census as 818 names, 48 implemented, 333 left to the host, 437 trapped. That table was right when it was written and stopped describing the code twice without either change being followed by a re-measurement:
+
+- the eight names that are both in `RUNTIME_SYMBOLS` and in `implemented.txt` are counted as host rather than implemented, because the guard that keeps the runtime's own names out of the trap set landed after 276 wrote the table;
+- `host_symbols()` has read seven candidate libraries since entry 275, not four, and the three extra ones moved 64 census names from trapped to forwarded.
+
+Measured in this window, each state printed by the build, all five under the one rule this entry states below:
+
+- four candidates, no guest class: 48 implemented, 333 host, 437 trapped;
+- six candidates, no guest class: 48 implemented, 334 host, 436 trapped;
+- seven candidates, no guest class: 48 implemented, 397 host, 373 trapped;
+- six candidates, guest class: 48 implemented, 313 provided by the guest, 333 host, 124 trapped;
+- seven candidates, guest class: 48 implemented, 313 provided by the guest, 333 host, 124 trapped.
+
+Every line sums to 818, and the built object follows: 3045 defined dynamic symbols with four candidates and no guest class, 3044 with six, 2981 with seven, 2732 with the guest class. So the three extra libraries moved 64 names between them under the old rule - 63 from `libstdc++` alone and one from `librt` and `libgcc_s` - and under the unified rule the same comparison reads 397 - 334 = 63. The table in 276 stays as it was written; this entry is the correction, and a reader comparing the two has to read both.
+
+### One rule for both reports
+
+The census report and the LIBC report are two reports of one population, and they disagreed by rule: the census counted a name the Rust runtime defines as left to the host, the LIBC generator counted it as implemented. Two internally consistent tables that are not consistent with each other is the same class of defect as a comparator that looks in one job. The rule is now one rule, applied in both: **a name in `implemented.txt` is implemented here**, runtime-owned names included, because the runtime does define them in this object - which is exactly why they are listed in `RUNTIME_SYMBOLS`, to keep a trap from being generated for them. The guard still keeps them out of the trap set; it no longer moves them into the host column.
+
+The two counts now close on each other: 46 implemented among the 378 required at `LIBC`, plus `__android_log_print` and `__android_log_write`, which are implemented and are not in `libc-needs.txt`, is 48 implemented among the 818 census names.
+
+### The guest under the object
+
+The class is a statement about symbol tables, so the object that resulted was put under the guest before this entry was written: the nine bionic sonames symlinked to `target/debug/libanyandroid_shim.so` (sha256 `3708c5cda0296aa6c8ac64945bc69e6113d3e0563b87bb431db86eea525c36bd`), `libc++_shared.so` loaded, then `libluanti.so`, `dlsym main`, and `main` called:
+
+```record
+load libc++_shared: ok
+load libluanti: ok
+dlsym main: found
+```
+
+and on stderr the two `E/SDL: Failed, there is no JavaVM` lines and the same fault as before the change:
+
+```record
+E/SDL: Failed, there is no JavaVM
+SIG rip=00007fcaf472f716 addr=0000000000000000
+sym=_ZN7porting14osSpecificInitEv
+```
+
+Identical to the run before this change in every line, including the fault's page offset, with only the ASLR base differing. Removing 313 exported names changed nothing about this guest's path, as far as one guest can show.
+
+### A row that asserts the report's own arithmetic
+
+The reason a table could drift from the code for two entries without anything failing is that nothing read the report back. `scripts/row-shim-report-sum.sh` does: the header's four counts must sum to the census, and the body's own name lines, counted by their prefix, must agree with the header.
+
+It found a defect in itself on its first run, which is the useful part: the body count said 347 host names against the header's 341, because the six `host library ...: read N names` lines also begin with `host`. The count is now by field count - a name line is exactly two fields - and the row passes:
+
+```
+report sum: census 818 = implemented 48 + guest 313 + host 333 + trap 124, and the body lines agree
+```
+
+and the header:
+
+```
+census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124
+```
+
+The row is proved by mutation as well as by passing: with the header's census made one larger than the counts, it fails and says so:
+
+```
+report sum: the four counts 48 + 313 + 333 + 124 = 818 do not add up to the census 819
+```
+
+### What this entry does not establish
+
+- That the 313 guest-provided names resolve inside the guest at run time. Nothing here loads the shim under the guest and watches a call land in `libc++_shared.so`; the class is a statement about symbol tables and about what the built object leaves undefined.
+- That the guest list is complete. It is the intersection of the census with the two objects of one pinned APK. A third library, or another APK, adds names this list does not have.
+- That the 124 trapped names are the right set. They are what is left after three classifications, not a decision about any one of them.
+- That dropping `libstdc++` is what makes the guest class safe. The two are independent: the class does the work, and the candidate list is a rule about which host runtimes may answer at all.
+- That the shared object still loads and links in every row's configuration. The rows ran here, and the change removes 313 exported names, which is exactly the kind of change a row can pass while a real guest fails.
+
+## 281. Four fences re-tagged, one rule for the implemented count, and the first full gate run on this host
+
+### What was re-tagged, and why the tags were wrong
+
+Four fenced blocks in three shipped entries were tagged `log` when they were written and cannot be log lines. Their tags and their list membership changed; **the quoted text is untouched in all four**.
+
+- entry 274, the fence at line 22 of the entry (the four shim-row lines): its stdio sentence reads `shim stdio: the shim's stderr is not glibc's, it names descriptor 2, and a write through it lands there`, and the row now prints `... it is __sF[2], it names descriptor 2, ...`. The row's wording changed by design when the stdio measurement was sharpened, so the old sentence is history, not a line any row will print again. The fence carries three other lines that still reproduce; a fence is the unit the check reads, so the whole block moved.
+- entry 276, the fence at line 34 (the guest-load lines): `load libc++_shared: ok` and the lines beside it came from the A5 harness, which needs the pinned APK's two objects. They are not in the tree, so no gate row can print them.
+- entry 279, the fence at line 11 (the parity lines): it quotes `row parity: rows in scripts/gate.sh 82 ...`, and the gate has 83 rows now, because entry 280 adds one row, `scripts/row-shim-report-sum.sh`. The line was true when it was written and the next change moved the number.
+- entry 279, the fence at line 32 (the candidate lines): it quotes `host library /usr/lib/x86_64-linux-gnu/libstdc++.so.6: read 5981 names`, and entry 280 drops that candidate. The line exists in `exports-report.txt`; no row printed it into the gate log either, which is the third distinct reason.
+
+So there are three ways a fence ends up unable to be a log line, and all three happened within one hour: **the row's wording drifted, the line came from a harness the tree cannot reproduce, or the line is from a build artifact rather than from the gate log.** A fourth shape is the same class and worth naming: a line whose numbers move when a later change moves them, which is the 279 parity fence.
+
+Two of entry 280's own fences - the guest-load lines and the fault lines - were written `record` from the start for the second reason, so 280 carries three `log` fences and two `record` fences.
+
+### The rule, written down because it will be needed again
+
+A fence's **tag and its list membership are metadata and may be corrected; the quoted text never is.** That is what keeps this record append-only in substance while still being fixable in classification: a re-tag changes what a line is checked against, and cannot change what the line says. A `log` tag is a promise that a row will keep printing those exact bytes, and only a row meant to be stable can make that promise - so anything whose text depends on a count, a list, a path or a harness line defaults to `record`.
+
+And the structural half, so this does not recur as a later cleanup: **a change that alters what a row prints carries, in the same commit, the re-tag or the re-quote of any shipped entry that quotes it.**
+
+### Corroboration from the independent verifier's host
+
+His cold run on `da4db84` stopped at the same check, on a different host, from a different starting point: 82 rows defined, 80 ran, 79 passed, row 80 stopped on the `--kind log` check, rows 81 and 82 did not run. Parity passed there - 68 rows in the fixture job, 67 matched one for one, one declared job-only - and **all four shim rows and the new `nm-status` row passed inside the gate**, which is the first time that has happened anywhere. His diagnostics name the same first-missing lines this tree's gate named: 274's stdio sentence without the `__sF[2]` wording, 276's `load libc++_shared: ok`, and 279's `host library /lib/x86_64-linux-gnu/libc.so.6: read 3006 names`. Both `nm` failure paths passed their assertions on his host as well: the crate's build script exits 101 and the version generator exits 1, each naming `nm`.
+
+His count is 82 and this tree's is 83; the difference is the one row entry 280 adds, not a fourth cause.
+
+### One rule for the implemented count
+
+The census report and the `LIBC` report disagreed by rule over the same population: the census counted a name the Rust runtime defines as left to the host, and the `LIBC` generator counted it as implemented. Each was internally consistent and the two were not consistent with each other, which is the same class of defect as a comparator that looks in one job. The rule is now one rule in both reports: a name in `implemented.txt` is implemented here, runtime-owned names included, because the runtime does define them in this object - which is why they are in `RUNTIME_SYMBOLS`, to keep a trap from being generated for them. The guard still keeps them out of the trap set; it no longer moves them into the host column.
+
+Re-derived under that rule, printed by the build in this window: the census splits 48 implemented, 313 provided by the guest, 333 left to the host, 124 trapped, summing to 818; the `LIBC` split is 46 implemented, 332 forwarded, 0 trapped among the 378 required. They close on each other: 46 implemented among the 378, plus `__android_log_print` and `__android_log_write`, which are implemented and are not in `libc-needs.txt`, is 48 among the 818.
+
+### The gate could not have completed on this host before today
+
+The first full run stopped at the setup row: there is no `llvm-nm` on this host and no LLVM at all, and `sudo` is refused by the container's no-new-privileges flag. So every "green here" before this window was green in the parts that ran, and the gate's own first row had been failing silently behind the assumption that someone else had run it. The workaround was `llvm-14` and `libllvm14` `.deb` files fetched from `archive.ubuntu.com` and extracted under `/tmp` with `dpkg-deb`, with a wrapper on `PATH` - no install, no root, and **nothing of it is in the tree**, which matters because a reader must know that the gate's first complete run needed a host workaround rather than a repository change.
+
+With that, and after the re-tags, the gate ran from the top to the end: 83 rows, 89 seconds, no stop. The runs on the tree that carries this entry, with the entry in place, took 80 and 81 seconds and ended the same way; the exact figure moves by a second or two between runs and the row count does not. The line it ends with is fenced as `record` rather than `log` for a fifth shape of the same problem: the gate prints it after the check has already read the log, so at the moment the check runs it cannot be in the log it is checking.
+
+```record
+gate: all rows passed
+```
+
+### What this entry does not establish
+
+- That the re-tagged fences are verified against history here. This tree is not a repository, so the record-kind check reports how many quotes it did not check; CI has the repository and is where a bare `record` fence is resolved.
+- That the gate passes in CI. It passed on this host with a workaround for a tool CI already has, and the Windows job was not run here.
+- That the re-tag rule is followed by a later window. It is written here; nothing enforces it except the check that fails when a fence is neither named nor covered.
+- That 83 rows is the whole gate. The Windows job's rows and the probe-log rows run elsewhere and are not counted here.
