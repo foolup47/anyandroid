@@ -163,18 +163,13 @@ int fprintf(void *stream, const char *fmt, ...) {
 /* fopen is ours because its result is a stream this shim's stdio functions read: a host FILE* here would be a
  * foreign object the moment the guest wrote through it.
  *
- * A slot is bionic's 152-byte FILE, zeroed before it is handed out, so a guest that reads a buffer field reads zero
- * rather than whatever the slot held before it was reused. Exhaustion returns NULL, as POSIX does with EMFILE: a
- * trap here would abort an app for running out of handles, which is a condition a real libc reports. The comment
- * this replaces said "a trap, not a null" while the code returned NULL, and a comment that disagrees with its code
- * is the same defect as two ownership rules (docs/DECISIONS.md entry 287). */
-/* Must equal SHIM_FOPEN_POOL in crates/shim/src/stdio.rs: that table is three static streams plus one entry per slot
- * here, so the number is the whole limit and a guest holds at most this many streams open at once. build-shim.sh
- * fails the build when the two disagree. */
-#define SHIM_FOPEN_POOL 64
-#define SHIM_FILE_BYTES 152
-static unsigned char open_pool[SHIM_FOPEN_POOL][SHIM_FILE_BYTES] __attribute__((aligned(8)));
-static int open_used[SHIM_FOPEN_POOL];
+ * The slot itself is the shim's: `shim_stream_alloc` takes a free slot and records it in the one table in the same
+ * critical section, so slot allocation and ownership are one rule and one lock, and two threads cannot take the same
+ * slot. A full pool is EMFILE, the answer a real libc gives a process out of descriptors, not a trap: a trap would
+ * abort an app for a condition its own libc reports. The comment this replaces said "a trap, not a null" while the
+ * code returned NULL, and a comment that disagrees with its code is the same defect as two ownership rules
+ * (docs/DECISIONS.md entry 287, entry 289). */
+extern void *shim_stream_alloc(int fd);
 
 void *fopen(const char *path, const char *mode) {
     int flags = 0;
@@ -186,49 +181,26 @@ void *fopen(const char *path, const char *mode) {
     if (!op) return NULL;
     int fd = op(path, flags, 0644);
     if (fd < 0) return NULL;
-    for (int i = 0; i < SHIM_FOPEN_POOL; i++) {
-        if (!open_used[i]) {
-            struct shim_file *f = (struct shim_file *)open_pool[i];
-            memset(open_pool[i], 0, SHIM_FILE_BYTES);
-            f->p = NULL;
-            f->r = 0;
-            f->w = 0;
-            f->flags = 0;
-            f->file = (short)fd;
-            if (shim_stream_register(open_pool[i], fd) != 0) {
-                /* The table could not record it, so handing it out would give the guest a stream every call refuses.
-                 * Close it and report the failure the way a full descriptor table does. */
-                int (*cl)(int) = (int (*)(int))dlsym(RTLD_NEXT, "close");
-                if (cl) cl(fd);
-                errno = EMFILE;
-                return NULL;
-            }
-            open_used[i] = 1;
-            return open_pool[i];
-        }
-    }
-    /* The pool is the whole limit: three static streams plus one per slot. A full pool is EMFILE, the same answer a
-     * real libc gives a process that runs out of descriptors, and the descriptor this call opened is closed first so
-     * the failure does not leak one. */
-    {
+    struct shim_file *f = (struct shim_file *)shim_stream_alloc(fd);
+    if (!f) {
         int (*cl)(int) = (int (*)(int))dlsym(RTLD_NEXT, "close");
         if (cl) cl(fd);
+        errno = EMFILE;
+        return NULL;
     }
-    errno = EMFILE;
-    return NULL;
+    f->p = NULL;
+    f->r = 0;
+    f->w = 0;
+    f->flags = 0;
+    f->file = (short)fd;
+    return f;
 }
 
 int fclose(void *stream) {
     int fd = fd_of(stream);
     if (fd < 0) return -1;
     int (*cl)(int) = (int (*)(int))dlsym(RTLD_NEXT, "close");
-    for (int i = 0; i < SHIM_FOPEN_POOL; i++) {
-        if (stream == (void *)open_pool[i]) {
-            shim_stream_release(stream);
-            memset(open_pool[i], 0, SHIM_FILE_BYTES);
-            open_used[i] = 0;
-        }
-    }
+    shim_stream_release(stream);
     if (!cl) return -1;
     return cl(fd);
 }

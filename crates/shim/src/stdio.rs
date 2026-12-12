@@ -83,9 +83,16 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
  * `fopen` returns NULL with EMFILE the way a real libc reports a full descriptor table. The two constants live one
  * per language because the pool is a static array in C and this is the table in Rust; build-shim.sh fails the build
  * if they disagree, so the limit cannot drift the way the two ownership rules did (docs/DECISIONS.md entry 287). */
-const SHIM_STATIC_STREAMS: usize = 3;
 const SHIM_FOPEN_POOL: usize = 64;
-const OWNED_MAX: usize = SHIM_STATIC_STREAMS + SHIM_FOPEN_POOL;
+const OWNED_MAX: usize = SHIM_FOPEN_POOL;
+/// One slot is bionic's 152-byte FILE. The pool lives here rather than in C so that slot allocation and the table
+/// that records the stream are the same owner under the same lock: the C side's pool had its own `open_used` array
+/// with no lock, and two threads could take the same slot (docs/DECISIONS.md entry 289).
+const SHIM_FILE_BYTES: usize = 152;
+#[repr(align(8))]
+struct Slot(#[allow(dead_code)] [u8; SHIM_FILE_BYTES]);
+static mut POOL: [Slot; SHIM_FOPEN_POOL] = [const { Slot([0; SHIM_FILE_BYTES]) }; SHIM_FOPEN_POOL];
+static mut SLOT_USED: [bool; SHIM_FOPEN_POOL] = [false; SHIM_FOPEN_POOL];
 static mut OWNED_PTR: [*mut core::ffi::c_void; OWNED_MAX] = [core::ptr::null_mut(); OWNED_MAX];
 static mut OWNED_FD: [i32; OWNED_MAX] = [0; OWNED_MAX];
 static OWNED_LEN: AtomicUsize = AtomicUsize::new(0);
@@ -132,6 +139,47 @@ pub extern "C" fn shim_stream_fd(stream: *mut core::ffi::c_void) -> i32 {
     found
 }
 
+/// Take a free pool slot and record it in the table, in one critical section. Returns the zeroed slot, or null when
+/// every slot is in use - the caller closes its descriptor and reports EMFILE. There is no window between choosing a
+/// slot and recording it, which is the window the C pool had.
+#[no_mangle]
+// The index is the slot number, and the slot number is what the pointer arithmetic below needs; iterating the flags
+// would give a reference into a `static mut`, which is the thing this function exists to avoid.
+#[allow(clippy::needless_range_loop)]
+pub extern "C" fn shim_stream_alloc(fd: i32) -> *mut core::ffi::c_void {
+    let mut out: *mut core::ffi::c_void = core::ptr::null_mut();
+    unsafe {
+        lock();
+        let n = OWNED_LEN.load(Ordering::Relaxed);
+        if n < OWNED_MAX {
+            for i in 0..SHIM_FOPEN_POOL {
+                if !SLOT_USED[i] {
+                    SLOT_USED[i] = true;
+                    let base: *mut u8 = (&raw mut POOL).cast::<u8>();
+                    let slot = base.add(i * SHIM_FILE_BYTES);
+                    core::ptr::write_bytes(slot, 0, SHIM_FILE_BYTES);
+                    OWNED_PTR[n] = slot.cast::<core::ffi::c_void>();
+                    OWNED_FD[n] = fd;
+                    OWNED_LEN.store(n + 1, Ordering::Relaxed);
+                    out = slot.cast::<core::ffi::c_void>();
+                    break;
+                }
+            }
+        }
+        unlock();
+    }
+    out
+}
+
+/// How many streams a guest can still open. Read by the row that proves the limit and the pool under threads.
+#[no_mangle]
+pub extern "C" fn shim_stream_free_slots() -> i32 {
+    lock();
+    let free = (OWNED_MAX - OWNED_LEN.load(Ordering::Relaxed)) as i32;
+    unlock();
+    free
+}
+
 /// Enter a stream this shim hands out. Returns 0, or -1 when the table is full - a caller that cannot be recorded must
 /// not hand the stream out, because an unrecorded stream is one every stream call would refuse.
 #[no_mangle]
@@ -160,6 +208,12 @@ pub extern "C" fn shim_stream_release(stream: *mut core::ffi::c_void) -> i32 {
         let n = OWNED_LEN.load(Ordering::Relaxed);
         for i in 0..n {
             if OWNED_PTR[i] == stream {
+                let base: *mut u8 = (&raw mut POOL).cast::<u8>();
+                let at = OWNED_PTR[i].cast::<u8>();
+                if at >= base && at < base.add(SHIM_FOPEN_POOL * SHIM_FILE_BYTES) {
+                    let off = at.offset_from(base) as usize;
+                    SLOT_USED[off / SHIM_FILE_BYTES] = false;
+                }
                 let last = n - 1;
                 OWNED_PTR[i] = OWNED_PTR[last];
                 OWNED_FD[i] = OWNED_FD[last];

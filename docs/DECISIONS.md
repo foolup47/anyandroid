@@ -16279,3 +16279,39 @@ Gate after the change: `gate: all rows passed (88 rows, 0 skipped)`.
 - That the errno a guest sees when the host's `open` itself fails is right: that path returns the host's errno untouched, and this row does not exercise it.
 - That `fprintf`, `fflush` or `opendir` are correct; the ownership rule they share is what 287 changed.
 - Any concurrency claim: the table is guarded by the shim's spinlock and the pool is not, and nothing here measures two threads opening streams at once.
+
+## 289. The stream pool moves under the table's lock, and what that lock is
+
+### What 288 left live
+
+The table was locked and the pool was not: `open_used` in `crates/shim/c/versions.c` was a plain array, scanned and written outside any lock, while the Rust table that records the same streams was guarded. Two threads calling `fopen` together could both see `open_used[i] == 0` for one `i` and take the same slot, which gives one stream object to two callers and leaves one of the two descriptors open forever. OpenVPN is threaded by nature, so this was a window a real guest reaches, not a footnote.
+
+### The change
+
+One owner, one rule: the pool is now the shim's own static array in `crates/shim/src/stdio.rs` (`POOL`, 64 slots of 152 bytes, `#[repr(align(8))]`, with a `SLOT_USED` flag per slot), and the C side has no pool at all. `shim_stream_alloc(fd)` takes a free slot, zeroes it, and records it in the table in one critical section, returning the slot or null when the pool is full; `shim_stream_release` clears the slot's flag as it removes the table entry. `fopen` calls the allocator and closes its descriptor with `EMFILE` when it gets null; `fclose` calls the release. `scripts/build-shim.sh` now checks the fixture's `LIMIT` against the shim's `SHIM_FOPEN_POOL` and refuses to build when they differ, so the row cannot test a different number than the shim holds, and prints `build-shim: guest luanti, target/debug/libanyandroid_shim.so, fopen pool 64 (owned in the shim)`.
+
+### The lock, since it now guards state both languages reach
+
+It is a spinlock: `LOCK` is an `AtomicBool`, taken by `compare_exchange(false, true, Acquire, Relaxed)` with `core::hint::spin_loop()` between attempts, released by a `Release` store. It is held only across reads and writes of `OWNED_PTR`, `OWNED_FD`, `OWNED_LEN`, `POOL` and `SLOT_USED` - no call leaves the shim, nothing allocates, and nothing under it can trap, because a trap taken while holding it would spin the process forever. It is not reentrant: a thread that takes it twice spins forever, and no shim path takes it twice, because no function that holds it calls another function that locks. The cost is bounded by the table scan, 64 entries at most.
+
+### Measured
+
+The new row, `scripts/row-shim-stdio-threads.sh`: 64 threads released together by a barrier take a slot from `shim_stream_alloc` at the same instant, 20 rounds, checking every slot distinct, every descriptor distinct, the free count 64 before, 0 with all taken, 64 after the releases; then the same 64 threads open through `fopen` and the row checks the streams and descriptors are distinct and the open past the limit returns NULL with `EMFILE`.
+
+Guarded build: 6 of 6 runs pass.
+
+Unguarded build, with `lock()`/`unlock()` removed from `shim_stream_alloc` and nothing else changed: 2 of 6 runs fail, in two different places - the allocator half in one run, the `fopen` half in the other, which is what a lost slot looks like from each side:
+
+```record
+stdio threads: 5 slots free with all 64 taken
+stdio threads: 48 slots free with 64 streams open
+```
+
+That is the row doing what a concurrency row has to do: it fails on the version without the lock. Two earlier shapes of this fixture passed the unguarded build 11 runs in a row - 8 threads opening 8 streams each, and 64 threads each calling `fopen` once, over 3 and then 20 rounds - because `fopen` calls `dlsym(RTLD_NEXT, "open")` before it reaches the allocator and dlsym's own lock spaced the calls out. The row therefore calls the allocator directly, which is the same function a guest's `fopen` reaches, and the `fopen` half stays as the end-to-end check.
+
+### What this entry does not establish
+
+- Any memory-ordering guarantee beyond the operations this lock uses. The row shows mutual exclusion on this machine; it is not a proof about weaker hardware.
+- That a guest's own threads are safe when one closes a stream while another writes through it. `fd_of` and `shim_stream_release` are separate critical sections, so a close racing a write is a caller error the shim does not detect.
+- That 64 slots is the right number for OpenVPN or Luanti. It is the limit 288 chose, now 64 x 152 = 9728 bytes of static pool in the shim.
+- That anything else in the shim is thread-safe. The table and the pool are what this row covers.

@@ -31,12 +31,13 @@ cc -shared -o "$out" \
   -Wl,--version-script=crates/shim/c/libc.map \
   -ldl -lm -lpthread -lrt
 
-# One limit, two languages: the C pool and the Rust table must agree, or a guest gets a stream the table cannot record.
-pool_c=$(sed -n 's/^#define SHIM_FOPEN_POOL \([0-9]*\)$/\1/p' crates/shim/c/versions.c)
+# One limit, one owner: the pool is the shim's own static array in stdio.rs, and the row that proves the limit reads
+# its expectation from the fixture. If the two numbers drift, the row tests a different number than the shim holds.
 pool_rs=$(sed -n 's/^const SHIM_FOPEN_POOL: usize = \([0-9]*\);$/\1/p' crates/shim/src/stdio.rs)
-if [ "$pool_c" != "$pool_rs" ] || [ -z "$pool_c" ]; then
-  echo "build-shim: the fopen pool is $pool_c in versions.c and $pool_rs in stdio.rs; one limit, one number"
+pool_fx=$(sed -n 's/^[[:space:]]*enum { LIMIT = \([0-9]*\) };$/\1/p' fixtures/shim/stdio.c)
+if [ "$pool_rs" != "$pool_fx" ] || [ -z "$pool_rs" ]; then
+  echo "build-shim: the fopen pool is $pool_rs in stdio.rs and the stdio fixture expects $pool_fx; one limit, one number"
   exit 1
 fi
 
-echo "build-shim: guest $guest, $out, fopen pool $pool_c"
+echo "build-shim: guest $guest, $out, fopen pool $pool_rs (owned in the shim)"

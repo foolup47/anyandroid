@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The stream table and the slot pool are one owner under one lock. A row that only ever runs single-threaded cannot see
+# the window that used to exist between taking a pool slot and recording it, so this row opens from eight threads at
+# once and counts what came back: distinct streams, distinct descriptors, every slot returned.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+
+bash scripts/build-shim.sh > /dev/null
+shim=target/debug/libanyandroid_shim.so
+[ -f "$shim" ] || { echo "shim stdio threads: the shim was not built"; exit 1; }
+
+bin=$(mktemp); out=$(mktemp)
+trap 'rm -f "$bin" "$out"' EXIT
+cc -pthread -o "$bin" fixtures/shim/stdio_threads.c -ldl || { echo "shim stdio threads: the fixture did not build"; exit 1; }
+
+set +e
+"$bin" "$shim" > "$out" 2>&1
+rc=$?
+set -e
+if [ "$rc" != 0 ]; then
+  echo "shim stdio threads: the fixture failed (exit $rc)"
+  head -5 "$out"
+  exit 1
+fi
+grep -q "stdio threads: 64 threads took a slot from the allocator at once in 20 rounds, every slot distinct and returned" "$out" || {
+  echo "shim stdio threads: the allocator handed the same slot to two threads"; head -5 "$out"; exit 1; }
+grep -q "stdio threads: 64 threads opened 64 streams at once in 20 rounds, every stream and every descriptor distinct" "$out" || {
+  echo "shim stdio threads: the streams were not all distinct"; head -5 "$out"; exit 1; }
+grep -q "stdio threads: free slots 64 before, 0 during, 64 after, and the open past the limit returned NULL with EMFILE" "$out" || {
+  echo "shim stdio threads: the slot count did not come back"; head -5 "$out"; exit 1; }
+echo "shim stdio threads: 64 threads took 64 streams from one pool under one lock, all distinct, all slots returned"
