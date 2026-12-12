@@ -17833,7 +17833,7 @@ Ten of the twelve trapped, and the two that did not were the `v.2d` adds, becaus
 
 The row, from the gate run that shipped it:
 
-```
+```record
 arm64 b5i: fixture 632 bytes of .text, assembled by clang version 14
 arm64 b5i: 12 cases, groups covered: sqadd sqsub uqadd uqsub (4 of 4)
 arm64 b5i: every register and the flags equal to the oracle's, bit for bit
@@ -17895,7 +17895,7 @@ The second family in the parent's order for B5's remainder. The census first: no
 
 The row, from the gate run that shipped it:
 
-```
+```record
 arm64 b5j: fixture 560 bytes of .text, assembled by clang version 14
 arm64 b5j: 11 cases, groups covered: mla mls mul (3 of 3)
 arm64 b5j: every register and the flags equal to the oracle's, bit for bit
@@ -17953,7 +17953,7 @@ One arm for Advanced SIMD two-register miscellaneous, `0 Q 10 1110 size 10 0000 
 
 The row, from the gate run that shipped it:
 
-```
+```record
 arm64 b5k: fixture 440 bytes of .text, assembled by clang version 14
 arm64 b5k: 8 cases, groups covered: ext rev16 rev32 rev64 (4 of 4)
 arm64 b5k: every register and the flags equal to the oracle's, bit for bit
@@ -18941,7 +18941,7 @@ report sum: census 818 = implemented 48 + guest 313 + host 333 + trap 124, and t
 
 and the header:
 
-```
+```record
 census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124
 ```
 
@@ -20800,3 +20800,30 @@ No, and the reason is the fixture, not the flag. The control object is `__thread
 - That the cross link now succeeds on Windows. `-nostdlib` is what the runner's error asked for and the local build with it is unchanged in shape, but the next gate-windows run is the measurement.
 - That a cross-built object is identical to Linux's. It is not claimed to be: the row reads what it built, and prints which compiler built it.
 - That `tls-census.sh`'s skip path was exercised end to end. The helper's exit 3 was exercised with stub compilers; the row's own branch that turns it into a skip was read, not run, because this host has an ELF-producing compiler.
+## 313. Five more entries quoted a fact about one run, and the guard now says so before a runner does
+
+### The five, named with the reason each is `record`
+
+- Entry 265, 266 and 267 quote `arm64 b5i/b5j/b5k: fixture ... assembled by clang version 14`. The version is the assembler on the host that wrote the line; the runner assembles with clang 21, so the line can never appear in a log from that host.
+- Entry 279 quotes the host-library lines the exports report writes, `/lib/x86_64-linux-gnu/libc.so.6: read 3006 names` and its neighbours. The paths and the counts are the host's own libraries.
+- Entry 280 quotes the census counts, including `left to the host 333`, where the tree now prints 320: entry 299 added the platform column and moved thirteen names.
+
+All five blocks are tagged `record` now. The tag is metadata; not one character of the quoted text changed. They are also named in the `--kind record` lists in `scripts/gate.sh` and in the workflow, because a block tagged `record` and named by no record list is a block nobody reads.
+
+### The rule, written where the guard lives
+
+`scripts/entry-blocks.py` now carries it in one sentence: a `log` fence may only quote text that is the same on every host and every run, and anything carrying a version, a count, a path, an address or a timing is `record`, with the run it came from named beside it.
+
+### The guard that catches the shape locally
+
+`scripts/entry-fence-coverage.py --strict`, which the gate already runs, now reads every `log`-tagged block and fails on a line that looks run-dependent: a compiler or tool version, a count the tree computes (`left to the host N`), a count from the host's own libraries (`read N names`), or a host library path. Addresses and pinned sha256s are deliberately not in that list - a guest address and a pinned digest are the same on every run, and flagging them would bury the real cases; the first attempt at the rule did flag them, and it named 54 entries, which is why the rule is the narrow one.
+
+On this tree it reports `run-dependent lines in log fences: 7 entries, 7 declared, 0 not`. The seven are entries 179, 180, 181, 182, 183, 185 and 203, all of them quoting a compiler version string, and they are declared in `scripts/entry-fence-exceptions.txt`'s sibling, `scripts/entry-run-dependent-exceptions.txt`, with the reason on each line rather than retagged in this bundle. That is the list asked for: seven, not five, and the decision about them is open.
+
+The guard fails on any entry that is not in that file, so the next block written with a version or a tree count in it is caught on the machine that writes it rather than on a runner.
+
+### What this entry does not establish
+
+- That the seven declared entries are wrong to be `log`. They may be retagged or they may be right as they are; the file records that the guard saw them, and nothing more.
+- That a `record` block is checked against the run it names. It is not: the guard cannot see a past log. A `record` fence is checked only for having been in this file at some commit, which is a much weaker statement than the `log` check it replaced, and the loss is real for the five blocks retagged here.
+- That the run-dependent rule is complete. It is four patterns chosen because they are certainly host- or tree-dependent; a line whose dependence is subtler - a sorting order, a path relative to the runner's workspace, a locale's date format - passes it.

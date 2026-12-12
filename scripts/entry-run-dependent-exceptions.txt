@@ -1,0 +1,16 @@
+# `log` fences whose lines carry something a different host or a later tree would print differently.
+#
+# The rule (docs/DECISIONS.md entry 313): a `log` fence may only quote text that is the same on every host and every
+# run. A version string, a count the tree computes, a host library path or a number that is an arithmetic summary is
+# `record`, with the run it came from named beside it. This file lists the entries that break that rule today and have
+# not been retagged yet: listing one does not check it and does not make its line true, it records that the guard saw
+# it and that the decision is still open. Nothing new may be added without the same reasoning.
+#
+# number  what it carries
+179     a compiler version string
+180     a compiler version string
+181     a compiler version string
+182     a compiler version string
+183     a compiler version string
+185     a compiler version string
+203     a compiler version string

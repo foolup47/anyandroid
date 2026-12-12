@@ -81,6 +81,83 @@ def lists_in():
     return found
 
 
+# What a line looks like when it is a fact about one host or one tree rather than about the code (entry 313). Kept to
+# the shapes that are certainly run-dependent: a compiler or tool version, a count the tree computes, a host library
+# path, and the "read N names" summary a host's own libraries produce. Addresses and hashes are deliberately not here:
+# a guest address and a pinned sha256 are the same on every run, and flagging them would bury the real cases.
+RUN_DEPENDENT = [
+    ("a compiler or tool version", re.compile(r"\b(?:clang|gcc|g\+\+|rustc|javac|java|LLVM|GNU ld|ld\.lld)\b[^\n]{0,30}?\bversion \d+")),
+    ("a count the tree computes", re.compile(r"\bleft to the host \d+")),
+    ("a count from the host's own libraries", re.compile(r"read \d+ names")),
+    ("a host library path", re.compile(r"/(?:lib|usr/lib)/[a-z0-9_-]+-[a-z0-9-]+/")),
+]
+RUN_DEPENDENT_EXCEPTIONS = "scripts/entry-run-dependent-exceptions.txt"
+
+
+def kind_of(info: str) -> str:
+    if info in ("", "log"):
+        return "log"
+    if info == "probe-log":
+        return "probe-log"
+    if info == "probe-guard":
+        return "probe-guard"
+    return "record"
+
+
+def blocks(entry: str):
+    """[(line number, info string, body lines)] for every fenced block in this entry."""
+    found = []
+    lines = entry.splitlines()
+    index = 0
+    while index < len(lines):
+        stripped = lines[index].lstrip()
+        if stripped.startswith("```"):
+            info = stripped[3:].strip()
+            body = []
+            cursor = index + 1
+            while cursor < len(lines) and not lines[cursor].lstrip().startswith("```"):
+                body.append(lines[cursor])
+                cursor += 1
+            found.append((index + 1, info, body))
+            index = cursor + 1
+        else:
+            index += 1
+    return found
+
+
+def run_dependent_in(entry: str, number: int):
+    """[(line number, what, the line)] for every `log`-tagged block line that looks run-dependent."""
+    found = []
+    for line_number, info, body in blocks(entry):
+        if kind_of(info) != "log":
+            continue
+        for offset, line in enumerate(body):
+            for what, pattern in RUN_DEPENDENT:
+                if pattern.search(line):
+                    found.append((line_number + offset + 1, what, line.strip()))
+                    break
+    return found
+
+
+def run_dependent_exceptions():
+    declared = {}
+    defects = []
+    try:
+        text = open(RUN_DEPENDENT_EXCEPTIONS, encoding="utf-8").read()
+    except OSError:
+        return declared, ["the run-dependent exception file is missing: " + RUN_DEPENDENT_EXCEPTIONS]
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        parts = stripped.split(None, 1)
+        if not parts[0].isdigit() or len(parts) < 2:
+            defects.append("not a declaration: " + stripped)
+            continue
+        declared[int(parts[0])] = parts[1]
+    return declared, defects
+
+
 def exceptions_in():
     """(ceiling, {number: {kind}}) from scripts/entry-fence-exceptions.txt, and any defect in the file."""
     ceiling = None
@@ -201,7 +278,36 @@ def main():
     print("declared entries: " + " ".join(str(number) for number in sorted(declared)))
     for defect in defects:
         print("exception file: " + defect)
-    if strict and (undeclared or defects):
+
+    # A `log` fence may only quote text that is the same on every host and every run; anything carrying a version, a
+    # count the tree computes or a host path is `record` with the run named beside it (docs/DECISIONS.md entry 313).
+    declared_run_dependent, run_defects = run_dependent_exceptions()
+    run_dependent = []
+    for number in sorted(entries):
+        found = run_dependent_in(entries[number], number)
+        if found:
+            run_dependent.append((number, found))
+    undeclared_run_dependent = [(number, found) for number, found in run_dependent if number not in declared_run_dependent]
+    print(
+        "run-dependent lines in log fences: {} entr{}, {} declared, {} not".format(
+            len(run_dependent),
+            "y" if len(run_dependent) == 1 else "ies",
+            len(declared_run_dependent),
+            len(undeclared_run_dependent),
+        )
+    )
+    for number in sorted(declared_run_dependent):
+        print("declared run-dependent: entry {} ({})".format(number, declared_run_dependent[number]))
+    for number, found in undeclared_run_dependent:
+        for line_number, what, line in found:
+            print(
+                "entry {} line {}: this line looks run-dependent ({}), tag it record and name the run: {}".format(
+                    number, line_number, what, line
+                )
+            )
+    for defect in run_defects:
+        print("run-dependent exception file: " + defect)
+    if strict and (undeclared or defects or undeclared_run_dependent or run_defects):
         return 1
     return 0
 

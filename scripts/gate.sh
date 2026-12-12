@@ -322,7 +322,7 @@ step_linux "checks entry blocks against a log the Linux rows produced" python3 s
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
 # (docs/DECISIONS.md entry 140). This tree is not a repository, so the row prints how many it did not check and why;
 # CI has the repository and fails there instead, including on a sha that does not resolve.
-step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284 --entry 286 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300
+step python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 270 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284 --entry 286 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300 --entry 265 --entry 266 --entry 267 --entry 279 --entry 280
 # Every entry that carries a fence has to be named by a guard list of that kind. The guard reads only the entries it
 # is handed, so an entry in no list is checked by nothing and the run prints green anyway: entries 93 to 106 and 136
 # carried 47 blocks between them and 25 of those no longer reproduced (docs/DECISIONS.md entry 140).

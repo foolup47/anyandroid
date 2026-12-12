@@ -21,6 +21,10 @@ must name a commit, so the text was in the record at some point. The sha form is
 use when the commit is known; the bare form exists because the repository is private to the machine that pushes
 it, so a sha typed here would be a value from memory, which is the class of error this record keeps fixing.
 
+The rule the tags follow, in one sentence: a `log` fence may only quote text that is the same on every host and every
+run, and anything carrying a version, a count, a path, an address or a timing is `record`, with the run it came from
+named beside it (docs/DECISIONS.md entry 313).
+
 A tree with no repository cannot answer either form, and the two callers disagree about what that means, so the
 row decides from the environment rather than from a flag, which keeps the command identical in both places and
 therefore comparable by scripts/row-parity.py: on a machine that is not CI it prints how many record quotes it did
