@@ -7,6 +7,7 @@
 #define _GNU_SOURCE 1
 #include <dlfcn.h>
 #include <stdarg.h>
+#include <string.h>
 #include <stddef.h>
 
 /* __errno is the thread's errno pointer, and the host already has exactly that behind __errno_location(). It is the
@@ -97,11 +98,12 @@ __asm__(".symver strlcat,strlcat@LIBC");
  * this shim keeps at bionic's offset (18) and writes there. */
 extern int *__errno(void);
 struct shim_file { unsigned char *p; int r; int w; short flags; short file; };
-static int fd_of(void *stream) {
-    struct shim_file *f = (struct shim_file *)stream;
-    if (!f) return -1;
-    return f->file;
-}
+/* One ownership rule, in one place: the Rust side's table knows the three static streams and every stream fopen hands
+ * out, and this side asks it rather than reading a descriptor out of a pointer it has not established as its own. */
+extern int shim_stream_fd(void *stream);
+extern int shim_stream_register(void *stream, int fd);
+extern int shim_stream_release(void *stream);
+static int fd_of(void *stream) { return shim_stream_fd(stream); }
 
 int fgetc(void *stream) {
     int fd = fd_of(stream);
@@ -158,10 +160,16 @@ int fprintf(void *stream, const char *fmt, ...) {
 }
 
 /* fopen is ours because its result is a stream this shim's stdio functions read: a host FILE* here would be a
- * foreign object the moment the guest wrote through it. The pool is small on purpose and its exhaustion is a
- * trap, not a null. */
+ * foreign object the moment the guest wrote through it.
+ *
+ * A slot is bionic's 152-byte FILE, zeroed before it is handed out, so a guest that reads a buffer field reads zero
+ * rather than whatever the slot held before it was reused. Exhaustion returns NULL, as POSIX does with EMFILE: a
+ * trap here would abort an app for running out of handles, which is a condition a real libc reports. The comment
+ * this replaces said "a trap, not a null" while the code returned NULL, and a comment that disagrees with its code
+ * is the same defect as two ownership rules (docs/DECISIONS.md entry 287). */
 #define SHIM_FOPEN_POOL 16
-static struct shim_file open_pool[SHIM_FOPEN_POOL];
+#define SHIM_FILE_BYTES 152
+static unsigned char open_pool[SHIM_FOPEN_POOL][SHIM_FILE_BYTES] __attribute__((aligned(8)));
 static int open_used[SHIM_FOPEN_POOL];
 
 void *fopen(const char *path, const char *mode) {
@@ -176,13 +184,22 @@ void *fopen(const char *path, const char *mode) {
     if (fd < 0) return NULL;
     for (int i = 0; i < SHIM_FOPEN_POOL; i++) {
         if (!open_used[i]) {
+            struct shim_file *f = (struct shim_file *)open_pool[i];
+            memset(open_pool[i], 0, SHIM_FILE_BYTES);
+            f->p = NULL;
+            f->r = 0;
+            f->w = 0;
+            f->flags = 0;
+            f->file = (short)fd;
+            if (shim_stream_register(open_pool[i], fd) != 0) {
+                /* The table could not record it, so handing it out would give the guest a stream every call refuses.
+                 * Close it and report the failure the way a full descriptor table does. */
+                int (*cl)(int) = (int (*)(int))dlsym(RTLD_NEXT, "close");
+                if (cl) cl(fd);
+                return NULL;
+            }
             open_used[i] = 1;
-            open_pool[i].p = NULL;
-            open_pool[i].r = 0;
-            open_pool[i].w = 0;
-            open_pool[i].flags = 0;
-            open_pool[i].file = (short)fd;
-            return &open_pool[i];
+            return open_pool[i];
         }
     }
     return NULL;
@@ -192,9 +209,12 @@ int fclose(void *stream) {
     int fd = fd_of(stream);
     if (fd < 0) return -1;
     int (*cl)(int) = (int (*)(int))dlsym(RTLD_NEXT, "close");
-    struct shim_file *f = (struct shim_file *)stream;
     for (int i = 0; i < SHIM_FOPEN_POOL; i++) {
-        if (stream == (void *)&open_pool[i]) open_used[i] = 0;
+        if (stream == (void *)open_pool[i]) {
+            shim_stream_release(stream);
+            memset(open_pool[i], 0, SHIM_FILE_BYTES);
+            open_used[i] = 0;
+        }
     }
     if (!cl) return -1;
     return cl(fd);

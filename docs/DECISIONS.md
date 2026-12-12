@@ -16191,3 +16191,50 @@ The stream table is the shim's own and every stream call consults it: a stream `
 - That the other four stream names are correct. Only `fopen`, `fwrite` and `fclose` were exercised; `fprintf` and `fflush` were not reached.
 - That the object's other stdio paths behave. It uses `opendir` too, which this probe never calls.
 - That the allocator half proves the forward is correct in general. It proves 64 bytes and 4096 bytes survived a round trip and a free.
+
+## 287. One ownership table for streams, and the two defects that were hiding behind each other
+
+### What was actually wrong
+
+Entry 286 measured that the shim's own `fopen` handed back a stream its own `fwrite` refused. The defect was sharper than "the table is not consulted": there were **two ownership rules**, one per language, and they disagreed.
+
+- `crates/shim/src/stdio.rs`, `fd_of`: accepted a pointer only if it was one of `__sF[0..3]`, and trapped otherwise. `fwrite`, `fputs`, `fputc` and `fflush` used it.
+- `crates/shim/c/versions.c`, `fd_of`: performed no ownership check at all - it read the descriptor word at offset 18 out of any pointer it was handed. `fgetc`, `fread`, `fprintf`, `fclose` and `fileno` used it.
+- `crates/shim/c/versions.c`, `fopen`: returned a slot from a private pool that neither rule knew as its own.
+
+So the same object's `fopen`-then-`fwrite` trapped while its `fopen`-then-`fprintf` would have silently worked on a stream nobody had established as ours. That is the same shape as the census defect in 282: two components, two rules, and the disagreement only visible on the path that crosses them.
+
+### The fix
+
+One table, in one place, owning both the three static streams and every stream `fopen` hands out, in `crates/shim/src/stdio.rs` as `shim_stream_fd`, `shim_stream_register` and `shim_stream_release`. Every stream-taking call in both languages asks it: the Rust `fd_of` calls it and traps on -1 as before, and the C `fd_of` is now nothing but a call to it, so no stream call reads a descriptor out of a pointer it has not established as its own. `fopen` registers the slot before returning it and closes the descriptor if the table cannot record it; `fclose` releases it.
+
+Three smaller defects went with it, all of the same family:
+
+- a pool slot was 16 bytes, so a guest reading a buffer field of bionic's 152-byte `FILE` read the next slot; slots are now 152 bytes and zeroed before they are handed out;
+- `fopen`'s comment said exhaustion was "a trap, not a null" while the code returned NULL; the code's behaviour is kept and the comment now says why (POSIX returns NULL with `EMFILE`, and a trap would abort an app for running out of handles);
+- `fileno` went through the unchecked `fd_of` and answered with a descriptor for any pointer; it now goes through the same table as everything else.
+
+### Measured
+
+The probe that found it, without the object in the way - the shim's own `fopen`, then the shim's own `fwrite` on the stream it returned:
+
+```record
+shim fopen returned 0x7f8fb7bfd9e0
+shim fwrite on the shim's own stream wrote 4
+shim fclose returned 0
+```
+
+and the object's own path through the forwarded names, now a gate row:
+
+```record
+a5 forwarded: CRYPTO_malloc/CRYPTO_free moved 64 bytes and freed, then allocated and freed 4096 more
+a5 forwarded: BIO_new_file opened /dev/null, BIO_printf wrote 16 bytes, BIO_free returned 1
+a5 forwarded: every forwarded name did what the call asked
+```
+
+### What this entry does not establish
+
+- That `fprintf` and `fflush` are correct. They were never reached on the object's path; the ownership rule they now share is the one thing this entry proves about them.
+- That the pool's other fields match bionic's `FILE`. The slots are 152 zeroed bytes with the five fields the shim uses; a guest that reads a field the shim does not set reads zero, which is not the same as matching a device's layout.
+- That `opendir`, which this object also imports, behaves. Nothing here touches it.
+- That the allocator half proves a forward correct in general: 64 bytes and 4096 bytes survived a round trip and a free.

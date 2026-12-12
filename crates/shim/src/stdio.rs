@@ -70,21 +70,109 @@ pub static mut stdout: *mut File = unsafe { &raw mut __sF[1] };
 pub static mut stderr: *mut File = unsafe { &raw mut __sF[2] };
 
 /// The descriptor a stream stands for, or -1 when this is not one of our objects.
-unsafe fn fd_of(stream: *mut File) -> i32 {
+// One table of the streams this shim owns, in one place, because there were two ownership rules and they disagreed:
+// this file accepted only __sF[0..3] and trapped on anything else, while the C side read the descriptor word out of
+// whatever pointer it was handed without checking ownership at all. A stream the shim's own fopen returned was then a
+// trap on the Rust path and a silent success on the C path (docs/DECISIONS.md entry 287).
+//
+// The table is here because the static streams are here; the C side calls these three functions.
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+const OWNED_MAX: usize = 64;
+static mut OWNED_PTR: [*mut core::ffi::c_void; OWNED_MAX] = [core::ptr::null_mut(); OWNED_MAX];
+static mut OWNED_FD: [i32; OWNED_MAX] = [0; OWNED_MAX];
+static OWNED_LEN: AtomicUsize = AtomicUsize::new(0);
+static LOCK: AtomicBool = AtomicBool::new(false);
+
+fn lock() {
+    while LOCK
+        .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
+}
+fn unlock() {
+    LOCK.store(false, Ordering::Release);
+}
+
+/// The descriptor of a stream this shim owns, or -1. Nothing outside the table is ever dereferenced: a pointer the
+/// shim did not hand out is not a FILE, and reading a descriptor out of it would be the plausible wrong value the
+/// rest of this tree refuses.
+#[no_mangle]
+pub extern "C" fn shim_stream_fd(stream: *mut core::ffi::c_void) -> i32 {
     if stream.is_null() {
         return -1;
     }
-    let f = &*stream;
-    for i in 0..3 {
+    for i in 0..3usize {
         let slot: *mut File = unsafe { (&raw mut __sF).cast::<File>().add(i) };
-        if std::ptr::eq(stream, slot) {
+        if std::ptr::eq(stream, slot.cast::<core::ffi::c_void>()) {
             return i as i32;
         }
     }
-    let _ = &f;
+    let mut found = -1;
+    unsafe {
+        lock();
+        let n = OWNED_LEN.load(Ordering::Relaxed);
+        for i in 0..n {
+            if OWNED_PTR[i] == stream {
+                found = OWNED_FD[i];
+                break;
+            }
+        }
+        unlock();
+    }
+    found
+}
+
+/// Enter a stream this shim hands out. Returns 0, or -1 when the table is full - a caller that cannot be recorded must
+/// not hand the stream out, because an unrecorded stream is one every stream call would refuse.
+#[no_mangle]
+pub extern "C" fn shim_stream_register(stream: *mut core::ffi::c_void, fd: i32) -> i32 {
+    let mut rc = -1;
+    unsafe {
+        lock();
+        let n = OWNED_LEN.load(Ordering::Relaxed);
+        if n < OWNED_MAX {
+            OWNED_PTR[n] = stream;
+            OWNED_FD[n] = fd;
+            OWNED_LEN.store(n + 1, Ordering::Relaxed);
+            rc = 0;
+        }
+        unlock();
+    }
+    rc
+}
+
+/// Remove a stream that was closed. Returns 0 when it was ours, -1 when it was not.
+#[no_mangle]
+pub extern "C" fn shim_stream_release(stream: *mut core::ffi::c_void) -> i32 {
+    let mut rc = -1;
+    unsafe {
+        lock();
+        let n = OWNED_LEN.load(Ordering::Relaxed);
+        for i in 0..n {
+            if OWNED_PTR[i] == stream {
+                let last = n - 1;
+                OWNED_PTR[i] = OWNED_PTR[last];
+                OWNED_FD[i] = OWNED_FD[last];
+                OWNED_LEN.store(last, Ordering::Relaxed);
+                rc = 0;
+                break;
+            }
+        }
+        unlock();
+    }
+    rc
+}
+
+unsafe fn fd_of(stream: *mut File) -> i32 {
+    let fd = shim_stream_fd(stream.cast::<core::ffi::c_void>());
+    if fd >= 0 {
+        return fd;
+    }
     // Not one of ours: a guest's own object. We cannot know its descriptor, and guessing one would be a plausible
     // wrong value, so this is a trap rather than a fallback.
-    let _ = f;
     crate::trap::trap("stream not owned by this shim")
 }
 

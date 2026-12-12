@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# A KNOWN RED PROBE, run by hand and deliberately not a row in scripts/gate.sh.
-#
-# It found a defect on its first run and the defect is not fixed yet: the shim's own fopen hands back a stream its own
-# fwrite does not recognise as owned, so the object's BIO file path traps. The probe stays in the tree while it is red,
-# because a finding that lives only in a message dies with the log, and a person touching the stream table needs to be
-# able to run the thing that showed it (docs/DECISIONS.md entry 286). Do not add it to the gate until it is green.
+# It was a known red probe for one run: the shim's own fopen handed back a stream its own fwrite did not recognise as
+# owned, so the object's BIO file path trapped (entry 286). The ownership table was unified and this became a gate row
+# (entry 287).
 #
 # A forwarded name that resolves but is wrong breaks first on the paths an object uses constantly: its allocator and
 # its stdio. This row calls the object's own CRYPTO_malloc/CRYPTO_free and its BIO file path, which reach malloc/free
