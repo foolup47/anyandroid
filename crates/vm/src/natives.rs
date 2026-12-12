@@ -1455,10 +1455,39 @@ pub struct Loaded {
 /// `crates/native` is the one a real APK needs.
 pub struct Libraries {
     loaded: Vec<Loaded>,
+    /// The loads that failed, one entry per distinct (requested name, reason), in the order the
+    /// application first requested them. A repeated request is not recorded again and does not move an
+    /// entry, so two runs of the same application produce comparable messages.
     failures: Vec<(String, String)>,
+    /// Every distinct (requested name, reason) pair seen, kept or not, so a repeat is recognised even
+    /// after the record above is full: a pair that is not in `failures` but is in here has been counted
+    /// already, and repeating it must not change the count.
+    seen: std::collections::HashSet<(String, String)>,
     open: OpenFn,
     symbol: SymbolFn,
 }
+
+/// How many failed loads a message names before it stops naming them. Whole entries are dropped, never
+/// part of an entry, and the number left out is printed in their place.
+///
+/// The bound is a count of entries, not of characters. A name and a reason come from the loader - a path
+/// and the loader's own sentence - so cutting either to fit a character budget would mangle the thing a
+/// reader needs, and with a single entry already longer than any such budget there would be nothing left
+/// to print. What this bound does guarantee is that the message does not grow with the number of
+/// attempts: at most this many entries are rendered, whatever the application does.
+const NAMED_FAILURES: usize = 4;
+
+/// How many characters of one loader reason a message carries before it is abbreviated. A reason comes
+/// from the loader and can name a whole path and a whole sentence, so one entry could otherwise be
+/// arbitrarily long. The library name and the entry itself stay visible; only the reason is cut, and it
+/// is marked when it is. The record and the deduplication always use the full reason, so two reasons
+/// that differ only past this point stay two distinct entries.
+const REASON_CHARS: usize = 120;
+
+/// How many distinct failures are kept at all. The first ones are kept, because the first failure is
+/// usually the cause and a later one is usually a consequence; the rest are counted in
+/// [`Libraries::failures_left_out`].
+const KEPT_FAILURES: usize = 32;
 
 impl Default for Libraries {
     fn default() -> Self {
@@ -1478,6 +1507,7 @@ impl Libraries {
         Libraries {
             loaded: Vec::new(),
             failures: Vec::new(),
+            seen: std::collections::HashSet::new(),
             open,
             symbol,
         }
@@ -1515,8 +1545,89 @@ impl Libraries {
                 Err(why) => reason = why,
             }
         }
-        self.failures.push((requested.to_string(), reason.clone()));
+        self.record_failure(requested, &reason);
         Err(reason)
+    }
+
+    /// Record one failed load: a distinct (name, reason) pair once, in the order it was first
+    /// requested. A repeat is not recorded and does not move the entry it repeats, whether or not the
+    /// record still had room for it, so neither the record nor the count depends on how often the
+    /// application retried.
+    fn record_failure(&mut self, requested: &str, reason: &str) {
+        let pair = (requested.to_string(), reason.to_string());
+        if !self.seen.insert(pair.clone()) {
+            return;
+        }
+        if self.failures.len() < KEPT_FAILURES {
+            self.failures.push(pair);
+        }
+    }
+
+    /// The distinct failed loads that were not kept, for a message that has to account for them. It is
+    /// the number of distinct pairs, never the number of attempts.
+    pub fn failures_left_out(&self) -> usize {
+        self.seen.len() - self.failures.len()
+    }
+
+    /// One loader reason as a message carries it: in full when it is short, and cut at [`REASON_CHARS`]
+    /// characters with the mark that says so when it is not. Only the reason is ever shortened.
+    fn reason_text(reason: &str) -> String {
+        let mut chars = reason.chars();
+        let prefix: String = chars.by_ref().take(REASON_CHARS).collect();
+        if chars.next().is_some() {
+            format!("{prefix}... [abbreviated]")
+        } else {
+            reason.to_string()
+        }
+    }
+
+    /// One entry of the failure clause: the library name in full, then its reason as
+    /// [`Libraries::reason_text`] renders it.
+    fn failure_entry(name: &str, reason: &str) -> String {
+        format!("{name} ({})", Libraries::reason_text(reason))
+    }
+
+    /// Why a native method has no entry point, as one clause a message can carry.
+    ///
+    /// Two cases that used to read the same are kept apart: a load was attempted and failed, which
+    /// names the library and the loader's reason, and no library was ever asked for, which says so.
+    /// Failed loads are listed in the order the application first requested them - repeats do not
+    /// reorder or duplicate an entry - and when there are more than [`NAMED_FAILURES`] the message
+    /// names that many and says how many it left out, whole entries at a time.
+    pub fn load_diagnostics(&self) -> String {
+        if self.failures.is_empty() {
+            return match self.loaded.len() {
+                0 => "no library was ever requested".to_string(),
+                1 => format!(
+                    "{} is loaded and does not export the symbol",
+                    self.loaded[0].name
+                ),
+                n => format!("{n} libraries are loaded and none exports the symbol"),
+            };
+        }
+        let named: Vec<String> = self
+            .failures
+            .iter()
+            .take(NAMED_FAILURES)
+            .map(|(name, reason)| Libraries::failure_entry(name, reason))
+            .collect();
+        let left_out = (self.failures.len() - named.len()) + self.failures_left_out();
+        let mut clause = if self.failures.len() == 1 && left_out == 0 {
+            format!(
+                "the load of {} failed ({})",
+                self.failures[0].0,
+                Libraries::reason_text(&self.failures[0].1)
+            )
+        } else {
+            format!(
+                "loads that failed, in the order they were first requested: {}",
+                named.join(", ")
+            )
+        };
+        if left_out > 0 {
+            clause.push_str(&format!(" and {left_out} more"));
+        }
+        clause
     }
 
     /// Add a library a caller has already opened, without going through the loader.
@@ -1675,6 +1786,24 @@ fn unsatisfied(msg: String) -> VmError {
 }
 
 impl Vm<'_> {
+    /// The `jclass` a static native method is called with: one `java.lang.Class` object per class.
+    ///
+    /// It is made once and kept, not allocated per call. A `Class` object is one per class on a real
+    /// VM, so keeping it is the faithful thing as well as the cheap one; the alternative this tree
+    /// cannot do is allocate one per call and release it, because `Heap` has no release
+    /// (`crates/vm/src/heap.rs` offers `alloc`, `collect` and nothing in between, and that file is
+    /// outside this change's allowed set), and collecting per call would sweep the application's own
+    /// garbage in the middle of a native call. The cache is a GC root for exactly that reason: see
+    /// `Vm::gc`.
+    fn class_object(&mut self, class: &str) -> Result<u32, VmError> {
+        if let Some(handle) = self.class_objects.get(class) {
+            return Ok(*handle);
+        }
+        let handle = self.heap.alloc(Obj::ClassRef(class.to_string()))?;
+        self.class_objects.insert(class.to_string(), handle);
+        Ok(handle)
+    }
+
     /// Load a library by the name `System.loadLibrary` is given. A failure is the library half of this
     /// bridge's error behaviour: a catchable `UnsatisfiedLinkError` whose message names the library.
     pub fn load_library(&mut self, requested: &str) -> Result<String, VmError> {
@@ -1720,16 +1849,17 @@ impl Vm<'_> {
             Ok(entry) => entry,
             Err(Lookup::NoSymbol { symbol }) => {
                 return Err(unsatisfied(format!(
-                    "no {symbol} in any loaded library: {}.{}",
+                    "no {symbol} in any loaded library: {}.{}; {}",
                     java_name(class),
-                    method_tail(name, proto)
+                    method_tail(name, proto),
+                    self.libs.load_diagnostics()
                 )))
             }
         };
         let mut env = jnienv::Env::new();
         let mut abi: Vec<u64> = Vec::new();
         let receiver = if is_static {
-            self.heap.alloc(Obj::ClassRef(class.to_string()))?
+            self.class_object(class)?
         } else {
             args.first().copied().unwrap_or(0)
         };
@@ -2254,6 +2384,10 @@ mod tests {
                     message.contains("probeAdd(int, int)"),
                     "and the method as Java writes it: {message}"
                 );
+                assert!(
+                    message.contains("no library was ever requested"),
+                    "and that nothing was ever asked for, which is not the same case as a load that failed: {message}"
+                );
             }
             other => panic!("expected an uncaught UnsatisfiedLinkError, got {other:?}"),
         }
@@ -2310,6 +2444,219 @@ mod tests {
         let (result, printed) = run(probe_dex(3, 4), PROBE, library(overloaded_symbol));
         assert!(result.is_ok(), "{result:?}");
         assert_eq!(printed, "162\n");
+    }
+
+    #[test]
+    fn a_missing_symbol_after_a_failed_load_names_the_library_and_the_reason() {
+        let mut libs = Libraries::with_loader(open_nothing, no_symbols);
+        assert!(libs.open("probe").is_err());
+        let (result, _) = run(probe_dex(3, 4), PROBE, libs);
+        let message = match result {
+            Err(VmError::Uncaught { class, message }) => {
+                assert_eq!(class, "java.lang.UnsatisfiedLinkError");
+                message
+            }
+            other => panic!("expected an uncaught UnsatisfiedLinkError, got {other:?}"),
+        };
+        assert!(message.contains(PROBE_SYMBOL), "{message}");
+        assert!(
+            message.contains("the load of probe failed"),
+            "the library whose load failed is named: {message}"
+        );
+        assert!(
+            message.contains("no such file or directory"),
+            "and the loader's reason with it: {message}"
+        );
+        assert!(
+            !message.contains("no library was ever requested"),
+            "this is not the nothing-was-asked-for case: {message}"
+        );
+    }
+
+    #[test]
+    fn the_failures_are_listed_in_the_order_they_were_first_requested_and_a_repeat_changes_nothing()
+    {
+        let mut libs = Libraries::with_loader(open_nothing, no_symbols);
+        for name in ["one", "two", "three"] {
+            assert!(libs.open(name).is_err());
+        }
+        let first = libs.load_diagnostics();
+        // The same three again, in a different order: nothing may move.
+        for name in ["three", "one", "two", "one"] {
+            assert!(libs.open(name).is_err());
+        }
+        assert_eq!(
+            libs.load_diagnostics(),
+            first,
+            "two runs that request the same libraries in the same order print the same message"
+        );
+        assert_eq!(libs.failures().len(), 3, "a repeat is not recorded again");
+        let one = first.find("one (").expect("one");
+        let two = first.find("two (").expect("two");
+        let three = first.find("three (").expect("three");
+        assert!(one < two && two < three, "first-request order: {first}");
+    }
+
+    #[test]
+    fn an_identical_load_failure_is_recorded_once() {
+        let mut libs = Libraries::with_loader(open_nothing, no_symbols);
+        for _ in 0..50 {
+            assert!(libs.open("probe").is_err());
+        }
+        assert_eq!(
+            libs.failures().len(),
+            1,
+            "fifty attempts at the same library with the same reason are one record"
+        );
+        assert_eq!(libs.failures_left_out(), 0);
+        assert_eq!(
+            libs.load_diagnostics(),
+            "the load of probe failed (no such file or directory)",
+            "one failure reads as one failure, not as a list"
+        );
+    }
+
+    #[test]
+    fn the_omitted_count_names_whole_cases_and_counts_the_rest() {
+        // Exactly the bound: every case is named, nothing is left out.
+        let mut libs = Libraries::with_loader(open_nothing, no_symbols);
+        for i in 0..NAMED_FAILURES {
+            assert!(libs.open(&format!("lib{i}")).is_err());
+        }
+        let clause = libs.load_diagnostics();
+        assert!(
+            !clause.contains("more"),
+            "nothing left out at the bound: {clause}"
+        );
+        assert_eq!(clause.matches(" (").count(), NAMED_FAILURES, "{clause}");
+
+        // One past the bound: four named, one counted.
+        assert!(libs.open("libmore").is_err());
+        let clause = libs.load_diagnostics();
+        assert!(clause.ends_with("and 1 more"), "{clause}");
+        assert_eq!(clause.matches(" (").count(), NAMED_FAILURES, "{clause}");
+        assert!(
+            !clause.contains("libmore"),
+            "the case left out is not half-printed: {clause}"
+        );
+
+        // Past the record's own bound: the kept ones are named, the rest are counted.
+        let mut libs = Libraries::with_loader(open_nothing, no_symbols);
+        for i in 0..(KEPT_FAILURES + 8) {
+            assert!(libs.open(&format!("lib{i}")).is_err());
+        }
+        assert_eq!(libs.failures().len(), KEPT_FAILURES);
+        assert_eq!(libs.failures_left_out(), 8);
+        let clause = libs.load_diagnostics();
+        assert_eq!(clause.matches(" (").count(), NAMED_FAILURES, "{clause}");
+        assert!(
+            clause.ends_with(&format!("and {} more", KEPT_FAILURES - NAMED_FAILURES + 8)),
+            "{clause}"
+        );
+    }
+
+    #[test]
+    fn repeating_an_omitted_pair_does_not_change_the_count_or_the_message() {
+        let mut libs = Libraries::with_loader(open_nothing, no_symbols);
+        for i in 0..(KEPT_FAILURES + 2) {
+            assert!(libs.open(&format!("lib{i}")).is_err());
+        }
+        let message = libs.load_diagnostics();
+        let kept = libs.failures().len();
+        assert_eq!(kept, KEPT_FAILURES);
+        assert_eq!(
+            libs.failures_left_out(),
+            2,
+            "two distinct pairs did not fit"
+        );
+        // The last two pairs were never kept; repeat one of them fifty times.
+        for _ in 0..50 {
+            assert!(libs.open(&format!("lib{}", KEPT_FAILURES + 1)).is_err());
+        }
+        assert_eq!(
+            libs.failures_left_out(),
+            2,
+            "a repeat of an omitted pair is not a new distinct failure"
+        );
+        assert_eq!(
+            libs.failures().len(),
+            kept,
+            "and it does not enter the record"
+        );
+        assert_eq!(
+            libs.load_diagnostics(),
+            message,
+            "the message does not depend on how many times the application retried"
+        );
+    }
+
+    #[test]
+    fn a_long_reason_is_shortened_and_marked_but_still_keys_the_record_in_full() {
+        let mut libs = Libraries::with_loader(open_nothing, no_symbols);
+        let long = "y".repeat(400);
+        let first = format!("{long}a");
+        let second = format!("{long}b");
+        libs.record_failure("probe", &first);
+        libs.record_failure("probe", &second); // differs from the first only past the cut
+        libs.record_failure("probe", &first); // a repeat of the first, in full
+        assert_eq!(
+            libs.failures().len(),
+            2,
+            "the pair is keyed on the full reason, so two reasons that differ past the cut stay two"
+        );
+        let clause = libs.load_diagnostics();
+        assert!(clause.contains("[abbreviated]"), "{clause}");
+        assert!(
+            clause.contains("probe ("),
+            "the library name and the entry stay visible: {clause}"
+        );
+        assert_eq!(
+            clause.matches("probe (").count(),
+            2,
+            "both entries are rendered"
+        );
+        assert!(
+            clause.len() < 400,
+            "two 400-character reasons do not make an 800-character message: {} characters",
+            clause.len()
+        );
+    }
+
+    #[test]
+    fn a_static_native_call_in_a_loop_does_not_grow_the_heap() {
+        let dex = Dex::parse(probe_dex(3, 4)).expect("the fixture parses");
+        let mut vm = Vm::with_output(&dex, Box::new(Buf::default()));
+        vm.libs = library(short_symbol);
+        vm.run_main(PROBE).expect("the first call");
+        let after_one = vm.heap.live_count();
+        for _ in 0..200 {
+            vm.run_main(PROBE).expect("a call in the loop");
+        }
+        assert_eq!(
+            vm.heap.live_count(),
+            after_one,
+            "two hundred calls leave the heap where one call left it"
+        );
+    }
+
+    #[test]
+    fn the_class_object_a_static_native_is_called_with_survives_a_collection() {
+        let dex = Dex::parse(probe_dex(3, 4)).expect("the fixture parses");
+        let mut vm = Vm::with_output(&dex, Box::new(Buf::default()));
+        vm.libs = library(short_symbol);
+        vm.run_main(PROBE).expect("the first call");
+        let handle = *vm
+            .class_objects
+            .get(PROBE)
+            .expect("the class object the call was made with");
+        assert!(vm.heap.is_live(handle));
+        vm.gc();
+        assert!(
+            vm.heap.is_live(handle),
+            "the cached class object is a root, so a collection does not free the jclass a later call uses"
+        );
+        vm.run_main(PROBE).expect("a call after the collection");
+        assert_eq!(*vm.class_objects.get(PROBE).expect("still cached"), handle);
     }
 
     #[test]

@@ -214,6 +214,11 @@ pub struct Vm<'d> {
     native_statics: HashMap<String, u64>,
     /// The native libraries this VM has loaded, and the `Java_*` entry points they export.
     pub libs: crate::natives::Libraries,
+    /// One `java.lang.Class` object per class name, made the first time a static native method of that
+    /// class is called and kept: `jclass` is one object per class, not one per call. Its size is bounded
+    /// by the number of distinct classes a static native is called on, not by the number of calls, and
+    /// it is a GC root (see `Vm::gc`), so a collection never frees the object a later call hands out.
+    pub(crate) class_objects: HashMap<String, u32>,
     /// Shared boxes: the -128..127 cache of Integer/Long/Short/Byte, 0..127 of Character, both Booleans.
     box_cache: HashMap<(&'static str, i64), u32>,
     /// Handles the host holds across calls (the running Activity): extra GC roots.
@@ -407,6 +412,7 @@ impl<'d> Vm<'d> {
             natives: HashMap::new(),
             native_statics: HashMap::new(),
             libs: crate::natives::Libraries::new(),
+            class_objects: HashMap::new(),
             box_cache: HashMap::new(),
             host_roots: Vec::new(),
             uptime_ms: 0,
@@ -525,6 +531,8 @@ impl<'d> Vm<'d> {
         }
         roots.extend(self.strings.values());
         roots.extend(self.box_cache.values());
+        // The class objects a static native was called with: kept, so they are roots.
+        roots.extend(self.class_objects.values());
         roots.extend(self.host_roots.iter());
         roots.push(self.result as u32);
         roots.push(self.caught);
