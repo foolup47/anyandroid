@@ -20451,3 +20451,34 @@ exit 0, with the jar fetched and checked in that run. Then the whole gate: `gate
 - That the download-failure message was exercised: this run had a working network, so the success path is what was measured. The failure path is code that has not run.
 - That the three noted scripts are the only ones with the assumption: the check was a grep for `target/tools` and `curl`, not a cold run of every script.
 - That the jar's contents are what the pin says beyond the sha256: the digest is the check.
+
+## 304. A1, first measurement: the loader protects the region, not the page
+
+### What was measured
+
+A new probe, `scripts/row-a1-granule.sh`, loads the A1 fixture through the real `Pages` and prints, for every `PT_LOAD` segment, what the loader intends for its first and last page, what the platform holds there, the bytes at both ends of the segment against the file, and every region the load widened. On this host:
+
+    granule: base 0x7f4947140000, on the 64 KB granule, size 0x10000, is a whole number of granules
+    granule: segment 0: first page 0x7f4947140000 intended Some(ReadOnly) hardware Some("rwxp")
+    a1 granule: 4 first-page reports, 4 of them where the hardware protection is not the one the loader intended
+    a1 granule: the reservation is on the 64 KB granule, every segment's bytes are the file's, and the widening count is 1
+
+Indented rather than fenced: the probe is not in the gate, so this is a hand run and no guard can find it in a log.
+
+So the mapping half is right and the protection half is not: the reservation lands on the granule and is a whole number of granules, each segment's first and last byte are the file's, the zero-filled tail is what the ELF says - and then every page of the region is read-write-execute, because `map::load` ends by protecting **whole 64 KB regions** with the last protection that region was given. The tracker knows better: it holds an intent per 4 KB page and recorded one widening, and the platform call ignores both and applies the widened answer to the region.
+
+That is the silent widening entry 119 named as the failure to rule out, measured rather than argued. On this host it is worse than silent: `mprotect` would honour a 4 KB range, so the emulation is running the Windows rule on a host that does not need it, and a segment that asked to be read-only is executable.
+
+### What the probe asserts, and what it does not
+
+It asserts the reservation's alignment and size, and that each segment's first and last byte equal the file's - those hold. It **fails** on any page whose hardware protection is not what the ELF asked for, which is why it is a probe and not a gate row: the gate stays green while this is open, and the probe is run by hand.
+
+### What the next bundle has to do
+
+Apply the protections per page where the host allows it, and per granule with the split emulated where it does not - which is the shape `protect::Tracker` already records. The cost of the emulation then has to be measured: how many granules hold two protections, what each is widened to, and how many bytes that exposes. The probe already prints the widening count and the pages by intent, so the number is there to be read rather than invented.
+
+### What this entry does not establish
+
+- That the same thing happens on Windows. It cannot be measured here; the Windows path protects by granule because it must, and the question there is what the split costs, not whether the region is one protection.
+- That the bytes across a segment boundary are right in every case: the probe checks the first and last byte of each segment and prints the page after a segment when it shares the granule, and does not read the guard byte itself.
+- That `hardware()` is reading per page: on unix it reads `/proc/self/maps`, which reports the mapping's protection, so a per-page `mprotect` would split the line - which is exactly how the disagreement above was seen.

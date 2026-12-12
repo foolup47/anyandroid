@@ -126,6 +126,12 @@ impl Pages {
         self.base
     }
 
+    /// How many bytes the reservation covers, which is the rounded size the platform was asked for - a row compares
+    /// it against the allocation granule rather than assuming it (docs/DECISIONS.md entry 304).
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
     /// What the hardware actually holds at `at`, in the platform's own words, or `None` when `at` is in no
     /// mapping. This is the third thing a protection row reports beside the intent and the union.
     #[cfg(unix)]
