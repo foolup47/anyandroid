@@ -20759,3 +20759,44 @@ After: the five fences are tagged `probe-guard` - the tag is metadata and not on
 - That the `probe-guard` job's new logging works. It has not run: the change is in the workflow, and the next CI run is the measurement. What is established here is the local half - the gate runs those three rows and the new gate step finds their lines in its own log.
 - That the retag was the only problem with these entries. It is the only problem the guard named; whether the blocks are complete against their rows' output is what the guard checks once the job runs, and it has not.
 - That a row running in two places should have one tag. It has one tag and two checks, and a future change that removes one of the two would leave the other still checking - which is the point of adding the gate step rather than only moving the job's list.
+
+## 312. The cross link needed no C runtime, the skip could not fire, and the tried list was empty
+
+### What the Windows run showed
+
+Entry 310's helper did what it was built for on the runner: `cc` built a file starting `4d5a9000` and it said so instead of measuring it; the clang cross attempt was accepted and died in the linker with `ld.lld: error: cannot open crti.o`, `crtbeginS.o`, `crtendS.o`, `crtn.o` and `unable to find library -lgcc, -lgcc_s, -lc`; plain clang rejected `-fPIC` for `x86_64-pc-windows-msvc`; `gcc` built another PE. Three defects followed from that log.
+
+### 1. The cross candidate links with `-nostdlib`
+
+These fixtures are freestanding C: `crates/native/tests/fixture/tls_census_control.c` includes no headers at all, and `crates/loader/fixture/a1_fixture.c` is built with `-nostdlib` already. So `crti.o` and `-lc` were never needed, and the cross candidate now carries `-nostdlib` of its own. A fixture that did need libc would be a sysroot decision and gets its own entry, not a flag that half-works.
+
+### 2. The third outcome could not reach the caller
+
+The helper exited 1 whenever a compiler was installed, even when every installed compiler had produced something that is not an ELF. On the runner that meant `tls-census.sh` went red on a host where nothing could produce an ELF, which the design says is a named skip. The outcomes are now separated by what happened, not by whether a compiler existed:
+
+- no compiler installed at all: exit 3;
+- every compiler that ran produced something that is not an ELF, and none refused: exit 3, because this host has no ELF-producing compiler and that is not a defect in the row;
+- any compiler ran and refused, or produced a non-ELF while another refused: exit 1, with the compiler's own error.
+
+Shown here with a directory of stub compilers that write the four bytes the runner saw:
+
+    elf-cc: gcc built /tmp/t4.so and it starts with 4d5a9000, which is not an ELF
+    elf-cc: skipped, no compiler on this host produced an ELF from crates/native/tests/fixture/tls_census_control.c
+    elf-cc: tried: cc: ran, produced something that is not an ELF
+    elf-cc: tried: clang --target=x86_64-unknown-linux-gnu -fuse-ld=lld: ran, produced something that is not an ELF
+
+exit status 3. With a flag every compiler rejects, the same helper exits 1 and names the refusals.
+
+### 3. The tried list was empty because only absences were recorded
+
+`elf-cc: tried:` printed nothing where the compilers belong: the array was appended to only when a compiler was not installed, so a host where all four were present produced an empty list. Every attempt now records its outcome - `not installed`, `ran, produced something that is not an ELF`, or `ran and refused: <first line of its error>` - and the list is printed in both failing cases. That is the line's whole value: telling the next reader what has already been ruled out.
+
+### Does `-nostdlib` change what the TLS row measures
+
+No, and the reason is the fixture, not the flag. The control object is `__thread int tls_counter` and two functions that touch it, with no headers and no library calls, so the three models come from `-ftls-model` at codegen and not from anything the C library supplies. What `-nostdlib` removes is the C runtime link: `crti.o`, `crtbeginS.o`, `crtendS.o`, `crtn.o`, `-lgcc`, `-lgcc_s` and `-lc`. The row never uses those - it reads relocation sections, the symbol table and the instruction stream - and the local-exec control, which is the one build that is an executable rather than a shared object, reads the same with the flag: `TLS relocations 0`, `TLS symbols 1 (.symtab present)`, `%fs: accesses 5, by offset: 0x0 1, 0xfffffffffffffffc 4`. The one thing the flag does change is that the executable has no `_start` from a crt; nothing runs it, and that is worth saying where the row prints rather than assuming.
+
+### What this entry does not establish
+
+- That the cross link now succeeds on Windows. `-nostdlib` is what the runner's error asked for and the local build with it is unchanged in shape, but the next gate-windows run is the measurement.
+- That a cross-built object is identical to Linux's. It is not claimed to be: the row reads what it built, and prints which compiler built it.
+- That `tls-census.sh`'s skip path was exercised end to end. The helper's exit 3 was exercised with stub compilers; the row's own branch that turns it into a skip was read, not run, because this host has an ELF-producing compiler.
