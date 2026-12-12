@@ -36,6 +36,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import workflow_load  # noqa: E402 - the path has to be set before the import
+
 CI_LOG = "bash scripts/ci-log.sh "
 JOB = "fixture"
 # Every job in the workflow is read, not only the fixture job. The shim rows went into the probe-guard job and this
@@ -155,6 +158,14 @@ def other_workflows(job_path: str) -> dict:
 def main() -> int:
     gate_path = sys.argv[1] if len(sys.argv) > 1 else "scripts/gate.sh"
     workflow_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(WORKFLOWS, "native-loader.yml")
+    # A workflow GitHub refuses to load is not a workflow to compare against: with the duplicate collapsed, the
+    # textual scan below counts `run:` lines GitHub never runs (docs/DECISIONS.md entries 294 and 295). The loader is
+    # scripts/workflow_load.py, the same one the workflow row uses, so the two cannot disagree.
+    rejected = workflow_load.check(workflow_path)
+    if rejected:
+        print("row parity: %s" % rejected)
+        print("row parity: GitHub would reject this workflow, so a comparison against it is not about what CI runs")
+        return 1
     gate = gate_rows(gate_path)
     job = job_rows(workflow_path)
     if not gate or not job:

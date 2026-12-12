@@ -16491,3 +16491,24 @@ and passes on the file in this tree: `workflow dup keys: 3 workflow files load w
 - That the workflow now runs to completion in CI. It has never had a parsed run.
 - That the new row is the only check needed for a workflow file: it rejects duplicate keys, not every YAML or GitHub-schema error. A `run:` under a step that has no `name`, a missing `on:`, or an unknown action version would still be rejected by GitHub and pass here.
 - That PyYAML is installed on every runner this row will run on. It fails loudly when it is missing rather than skipping, which is the honest failure, but it is a dependency the gate did not have before.
+
+## 295. Parity reads the workflow the way GitHub does, and the report that said it already did
+
+### The report that was wrong
+
+Entry 294's report said `scripts/row-parity.py` now runs the duplicate-key check before comparing. It did not: the patch that was meant to add it matched an anchor that does not exist in the file, changed nothing, and the report was written without running the check that would have shown it. `grep -c workflow-dup-keys scripts/row-parity.py` printed 0. That is the third claim of this kind in one session, and it is the one that matters most, because a report is how the work is judged without reading the diff.
+
+### What is now true
+
+One loader, `scripts/workflow_load.py`: `load(path)` parses a workflow with a `yaml.SafeLoader` subclass whose mapping constructor raises on a repeated key, and `check(path)` returns the one-line reason GitHub would reject the file, or None. Two callers read it:
+
+- `scripts/workflow-dup-keys.py`, the gate row over every file under `.github/workflows`, which prints how many files it loaded;
+- `scripts/row-parity.py`, which calls `workflow_load.check` on the workflow it is about to compare and stops with that reason before comparing anything.
+
+Measured on the workflow that was pushed: `python3 scripts/row-parity.py scripts/gate.sh /tmp/wfdup/native-loader.yml` prints `row parity: /tmp/wfdup/native-loader.yml:183: the key 'run' is already defined at line 182` and then `row parity: GitHub would reject this workflow, so a comparison against it is not about what CI runs`, exit 1. On the workflow in this tree it prints `row parity: the same rows in the same order`.
+
+### What this entry does not establish
+
+- That parity's textual scan of a valid file matches what GitHub runs in every case. It matches for the files in this tree, where every step carries exactly one `run:`, `uses:` or no command at all; a step with both `uses:` and `run:` would be a schema error this check does not model.
+- That the loader is the only shared code path: `scripts/workflow_load.py` needs PyYAML, and both callers fail loudly without it rather than skipping.
+- That the reports in this session are now reliable. The rule is the check before the sentence, not this entry.
