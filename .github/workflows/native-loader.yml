@@ -36,7 +36,7 @@ env:
 # names below assume.
 #
 # The event name is in the group because a job-level `concurrency` does not protect a run from this: this key
-# cancels the whole run, every job in it, before a job's own settings are read (docs/DECISIONS.md entry 365). With
+# cancels the whole run, every job in it, before a job's own settings are read (docs/DECISIONS.md entry 366). With
 # the group keyed on the ref alone, a push to main cancelled the nightly cold run and cancelled a hand-dispatched
 # one too - native-loader #155 and #156 on 76a4463. Keyed on the ref and the event, a push still cancels a push and
 # a pull_request still cancels a pull_request, while the schedule and a workflow_dispatch each have a group of
@@ -318,7 +318,7 @@ jobs:
       - name: The A5 entries' quoted blocks, against this job's log
         run: bash scripts/ci-log.sh bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300
       - name: The quoted blocks of every entry the gate's log row names, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344 --entry 345 --entry 346 --entry 347 --entry 348 --entry 349 --entry 350 --entry 351 --entry 352 --entry 353 --entry 354 --entry 355 --entry 356 --entry 357 --entry 358 --entry 359 --entry 360 --entry 361 --entry 362 --entry 363 --entry 364
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344 --entry 345 --entry 346 --entry 347 --entry 348 --entry 349 --entry 350 --entry 351 --entry 352 --entry 353 --entry 354 --entry 355 --entry 356 --entry 357 --entry 358 --entry 359 --entry 360 --entry 361 --entry 362 --entry 363 --entry 364 --entry 365 --entry 366
       # The record quotes, against this repository's history rather than against a log: the old text a correction
       # records, and the lines a row printed at a commit whose log has expired (docs/DECISIONS.md entry 140). A sha
       # that does not resolve fails this step, so a shallow clone cannot turn the check into a skip.
@@ -552,7 +552,7 @@ jobs:
   #
   # Its own concurrency group, which does not cancel, keeps two cold runs from overlapping; it does not by itself
   # protect the run from a push. That protection is the workflow-level group above, which is keyed on the event as
-  # well as the ref for exactly this job's sake (docs/DECISIONS.md entry 365): a job-level group was tried first and
+  # well as the ref for exactly this job's sake (docs/DECISIONS.md entry 366): a job-level group was tried first and
   # did not stop the cancellation, because the workflow-level group cancels the whole run.
   #
   # What it skips is the gate's own business: rows that need Linux print a skip line with their reason and the

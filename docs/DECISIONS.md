@@ -22344,7 +22344,26 @@ The length now lives in `crates/native/src/jni_entries.rs` and nothing else writ
 - That the header's names are the ABI's for any JVM other than the one this header comes from. It is Android's, which is the guest's.
 - That the past-end value is 0 in any other build. It is 0 in the one measured.
 
-## 365. The nightly cold Windows run is real, and the job-level concurrency group it was given protected nothing
+## 365. A refused JNI entry names itself to the native that called it, and the table is generated from the header
+
+The environment answered six entries and refused the other 227 with one function. Its own doc comment said "a native that calls one is told which call it was", and the message it printed named no index and no name: a native that called `ExceptionCheck` was told the table refuses "every other entry", and nothing in what it saw said which call it had made. The trap message is supposed to identify the trap; this one identified the table.
+
+Measured from the native's side before the change. `crates/native/tests/jni_refusal.rs` runs the test binary twice: the child is the native, it takes the `JNIEnv *` the environment handed out, reads the table word the pointer names, calls index 228 through it, and the parent reads the child's stderr and exit status. Before: the child aborted, and what the native saw was `jni: a native called an entry of the JNIEnv table this environment does not implement; it answers GetVersion, IsSameObject, PushLocalFrame, PopLocalFrame, DeleteLocalRef and NewLocalRef, and refuses every other entry rather than answer it with a guess` - no index, no name. The test failed on exactly that, with `the refusal has to name the index the native called`.
+
+After: `jni: a native called JNI entry 228 (ExceptionCheck), which this environment does not answer; ...`, and the same test passes.
+
+The table is generated, not typed. `python3 scripts/jni-table.py --emit crates/native/src/jni_refusals.rs` writes one refusal per index - 233 of them, `refuse_0` to `refuse_232` - each carrying its index and the name the pinned header gives that index, and a `REFUSALS` array of them in the header's order. The names come from `fixtures/jni/jni.h`, so a name cannot be transcribed from memory: the file's own first line says it is generated, and `scripts/row-jni-table.sh` regenerates it, formats it, and refuses the checked-in copy when it differs. That is the rule from the ojluni mistake applied to a table of 233 names: the source is a file whose licence this tree can ship, and the derivation is a script that runs in the gate.
+
+`crates/native/src/jnienv.rs` builds its table from `REFUSALS` and then overwrites the six indices it answers, so every index holds a function that knows which entry it is. The single `refuse` function is gone; the last-entry test and the six-answering test compare against `REFUSALS` rather than against one sentinel.
+
+### What this entry does not establish
+
+- That a guest's call reaches these refusals. The native in the test is this tree's own test binary calling through the environment's table; no guest object has been run against it.
+- That the names are the ABI's for any JVM but the one the header comes from. They are Android's, which is the guest's.
+- That a refusal is the right answer for every one of the 227. It is the right answer for the ones a guest would call and get a plausible wrong value from; the six that answer are the ones this tree can back with its own table, and the rest are A3's work, entry by entry.
+- That the generated file is formatted the way `rustfmt` would format it in every future edition. The row compares against a formatted copy of what the header emits, so a formatting change shows up as a drift to fix rather than as a silent difference.
+
+## 366. The nightly cold Windows run is real, and the job-level concurrency group it was given protected nothing
 
 ### What the repository had
 

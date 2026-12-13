@@ -42,8 +42,49 @@ def members(text):
     return out
 
 
+def emit(names, path):
+    """Write the refusal table: one function per index, each naming the index and the header's name for it."""
+    lines = [
+        "// Generated from %s by `python3 scripts/jni-table.py --emit`; do not edit by hand." % HEADER,
+        "//",
+        "// One function per index, so a native that calls an entry this environment does not answer is told which",
+        "// entry it called (docs/DECISIONS.md entry 365). The names come from the pinned header, not from memory.",
+        "",
+        "use core::ffi::c_void;",
+        "",
+        "/// Print the entry a native called and end the process. The alternative is a value nobody computed.",
+        "pub(crate) fn refuse_named(index: usize, name: &str) -> ! {",
+        "    eprintln!(",
+        "        \"jni: a native called JNI entry {index} ({name}), which this environment does not answer; it answers \\",
+        "GetVersion, IsSameObject, PushLocalFrame, PopLocalFrame, DeleteLocalRef and NewLocalRef, and refuses every \\",
+        "other entry rather than answer it with a guess\"",
+        "    );",
+        "    std::process::abort()",
+        "}",
+        "",
+    ]
+    for index, name in enumerate(names):
+        lines.append("unsafe extern \"C\" fn refuse_%d(_env: *mut c_void) -> ! {" % index)
+        lines.append("    refuse_named(%d, \"%s\")" % (index, name))
+        lines.append("}")
+        lines.append("")
+    lines.append("/// The refusal for every index, in the header's order.")
+    lines.append(
+        "pub(crate) static REFUSALS: [unsafe extern \"C\" fn(*mut c_void) -> !; %d] = [" % len(names)
+    )
+    for index in range(len(names)):
+        lines.append("    refuse_%d," % index)
+    lines.append("];")
+    lines.append("")
+    open(path, "w").write("\n".join(lines))
+    print("jni-table: wrote %s with %d refusals, last %s at %d" % (path, len(names), names[-1], len(names) - 1))
+
+
 def main():
     names = members(open(HEADER).read())
+    if len(sys.argv) == 3 and sys.argv[1] == "--emit":
+        emit(names, sys.argv[2])
+        return 0
     problems = []
 
     declared = re.search(r"pub const ENTRIES: usize = (\d+);", open(ENTRIES).read())

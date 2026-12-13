@@ -19,5 +19,25 @@ grep -q 'test result: ok\. 1 passed' <<<"$out" || {
   echo "shim jni table: the lib test did not report one passed"
   exit 1
 }
+# The refusal table is generated from the header, so the checked-in copy has to be what the header produces now.
+tmp=$(mktemp)
+python3 scripts/jni-table.py --emit "$tmp" >/dev/null || { echo "shim jni table: the refusal table could not be generated"; exit 1; }
+# rustfmt writes the checked-in file, so the comparison has to be against a formatted copy of what the header emits.
+rustfmt --edition 2021 "$tmp" || { echo "shim jni table: the generated refusal table does not parse"; exit 1; }
+if ! diff -q "$tmp" crates/native/src/jni_refusals.rs >/dev/null; then
+  diff "$tmp" crates/native/src/jni_refusals.rs | head -10
+  rm -f "$tmp"
+  echo "shim jni table: the checked-in refusal table is not what the header produces"
+  exit 1
+fi
+rm -f "$tmp"
+# A native that calls an entry this environment does not answer has to be told which entry it called: the child
+# process is the native, calls index 228 through the environment's own table, and the parent reads its stderr.
+out=$(cargo test -p anyandroid-native --test jni_refusal 2>&1)
+grep -q 'test result: ok\. 1 passed' <<<"$out" || {
+  printf '%s\n' "$out" | tail -20
+  echo "shim jni table: a refused entry did not name itself to the native that called it"
+  exit 1
+}
 cargo build -q -p anyandroid-loader --example elfrun 2>&1 | tail -3
-echo "shim jni table: 233 entries, entry 232 inside the table, and the runner reads the same length"
+echo "shim jni table: 233 entries, entry 232 inside the table, the refusals generated from the header, a refused entry names itself, and the runner reads the same length"

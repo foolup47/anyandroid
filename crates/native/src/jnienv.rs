@@ -21,8 +21,8 @@
 //!
 //! What a native may call, and what it may not: the table is [`ENTRIES`] entries long, the length of
 //! the JNI 1.6 interface, and six of them answer - `GetVersion`, `IsSameObject`, `PushLocalFrame`,
-//! `PopLocalFrame`, `DeleteLocalRef` and `NewLocalRef`. Every other entry is [`refuse`], which prints
-//! the call it was asked for and ends the process: a native that needs `FindClass` or `GetMethodID` is
+//! `PopLocalFrame`, `DeleteLocalRef` and `NewLocalRef`. Every other entry is a refusal generated from the
+//! pinned header, which prints the index and the name of the call it was asked for and ends the process: a native that needs `FindClass` or `GetMethodID` is
 //! not answered with a plausible value, because a wrong answer there is a wrong program rather than a
 //! missing feature. The refusal is the same shape the shim's own refusals take (entry 93).
 //!
@@ -55,6 +55,10 @@ pub const JNI_VERSION_1_6: i32 = 0x0001_0006;
 // `struct JNINativeInterface` has indices 0 to 232, and `GetObjectRefType` is the last of them.
 #[path = "jni_entries.rs"]
 mod jni_entries;
+// One refusal per index, generated from the pinned header, so a native that calls an entry this environment does not
+// answer is told which entry it called (docs/DECISIONS.md entry 365).
+#[path = "jni_refusals.rs"]
+mod jni_refusals;
 pub use jni_entries::ENTRIES;
 
 /// The environment one native method call is made in: a reference table, the references it has handed
@@ -231,7 +235,10 @@ const _: () = assert!(std::mem::size_of::<refs::Handle>() == 8);
 fn table() -> &'static [usize] {
     static TABLE: OnceLock<[usize; ENTRIES]> = OnceLock::new();
     TABLE.get_or_init(|| {
-        let mut t = [refuse as *const () as usize; ENTRIES];
+        let mut t = [0usize; ENTRIES];
+        for (index, entry) in t.iter_mut().enumerate() {
+            *entry = jni_refusals::REFUSALS[index] as usize;
+        }
         t[4] = get_version as *const () as usize;
         t[19] = push_local_frame as *const () as usize;
         t[20] = pop_local_frame as *const () as usize;
@@ -298,16 +305,6 @@ unsafe extern "C" fn new_local_ref(env: *mut c_void, reference: *mut c_void) -> 
         Ok(None) => std::ptr::null_mut(),
         Err(why) => stop(&why),
     }
-}
-
-/// Every entry this environment does not implement. A native that calls one is told which call it was
-/// and the process ends: the alternative is a value nobody computed, which is the defect the shim's
-/// refusals exist to avoid (docs/DECISIONS.md entry 93).
-unsafe extern "C" fn refuse(_env: *mut c_void) -> ! {
-    eprintln!(
-        "jni: a native called an entry of the JNIEnv table this environment does not implement; it answers GetVersion, IsSameObject, PushLocalFrame, PopLocalFrame, DeleteLocalRef and NewLocalRef, and refuses every other entry rather than answer it with a guess"
-    );
-    std::process::abort()
 }
 
 /// A reference this environment was asked about and cannot answer: the table's own refusal, printed,
@@ -406,14 +403,21 @@ mod tests {
         let env = Env::new();
         let table = env.functions();
         assert_eq!(table.len(), ENTRIES);
-        let refuse = refuse as *const () as usize;
-        let answering = table.iter().filter(|e| **e != refuse).count();
+        let answering = table
+            .iter()
+            .enumerate()
+            .filter(|(index, entry)| **entry != jni_refusals::REFUSALS[*index] as usize)
+            .count();
         assert_eq!(
             answering, 6,
             "GetVersion, IsSameObject and the four reference calls"
         );
         for index in [4usize, 19, 20, 23, 24, 25] {
-            assert_ne!(table[index], refuse, "entry {index} answers");
+            assert_ne!(
+                table[index],
+                jni_refusals::REFUSALS[index] as usize,
+                "entry {index} answers"
+            );
         }
     }
 
@@ -429,7 +433,8 @@ mod tests {
             "the header's table is 233 entries, indices 0 to 232"
         );
         assert_eq!(
-            table[232], refuse as *const () as usize,
+            table[232],
+            jni_refusals::REFUSALS[232] as usize,
             "GetObjectRefType is inside the table and refuses, rather than being off the end of it"
         );
     }
