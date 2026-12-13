@@ -56,7 +56,12 @@ const JNI_ENV_STUB_BASE: u64 = 0xfffe_0000;
 const JNI_INVOKE_STUB_BASE: u64 = 0xfffd_0000;
 /// The one JNI call this runner answers: GetEnv, which returns JNI_OK and writes the environment pointer.
 const JNI_GETENV_SLOT: u64 = JNI_INVOKE_STUB_BASE + 0x800;
-const JNI_ENV_ENTRIES: u64 = 233;
+/// The environment table's length, from the one file that holds it (docs/DECISIONS.md entry 364): this runner and
+/// `crates/native`'s environment both include `crates/native/src/jni_entries.rs` by path, so the two cannot
+/// disagree about how long the table is without the number changing in one place.
+#[path = "../../native/src/jni_entries.rs"]
+mod jni_entries;
+const JNI_ENV_ENTRIES: u64 = jni_entries::ENTRIES as u64;
 /// The one class this runner provides, when --jni-class names it: a record in guest memory holding a pointer to the
 /// name the guest asked for, so the handle a library gets back stands for a class this runner can account for.
 const JNI_CLASS_AT: u64 = 0x1fff_c800;

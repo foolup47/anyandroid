@@ -106,3 +106,10 @@ child process because the #UD conditions cannot be observed from user mode, and 
 fallback on a suspended thread rather than on the caller.
 
 The zstd tracing header (fixtures/zstd/zstd_trace.h) is lib/common/zstd_trace.h from facebook/zstd at tag v1.5.6, fetched from https://raw.githubusercontent.com/facebook/zstd/v1.5.6/lib/common/zstd_trace.h and stored with its own notice intact. It is licensed under both the BSD-style licence (LICENSE file in the zstd tree) and GPLv2, at the user's option; this project uses it under the BSD-style licence. It is present so that the four ZSTD_trace_* prototypes the shim implements can be checked against the header that declares them rather than against a hand-written table.
+
+fixtures/jni/jni.h
+
+  Android's libnativehelper include_jni/jni.h, Copyright (C) 2006 The Android Open Source Project, licensed
+  under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). The file is stored with
+  its own notice intact and is not modified. It is in this tree as the source of truth for the length of the
+  JNI native interface table and the name at each index; see fixtures/jni/PIN.txt.

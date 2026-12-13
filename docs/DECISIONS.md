@@ -22318,3 +22318,28 @@ Against those, two of the four declarations in `crates/shim/src/zstd_trace.rs` w
 - That `ZSTD_Trace`'s layout is what a guest's libzstd expects. Nothing reads it; the hooks receive the pointer and ignore it.
 - That the guest's libzstd is the same version as the pinned header. The header pins the ABI this shim declares against, not the library a guest carries.
 - That the licence analysis is a legal opinion. It is BSD-3-Clause with a GPLv2 option by the file's own notice, which is permissive; the notice is intact and NOTICE records it.
+
+## 364. The JNI environment table was one entry short, and its length now lives in one file
+
+The environment in `crates/native/src/jnienv.rs` built its function table with `pub const ENTRIES: usize = 232`, and the loader's runner in `crates/loader/examples/elfrun.rs` built its own with `JNI_ENV_ENTRIES: u64 = 233`. Two literals in two crates that can disagree without anything failing is the defect; the disagreement was already there.
+
+The header settles which is right. `fixtures/jni/jni.h` is Android's `libnativehelper/include_jni/jni.h`, fetched from `https://android.googlesource.com/platform/libnativehelper/+/refs/heads/main/include_jni/jni.h?format=TEXT`, stored byte for byte with its notice intact, pinned in `fixtures/jni/PIN.txt` with its digest `2a3cea5e4306872202592406593f6465f07b848d75ed03ad07e2936479867f0a` and recorded in `NOTICE`. Its licence is Apache-2.0 by its own notice, which this tree can ship with the notice kept. OpenJDK's `jni.h` is the other obvious source and was rejected: it is GPLv2 with the Classpath exception, which this project cannot ship a copy of, and that rejection is why the Android header is the one here rather than a matter of convenience.
+
+`struct JNINativeInterface` in that header has 233 members, indices 0 to 232: four reserved words, `GetVersion` at 4, `PushLocalFrame` 19, `PopLocalFrame` 20, `DeleteLocalRef` 23, `IsSameObject` 24, `NewLocalRef` 25, and `GetObjectRefType` last at 232. So the environment's 232 was wrong and the runner's 233 was right, and the six indices the environment answers agree with the header exactly.
+
+Measured before the change, with the constant set back to 232 in a working copy:
+
+- `scripts/jni-table.py` printed `jni-table: crates/native/src/jni_entries.rs: ENTRIES is 232 and the header's table has 233 members (indices 0 to 232)` and `jni-table: 1 disagreement(s) with fixtures/jni/jni.h`, exit 1.
+- The new test printed `panicked at crates/native/src/jnienv.rs:426:9: left: 232 right: 233`.
+- A probe reading the word the table stores at index 232 printed `probe: len 232 word past the end 0x0`. That is the memory a guest's call through entry 232 would have jumped to in that build: nothing we wrote, and a call through it is a crash rather than a wrong answer. The value is that build's; the point is that it is not ours to choose.
+
+After the change, `scripts/row-jni-table.sh` prints `jni-table: 233 entries (0 to 232, last GetObjectRefType) agree with fixtures/jni/jni.h, and both tables read the length from crates/native/src/jni_entries.rs` and `shim jni table: 233 entries, entry 232 inside the table, and the runner reads the same length`, and the lib test `jnienv::tests::the_last_entry_of_the_header_is_inside_the_table` passes.
+
+The length now lives in `crates/native/src/jni_entries.rs` and nothing else writes it. The environment includes that file by path and the loader's runner includes the same file by path (`#[path = "../../native/src/jni_entries.rs"]`), so neither crate gains a dependency and there is still one literal. `scripts/jni-table.py` reads the header for the member count and for the name at each index the table fills, and refuses a constant that does not match, an entry at an index whose header member is a different function, and a literal length in the runner. The row asserts that the lib test itself ran and reported one passed, because this crate builds three test binaries and a filter that matches nothing prints `test result: ok. 0 passed`, which reads like a pass.
+
+### What this entry does not establish
+
+- That a guest's call through entry 232 now reaches `GetObjectRefType`'s refusal. The table holds the refusal pointer at 232 and the test reads it; no guest has been run against it.
+- That the other 226 refusing entries can be identified from their message. They cannot: the refusal is one function and its message names no index. That is the next item, and this entry does not fix it.
+- That the header's names are the ABI's for any JVM other than the one this header comes from. It is Android's, which is the guest's.
+- That the past-end value is 0 in any other build. It is 0 in the one measured.

@@ -1,0 +1,18 @@
+fixtures/jni/jni.h
+
+  URL    https://android.googlesource.com/platform/libnativehelper/+/refs/heads/main/include_jni/jni.h?format=TEXT
+  source Android's libnativehelper, include_jni/jni.h (the header a guest's native code compiles against)
+  branch refs/heads/main
+  sha256 2a3cea5e4306872202592406593f6465f07b848d75ed03ad07e2936479867f0a
+  bytes  1147 lines
+
+The stored file is the base64-decoded body of that URL, byte for byte; the digest above is of the stored
+file and of nothing else.
+
+Licence: Apache-2.0, per the file's own notice ("Copyright (C) 2006 The Android Open Source Project ...
+Licensed under the Apache License, Version 2.0"). The notice is intact at the top of the file and NOTICE
+records it. OpenJDK's jni.h was the other obvious source and was rejected: it is GPLv2 with the Classpath
+exception, which this project cannot ship a copy of (docs/DECISIONS.md entry 364).
+
+What reads it: scripts/jni-table.py, which takes the length of `struct JNINativeInterface` and the name at
+each index from this file, and scripts/row-jni-table.sh, which runs it.

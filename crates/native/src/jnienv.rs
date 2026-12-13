@@ -50,9 +50,12 @@ use std::sync::OnceLock;
 /// The interface version this environment reports: JNI 1.6, the one `GetVersion` answers with.
 pub const JNI_VERSION_1_6: i32 = 0x0001_0006;
 
-/// The number of entries in the JNI 1.6 native interface table. The table is this long so an index is
-/// an index of the specification's table and not of a shorter one this module made up.
-pub const ENTRIES: usize = 232;
+// The length of the table lives in one file both this environment and the loader's runner read by path, so the
+// two cannot disagree without the tree saying so (docs/DECISIONS.md entry 364). It is 233: the pinned header's
+// `struct JNINativeInterface` has indices 0 to 232, and `GetObjectRefType` is the last of them.
+#[path = "jni_entries.rs"]
+mod jni_entries;
+pub use jni_entries::ENTRIES;
 
 /// The environment one native method call is made in: a reference table, the references it has handed
 /// out, and the function table word a `JNIEnv *` points at.
@@ -412,5 +415,22 @@ mod tests {
         for index in [4usize, 19, 20, 23, 24, 25] {
             assert_ne!(table[index], refuse, "entry {index} answers");
         }
+    }
+
+    /// The table is as long as the header says, because a guest indexes it with the header's numbers. With the
+    /// length one short, entry 232 - `GetObjectRefType`, the header's last - was outside the table, and a call
+    /// through it read the word after the table and called that (docs/DECISIONS.md entry 364).
+    #[test]
+    fn the_last_entry_of_the_header_is_inside_the_table() {
+        let table = table();
+        assert_eq!(
+            table.len(),
+            233,
+            "the header's table is 233 entries, indices 0 to 232"
+        );
+        assert_eq!(
+            table[232], refuse as *const () as usize,
+            "GetObjectRefType is inside the table and refuses, rather than being off the end of it"
+        );
     }
 }
