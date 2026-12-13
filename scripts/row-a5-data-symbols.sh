@@ -23,12 +23,16 @@ set -e
 echo "$out"
 [ "$rc" = 0 ] || { echo "a5 data symbols: the census could not be classified"; exit 1; }
 
+grep -qE '^a5 data symbols: host C library .+' <<< "$out" ||
+  { echo "a5 data symbols: the row did not say which host C library answered"; exit 1; }
+
 for line in \
   "a5 data symbols: implemented by the shim 48" \
   "a5 data symbols: provided by the guest 313" \
   "a5 data symbols: answered by the host as a function 333" \
   "a5 data symbols: answered by the host as a data object 0" \
   "a5 data symbols: answered by nothing 124" \
+  "a5 data symbols: of the 124 trapped, 76 are declared GL traps and 48 are the implementation backlog" \
   "a5 data symbols: 818 name(s) classified, and the classes add up to 818 of 818"
 do
   grep -qxF "$line" <<< "$out" || { echo "a5 data symbols: the census did not say: $line"; exit 1; }
@@ -38,6 +42,10 @@ done
 # coverage and is not (docs/DECISIONS.md entry 343): the first version of this row grepped two of the nine and let a
 # mutation of the __errno line pass. The disposition is the part that must be exact; the library a host answers from is
 # left free, since that is a fact about the host rather than about the shim.
+# A row may assert what our code does and what kind of thing the host has, never that the host lacks something: the
+# host is the one part of this tree nobody pins, and asserting an absence is what made this row pass here and fail on a
+# runner whose glibc exports arc4random and strlcpy (docs/DECISIONS.md entry 344). So the disposition - which is ours -
+# is asserted exactly, and the host clause is checked for its kind: a function if it answers at all.
 alias_line() {
   name=$1
   disposition=$2
@@ -45,18 +53,24 @@ alias_line() {
   [ -n "$line" ] || { echo "a5 data symbols: the alias family did not report $name at all"; exit 1; }
   case "$line" in
     *"$disposition"*) ;;
-    *) echo "a5 data symbols: $name is reported as: $line"; echo "a5 data symbols: and the row expects: $disposition"; exit 1 ;;
+    *) echo "a5 data symbols: $name is reported as: $line"; echo "a5 data symbols: and the row expects the disposition: $disposition"; exit 1 ;;
+  esac
+  case "$line" in
+    *"the host has it as "*) case "$line" in *"as FUNC in "*) ;; *) echo "a5 data symbols: the host answers $name as something other than a function: $line"; exit 1 ;; esac ;;
+    *"the host has no equivalent"*) ;;
+    *"the host's spelling is "*) ;;
+    *) echo "a5 data symbols: $name has a host clause this row does not know: $line"; exit 1 ;;
   esac
   echo "a5 data symbols: asserted $line"
 }
-alias_line __sF "implemented by the shim; the host has no equivalent"
-alias_line __errno "implemented by the shim; the host's spelling is __errno_location (present)"
-alias_line arc4random "implemented by the shim; the host has no equivalent"
-alias_line arc4random_buf "implemented by the shim; the host has no equivalent"
-alias_line strlcpy "implemented by the shim; the host has no equivalent"
-alias_line strlcat "implemented by the shim; the host has no equivalent"
-alias_line __ctype_get_mb_cur_max "forwarded to the host; the host has it as FUNC in "
-alias_line __cxa_thread_atexit_impl "forwarded to the host; the host has it as FUNC in "
+alias_line __sF "implemented by the shim"
+alias_line __errno "implemented by the shim"
+alias_line arc4random "implemented by the shim"
+alias_line arc4random_buf "implemented by the shim"
+alias_line strlcpy "implemented by the shim"
+alias_line strlcat "implemented by the shim"
+alias_line __ctype_get_mb_cur_max "forwarded to the host"
+alias_line __cxa_thread_atexit_impl "forwarded to the host"
 grep -qxF "  arc4random_uniform: not imported by this population" <<< "$out" ||
   { echo "a5 data symbols: arc4random_uniform was not reported as absent from this population"; exit 1; }
 

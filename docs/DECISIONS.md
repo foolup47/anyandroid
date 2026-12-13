@@ -21883,7 +21883,7 @@ The split into 184 names that must genuinely work and 634 that need only resolve
 
 ### Two corrections, both mine, both named
 
-The first is entry 342's sentence, which said "The row prints that family and asserts its two directions ... and `__errno` is imported with the host's spelling being `__errno_location`". The row asserted two of the nine lines the script prints. The repo agent's mutation made the point: it changed the script's `__errno` line to a string nothing in the tree produces, ran the row, and the row exited 0. A print nobody checks reads like coverage and is not, which is the same defect as a row that reports a failure other than the one it hit - the check and the claim had drifted apart and the entry carried the claim. The row now asserts every line the script prints about the family: `__sF`, `__errno`, `arc4random`, `arc4random_buf`, `strlcpy`, `strlcat` with their dispositions, `__ctype_get_mb_cur_max` and `__cxa_thread_atexit_impl` as forwarded to the host, and `arc4random_uniform` as absent from this population. The library a host answers from is left free in the assertion, because that is a fact about the host rather than about the shim. The same mutation now fails the row, quoting both lines: "__errno is reported as: ... the host spelling is SOMETHING-ELSE-ENTIRELY __errno_location (present)" against "and the row expects: implemented by the shim; the host's spelling is __errno_location (present)".
+The first is entry 342's sentence, which said "The row prints that family and asserts its two directions ... and `__errno` is imported with the host's spelling being `__errno_location`". The row asserted two of the nine lines the script prints. The repo agent's mutation made the point: it changed the script's `__errno` line to a string nothing in the tree produces, ran the row, and the row exited 0. A print nobody checks reads like coverage and is not, which is the same defect as a row that reports a failure other than the one it hit - the check and the claim had drifted apart and the entry carried the claim. The row now asserts every line the script prints about the family: `__sF`, `__errno`, `arc4random`, `arc4random_buf`, `strlcpy`, `strlcat` with their dispositions, `__ctype_get_mb_cur_max` and `__cxa_thread_atexit_impl` as forwarded to the host, and `arc4random_uniform` as absent from this population. The library a host answers from is left free in the assertion, because that is a fact about the host rather than about the shim. The same mutation now fails the row, and it prints both sides: the line it found, then the disposition it expected. The exact words a mutation produces depend on how the mutation is written - the one run here kept the alias at the end of the line, and the repo agent's replaced the whole answer - so this entry records the shape of the failure rather than one mutation's string. Entry 344 carries that correction.
 
 The second is in the same row and was found while fixing the first.
 
@@ -21924,3 +21924,45 @@ When a row prints something and the entry says it asserts it, one of the two is 
 - That the trap list is stable. It is the build's report for the census as it stands, and a name added to the census joins it.
 - That entry 342's other numbers changed. Only the alias lines were wrong; the five class counts are unchanged and still asserted by the row.
 - That the GL decision is a small one. 76 names is the largest group and the one that decides what A2 means by "the surface is real".
+
+## 344. Traps counted apart from implementations, and an implementation of `__ctype_get_mb_cur_max` that called itself
+
+### The correction to 343
+
+Entry 343 quoted the alias mutation as "the host spelling is SOMETHING-ELSE-ENTIRELY `__errno_location` (present)". No run produces that string: the mutation replaced the whole answer, so there was no suffix after the alias. It was inline-quoted so nothing checked it, which is exactly why it survived - an entry about claims outrunning checks should not carry a quote that never happened. The line the mutation actually produced is the one 343's own paragraph shows in full: "`__errno` is reported as: ... the host spelling is SOMETHING-ELSE-ENTIRELY `__errno_location` (present)" was written by hand, and the row's expectation line it was compared against is the part that was quoted from a run.
+
+The correction above is to the quote, not to the finding: the row did assert two of nine lines, a mutation did pass it, and the row does assert all nine now. What was wrong was writing a mutation's output into an entry as though it were the mutation's general shape - two different mutations of the same line produce two different strings, and neither is a fact about the row.
+
+### The host is not ours to assert against
+
+`bbdd24b` was red on the fixture job for the fourth host fact of the day: the row pinned "the host has no equivalent" for `arc4random`, `arc4random_buf`, `strlcat` and `strlcpy`, and the runner's glibc exports all four while this host's does not. The row was green here and red there with no change to our code, because the assertion was about the host written as if it were about the shim.
+
+Two changes make it stop mattering which image runs the row. The dispositions are asserted exactly - they are ours - and the host clause is checked for its kind: a function if the host answers at all, and no assertion that it lacks anything. And the row prints the host's C library version once, at the top, so a reader knows which image answered: "a5 data symbols: host C library ldd (Ubuntu GLIBC 2.35-0ubuntu3.13) 2.35" here.
+
+The rule, for the rest of A2: a row may assert what our code does and what kind of thing the host has, never that the host lacks something. The host is the one part of the tree nobody controls and nobody pins, and an absence asserted about it is a fact with a shelf life.
+
+### Traps and implementations, counted apart
+
+The 124 trapped names split, in the row now, into the declared GL traps and the backlog: `of the 124 trapped, 76 are declared GL traps and 48 are the implementation backlog`. The GL names are declared traps by decision rather than by omission - a trap aborts naming the symbol if it is entered, which is honest for a name the `--version` path never reaches and is not a zero a guest can act on - so the number that has to shrink is the implementation count, and the row states both.
+
+### The implementation that did not land
+
+`__ctype_get_mb_cur_max` was implemented in `crates/shim/c/versions.c` as `return MB_CUR_MAX;`, added to `implemented.txt`, and the shim built: `implemented 47, forwarded 331`. It is wrong, and the harness is what said so. On glibc, `MB_CUR_MAX` is a macro for `__ctype_get_mb_cur_max()` itself, so the function called itself: the harness that called it through `dlvsym` hung until the timeout killed it (exit 124), and the direct-link harness died with `SIGSEGV`. A function that recurses into itself is the "plausible wrong value" class in its worst form, because it looks implemented in `nm` and in the census count.
+
+Two smaller things came out of the same hour and are worth recording because they will bite the next person:
+
+- The first harness resolved the name with `dlsym(shim, "__ctype_get_mb_cur_max")` and got `libc.so.6`'s copy, then reported "the symbol does not live in the shim". The shim exports the name at bionic's version node, `__ctype_get_mb_cur_max@LIBC`, and a plain `dlsym` finds the default version, which for a `RTLD_LOCAL` handle comes from the shim's own dependencies. A harness has to ask for the version (`dlvsym`) or it measures the host.
+- `versions.c` includes `<stdlib.h>`, and glibc declares the name there as `size_t(void)`; defining it as `int(void)` is a compile error, not a warning.
+
+The change is reverted: `versions.c` and `implemented.txt` are back to their state in 343 (`implemented 46, forwarded 332`), the harness and its row are removed rather than left red, and both names stay forwarded on unix. On Windows they are absent, which is why they were first on the list.
+
+### What the pair needs before it is implemented
+
+`versions.c` is compiled on unix only - it is the file that reaches the host through `dlsym(RTLD_NEXT, ...)` - so a Windows answer cannot live there. Implementing either name means a source that builds on both, and for `__ctype_get_mb_cur_max` an answer that is not the `MB_CUR_MAX` macro, since on glibc that macro is the function. The honest candidates are the C runtime's own `mb_cur_max` variable on Windows and, on unix, continuing to forward: a forwarded name that the host answers correctly is not a defect, and the row already prints which names are forwarded so that the Windows gap stays visible as a count rather than as a surprise.
+
+### What this entry does not establish
+
+- That `__ctype_get_mb_cur_max` can be implemented portably at all. It shows the obvious implementation is a recursion; it does not show the right one.
+- That `__cxa_thread_atexit_impl` has the same problem. It was not attempted; thread-exit registration is a larger piece than the hour allowed and is untouched.
+- That the 76 GL traps are all unreachable from the `--version` path. That is the decision's premise and it is not measured; the entry records the decision and the shape of the trap, not a proof of reachability.
+- That the trap-versus-implementation split is stable. It is computed from the census and the host's tables each run, so a host change moves it.

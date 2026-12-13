@@ -110,6 +110,13 @@ def main():
     table, read = host_table(arguments.lib or HOST_LIBRARIES)
 
     print(f"a5 data symbols: population {len(population)} name(s), the A5 census ({arguments.census})")
+    # Which image answered. The host is the one part of this tree nobody pins, and a row that asserts something about it
+    # without saying which host it was reads as wrong on the next image (docs/DECISIONS.md entry 344).
+    try:
+        version = subprocess.run(["ldd", "--version"], capture_output=True, text=True, check=True).stdout.splitlines()[0].strip()
+    except (OSError, subprocess.CalledProcessError, IndexError):
+        version = "unknown"
+    print(f"a5 data symbols: host C library {version}")
     for line in read:
         print(f"a5 data symbols: host table {line}")
 
@@ -135,6 +142,14 @@ def main():
     print(f"a5 data symbols: answered by the host as a function {classes['host-func']}")
     print(f"a5 data symbols: answered by the host as a data object {classes['host-data']}")
     print(f"a5 data symbols: answered by nothing {classes['nothing']}")
+
+    # Traps are counted separately from implementations, because a declared trap resolves and a stub does not work:
+    # only the implementation count has to shrink (docs/DECISIONS.md entry 344). The GL group is the declared-trap
+    # class - 76 names whose answer is a trap that aborts naming the symbol if it is ever entered, rather than a zero a
+    # guest could act on - and the rest is the backlog.
+    trapped = [name for name in population if name not in ours and name not in guest and name not in table]
+    gl_traps = [name for name in trapped if name.startswith(("gl", "egl"))]
+    print(f"a5 data symbols: of the {len(trapped)} trapped, {len(gl_traps)} are declared GL traps and {len(trapped) - len(gl_traps)} are the implementation backlog")
 
     print(f"a5 data symbols: {len(host_data)} name(s) the host answers as data:")
     for name, soname in host_data[:20]:
@@ -162,8 +177,10 @@ def main():
         where = table.get(name)
         if where:
             answer = f"the host has it as {where[0]} in {where[1]}"
+        elif alias and alias in table:
+            answer = f"the host's spelling is {alias} (present, as {table[alias][0]})"
         elif alias:
-            answer = f"the host's spelling is {alias} ({'present' if alias in table else 'absent'})"
+            answer = f"the host's spelling is {alias} (absent)"
         else:
             answer = "the host has no equivalent"
         print(f"  {name}: imported, {disposition(name)}; {answer}")

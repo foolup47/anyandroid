@@ -11,6 +11,7 @@ __sF
 __strchr_chk
 __strlcpy_chk
 __strlen_chk
+__strncpy_chk2
 __system_property_get
 android_set_abort_message
 arc4random
@@ -53,4 +54,3 @@ strlcpy
 uselocale
 wcslcat
 wcslcpy
-__strncpy_chk2
