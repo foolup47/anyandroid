@@ -81,6 +81,14 @@ impl Default for Env {
     }
 }
 
+/// The sentence for a reference this environment cannot use. The reason is a clause after a colon, not a sentence
+/// of its own: pasting `{handle} was deleted or freed with its frame` after `reference {n} is` welded two sentences
+/// into "reference 2 is handle 1.0 was deleted or freed with its frame" (docs/DECISIONS.md entry 368). Every refusal
+/// that carries a reason goes through this, so the wording is fixed in one place.
+fn unusable(reference: u64, why: impl std::fmt::Display) -> String {
+    format!("reference {reference} cannot be used: {why}")
+}
+
 impl Env {
     /// An environment with the base frame open and no references issued.
     pub fn new() -> Env {
@@ -118,7 +126,7 @@ impl Env {
             None => Ok(0),
             Some(handle) => match self.refs.object(handle) {
                 Ok(object) => Ok(object.get() as u32),
-                Err(e) => Err(format!("reference {reference} is {e}")),
+                Err(e) => Err(unusable(reference, e)),
             },
         }
     }
@@ -132,7 +140,7 @@ impl Env {
         match self.refs.new_local_ref(Some(handle)) {
             Ok(Some(handle)) => Ok(Some(self.name(handle))),
             Ok(None) => Ok(None),
-            Err(e) => Err(format!("reference {reference} is {e}")),
+            Err(e) => Err(unusable(reference, e)),
         }
     }
 
@@ -144,7 +152,7 @@ impl Env {
         };
         match self.refs.delete_local_ref(Some(handle)) {
             Ok(()) => Ok(()),
-            Err(e) => Err(format!("reference {reference} is {e}")),
+            Err(e) => Err(unusable(reference, e)),
         }
     }
 
@@ -162,7 +170,7 @@ impl Env {
         match self.refs.pop_local_frame(handle) {
             Ok(Some(handle)) => Ok(Some(self.name(handle))),
             Ok(None) => Ok(None),
-            Err(e) => Err(format!("PopLocalFrame: {e}")),
+            Err(e) => Err(format!("PopLocalFrame cannot pop: {e}")),
         }
     }
 
