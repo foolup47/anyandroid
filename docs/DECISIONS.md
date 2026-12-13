@@ -21847,11 +21847,11 @@ A2's surface is the A5 target: `libluanti.so` and `libc++_shared.so`, 818 undefi
 `scripts/a5-data-symbols.py` reads the 818 names from `crates/shim/census/luanti.symbols.txt`, reads the host's tables with `readelf --dyn-syms` over libc, libm, libdl, libpthread, librt and libgcc_s (found through `ldconfig -p`, and the paths it read are printed), drops every `UND` entry - a name a library imports is not one it answers - and classifies each name as implemented by the shim (`crates/shim/implemented.txt`), provided by the guest (`census/luanti.guest-provided.txt`), answered by the host as a function, answered by the host as a data object, or answered by nothing. The classes are printed one per line and the total last.
 
 ```
-a5 data symbols: implemented by the shim 63
+a5 data symbols: implemented by the shim 67
 a5 data symbols: provided by the guest 313
 a5 data symbols: answered by the host as a function 345
 a5 data symbols: answered by the host as a data object 0
-a5 data symbols: answered by nothing 97
+a5 data symbols: answered by nothing 93
 a5 data symbols: 818 name(s) classified, and the classes add up to 818 of 818
 ```
 
@@ -21979,8 +21979,8 @@ The build's own line and the row's independent classification agree, from two di
 
 ```
 a5 data symbols: answered by the host as a function 345
-a5 data symbols: answered by nothing 97
-a5 data symbols: of the 97 trapped, 76 are declared GL traps and 21 are the implementation backlog
+a5 data symbols: answered by nothing 93
+a5 data symbols: of the 93 trapped, 76 are declared GL traps and 17 are the implementation backlog
 ```
 
 and the build's own census line reads "census 818 names: implemented here 48, provided by the guest 313, left to the host 345, trapped here 112", which is quoted in prose rather than in the fence because a count the build computes is not a line a gate log reproduces.
@@ -22206,7 +22206,7 @@ The three ALooper names the census carries are `ALooper_prepare`, `ALooper_forTh
 
 `crates/shim/src/looper.rs` keeps a looper handle per thread. `ALooper_prepare` makes one and answers it, and a second call answers the same one; `ALooper_forThread` answers null before a looper exists; `ALooper_pollOnce` waits the requested number of milliseconds, sets the descriptor and event outputs to "nothing" and answers `ALOOPER_POLL_TIMEOUT` (-3). An infinite wait - a negative timeout - is refused with `ALOOPER_POLL_ERROR` (-4) and a line, because with no source registered an infinite wait can never be satisfied and blocking forever would be a hang rather than a wait. A guest that needs a real wait gets one it can see the end of.
 
-`scripts/row-shim-looper.sh` proves each of those through a C harness against the built shim: `before prepare, forThread answered null`, `prepare answered the same looper twice, and forThread agrees: yes`, `pollOnce(120) answered -3 after 120 ms, fd -1, events 0, data null`, and `pollOnce(-1) answered -4` with the shim's line saying why. The elapsed time is checked as well as the return code, so a poll that returned immediately would fail the row.
+`scripts/row-shim-looper.sh` proves each of those through a C harness against the built shim: `before prepare, forThread answered null`, `prepare answered the same looper twice, and forThread agrees: yes`, a poll of 120 ms answered -3 with fd -1, events 0 and no data, and the elapsed time was at least the requested 120 ms (the harness prints the measured value, which the row matches as "at least 120", not as a constant), and `pollOnce(-1) answered -4` with the shim's line saying why. The elapsed time is checked as well as the return code, so a poll that returned immediately would fail the row.
 
 ### What it moves
 
@@ -22217,3 +22217,37 @@ Implemented 63, backlog 21, GL traps 76: `census 818 names: implemented here 63,
 - That a guest that waits for an event gets one. Nothing registers a source, so nothing can arrive; the timeout is the only outcome.
 - That `ALOOPER_POLL_ERROR` is what bionic answers for an infinite wait with no source. It is this shim's answer, chosen so a wait cannot hang; bionic's behaviour for that case is not cited.
 - That a second thread gets a different looper. The handle counter is shared and the storage is per-thread, but the row exercises one thread.
+
+## 359. The six OpenSLES names stay traps together, and two small things fixed on the way
+
+The census carries `slCreateEngine` and five `SL_IID_*` names. The question before implementing any of them is whether anything can back an engine, and the answer is no: an OpenSLES engine is an audio device plus an object model (engines, players, buffer queues, volume interfaces), the shim has no audio backend, and a runner has no audio device it could honestly claim. A guest that received an engine token with nothing behind it would get further than one that traps, and would fail later and less clearly.
+
+The interface ids make the answer cleaner rather than messier: `SL_IID_ENGINE`, `SL_IID_PLAY`, `SL_IID_BUFFERQUEUE` and `SL_IID_VOLUME` are data objects whose only use is to be passed back to an engine that can honour them, and `slCreateEngine` is the entry point that would hand out that engine. With no engine, an id is a token for nothing; with an engine, all six are one piece of work. So they stay trapped together, and this entry is the reason rather than a note that they were skipped. What would change it: an audio backend the runtime can hand over, at which point the six become one implementation.
+
+Two smaller corrections, both from the repo agent reading the last bundle:
+
+- `scripts/row-shim-looper.sh` matched the poll's elapsed time as `[0-9]+`, which accepts `after 0 ms`. The harness asserts the floor, so the behaviour was guarded, but the row now carries the number too: it requires at least 120 ms, so a harness that stopped checking would not leave the row quietly green.
+- Entry 358 quoted `after 120 ms` as a constant. The harness prints a measured value, which is 120 or a little more, and 358 now describes it as "at least the requested 120 ms" rather than quoting a number a run may not print. A measured value written as a constant is the fabricated-string class one step milder.
+
+### What this entry does not establish
+
+- That OpenSLES can never be implemented here. It records that nothing in this project can back an engine today.
+- That a guest needs audio for the A5 path. It does not; the census lists the names, and they resolve to traps.
+
+## 360. The four ZSTD trace hooks, implemented because they are hooks
+
+`ZSTD_trace_compress_begin`, `ZSTD_trace_compress_end`, `ZSTD_trace_decompress_begin` and `ZSTD_trace_decompress_end` are not libzstd entry points: libzstd calls them and the *application* defines them, and a program that does not want tracing leaves them doing nothing. A guest that imports them is a guest whose libzstd expects the application side to provide them, which is this shim.
+
+So they are implemented, and what they implement is "tracing is not installed": each returns 0 and counts its own call, which is what libzstd's own weak default does. They are not forwarded - the host has no such symbols - and they are not traps, because a guest's compress call must not stop for a trace hook it never asked for. The counter is ours (`anyandroid_zstd_trace_counts`), so the row can show the hooks being reached rather than assuming it.
+
+`scripts/row-shim-zstd-trace.sh` calls all four through a C harness and checks both facts: `harness: the four hooks answered 0 0 0 0` and `harness: the shim counted 4 hook(s) reached: 1 1 1 1`.
+
+### What it moves
+
+Implemented 67, backlog 17, GL traps 76: `census 818 names: implemented here 67, provided by the guest 313, left to the host 345, trapped here 93`. Four fence lines in entries 342, 345, 349 and 358 that quoted 63, 97 and the 97/76/21 split are updated in place to 67, 93 and 93/76/17.
+
+### What this entry does not establish
+
+- That tracing works. Nothing is traced; the hooks report that no tracer is installed.
+- That a guest's libzstd is satisfied by these. It is satisfied in the sense that the symbol resolves and answers 0, which is the contract the weak default has.
+- That the counter is meaningful across threads beyond atomicity. It counts calls, nothing more.

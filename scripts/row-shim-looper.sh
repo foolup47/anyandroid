@@ -30,8 +30,10 @@ grep -qxF "harness: before prepare, forThread answered null" <<< "$out" ||
   { echo "shim looper: a looper existed before prepare"; exit 1; }
 grep -qxF "harness: prepare answered the same looper twice, and forThread agrees: yes" <<< "$out" ||
   { echo "shim looper: prepare is not per-thread and stable"; exit 1; }
-grep -qE '^harness: pollOnce\(120\) answered -3 after [0-9]+ ms, fd -1, events 0, data null$' <<< "$out" ||
-  { echo "shim looper: the poll did not time out with no event"; exit 1; }
+# The number is carried, not wildcarded: the harness requires at least the requested 120 ms, and the row says so too,
+# so a harness that stopped checking would not leave the row quietly passing (entry 359).
+grep -qE '^harness: pollOnce\(120\) answered -3 after (1[2-9][0-9]|[2-9][0-9]{2,}) ms, fd -1, events 0, data null$' <<< "$out" ||
+  { echo "shim looper: the poll did not time out after at least its 120 ms with no event"; exit 1; }
 grep -qxF "harness: pollOnce(-1) answered -4" <<< "$out" ||
   { echo "shim looper: an infinite wait was not refused"; exit 1; }
 grep -qF "shim: ALooper_pollOnce: an infinite wait was refused, because this shim registers no event source" <<< "$out" ||

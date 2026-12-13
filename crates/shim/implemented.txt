@@ -13,6 +13,10 @@ ANativeWindow_getHeight
 ANativeWindow_getWidth
 ANativeWindow_release
 ANativeWindow_setBuffersGeometry
+ZSTD_trace_compress_begin
+ZSTD_trace_compress_end
+ZSTD_trace_decompress_begin
+ZSTD_trace_decompress_end
 __FD_SET_chk
 __android_log_assert
 __android_log_print
