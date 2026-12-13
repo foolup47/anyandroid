@@ -130,8 +130,16 @@ fn main() {
         } else {
             n_trap += 1;
             report.push_str(&format!("trap {name}\n"));
+            // The GL group is declared rather than implemented, so its traps say what the symbol is and what would
+            // have to exist to serve it (docs/DECISIONS.md entry 361).
+            let gl = name.starts_with("gl") || name.starts_with("egl");
+            let call = if gl {
+                format!("crate::trap::trap_gl(\"{name}\")")
+            } else {
+                format!("crate::trap::trap(\"{name}\")")
+            };
             traps.push_str(&format!(
-                "#[no_mangle]\npub extern \"C\" fn {name}() {{ crate::trap::trap(\"{name}\") }}\n"
+                "#[no_mangle]\npub extern \"C\" fn {name}() {{ {call} }}\n"
             ));
         }
     }

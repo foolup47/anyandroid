@@ -22251,3 +22251,46 @@ Implemented 67, backlog 17, GL traps 76: `census 818 names: implemented here 67,
 - That tracing works. Nothing is traced; the hooks report that no tracer is installed.
 - That a guest's libzstd is satisfied by these. It is satisfied in the sense that the symbol resolves and answers 0, which is the contract the weak default has.
 - That the counter is meaningful across threads beyond atomicity. It counts calls, nothing more.
+
+## 361. The GL group is declared, and that closes A2
+
+76 of the census's 818 names are `gl*`/`egl*` entry points. They are declared as traps rather than implemented, and this entry is the declaration: the group, the reason, the shape of the trap, and what would change the answer.
+
+The reason is not "we ran out of time". Serving a GL call needs a GL implementation on the host - a context, a surface, a driver, and a translation of bionic's GLES bindings onto whatever the host offers - which is a project of its own and not on the path to a released app whose native code prints a version string. The measured path does not reach them: the population was sized against the guest's `--version` path, and that path does not call GL. A trap is the honest answer for a name that resolves and must not be entered.
+
+### The trap says what it is
+
+A trap that printed only "not implemented" would be indistinguishable from an oversight, so the GL group's traps carry a fuller message: the symbol, that it is a GL entry point, that the measured path does not reach it, that serving it would need a GL implementation on the host, and the caller's frame as every trap prints. `crates/shim/src/trap.rs` holds `trap_gl` for that, and `crates/shim/build.rs` sends a `gl*`/`egl*` name to it rather than to `trap`. If the `--version` path ever reaches a GL call, the trap fires with that message and the assumption behind this declaration is visibly wrong - which is the whole reason a trap is better than a zero.
+
+`scripts/row-shim-gl-traps.sh` prints the group and proves the message: `76 of the 93 trapped name(s) are GL entry points, declared as a group`, then calls one - `glActiveTexture` on this build - and requires the abort, the name, the three sentences and the caller frame. It also checks the other direction: a non-GL trap (`ASensorEventQueue_disableSensor` here) keeps the short message, so the GL text belongs to the group and has not leaked onto every trap.
+
+### A2, closed
+
+Every one of the 818 names is now in one of four states, and the row and the build agree on the counts: implemented here 67, provided by the guest 313, left to the host 345, trapped here 93 - and of the 93, 76 are the declared GL group and 17 are the ASensor (11) and OpenSLES (6) groups, each with its own recorded reason in entries 357 and 359. No name resolves to a stub returning zero where a real value is needed: a trap aborts, an implemented name answers, and a forwarded name goes to the host that owns it.
+
+That is the state the census was built to reach, and it is six days before the date A2 was given.
+
+### What this entry does not establish
+
+- That a guest can render. Nothing in the GL group is implemented and nothing draws.
+- That the `--version` path is the only path that will ever run. It is the path this stage was sized against; a guest that reaches GL traps with a message that says so.
+- That the 17 non-GL traps are permanent. ASensor and OpenSLES have recorded reasons and both would be reopened by a device or an audio backend, and 357 and 359 say what each would need.
+- That the implemented 67 behave correctly under a real guest. Each group has a row that exercises it through the built shim; no guest has run against the whole surface.
+
+## 362. The SL enumeration in entry 359 was wrong, and the types are measured now
+
+Two corrections to 359, both found by the repo agent, and the second turns a reasoned claim into a measured one.
+
+The enumeration was wrong. 359 listed `SL_IID_ENGINE`, `SL_IID_PLAY`, `SL_IID_BUFFERQUEUE` and `SL_IID_VOLUME` - four names, one of which is not in the census - and omitted two that are. The census's six OpenSLES names are `SL_IID_ANDROIDSIMPLEBUFFERQUEUE`, `SL_IID_ENGINE`, `SL_IID_PLAY`, `SL_IID_RECORD`, `SL_IID_VOLUME` and `slCreateEngine`. The decision is unaffected and the count was right; the sentence naming the set was not, which is the same class as a census line quoted with the wrong number of fields.
+
+The types were reasoned and are now measured. 359 said the `SL_IID_*` names are data objects because that is what an interface id is. The census is `nm -D -u` with no type column, so nothing in the tree recorded it. The guest's relocations do: on the pinned Dolphin object, `readelf -rW target/android-object/libmain.so` binds `SL_IID_ENGINE`, `SL_IID_BUFFERQUEUE`, `SL_IID_VOLUME` and `SL_IID_PLAY` each with `R_X86_64_GLOB_DAT` and `slCreateEngine` with `R_X86_64_JUMP_SLOT`. Five relocation lines, four of one kind and one of the other, quoted in prose rather than fenced because no gate log reproduces a readelf run over a fetched object.
+
+Four interface ids bound as `GLOB_DAT` - the data-object relocation - and `slCreateEngine` bound as `JUMP_SLOT`, which is a function call through the PLT. So the reasoning holds for the shape of the ABI: an id is data and the entry point is a function. The population is the Dolphin object, not the A5 guest: `SL_IID_ANDROIDSIMPLEBUFFERQUEUE` and `SL_IID_RECORD` are in the A5 census and not in this object's imports, so their type is inferred from the family rather than measured, and this entry says which four are measured.
+
+The decision is unchanged: all six stay trapped, for the reason 359 gives - nothing can back an engine - and the count of 17 in the backlog and 76 in the GL group is unaffected.
+
+### What this entry does not establish
+
+- That `SL_IID_ANDROIDSIMPLEBUFFERQUEUE` and `SL_IID_RECORD` are data objects. They are the same family and are not measured here.
+- That a `GLOB_DAT` binding is always a data object in bionic's ABI. It is what the relocation kind means in the ELF this object is; the entry reports the kind, not a theorem.
+- That the A5 guest binds these the same way. The measurement is on the Dolphin object.

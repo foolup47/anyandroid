@@ -45,6 +45,25 @@ pub fn trap(name: &str) -> ! {
     std::process::abort()
 }
 
+/// Report a GL entry point and stop, saying what the symbol is and what would have to exist to serve it.
+///
+/// The GL group is declared rather than implemented (docs/DECISIONS.md entry 361), and a declaration is only worth
+/// anything if the trap teaches the next reader something: that this is a GL entry point, that the measured path does
+/// not reach it, and that serving it needs a GL implementation this project does not have. The caller frame is printed
+/// as it is for every other trap.
+pub fn trap_gl(name: &str) -> ! {
+    let mut line = String::with_capacity(320);
+    line.push_str("stub called: ");
+    line.push_str(name);
+    line.push('\n');
+    line.push_str("which is a GL entry point. The measured path - the guest's --version path, the one this stage was sized against - does not reach it, and serving it would need a GL implementation on the host, which this project does not have. If this fires, that path now reaches GL and the assumption behind the declaration is wrong.\n");
+    line.push_str(&format!("caller: {}\n", caller_frame()));
+    unsafe {
+        host_write(2, line.as_ptr(), line.len());
+    }
+    std::process::abort()
+}
+
 /// The load address of this shim, resolved once from a function in it.
 #[cfg(unix)]
 fn own_base() -> *mut c_void {
