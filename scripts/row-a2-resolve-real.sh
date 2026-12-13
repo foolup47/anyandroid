@@ -45,11 +45,32 @@ else
   [ "$(( $1 + $2 ))" = 348 ] || { echo "a2 resolve real: the classes do not add up to 348"; exit 1; }
 fi
 
-# The names that look resolved and are not the same function. Both directions are asserted: a bionic spelling the host
-# answers under another name, and one the host has no equivalent for at all.
-grep -qxF "resolve_real: __errno is imported; the host's spelling is __errno_location" <<< "$out" ||
-  { echo "a2 resolve real: __errno was not reported with the host's spelling"; exit 1; }
-grep -qxF "resolve_real: __sF is imported and the host has no equivalent; it has to be implemented, not forwarded" <<< "$out" ||
-  { echo "a2 resolve real: __sF was not reported as having no equivalent"; exit 1; }
+# The names that look resolved and are not the same function. Which spelling a host answers to is a property of that
+# host - Windows has no __errno_location and no __errno either - so the row asserts the shape every host must produce:
+# each name is reported, with one of the three outcomes the probe knows. The exact wording is asserted on Linux only,
+# because it was measured there; a row that asserts wording on a host it has not run on is a row that fails for a
+# reason that is not a defect (docs/DECISIONS.md entry 340).
+alias_line() {
+  name=$1
+  line=$(grep -F "resolve_real: $name is imported" <<< "$out" | head -1)
+  [ -n "$line" ] || { echo "a2 resolve real: $name was not reported at all"; exit 1; }
+  case "$line" in
+    *"the host's spelling is "*) ;;
+    *"the host has no equivalent"*) ;;
+    *"the host has neither it nor "*) ;;
+    *) echo "a2 resolve real: $name was reported in a shape this row does not know: $line"; exit 1 ;;
+  esac
+  echo "$line"
+}
+alias_line __errno
+alias_line __sF
+alias_line __ctype_get_mb_cur_max
+alias_line __cxa_thread_atexit_impl
+if [ "$platform" = "Linux" ]; then
+  grep -qxF "resolve_real: __errno is imported; the host's spelling is __errno_location" <<< "$out" ||
+    { echo "a2 resolve real: __errno was not reported with the host's spelling on the host where that was measured"; exit 1; }
+  grep -qxF "resolve_real: __sF is imported and the host has no equivalent; it has to be implemented, not forwarded" <<< "$out" ||
+    { echo "a2 resolve real: __sF was not reported as having no equivalent on the host where that was measured"; exit 1; }
+fi
 
 echo "a2 resolve real: 348 import(s) of the released object are classified, and every slot naming a platform symbol holds the platform's own address"

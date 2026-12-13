@@ -21777,3 +21777,28 @@ The audit reports one declaration in the tree that it does not fix: `crates/shim
 - That the tip is green again. The fix is measured on this host only: `cargo check --target x86_64-pc-windows-msvc` passes for the whole workspace, which is not the same thing as a successful Windows link.
 - That A1's first Windows measurement has happened. It still has not; it is the next gate-windows run.
 - That the audit's POSIX-only list is complete. It is a list of names by header, written from the ones this tree declares; a symbol it does not name is not reported.
+
+## 340. The A2 row's alias assertions were written for one host
+
+Entry 339 un-red the tip, and the gate-windows run that carried it produced the first Windows measurement of A1's row: 49929 slot(s) checked across 3 kinds, 0 mismatched, with a load bias of 0x28e189e0000 against Linux's 0x7a347a380000. A1 is done on the platform the port targets. The numbers in this paragraph are read from the gate-windows log of that run, not measured on this host.
+
+gate-windows then went red one row later, on `scripts/row-a2-resolve-real.sh`, and the cause is entry 339's own lesson one level down. The guard came off the top of the row and the assertions under it stayed written for Linux. On Windows the probe correctly printed "resolve_real: __errno is imported; the host has neither it nor __errno_location" - Windows has no `__errno` and no `__errno_location` - and the row's next check still expected the Linux sentence, so it exited 1 with "a2 resolve real: __errno was not reported with the host's spelling". Nothing was wrong with the probe; the row asserted a fact about the host it had been written on.
+
+### The fix
+
+The alias family is asserted by shape now, not by sentence. `alias_line` takes each of `__errno`, `__sF`, `__ctype_get_mb_cur_max` and `__cxa_thread_atexit_impl`, requires that the probe reported it, and requires the outcome to be one of the three the probe knows: the host's spelling is X, the host has no equivalent, or the host has neither it nor X. Each line is printed. The exact Linux sentences are still asserted, inside `if [ "$platform" = "Linux" ]`, because they were measured there; a row that asserts wording on a host it has never run on fails for a reason that is not a defect.
+
+### The number that matters
+
+The Windows run answered 110 of the object's 348 imports from the platform and left 238 synthetic, against Linux's 271 and 77. That is read from the gate-windows log of the run that carried entry 339, and it is the A2 scope stated plainly: on the target platform two thirds of one released object's imports have nothing on the host to answer them, and the four alias-family names now include `__ctype_get_mb_cur_max` and `__cxa_thread_atexit_impl`, which have no Windows equivalent either. The comment in `resolve_real.rs` saying the two scopes are not the same understates the gap; this entry is where the size of it is recorded.
+
+### The rule this makes
+
+An assertion that quotes a message is an assertion about one host. Counts survive a host change and wording does not. Where a row must check wording, it asserts the part that is host-independent and prints the rest; where it checks a number, it checks the number. Rows that assert exact sentences and run on both hosts are the population to audit for this, and that audit has not been done: `grep -rn 'grep -qxF "' scripts/row-*.sh` finds wording assertions in rows that carry no host guard, and each is a candidate until someone reads it. It is an open item, not a claim.
+
+### What this entry does not establish
+
+- That the row passes on Windows now. It has not been run there since the change; the gate-windows run that carries this entry is the measurement, and the shape assertions are written to pass on any host that reports the four names at all.
+- That the Windows counts are stable. 110 and 238 are one run of one object on one Windows image; a different image with different DLLs would answer a different number, which is why the row asserts the sum rather than the split there.
+- That the other rows are free of the same defect. The sweep is described above and not done.
+- That the alias list is complete for Windows. It names the four the probe knows; a bionic name with no Windows equivalent outside that list is not covered.
