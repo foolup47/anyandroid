@@ -13,3 +13,7 @@ anyandroid-arm64 = { path = "../arm64" }
 [[example]]
 name = "relocate"
 path = "examples/relocate.rs"
+
+[[example]]
+name = "resolve_real"
+path = "examples/resolve_real.rs"

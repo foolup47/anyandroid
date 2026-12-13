@@ -8,7 +8,10 @@
 # the GLOB_DAT and JUMP_SLOT slots together (230 + 944).
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-require_linux "a1 relocate" "relocates the pinned released object in this process and reads its slots back"
+# No host guard: nothing here is Linux-only. The object is parsed, mapped and read back through the loader's own
+# `Pages`, which has a Windows backend (`crates/loader/src/platform.rs`, `#[cfg(windows)]`), and the row builds no
+# fixture and calls no C library. It ran guarded only because the row it sits beside builds an ELF with the host cc
+# (entry 338); on the target this is the one released-object relocation proof, so it runs there too.
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 

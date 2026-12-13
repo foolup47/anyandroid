@@ -21687,3 +21687,56 @@ The first mismatch it printed was "relocate: the R_X86_64_64 slot at 0x7f6834282
 - That this holds for another object, another APK or another ABI. It is one released object, x86-64, from the pinned Dolphin APK.
 - Anything about concurrency or ordering. The load is single-threaded and the pages are this process's own.
 - The 1174 GLOB_DAT and JUMP_SLOT slots are checked together because `Relocation::Symbol` does not distinguish them; the split into 230 and 944 is entry 316's, not this row's.
+
+## 338. The A1 row's Linux guard was inherited, and A2's first row asks the platform
+
+Two changes, and the first one is a correction to entry 337 rather than an addition to it.
+
+### The guard
+
+`scripts/row-a1-relocate.sh` was written with `require_linux`, which meant the one released-object relocation proof in the tree skipped on the platform the port exists for. The reason string it carried - "relocates the pinned released object in this process and reads its slots back" - names no mechanism, because there is none: the row was written next to `row-a1-relocs.sh` and copied its guard. That neighbour's guard is real for a reason this row does not share, since it builds an ELF fixture with the host cc.
+
+Nothing in `crates/loader/examples/relocate.rs` is Linux-only. It parses the object with the loader's own parser, maps it with `map::load` and reads slots back through `Pages`, and `crates/loader/src/platform.rs` implements `Pages` for Windows at `#[cfg(windows)]` lines 60, 157, 212, 221 and 259 - `VirtualAlloc` for the mapping, `VirtualQuery` for `hardware`. The example calls no C library. The guard is gone and the row now runs on both hosts.
+
+What that means in one line: the relocation proof now runs on the platform the port targets, and the first Windows measurement of it is the gate-windows run that carries this entry - not a claim made here.
+
+The A2 row that follows it keeps a guard and now earns it. `scripts/row-a2-resolve-real.sh` calls `dlsym(RTLD_DEFAULT, name)` from the C library, which Windows does not have, so the resolution half is Unix-only until it grows a `GetProcAddress` path; the relocation half stays portable. The reason string says that, so the skip names the missing mechanism instead of the host.
+
+### A2's first row
+
+`crates/loader/examples/resolve_real.rs` replaces entry 337's synthetic resolver with the platform's own answers: every import of the object is looked up with `dlsym`, the object is relocated with those answers, and every slot that names a symbol the platform has is compared with the address the platform returned. The classes are printed separately and the total comes last. On the pinned Dolphin object:
+
+```
+resolve_real: 348 import(s): 271 answered by the platform, 77 synthetic
+resolve_real: GLOB_DAT/JUMP_SLOT/platform 280 slot(s) checked
+resolve_real: GLOB_DAT/JUMP_SLOT/synthetic 894 slot(s) checked
+resolve_real: RELATIVE 45027 slot(s) checked
+resolve_real: R_X86_64_64/platform 9 slot(s) checked
+resolve_real: R_X86_64_64/synthetic 3719 slot(s) checked
+resolve_real: 49929 slot(s) checked, 0 mismatched
+```
+
+The population is named in the row and in its header: libmain.so's 348 undefined symbols. It is not the A5 target's 818 across `libluanti.so` and `libc++_shared.so`, of which 184 must genuinely work and 634 need only resolve, and this entry makes no claim about that population.
+
+The probe also prints the names that look resolved and are not the same function, because those are the ones that will silently do the wrong thing if someone forwards them by name later:
+
+```
+resolve_real: __errno is imported; the host's spelling is __errno_location
+resolve_real: __sF is imported and the host has no equivalent; it has to be implemented, not forwarded
+resolve_real: __ctype_get_mb_cur_max is imported; the host's spelling is __ctype_get_mb_cur_max
+resolve_real: __cxa_thread_atexit_impl is imported; the host's spelling is __cxa_thread_atexit_impl
+```
+
+The row asserts the two directions by name - one bionic spelling the host answers under another name, and one the host has no equivalent for at all - so the list cannot quietly shrink to nothing.
+
+### Where it sits
+
+`step bash scripts/row-a2-resolve-real.sh` follows `row-a1-relocate.sh` in `scripts/gate.sh`, and the same position in `.github/workflows/native-loader.yml`, after `row-parity.py` reported "the same rows in the same order". The warm gate reports 102 rows.
+
+### What this entry does not establish
+
+- That the unguarded row passes on Windows. It has not been run there; this host is Linux, and the gate-windows run that carries this entry is the measurement. If it fails there, the failure is the finding.
+- That the 271 platform-answered names are the right functions. They are the addresses the host's own `dlsym` returned for the same spelling; a name bionic and glibc both define with different behaviour is resolved correctly here and would still be wrong at run time, which is what the alias list exists to make visible, not to fix.
+- That any of the 77 synthetic names works. They are placeholders at `0x7f00_0000_0000`; the bionic, EGL, OpenSLES and NDK entries among them are unimplemented, and this row is a census of the surface rather than any part of its implementation.
+- Anything about execution. No instruction from the object has been retired.
+- Anything about the A5 population (818 across two libraries, 184 reachable from `--version`, 634 resolve-only). A2 is not done until that surface is real too, and this row says which population it covers.
