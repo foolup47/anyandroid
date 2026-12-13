@@ -9,3 +9,7 @@ publish = false
 
 [dev-dependencies]
 anyandroid-arm64 = { path = "../arm64" }
+
+[[example]]
+name = "relocate"
+path = "examples/relocate.rs"

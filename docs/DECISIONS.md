@@ -21637,3 +21637,53 @@ The row passes on this host with the real files: `windows-pe reader: the import 
 - That the row passes on Windows. It is written to, and the mechanism that broke it is gone, but a run is what settles it.
 - That no other Windows-hostile mechanism remains in the rows. The sweep covered `<(`, process substitution and `/proc`; it did not audit every utility for a Git Bash difference, and a row using `mktemp`, `sed` or `awk` is assumed to work there because the existing Windows rows already do.
 - That the other four sites are safe for ever. They are safe because their rows are Linux-only today, and the entry names the guard that makes that true rather than the row's luck.
+
+## 337. A released object is relocated, and every slot it wrote is read back
+
+A1's sentence is that a released object is relocated by our loader and the result is checked. Until now the loader had been proved on fixtures we wrote: `relocs.rs` (entry 322) loads `liba1fixture.so` and reads its two `R_X86_64_64` slots and one `JUMP_SLOT` back, and `relocation_verdict.rs` says per kind whether the loader takes an object. Neither touches an object somebody else built and shipped.
+
+### What the row does
+
+`scripts/row-a1-relocate.sh` fetches the pinned Dolphin object through `scripts/android-object.sh` and runs `crates/loader/examples/relocate.rs` on it. The example parses the object, maps and relocates it through the real `map::load`, and then reads every slot the loader wrote back out of the image with `Memory::read` and compares it with a value computed here from the file alone:
+
+- `RELATIVE` - the load bias plus the addend.
+- `R_X86_64_64` - the symbol's address (the object's own definition if it has one, otherwise the resolver's answer) plus the addend.
+- `GLOB_DAT` and `JUMP_SLOT` - the symbol's address.
+
+The resolver answers every import with `0x7f00_0000_0000` plus sixteen bytes per name, in the order `Object::imports` lists them. That is deliberate: what is under test is the loader's arithmetic, not a platform's answer, and addresses that differ from each other make a slot written from the wrong symbol visible rather than merely plausible. A `ThreadPointerOffset` or `Descriptor` relocation is skipped, because `map::load` refuses those objects rather than writing a slot it cannot make true; this object has neither.
+
+### Measured here
+
+```
+relocate: 46806 slot(s) carry a non-zero addend
+relocate: GLOB_DAT/JUMP_SLOT 1174 slot(s) checked
+relocate: RELATIVE 45027 slot(s) checked
+relocate: R_X86_64_64 3728 slot(s) checked
+relocate: 49929 slot(s) checked across 3 kind(s), 0 mismatched
+a1 relocate: the released object is relocated by our loader and every slot it wrote agrees with this file
+```
+
+On the first run of the probe the load bias was `0x7f84a69b0000` and the wall time was 0.965 s (`real 0m0.965s`, `cargo run` excluded); both are whatever this host's allocator and clock gave, which is why neither is in the fence. The object is `target/android-object/libmain.so`, 15285456 bytes, sha256 `3c9999b9aedf6af505ff7b3fd28ad2f86b80d6a0c958608b1399e8e56b151c81`, GPL-2.0, fetched and never committed.
+
+The three kind counts are entry 316's census numbers for this object - `R_X86_64_64` 3728, `GLOB_DAT` 230, `JUMP_SLOT` 944, `RELATIVE` 45027 - and the row asserts the printed lines exactly, including the 1174 that 230 and 944 add up to. A drift in either direction fails the row: a slot the loader stops applying, or a slot the probe stops finding, both change a line the row greps for.
+
+### The mutation
+
+The probe was shown failing before it was believed. In `crates/loader/src/map.rs`, the `Relocation::Absolute` arm was changed to ignore its addend (`signed(symbol_address(...)?, 0)`), and the row went red:
+
+The first mismatch it printed was "relocate: the R_X86_64_64 slot at 0x7f6834282668 holds 0x7f68342826b0, and this file says it should hold 0x7f68342826c8", the summary line was "relocate: 49929 slot(s) checked across 3 kind(s), 1779 mismatched", and the row ended with "a1 relocate: the loader relocated the object and a slot disagreed, or it could not load it". Those three lines are quoted rather than fenced because they come from a tree that no longer exists: the mutation was reverted before the gate ran, so no log in the tree can reproduce them.
+
+1779 of the 3728 `R_X86_64_64` slots disagreed, and 1949 did not: those carry an addend of zero and cannot show this mutation. That is why the probe prints the 46806 non-zero addends - it is the size of the population a wrong addend could reach, and it is on the row's own output rather than in this entry alone. The file was restored and `diff -q` against a copy taken before the edit was silent; the row was green again on the next run.
+
+### Where it sits
+
+`step bash scripts/row-a1-relocate.sh` follows `row-a1-relocs.sh` in `scripts/gate.sh` (line 299), and the same position in `.github/workflows/native-loader.yml` (line 258) after `row-parity.py` reported "the same rows in the same order". `workflow-dup-keys.py` loads the three workflows with no duplicate key.
+
+### What this entry does not establish
+
+- That the object runs. Nothing here executes it: no instruction from `libmain.so` has been retired, no `JUMP_SLOT` has been called through, and there is no Android, no bionic and no JNI in this row. It says the loader writes the numbers this file asks for, which is the applier half of A1 and not the whole stage.
+- That symbol resolution works against a real library. The resolver is synthetic and every answer is an address this probe chose; the row cannot tell a correct `dlsym` from a wrong one, only that whatever the resolver said was written with the right addend.
+- That the TLS relocation kinds are applied. They are refused by `map::load` and this object has none; the row would skip them if it did, and a skip is not a pass.
+- That this holds for another object, another APK or another ABI. It is one released object, x86-64, from the pinned Dolphin APK.
+- Anything about concurrency or ordering. The load is single-threaded and the pages are this process's own.
+- The 1174 GLOB_DAT and JUMP_SLOT slots are checked together because `Relocation::Symbol` does not distinguish them; the split into 230 and 944 is entry 316's, not this row's.
