@@ -21,35 +21,28 @@ static DECOMPRESS_BEGIN: AtomicUsize = AtomicUsize::new(0);
 static DECOMPRESS_END: AtomicUsize = AtomicUsize::new(0);
 
 #[no_mangle]
-pub extern "C" fn ZSTD_trace_compress_begin(_context: *const std::ffi::c_void) -> usize {
+pub extern "C" fn ZSTD_trace_compress_begin(_cctx: *const std::ffi::c_void) -> u64 {
     COMPRESS_BEGIN.fetch_add(1, Ordering::Relaxed);
     0
 }
 
+/// `void ZSTD_trace_compress_end(ZSTD_TraceCtx ctx, ZSTD_Trace const* trace)`. The first version of this took four
+/// arguments and returned a value, which would have corrupted the guest's stack the first time libzstd called it
+/// (docs/DECISIONS.md entry 363).
 #[no_mangle]
-pub extern "C" fn ZSTD_trace_compress_end(
-    _context: *const std::ffi::c_void,
-    _compressed_size: usize,
-    _original_size: usize,
-) -> usize {
+pub extern "C" fn ZSTD_trace_compress_end(_ctx: u64, _trace: *const std::ffi::c_void) {
     COMPRESS_END.fetch_add(1, Ordering::Relaxed);
-    0
 }
 
 #[no_mangle]
-pub extern "C" fn ZSTD_trace_decompress_begin(_context: *const std::ffi::c_void) -> usize {
+pub extern "C" fn ZSTD_trace_decompress_begin(_dctx: *const std::ffi::c_void) -> u64 {
     DECOMPRESS_BEGIN.fetch_add(1, Ordering::Relaxed);
     0
 }
 
 #[no_mangle]
-pub extern "C" fn ZSTD_trace_decompress_end(
-    _context: *const std::ffi::c_void,
-    _decompressed_size: usize,
-    _compressed_size: usize,
-) -> usize {
+pub extern "C" fn ZSTD_trace_decompress_end(_ctx: u64, _trace: *const std::ffi::c_void) {
     DECOMPRESS_END.fetch_add(1, Ordering::Relaxed);
-    0
 }
 
 /// How many times each hook has been called, in the order the four are named above. Ours, for the row.

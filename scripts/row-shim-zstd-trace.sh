@@ -12,6 +12,10 @@ require_linux "shim zstd trace" "builds a C harness and dlopens the shim to call
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
+# The declarations are checked against the pinned header before anything calls them: a callback with the wrong arity
+# corrupts the guest's stack the first time libzstd calls it (entry 363).
+python3 scripts/zstd-prototypes.py --strict || { echo "shim zstd trace: the declarations do not match the pinned header"; exit 1; }
+
 bash scripts/build-shim.sh > /tmp/shim-zstd-build.log 2>&1 || { echo "shim zstd trace: the shim did not build"; tail -5 /tmp/shim-zstd-build.log; exit 1; }
 shim=target/debug/libanyandroid_shim.so
 [ -f "$shim" ] || { echo "shim zstd trace: no shim at $shim after the build"; exit 1; }
@@ -25,8 +29,8 @@ set -e
 echo "$out"
 [ "$rc" = 0 ] || { echo "shim zstd trace: the harness failed"; exit 1; }
 
-grep -qxF "harness: the four hooks answered 0 0 0 0" <<< "$out" ||
-  { echo "shim zstd trace: a hook answered something other than 0"; exit 1; }
+grep -qxF "harness: the two begins answered 0 0 and the two ends returned nothing" <<< "$out" ||
+  { echo "shim zstd trace: a hook answered something other than the header says"; exit 1; }
 grep -qxF "harness: the shim counted 4 hook(s) reached: 1 1 1 1" <<< "$out" ||
   { echo "shim zstd trace: the hooks were not all reached exactly once"; exit 1; }
 

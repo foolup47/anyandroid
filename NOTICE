@@ -104,3 +104,5 @@ SegFs. What those readings influenced: reading CPUID leaf 7 EBX bit 0 rather tha
 16 of EBX is AVX512F; bit 16 of CR4 is the FSGSBASE control), running the instructions that can fault in a
 child process because the #UD conditions cannot be observed from user mode, and measuring the documented
 fallback on a suspended thread rather than on the caller.
+
+The zstd tracing header (fixtures/zstd/zstd_trace.h) is lib/common/zstd_trace.h from facebook/zstd at tag v1.5.6, fetched from https://raw.githubusercontent.com/facebook/zstd/v1.5.6/lib/common/zstd_trace.h and stored with its own notice intact. It is licensed under both the BSD-style licence (LICENSE file in the zstd tree) and GPLv2, at the user's option; this project uses it under the BSD-style licence. It is present so that the four ZSTD_trace_* prototypes the shim implements can be checked against the header that declares them rather than against a hand-written table.

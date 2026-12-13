@@ -6,8 +6,10 @@
 #include <dlfcn.h>
 #include <stdio.h>
 
-typedef unsigned long (*begin_fn)(const void *);
-typedef unsigned long (*end_fn)(const void *, unsigned long, unsigned long);
+/* The signatures the pinned header declares: begin takes the context pointer and returns a ZSTD_TraceCtx (unsigned
+   long long), end takes that ctx and the trace pointer and returns nothing (fixtures/zstd/zstd_trace.h). */
+typedef unsigned long long (*begin_fn)(const void *);
+typedef void (*end_fn)(unsigned long long, const void *);
 typedef unsigned long (*counts_fn)(unsigned long *, unsigned long);
 
 int main(int argc, char **argv) {
@@ -21,12 +23,12 @@ int main(int argc, char **argv) {
     counts_fn counts = (counts_fn)dlsym(shim, "anyandroid_zstd_trace_counts");
     if (!cbegin || !cend || !dbegin || !dend || !counts) { fprintf(stderr, "harness: a symbol is missing from the shim: %s\n", dlerror()); return 1; }
 
-    unsigned long r1 = cbegin(NULL);
-    unsigned long r2 = cend(NULL, 100, 400);
-    unsigned long r3 = dbegin(NULL);
-    unsigned long r4 = dend(NULL, 400, 100);
-    printf("harness: the four hooks answered %lu %lu %lu %lu\n", r1, r2, r3, r4);
-    if (r1 || r2 || r3 || r4) { fprintf(stderr, "harness: a trace hook answered something other than 0\n"); return 1; }
+    unsigned long long r1 = cbegin(NULL);
+    cend(r1, NULL);
+    unsigned long long r3 = dbegin(NULL);
+    dend(r3, NULL);
+    printf("harness: the two begins answered %llu %llu and the two ends returned nothing\n", r1, r3);
+    if (r1 || r3) { fprintf(stderr, "harness: a begin answered something other than 0\n"); return 1; }
 
     unsigned long seen[4] = {0, 0, 0, 0};
     unsigned long n = counts(seen, 4);

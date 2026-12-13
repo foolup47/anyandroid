@@ -22294,3 +22294,27 @@ The decision is unchanged: all six stay trapped, for the reason 359 gives - noth
 - That `SL_IID_ANDROIDSIMPLEBUFFERQUEUE` and `SL_IID_RECORD` are data objects. They are the same family and are not measured here.
 - That a `GLOB_DAT` binding is always a data object in bionic's ABI. It is what the relocation kind means in the ELF this object is; the entry reports the kind, not a theorem.
 - That the A5 guest binds these the same way. The measurement is on the Dolphin object.
+
+## 363. The ZSTD hook signatures were wrong in two of four, and the header now says so
+
+Entry 360 implemented the four `ZSTD_trace_*` hooks from knowledge of `zstd.h` rather than from the header, and the repo agent was right to flag it: these are callbacks, so libzstd calls them with the header's argument list, and a declaration whose arity or return type is wrong corrupts the guest's stack the first time the call happens.
+
+The header is in the tree now. `fixtures/zstd/zstd_trace.h` is `lib/common/zstd_trace.h` from facebook/zstd at tag `v1.5.6`, fetched from `https://raw.githubusercontent.com/facebook/zstd/v1.5.6/lib/common/zstd_trace.h`, stored with its own notice intact and pinned in `fixtures/zstd/PIN.txt` with its digest, `905158dbe8121788a0a3c83fae563b4ba051e60f9d1b643f8ee88155080b1350` (of the stored copy: the fetch is a text conversion, so the digest pins what the tree holds rather than claiming to be GitHub's). The licence is BSD-3-Clause with GPLv2 offered as an option by the file's own notice, which is permissive and compatible with this project; `NOTICE` carries the same statement and the URL.
+
+The four prototypes the header declares are:
+
+- `ZSTD_WEAK_ATTR ZSTD_TraceCtx ZSTD_trace_compress_begin(struct ZSTD_CCtx_s const* cctx);`
+- `ZSTD_WEAK_ATTR void ZSTD_trace_compress_end(ZSTD_TraceCtx ctx, ZSTD_Trace const* trace);`
+- `ZSTD_WEAK_ATTR ZSTD_TraceCtx ZSTD_trace_decompress_begin(struct ZSTD_DCtx_s const* dctx);`
+- `ZSTD_WEAK_ATTR void ZSTD_trace_decompress_end(ZSTD_TraceCtx ctx, ZSTD_Trace const* trace);`
+
+Against those, two of the four declarations in `crates/shim/src/zstd_trace.rs` were wrong: both `*_end` hooks took four arguments and returned a value, where the header takes the context and the trace pointer and returns nothing. They are corrected, and the harness calls them the way the header says.
+
+`scripts/zstd-prototypes.py` reads the prototypes out of the pinned header and the declarations out of the shim, and compares return type and argument count; `scripts/row-shim-zstd-trace.sh` runs it with `--strict` before it builds or calls anything, so a signature that drifts from the header stops the row rather than corrupting a stack. Measured here: `all 4 declaration(s) agree with fixtures/zstd/zstd_trace.h on return type and arity`, and the harness's `the two begins answered 0 0 and the two ends returned nothing`.
+
+### What this entry does not establish
+
+- That the argument *types* match, only the count and the return type. `struct ZSTD_CCtx_s const*` and `*const c_void` are the same pointer; a wrong pointer type would pass this check.
+- That `ZSTD_Trace`'s layout is what a guest's libzstd expects. Nothing reads it; the hooks receive the pointer and ignore it.
+- That the guest's libzstd is the same version as the pinned header. The header pins the ABI this shim declares against, not the library a guest carries.
+- That the licence analysis is a legal opinion. It is BSD-3-Clause with a GPLv2 option by the file's own notice, which is permissive; the notice is intact and NOTICE records it.

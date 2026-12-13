@@ -1,0 +1,11 @@
+# zstd_trace.h, the header that declares the four ZSTD_trace_* hooks this shim implements.
+#
+# URL:     https://raw.githubusercontent.com/facebook/zstd/v1.5.6/lib/common/zstd_trace.h
+# Tag:     v1.5.6
+# Licence: BSD-3-Clause, with GPLv2 offered as an option by the file's own notice, which is left intact at the top of
+#          the file. NOTICE carries the same statement.
+# Digest:  905158dbe8121788a0a3c83fae563b4ba051e60f9d1b643f8ee88155080b1350
+#
+# The digest is of this stored copy. The file was fetched as text rather than as bytes, so the digest pins what the
+# tree holds and does not claim to be the digest GitHub serves. scripts/zstd-prototypes.py reads the four prototypes
+# out of this file and compares them with the shim's declarations (docs/DECISIONS.md entry 363).
