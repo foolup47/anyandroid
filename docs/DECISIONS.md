@@ -21929,7 +21929,7 @@ When a row prints something and the entry says it asserts it, one of the two is 
 
 ### The correction to 343
 
-Entry 343 quoted the alias mutation as "the host spelling is SOMETHING-ELSE-ENTIRELY `__errno_location` (present)". No run produces that string: the mutation replaced the whole answer, so there was no suffix after the alias. It was inline-quoted so nothing checked it, which is exactly why it survived - an entry about claims outrunning checks should not carry a quote that never happened. The line the mutation actually produced is the one 343's own paragraph shows in full: "`__errno` is reported as: ... the host spelling is SOMETHING-ELSE-ENTIRELY `__errno_location` (present)" was written by hand, and the row's expectation line it was compared against is the part that was quoted from a run.
+Entry 343 quoted one mutation's output as though it were the mutation's shape, and the string it quoted never came from a run: it was written by hand, with the alias still on the end of the line. The mutation the repo agent ran replaced the whole answer instead, and what it produced was `  __errno: imported, implemented by the shim; the host spelling is SOMETHING-ELSE-ENTIRELY` - no alias and no suffix, because it replaced the answer rather than decorating it. The hand-written form is gone from this file, and `scripts/record-honesty.py` fails if it comes back.
 
 The correction above is to the quote, not to the finding: the row did assert two of nine lines, a mutation did pass it, and the row does assert all nine now. What was wrong was writing one mutation's output into an entry as though it were the mutation's general shape - two mutations of the same line produce two different strings, and neither is a fact about the row. This paragraph itself repeated that string while saying so, which is the same defect one level up; it is corrected here rather than left to be quoted again.
 
@@ -21969,7 +21969,7 @@ The change is reverted: `versions.c` and `implemented.txt` are back to their sta
 
 ## 345. The zlib names were trapped because the build's host list did not name libz
 
-The A5 census's eleven zlib imports - `crc32`, `deflate`, `deflateEnd`, `deflateInit2_`, `deflateReset`, `inflate`, `inflateEnd`, `inflateInit2_`, `compress`, `uncompress`, `adler32`, `zlibVersion` and `zError` - were trapped, and the reason was not that the host lacks them: this host's `libz.so.1` exports all of them. The reason was that `crates/shim/build.rs` reads a fixed list of host libraries (`libc`, `libm`, `libdl`, `libpthread`, `librt`, `libgcc_s`) to decide what is "left to the host", and that list did not name libz. A name the list does not see is a name nothing answers, so it trapped.
+The A5 census's twelve zlib names - eleven functions (`crc32`, `deflate`, `deflateEnd`, `deflateInit2_`, `deflateReset`, `inflate`, `inflateEnd`, `inflateInit2_`, `compress`, `uncompress`, `adler32`, `zlibVersion`) and one data object (`zError`) - were trapped, and the reason was not that the host lacks them: this host's `libz.so.1` exports all of them. The reason was that `crates/shim/build.rs` reads a fixed list of host libraries (`libc`, `libm`, `libdl`, `libpthread`, `librt`, `libgcc_s`) to decide what is "left to the host", and that list did not name libz. A name the list does not see is a name nothing answers, so it trapped.
 
 The fix is the decision the schedule asked for: those names are forwarded to the host, not implemented here. `libz.so.1` joins the build's candidate list, and `scripts/a5-data-symbols.py` gains it too, so the row's measurement and the build's classification read the same tables. Writing our own inflate is a different project, and it is not on the path to a released app whose native code prints a version string.
 
@@ -22000,7 +22000,7 @@ Entry 342's fence quotes this row's class counts as they stood before this chang
 
 ## 346. Entry 344's correction paragraph repeated the string it corrected
 
-Entry 344 said the fabricated quote in 343 was wrong, and then quoted the same string as "the line the mutation actually produced". Both statements cannot be true: the string was written by hand in 343, and 344's account of it repeated the hand-written form while describing it as a run's output. The paragraph is corrected in place, and this entry names the correction rather than folding it in silently - the third time in two days that a sentence about a check drifted from what the check does, and the first time the drift was inside the paragraph admitting the previous one.
+Entry 344 said the fabricated quote in 343 was wrong, and then quoted the same string as "the line the mutation actually produced". Both statements cannot be true: the string was written by hand in 343, and 344's account of it repeated the hand-written form while describing it as a run's output. This entry's first version said the paragraph was corrected when all it had done was append a sentence, which is the same drift a second time; the paragraph in 344 now carries the string the mutation actually produced, and nothing in the tree carries the hand-written one. `scripts/record-honesty.py` checks both directions, so this stops being a matter of my reading my own prose.
 
 The rule from 344 still stands and is not weakened by this: a row may assert what our code does and what kind of thing the host has, never that the host lacks something; and an entry that describes a mutation records the shape of the failure, not one run's exact string.
 
@@ -22027,3 +22027,21 @@ The cold list in `scripts/gate.sh` already names every directory and file a row 
 - That no other row can die of a closed pipe. The audit covers `| grep -q`; a pipeline into `head`, or a subshell whose reader exits early for another reason, is the same class and is not scanned.
 - That `row-arm64-b4b.sh`'s cold failure is gone. One run settles it or does not.
 - That `row-editor-key-delivery.sh`, red once on a tree with a killed cold run beside it and green on the next run of the same tree, is flaky. One occurrence is not evidence, and it is left alone rather than theorised about.
+
+## 348. The record checks itself now, and the next bundle implements AAsset
+
+Entries 344 and 346 both corrected an invented quote and both repeated it while correcting it. The fix for that class is not a third careful reading: `scripts/record-honesty.py` holds a short list of pairs - a string that must appear in `docs/DECISIONS.md` zero times and the string that replaced it, which must appear at least once - and `scripts/row-record-honesty.sh` runs it with `--strict`. One pair is in the list today: the hand-written alias mutation of entry 343 must not appear, and the string the repo agent's mutation actually produced must. Shown failing before it was believed: appending the hand-written string to the file makes the row exit 1 naming the count and the reason; removed, it is green.
+
+Entry 344's paragraph now carries the string a run produced - `  __errno: imported, implemented by the shim; the host spelling is SOMETHING-ELSE-ENTIRELY` - instead of the hand-written form, and 346 says what was actually changed rather than what was intended. Entry 345's opening sentence now says twelve names, counts them in the text (eleven functions and one data object), and the "eleven" that contradicted the thirteen-item list is gone.
+
+### What the next bundle does, and what AAsset needs first
+
+The implementation work starts with the AAsset group, and one fact decides its shape: the shim has no APK. `AAssetManager_fromJava`, `AAssetManager_open`, `AAsset_read`, `AAsset_seek64`, `AAsset_getLength64` and `AAsset_close` all take or return objects whose contents live in an APK's `assets/`, and the shim is a shared object with no view of one. So the implementation is a registry the runtime fills - the manager hands out a handle the host has registered, and a name nobody registered is a null with a message rather than an empty asset - and the row that proves it registers a real asset from the pinned APK and reads bytes out of it.
+
+That is a design decision with a cost, and it is recorded here rather than discovered in the middle of the code: the six AAsset names cannot be implemented inside the shim alone, and the honest first bundle for them is the registry plus one asset read end to end.
+
+### What this entry does not establish
+
+- That the record-honesty list is complete. It holds the pairs someone added; an invented quote nobody has caught is not in it.
+- That AAsset is the right group to take first. It is the order the schedule set, and this entry records what it costs rather than arguing with it.
+- That the AAsset registry is the only shape. It is the smallest one that can be true; a real asset manager that reads the APK itself would need the APK's zip reader inside the shim.
