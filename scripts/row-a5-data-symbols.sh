@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# The A5 population classified by what the host's own tables say each name is: a function, a data object, or nothing.
+#
+# The shim's build census counts a name as "left to the host" when the host's tables have the name at all. It does not
+# say what the name is there, and forwarding a data object to a function address (or the reverse) is the silent-damage
+# case: a guest that imports `__sF` and receives the address of machine code reads a FILE object out of instructions.
+# This row reads the host's dynamic symbol tables with `readelf` and prints the classes, the alias family, and the
+# total last, so the parts have to add up.
+#
+# The population is the A5 target - libluanti.so and libc++_shared.so, the census the shim is built against - and the
+# output says so. It is not libmain.so's 348, and the two populations are never added together.
+#
+# Linux-guarded for one named reason: it reads the host's own ELF tables with readelf and finds them with ldconfig.
+set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+require_linux "a5 data symbols" "reads the host's dynamic symbol tables with readelf and finds them with ldconfig"
+cd "$(dirname "$0")/.."
+
+set +e
+out=$(python3 scripts/a5-data-symbols.py 2>&1)
+rc=$?
+set -e
+echo "$out"
+[ "$rc" = 0 ] || { echo "a5 data symbols: the census could not be classified"; exit 1; }
+
+for line in \
+  "a5 data symbols: implemented by the shim 48" \
+  "a5 data symbols: provided by the guest 313" \
+  "a5 data symbols: answered by the host as a function 333" \
+  "a5 data symbols: answered by the host as a data object 0" \
+  "a5 data symbols: answered by nothing 124" \
+  "a5 data symbols: 818 name(s) classified, and the classes add up to 818 of 818"
+do
+  grep -qxF "$line" <<< "$out" || { echo "a5 data symbols: the census did not say: $line"; exit 1; }
+done
+
+# Every line the script prints about the alias family is asserted here, because a print nobody checks reads like
+# coverage and is not (docs/DECISIONS.md entry 343): the first version of this row grepped two of the nine and let a
+# mutation of the __errno line pass. The disposition is the part that must be exact; the library a host answers from is
+# left free, since that is a fact about the host rather than about the shim.
+alias_line() {
+  name=$1
+  disposition=$2
+  line=$(grep -F "  $name: imported, " <<< "$out" | head -1)
+  [ -n "$line" ] || { echo "a5 data symbols: the alias family did not report $name at all"; exit 1; }
+  case "$line" in
+    *"$disposition"*) ;;
+    *) echo "a5 data symbols: $name is reported as: $line"; echo "a5 data symbols: and the row expects: $disposition"; exit 1 ;;
+  esac
+  echo "a5 data symbols: asserted $line"
+}
+alias_line __sF "implemented by the shim; the host has no equivalent"
+alias_line __errno "implemented by the shim; the host's spelling is __errno_location (present)"
+alias_line arc4random "implemented by the shim; the host has no equivalent"
+alias_line arc4random_buf "implemented by the shim; the host has no equivalent"
+alias_line strlcpy "implemented by the shim; the host has no equivalent"
+alias_line strlcat "implemented by the shim; the host has no equivalent"
+alias_line __ctype_get_mb_cur_max "forwarded to the host; the host has it as FUNC in "
+alias_line __cxa_thread_atexit_impl "forwarded to the host; the host has it as FUNC in "
+grep -qxF "  arc4random_uniform: not imported by this population" <<< "$out" ||
+  { echo "a5 data symbols: arc4random_uniform was not reported as absent from this population"; exit 1; }
+
+echo "a5 data symbols: the A5 census is classified against the host's own tables, and no name it imports is answered as a data object"

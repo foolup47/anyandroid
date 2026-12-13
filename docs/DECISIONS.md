@@ -21837,3 +21837,90 @@ Entry 339's fence quotes this row's summary line, and the audit's output now end
 - That no other path-keyed comparison in the tree has the same defect. This fixes the audit's own key; nothing else was audited for separator-dependent comparison.
 - That the sweep's two rows are the whole population. It counts literal grep patterns and misses assertions built from variables, `case` statements and `[[ ]]` comparisons, which the rows also use.
 - That the shim's forwarder is safe on Windows. It is unguarded today and links because nothing reaches it; a test that does, fails.
+
+## 342. The A5 population, classified by what the host's tables say each name is
+
+A2's surface is the A5 target: `libluanti.so` and `libc++_shared.so`, 818 undefined names, the census the shim is built against. The shim's build already classifies each name once, and this row classifies the same 818 a second way - by what the host's own dynamic symbol tables say the name is - because the first classification cannot answer the question that decides silent damage. `crates/shim/build.rs` counts a name as "left to the host" when the host's tables have the name at all; it does not say whether the host has it as a function or as a data object, and forwarding a data object to a function address is the defect class that produces a plausible wrong value rather than a stop.
+
+### What it measures
+
+`scripts/a5-data-symbols.py` reads the 818 names from `crates/shim/census/luanti.symbols.txt`, reads the host's tables with `readelf --dyn-syms` over libc, libm, libdl, libpthread, librt and libgcc_s (found through `ldconfig -p`, and the paths it read are printed), drops every `UND` entry - a name a library imports is not one it answers - and classifies each name as implemented by the shim (`crates/shim/implemented.txt`), provided by the guest (`census/luanti.guest-provided.txt`), answered by the host as a function, answered by the host as a data object, or answered by nothing. The classes are printed one per line and the total last.
+
+```
+a5 data symbols: implemented by the shim 48
+a5 data symbols: provided by the guest 313
+a5 data symbols: answered by the host as a function 333
+a5 data symbols: answered by the host as a data object 0
+a5 data symbols: answered by nothing 124
+a5 data symbols: 818 name(s) classified, and the classes add up to 818 of 818
+```
+
+Those five numbers agree with the census line the shim's build prints (entry 280's "implemented here 48, provided by the guest 313, left to the host 333, trapped here 124") to the name, from a different direction: the build counts what it will generate, this row counts what the host's tables contain. The row asserts the five lines, so a host whose tables change - a glibc update, a different image - changes a number and stops the gate.
+
+### What it adds
+
+Two facts the build census cannot state. The first: none of the 818 names is answered by the host as a data object. Every host answer is a function, so the silent-damage case for this population is not "the host has it as the wrong kind" but "the host has it under a different spelling, or not at all", which is the alias family. The row prints that family and asserts its two directions: `__sF` and `strlcpy` are imported and the host has no equivalent, so they have to be implemented rather than forwarded, and `__errno` is imported with the host's spelling being `__errno_location`. `__ctype_get_mb_cur_max` and `__cxa_thread_atexit_impl` the host has as functions under the same spelling on Linux, and Windows has neither - which is entry 340's finding and the reason the family is printed rather than listed once.
+
+The second: `answered by nothing` is 124, and those are the names the shim traps today. A trap is a stop, not a wrong value, which is the honest state for a name nothing can answer - but it is also the exact list A2 has to work through, and it is now a count a gate row pins.
+
+### The mutation
+
+Dropping `libc.so.6` from the host library list turns the row red: the host answer falls to 50 and the row prints "a5 data symbols: the census did not say: a5 data symbols: answered by the host as a function 333". The file was restored, `diff -q` against the copy was silent, and the row was green on the next run.
+
+### The 184 and the 634
+
+The split into 184 names that must genuinely work and 634 that need only resolve is a reachability claim about the `--version` path, and it is not measurable from this tree today. The one run of that path in the record is guest-captured in entry 288's neighbourhood: the guest loaded, logged twice about a missing JavaVM through this shim, and then `SIGSEGV` in `_ZN7porting14osSpecificInitEv` inside its own `libluanti.so` before reaching anything that prints a version. So no list of "names the `--version` path touches" exists to count. This row does not invent one, and the entry says so rather than adopting the split as if it were measured.
+
+### What this entry does not establish
+
+- That any of the 124 names is unimplementable. It says nothing on this host answers them under the census spelling.
+- That the host answers the same names on Windows. The row is Linux-guarded because it reads ELF tables with `readelf`; the Windows equivalent needs the PE export tables, which the shim's own Windows census row already reads for a different question.
+- That a name the host answers as a function is safe to forward. Type agreement is necessary, not sufficient: `__ctype_get_mb_cur_max` agrees in kind and the shim's own tables decide its behaviour.
+- The 184/634 split, for the reason above.
+- Anything about the 348-name population of libmain.so. The row names its population in its own output and never adds the two together.
+
+## 343. Entry 342's alias lines read as work that was already done, and the trap list is 124 names in nine groups
+
+### Two corrections, both mine, both named
+
+The first is entry 342's sentence, which said "The row prints that family and asserts its two directions ... and `__errno` is imported with the host's spelling being `__errno_location`". The row asserted two of the nine lines the script prints. The repo agent's mutation made the point: it changed the script's `__errno` line to a string nothing in the tree produces, ran the row, and the row exited 0. A print nobody checks reads like coverage and is not, which is the same defect as a row that reports a failure other than the one it hit - the check and the claim had drifted apart and the entry carried the claim. The row now asserts every line the script prints about the family: `__sF`, `__errno`, `arc4random`, `arc4random_buf`, `strlcpy`, `strlcat` with their dispositions, `__ctype_get_mb_cur_max` and `__cxa_thread_atexit_impl` as forwarded to the host, and `arc4random_uniform` as absent from this population. The library a host answers from is left free in the assertion, because that is a fact about the host rather than about the shim. The same mutation now fails the row, quoting both lines: "__errno is reported as: ... the host spelling is SOMETHING-ELSE-ENTIRELY __errno_location (present)" against "and the row expects: implemented by the shim; the host's spelling is __errno_location (present)".
+
+The second is in the same row and was found while fixing the first.
+
+Entry 342 printed the alias family with the host's answer and nothing else, so five names the shim already implements came out as "the host has no equivalent; it has to be implemented" - `__sF`, `__errno`, `arc4random`, `arc4random_buf`, `strlcpy`, `strlcat` among them. The classification loop above those lines put a name in the shim's class first, and the alias loop never consulted it. A line that reads as work to do when the work is done is worse than no line: it is the shape this project has been chasing all day, a report that names a population without looking where that population went.
+
+The fix is in the same place the defect was. Each alias line now carries the shim's own disposition before the host's answer, and the row asserts both halves of the fact that matters - "`__sF`: imported, implemented by the shim; the host has no equivalent" - so a name that stops being ours fails the row, and so does a host that grows an equivalent. The family as it stands, measured here:
+
+- implemented by the shim: `__sF`, `__errno`, `arc4random`, `arc4random_buf`, `strlcpy`, `strlcat`;
+- forwarded to the host: `__ctype_get_mb_cur_max`, `__cxa_thread_atexit_impl`, which the host answers as functions in `libc.so.6` and Windows does not answer at all;
+- not imported by this population: `arc4random_uniform`.
+
+### The trap list
+
+The 124 names the shim traps today are the A2 backlog, and they are nine groups rather than a list, measured from the build's own report (`exports-report.txt`, `trap ` lines, 124 of them):
+
+- 76 `gl*` and `egl*` - the GL surface;
+- 11 `ASensor*`;
+- 11 zlib (`crc32`, `deflate`, `inflate`, `compress`, `uncompress`, `adler32`, `zError`, `zlibVersion` and their variants);
+- 6 `AAsset*`;
+- 6 `ANativeWindow*`;
+- 5 `SL*` plus `slCreateEngine`;
+- 4 `ZSTD*`;
+- 3 `ALooper*`.
+
+The shim's own exports close against those numbers: `nm -D --defined-only target/debug/libanyandroid_shim.so` lists 2742 names, and 504 of them are census names - 48 implemented, 332 forwarded, 124 traps, which is 504 exactly. That decomposition is worth stating because it is the arithmetic that says the census, the build and the object agree.
+
+### What A2 does next
+
+The two names that are forwarded and that Windows cannot answer - `__ctype_get_mb_cur_max` and `__cxa_thread_atexit_impl` - are the first implementations, because on the target platform they are traps that do not exist yet rather than a forward that works. Then the groups in size order, with the GL surface last because it is 76 names and needs a decision about what a GL call means on Windows before any of them is written.
+
+### The rule, in the form that can be checked
+
+When a row prints something and the entry says it asserts it, one of the two is wrong. This is the third instance today of a claim outrunning its check - a guard copied from a neighbour row, wording asserted for a host the row had not run on, and now a print described as an assertion - so the rule goes where a reader can apply it: a script's output that a row does not assert should not be printed as if it were a result, and an entry that describes an assertion quotes the row's own line for it.
+
+### What this entry does not establish
+
+- That any of the 124 can be implemented on Windows. It counts them and groups them; it says nothing about whether the host can back each one.
+- That the trap list is stable. It is the build's report for the census as it stands, and a name added to the census joins it.
+- That entry 342's other numbers changed. Only the alias lines were wrong; the five class counts are unchanged and still asserted by the row.
+- That the GL decision is a small one. 76 names is the largest group and the one that decides what A2 means by "the surface is real".
