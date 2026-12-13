@@ -4,6 +4,12 @@ AAsset_close
 AAsset_getLength64
 AAsset_read
 AAsset_seek64
+ANativeWindow_fromSurface
+ANativeWindow_getFormat
+ANativeWindow_getHeight
+ANativeWindow_getWidth
+ANativeWindow_release
+ANativeWindow_setBuffersGeometry
 __FD_SET_chk
 __android_log_assert
 __android_log_print

@@ -25,7 +25,15 @@ asset=assets/Sys/Shaders/brighten.glsl
 d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
 unzip -p "$apk" "$asset" > "$d/asset.bin" || { echo "shim assets: $asset is not in $apk"; exit 1; }
 [ -s "$d/asset.bin" ] || { echo "shim assets: $asset came out empty"; exit 1; }
-echo "shim assets: $asset is $(stat -c %s "$d/asset.bin") byte(s) out of the pinned APK, sha256 $(sha256sum "$d/asset.bin" | cut -d' ' -f1)"
+size=$(stat -c %s "$d/asset.bin")
+digest=$(sha256sum "$d/asset.bin" | cut -d' ' -f1)
+echo "shim assets: $asset is $size byte(s) out of the pinned APK, sha256 $digest"
+# Pinned, not printed: an asset that moves under a pinned APK is either a pin this project got wrong or a file that
+# changed, and either way the row has to say so rather than print a new number and pass (entry 353).
+pinned_size=43
+pinned_digest=a96cff0566d65304a9e4763e5c338c292390f79eecfb0faea26a32f7c8b0253e
+[ "$size" = "$pinned_size" ] || { echo "shim assets: $asset is $size byte(s) in this APK and this row was written against $pinned_size; the asset in the APK is no longer the bytes this row was written against"; exit 1; }
+[ "$digest" = "$pinned_digest" ] || { echo "shim assets: $asset has sha256 $digest in this APK and this row was written against $pinned_digest; the asset in the APK is no longer the bytes this row was written against"; exit 1; }
 
 cc -o "$d/harness" scripts/shim-asset-harness.c -ldl 2> "$d/cc.log" || { echo "shim assets: the harness did not compile"; cat "$d/cc.log"; exit 1; }
 set +e
@@ -35,13 +43,13 @@ set -e
 echo "$out"
 [ "$rc" = 0 ] || { echo "shim assets: the harness failed"; exit 1; }
 
-size=$(stat -c %s "$d/asset.bin")
 for line in \
   "harness: length $size, file $size" \
   "harness: read $size byte(s) of a $size-byte asset when asked for $((size + 1))" \
   "harness: the bytes are the file's bytes" \
   "harness: read at the end returned 0" \
-  "harness: opening an unregistered name answered null"
+  "harness: opening an unregistered name answered null" \
+  "harness: a seek to -1 from the start answered -1"
 do
   grep -qxF "$line" <<< "$out" || { echo "shim assets: the harness did not say: $line"; exit 1; }
 done

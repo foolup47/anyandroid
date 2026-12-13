@@ -26,10 +26,22 @@ for line in $(grep -E '^a5 data symbols: (implemented by the shim|provided by th
   echo "shim census agreement: row: ${line//_/ }"
 done
 
-build_impl=$(sed -nE 's/^census [0-9]+ names: implemented here ([0-9]+),.*/\1/p' <<< "$build_line")
-build_guest=$(sed -nE 's/.*provided by the guest ([0-9]+),.*/\1/p' <<< "$build_line")
-build_host=$(sed -nE 's/.*left to the host ([0-9]+).*/\1/p' <<< "$build_line")
-build_trap=$(sed -nE 's/.*trapped here ([0-9]+).*/\1/p' <<< "$build_line")
+# The build's line is a list of "name N" fields, and it has grown once: `left to the host 345` became `left to the host
+# 195, provided by this platform 150` when the Windows platform set arrived, and a reader that knew four names compared
+# 195 against the row's 345 and reported a disagreement that was not one. `scripts/census-line.py` reads the fields by
+# name, sums the host total from its parts, and refuses a field it does not know rather than dropping it
+# (docs/DECISIONS.md entry 355).
+python3 scripts/census-line.py --self-test
+
+parsed=$(python3 scripts/census-line.py --line "$build_line")
+[ $? = 0 ] || { echo "shim census agreement: the build's line has a field this row does not read: $parsed"; echo "shim census agreement: the line was: $build_line"; exit 1; }
+build_impl=$(sed -nE 's/^impl=([0-9]+)$/\1/p' <<< "$parsed")
+build_guest=$(sed -nE 's/^guest=([0-9]+)$/\1/p' <<< "$parsed")
+build_host_left=$(sed -nE 's/^host=([0-9]+)$/\1/p' <<< "$parsed")
+build_host_platform=$(sed -nE 's/^platform=([0-9]+)$/\1/p' <<< "$parsed")
+build_trap=$(sed -nE 's/^trap=([0-9]+)$/\1/p' <<< "$parsed")
+build_host=$((build_host_left + build_host_platform))
+echo "shim census agreement: the build's host total is $build_host_left + $build_host_platform = $build_host"
 
 row_impl=$(sed -nE 's/^a5 data symbols: implemented by the shim ([0-9]+)$/\1/p' <<< "$row_out")
 row_guest=$(sed -nE 's/^a5 data symbols: provided by the guest ([0-9]+)$/\1/p' <<< "$row_out")
@@ -53,7 +65,7 @@ compare() {
 }
 compare "implemented" "$build_impl" "$row_impl"
 compare "provided by the guest" "$build_guest" "$row_guest"
-compare "left to the host" "$build_host" "$row_host"
+compare "left to the host plus this platform" "$build_host" "$row_host"
 compare "trapped" "$build_trap" "$row_none"
 
 [ "$mismatch" = 0 ] || { echo "shim census agreement: the two classifications of the same 818 names do not agree"; exit 1; }

@@ -69,6 +69,9 @@ int main(int argc, char **argv) {
     int head = read_(asset, got, 4);
     if (head != 4 || memcmp(got, expect, 4) != 0) { fprintf(stderr, "harness: the first four bytes after a rewind are wrong\n"); return 1; }
     printf("harness: a rewind and a four-byte read returned the file's first four bytes\n");
+    long long refused = seek_(asset, -1, 0);
+    printf("harness: a seek to -1 from the start answered %lld\n", refused);
+    if (refused != -1) { fprintf(stderr, "harness: a seek before the start was not refused\n"); return 1; }
     close_(asset);
 
     void *missing = open_(manager, "no/such/asset", 0);

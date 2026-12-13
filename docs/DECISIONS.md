@@ -21847,11 +21847,11 @@ A2's surface is the A5 target: `libluanti.so` and `libc++_shared.so`, 818 undefi
 `scripts/a5-data-symbols.py` reads the 818 names from `crates/shim/census/luanti.symbols.txt`, reads the host's tables with `readelf --dyn-syms` over libc, libm, libdl, libpthread, librt and libgcc_s (found through `ldconfig -p`, and the paths it read are printed), drops every `UND` entry - a name a library imports is not one it answers - and classifies each name as implemented by the shim (`crates/shim/implemented.txt`), provided by the guest (`census/luanti.guest-provided.txt`), answered by the host as a function, answered by the host as a data object, or answered by nothing. The classes are printed one per line and the total last.
 
 ```
-a5 data symbols: implemented by the shim 54
+a5 data symbols: implemented by the shim 60
 a5 data symbols: provided by the guest 313
 a5 data symbols: answered by the host as a function 345
 a5 data symbols: answered by the host as a data object 0
-a5 data symbols: answered by nothing 106
+a5 data symbols: answered by nothing 100
 a5 data symbols: 818 name(s) classified, and the classes add up to 818 of 818
 ```
 
@@ -21979,8 +21979,8 @@ The build's own line and the row's independent classification agree, from two di
 
 ```
 a5 data symbols: answered by the host as a function 345
-a5 data symbols: answered by nothing 106
-a5 data symbols: of the 106 trapped, 76 are declared GL traps and 30 are the implementation backlog
+a5 data symbols: answered by nothing 100
+a5 data symbols: of the 100 trapped, 76 are declared GL traps and 24 are the implementation backlog
 ```
 
 and the build's own census line reads "census 818 names: implemented here 48, provided by the guest 313, left to the host 345, trapped here 112", which is quoted in prose rather than in the fence because a count the build computes is not a line a gate log reproduces.
@@ -22111,3 +22111,54 @@ Measured here after the change: `shim trap: an unimplemented symbol aborts with 
 
 - That the first name in the trap list is representative. It is one trap; the mechanism is the same for all of them, and this row does not exercise a second.
 - That the fixture's `void (*)(void)` call is a faithful model of every trapped signature. A trap aborts before its arguments are read, so the call shape does not matter for the abort - but it would matter for a symbol that stopped trapping, which is exactly the failure this entry is about.
+
+## 353. The asset digest was printed and never asserted, and the refusal was unproved
+
+Two gaps in entry 349's row, both found by the repo agent rather than by me.
+
+The row printed the extracted asset's sha256 and never compared it with anything, so an APK whose `brighten.glsl` changed would have printed a different digest and passed. A pinned fixture that cannot fail on a change is not pinned. The row now asserts both the size (43 bytes) and the digest (`a96cff0566d65304a9e4763e5c338c292390f79eecfb0faea26a32f7c8b0253e`), and the failure names what changed: "the asset in the APK is no longer the bytes this row was written against", which is either a pin this project got wrong or an asset that moved.
+
+The negative seek was implemented in `AAsset_seek64` and never exercised: the harness rewound to zero and read, which proves the clipping and nothing about the refusal. It now seeks to -1 from the start and requires the answer to be -1, printed as `harness: a seek to -1 from the start answered -1` and asserted with the rest. A refusal you cannot show refusing is a refusal you cannot rely on.
+
+### What this entry does not establish
+
+- That the digest pin is the right one to pin. It is what the pinned APK carries today; the point is that a change stops the row, not that these bytes are correct.
+- That `AAsset_seek64` refuses every bad seek. It refuses a target before the start; a seek far past the end is clipped and returns the clipped offset, which the row reads through the rewind case rather than directly.
+
+## 354. ANativeWindow, and why it is a second registry rather than a second meaning
+
+The six `ANativeWindow` names are the next group: `ANativeWindow_fromSurface`, `getWidth`, `getHeight`, `getFormat`, `setBuffersGeometry`, `release`. The question the AAsset work leaves behind is whether they belong in the asset registry, and the answer is no. An asset's bytes are owned by the APK and the runtime parses them; a window is owned by the host's window system and the host creates it. Two owners, two registries: `crates/shim/src/window.rs` holds `anyandroid_window_register(width, height, format)`, which returns the handle the guest sees, and one table with two meanings never appears.
+
+`ANativeWindow_fromSurface` takes a JNI surface and answers null with `shim: ANativeWindow_fromSurface: a surface needs the JNI layer, which is not built yet`. That is A3's ground and the honest answer until it exists; the alternative - a fabricated window with a made-up size - is the class of defect this shim exists to avoid.
+
+The rest reads and records what the host registered: the getters answer the registered geometry, `setBuffersGeometry` takes a resize and answers 0, a zero width or height is refused with -1, and a released or null handle answers -1 rather than a plausible size. `scripts/row-shim-window.sh` proves each of those through a C harness against the built shim: `harness: registered 640x480 format 1`, `harness: setBuffersGeometry answered 0, and the window is now 800x600 format 2`, `harness: setBuffersGeometry with a zero width answered -1`, `harness: after release the handle answers width -1`, `harness: the null window answers width -1`.
+
+### What it moves
+
+Implemented 60, backlog 24, GL traps 76: `census 818 names: implemented here 60, provided by the guest 313, left to the host 345, trapped here 100`. Four fence lines in entries 342, 345 and 349 that quoted 54, 106 and the 106/76/30 split are updated in place to 60, 100 and 100/76/24, and their prose is left as the reading of its own day.
+
+### What this entry does not establish
+
+- That a guest can draw. No buffer is handed to a window, no surface is attached, and `ANativeWindow_fromSurface` answers null by design.
+- That the window's geometry is the host's real window. It is what the host registered; this row registers it from the harness.
+- That `setBuffersGeometry`'s return code matches bionic's for every refusal. Zero width and height are refused with -1 here, and bionic's behaviour for that case is not cited.
+
+## 355. The census line grew a fifth field, and the row that reads it knew four
+
+`scripts/row-shim-census-agreement.sh` went red on main with `left to the host disagrees: the build says 195 and the row says 345`. Both numbers were right: the build's line now reads `implemented here 60, provided by the guest 313, left to the host 195, provided by this platform 150, trapped here 100`, because the Windows platform set split the host column, and 195 + 150 = 345. The row's reader knew four field names and compared the first host number it found against the row's whole host class.
+
+That is the row doing its job - it named which half moved instead of printing a green summary - and it is also the shape this project keeps meeting: a reader that knows one version of a line. The fix is not a fifth `sed`; it is `scripts/census-line.py`, which reads the fields by name, requires the four that must be there, treats `provided by this platform` as optional because a host that provides none prints no field, sums the host total from its parts and prints the sum (`the build's host total is 345 + 0 = 345` here), and refuses a field it does not recognise with `a field this script does not know: '<name>'` rather than dropping it. Its `--self-test` reads four lines - the four-field line, the five-field line, a line with an unknown field and a line missing a required one - and the row runs it before it reads the build's report, so the parser is tested on this host for the Windows shape it cannot produce here.
+
+Entry 350 quoted the build's line as four numbers, which is what this host prints and not what the runner prints. This entry corrects it: the line a run prints is the one above, five fields on a platform with its own provided names and four on a host without them, and both parse to the same host total.
+
+### Two things now measured rather than asserted
+
+The asset digest is checked against a run, not against an entry: the fixture job prints the 43 bytes and `a96cff0566d65304a9e4763e5c338c292390f79eecfb0faea26a32f7c8b0253e` and the harness's six lines, including `read 43 byte(s) of a 43-byte asset when asked for 44` and `the bytes are the file's bytes`.
+
+The AAsset and ANativeWindow modules compile and link on Windows - the shim's tests there include them - but the rows that exercise them are Linux-guarded, so the behaviour is proved on one host. That is the distinction A1 had before it ran on Windows, stated rather than glossed: the surface exists on both, the measurement of it is Linux-only today.
+
+### What this entry does not establish
+
+- That the census parser handles every future shape. It refuses what it does not know, which is the behaviour wanted, but a field that is renamed rather than added would be refused too and the row would say so rather than adapt.
+- That the Windows half of the census line is correct. The row reads whatever the build prints on its own host; the Windows line has been read by CI, not by this row.
+- That the AAsset and ANativeWindow behaviour holds on Windows. Nothing has run it there.

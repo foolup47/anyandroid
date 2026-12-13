@@ -14,6 +14,7 @@ mod forward;
 mod locale;
 mod pthread;
 mod stdio;
+mod window;
 
 // One trap per symbol the census found that this crate does not implement. Generated at build time from
 // the guest census and implemented.txt so the set cannot drift from the list by hand.
