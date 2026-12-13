@@ -11,10 +11,10 @@
 # libluanti.so and libc++_shared.so, and this row makes no claim about those.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-# Linux-guarded for one named reason: the probe calls `dlsym(RTLD_DEFAULT, name)` from the C library, which Windows
-# does not have. The relocation half is portable; the resolution half needs a `GetProcAddress` path before this row can
-# run there, and until it has one the guard says which mechanism is missing rather than "this row needs Linux".
-require_linux "a2 resolve real" "the probe asks the platform for each import with dlsym, which Windows does not have"
+# No host guard: the probe asks the platform on both - `dlsym(RTLD_DEFAULT, name)` on unix, and on Windows the same
+# question through `GetModuleHandleA`/`GetProcAddress` over the main module, the C runtime and the system libraries.
+# The two scopes are not identical, so the exact class counts are asserted on Linux only; on Windows the row asserts
+# the structure - every slot checked, none mismatched, the parts summing to the total - and prints its own counts.
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
@@ -29,12 +29,21 @@ set -e
 echo "$out"
 [ "$rc" = 0 ] || { echo "a2 resolve real: a slot disagreed with the platform's own answer, or the object did not load"; exit 1; }
 
-for line in \
-  "resolve_real: 348 import(s): 271 answered by the platform, 77 synthetic" \
-  "resolve_real: 49929 slot(s) checked, 0 mismatched"
-do
-  grep -qxF "$line" <<< "$out" || { echo "a2 resolve real: the probe did not say: $line"; exit 1; }
-done
+grep -qxF "resolve_real: 49929 slot(s) checked, 0 mismatched" <<< "$out" ||
+  { echo "a2 resolve real: the probe did not check every slot with none mismatched"; exit 1; }
+
+# The class counts are this host's: dlsym's global scope and GetProcAddress's module walk do not answer the same set.
+if [ "$platform" = "Linux" ]; then
+  grep -qxF "resolve_real: 348 import(s): 271 answered by the platform, 77 synthetic" <<< "$out" ||
+    { echo "a2 resolve real: the platform answered a different number of imports than it did when this row was written"; exit 1; }
+else
+  grep -qE '^resolve_real: 348 import\(s\): [0-9]+ answered by the platform, [0-9]+ synthetic$' <<< "$out" ||
+    { echo "a2 resolve real: the probe did not classify all 348 imports"; exit 1; }
+  answered=$(sed -nE 's/^resolve_real: 348 import\(s\): ([0-9]+) answered by the platform, ([0-9]+) synthetic$/\1 \2/p' <<< "$out")
+  [ -n "$answered" ] || { echo "a2 resolve real: no class line to add up"; exit 1; }
+  set -- $answered
+  [ "$(( $1 + $2 ))" = 348 ] || { echo "a2 resolve real: the classes do not add up to 348"; exit 1; }
+fi
 
 # The names that look resolved and are not the same function. Both directions are asserted: a bionic spelling the host
 # answers under another name, and one the host has no equivalent for at all.

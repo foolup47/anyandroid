@@ -16,19 +16,59 @@ use anyandroid_loader::elf::{Object, Relocation};
 use anyandroid_loader::map::{load, Memory};
 use anyandroid_loader::platform::Pages;
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::CString;
 
 const SYNTHETIC_BASE: u64 = 0x7f00_0000_0000;
 
-extern "C" {
-    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-}
-
-/// The platform's answer for a name, or None when it has none. RTLD_DEFAULT is a null handle on glibc and musl both.
+/// The platform's answer for a name, or None when it has none.
+///
+/// On unix this is `dlsym(RTLD_DEFAULT, name)`: a null handle, which searches every library loaded into the process.
+/// On Windows the same idea is a module walk, because `GetProcAddress` takes one module rather than a search order -
+/// the main module first, then the C runtime and the system libraries a guest's imports would name. The two are not
+/// the same scope, and the row prints its class counts per host rather than pretending they are.
+#[cfg(unix)]
 fn platform(name: &str) -> Option<u64> {
+    use std::ffi::{c_char, c_void};
+
+    extern "C" {
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+
     let text = CString::new(name).ok()?;
     let found = unsafe { dlsym(std::ptr::null_mut(), text.as_ptr()) };
     (!found.is_null()).then_some(found as u64)
+}
+
+#[cfg(windows)]
+fn platform(name: &str) -> Option<u64> {
+    use std::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetModuleHandleA(name: *const u8) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+    }
+
+    let text = CString::new(name).ok()?;
+    // The main module, then the libraries whose exports a guest's libc and libm imports would come from.
+    let modules: [*const u8; 5] = [
+        std::ptr::null(),
+        c"ucrtbase.dll".as_ptr() as *const u8,
+        c"msvcrt.dll".as_ptr() as *const u8,
+        c"kernel32.dll".as_ptr() as *const u8,
+        c"ntdll.dll".as_ptr() as *const u8,
+    ];
+    for module in modules {
+        let handle = unsafe { GetModuleHandleA(module) };
+        if handle.is_null() {
+            continue;
+        }
+        let found = unsafe { GetProcAddress(handle, text.as_ptr() as *const u8) };
+        if !found.is_null() {
+            return Some(found as u64);
+        }
+    }
+    None
 }
 
 /// Names this object may import under a bionic spelling that the host spells differently. The alias is what the host

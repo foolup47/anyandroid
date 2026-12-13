@@ -21740,3 +21740,40 @@ The row asserts the two directions by name - one bionic spelling the host answer
 - That any of the 77 synthetic names works. They are placeholders at `0x7f00_0000_0000`; the bionic, EGL, OpenSLES and NDK entries among them are unimplemented, and this row is a census of the surface rather than any part of its implementation.
 - Anything about execution. No instruction from the object has been retired.
 - Anything about the A5 population (818 across two libraries, 184 reachable from `--version`, 634 resolve-only). A2 is not done until that surface is real too, and this row says which population it covers.
+
+## 339. A bundle went red on both workflows because an example declared `dlsym`
+
+Entry 338 was pushed and both workflows went red. The tip was red for the length of a fix, and the cause was mine: `crates/loader/examples/resolve_real.rs` declared `extern "C" { fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void; }` with no `#[cfg]`, and called it. On Windows the gate stops at `cargo test --all` with exit 101 and `LNK2019: unresolved external symbol dlsym referenced in function ...resolve_real8platform`. An example is compiled and linked on every host the gate builds on, whether or not its row runs there, so a file whose row skipped on Windows still broke the Windows build. The build is `scripts/gate.sh` line 69 and the A2 row that file belongs to is at line 300: the Windows job stopped twelve rows before it, and the A1 relocation row's first Windows run - the measurement entry 338 exists to make - did not happen. It was not skipped and it did not fail; it was never reached.
+
+### The fix
+
+The example now answers the platform's question on both hosts, properly rather than by cfg-ing the declaration away. Unix keeps `dlsym(RTLD_DEFAULT, name)`. Windows uses `GetModuleHandleA`/`GetProcAddress` from `kernel32`, walked over the main module and then `ucrtbase.dll`, `msvcrt.dll`, `kernel32.dll` and `ntdll.dll`. The two are not the same scope and the example says so in its own comment: `RTLD_DEFAULT` searches every loaded library, and `GetProcAddress` takes one module at a time, so the class counts differ by host. `scripts/row-a2-resolve-real.sh` therefore dropped its `require_linux` guard, asserts the exact class counts on Linux only, and on Windows asserts the structure - every slot checked, none mismatched, and the classes adding up to 348.
+
+### The two rows that come with it
+
+`scripts/row-windows-target-check.sh` runs `cargo check --all-targets --target x86_64-pc-windows-msvc`, installing the target with `rustup target add` when the host lacks it. It would not have caught this defect, and the entry says so rather than implying otherwise: `check` does not link, so an unresolved C symbol passes it. What it catches is the other half of the class, Rust that does not compile for Windows at all.
+
+`scripts/row-extern-declarations.sh` runs `scripts/extern-declarations.py --strict`, which reads every `extern "C"` and `extern "system"` block under `crates/`, takes the names it declares, and reports a name from its POSIX-only list unless a `#[cfg(...)]` sits within the eight lines before the block. That is the row that would have caught this defect before the push.
+
+Both were shown failing before they were believed. An example declaring `dlsym` unguarded - the defect itself, in a scratch file - makes the audit row exit 1 with `crates/loader/examples/zz_mutation_audit.rs:3: dlsym (<dlfcn.h>) is declared with no cfg within 8 lines, so the Windows build links it`. An example using `std::os::unix::fs::MetadataExt` behind `#[cfg(windows)]` makes the target check exit 1 with `error[E0433]: cannot find unix in os`. Both scratch files were removed and both rows are green again:
+
+```
+windows target check: every target in the workspace compiles for x86_64-pc-windows-msvc (check only; the link is the Windows job's)
+extern declarations: every POSIX-only declaration is behind a cfg or declared in the exception file
+```
+
+### What a link check would have taken, and why this host does not have one
+
+A real link of the examples for Windows from this host is what would have caught the original defect exactly. It is not available: `cargo build --target x86_64-pc-windows-gnu` needs `x86_64-w64-mingw32-gcc`, which this host refuses (`Permission denied (os error 13)`), and pointing the link at `rust-lld` instead fails on the import libraries - the toolchain's self-contained directory for that target holds `crt2.o` and `dllcrt2.o` and nothing else, and `libkernel32.a` is not anywhere in the sysroot. Vendoring import libraries to make a link check possible is the kind of stand-in this project does not accept, so the honest measurement of the link is the Windows job itself, and the two rows above are the cheap part that runs on every host.
+
+### The same class, latent, in the shim
+
+The audit reports one declaration in the tree that it does not fix: `crates/shim/src/forward.rs:11` declares `dlsym` for `RTLD_NEXT` with no cfg, and `mod forward;` in `crates/shim/src/lib.rs:12` has none either. The Windows build links it today only because no test in the shim reaches a forwarder, so the rlib's object for it is dropped as unreachable. The first shim test that calls a forwarder on Windows fails at link with that symbol. It is recorded in `scripts/extern-declarations-exceptions.txt` with that reason rather than fixed here, because what a forwarder means on Windows is a platform question for the shim and not a `#[cfg]` to paste.
+
+### What this entry does not establish
+
+- That either new row passes on Windows. Both run there for the first time with the run that carries this entry; the audit is `python3` and the target check installs the target, and both are unmeasured on that host here.
+- That the Windows resolution path finds the same names. It is a bounded module walk, not `RTLD_DEFAULT`, and the counts it produces there are unknown until the row prints them.
+- That the tip is green again. The fix is measured on this host only: `cargo check --target x86_64-pc-windows-msvc` passes for the whole workspace, which is not the same thing as a successful Windows link.
+- That A1's first Windows measurement has happened. It still has not; it is the next gate-windows run.
+- That the audit's POSIX-only list is complete. It is a list of names by header, written from the ones this tree declares; a symbol it does not name is not reported.
