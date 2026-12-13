@@ -71,8 +71,18 @@ def main():
                 elif values["host"] + values["platform"] != expect_host:
                     print(f"census line self-test: host total {values['host'] + values['platform']} is not {expect_host}")
                     defects += 1
+        # The count is pinned: the one shape this host cannot produce is the five-field line, and a test that cannot
+        # notice its own case going missing is testing the host rather than the parser (entry 356).
+        expected_cases = 4
+        if len(cases) != expected_cases:
+            print(f"census line self-test: {len(cases)} case(s) and {expected_cases} are expected; a case has gone missing")
+            defects += 1
+        names = ["four fields", "five fields with this platform", "an unknown field", "a missing field"]
+        if len(cases) != len(names):
+            print(f"census line self-test: {len(cases)} case(s) and {len(names)} named shapes")
+            defects += 1
         if defects == 0:
-            print(f"census line self-test: {len(cases)} line(s) read, the host total is the sum of its parts, and an unknown field is refused")
+            print(f"census line self-test: {len(cases)} case(s) read ({', '.join(names)}), the host total is the sum of its parts, and an unknown field is refused")
         return 1 if defects else 0
 
     if not arguments.line:

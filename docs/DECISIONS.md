@@ -22162,3 +22162,25 @@ The AAsset and ANativeWindow modules compile and link on Windows - the shim's te
 - That the census parser handles every future shape. It refuses what it does not know, which is the behaviour wanted, but a field that is renamed rather than added would be refused too and the row would say so rather than adapt.
 - That the Windows half of the census line is correct. The row reads whatever the build prints on its own host; the Windows line has been read by CI, not by this row.
 - That the AAsset and ANativeWindow behaviour holds on Windows. Nothing has run it there.
+
+## 356. Two guards that never ran, and a census line in entry 354 that no run printed
+
+### The dead guard
+
+`scripts/row-shim-census-agreement.sh` read the parser's result as `parsed=$(python3 scripts/census-line.py --line "$build_line")` and then tested `[ $? = 0 ]`. Under `set -e` the assignment exits the shell when the command fails, so the test is dead code and the row dies with the parser's message unprinted - a failed step with no reason, which is the one thing a gate is for. It is an `if ! parsed=$(... 2>&1); then` now, so the parser's own words reach the log. Shown failing: the parser forced to report an unknown field makes the row exit 1 with `the build's line has a field this row does not read: census line: a field this script does not know: 'a_neighbour'` and the line it was reading, then restored and green.
+
+The sweep for the shape: 15 sites in `scripts/*.sh` match "assignment from a command substitution, then a `$?` test within four lines", and after reading each one, one of them is a dead guard. The other fourteen either sit behind `set +e` (the correct pattern, used by every row that runs a command it expects to fail) or are false positives of the pattern - `rc=0` before the assignment, a `mktemp` on the same line as a trap, an `|| rc=$?` belonging to a different command. The count is the honest one: one defect, fourteen sites that look like it from a grep and are not.
+
+### The self-test that could not notice its own case going missing
+
+`scripts/census-line.py --self-test` printed how many shapes it read and asserted nothing, so deleting the five-field case - the one shape this host cannot produce and the whole reason the parser exists - left it green with `3 line(s) read`. The count is pinned at four and the shapes are named, so a missing case is a failure: with the five-field case deleted the self-test now exits 1 with `3 case(s) and 4 are expected; a case has gone missing`.
+
+### Entry 354's census line
+
+Entry 354 quotes `census 818 names: implemented here 60, provided by the guest 313, left to the host 345, trapped here 100` - the four-field line this host prints. On a platform that provides its own names the build prints five fields, and 355 is where that shape was first recorded. The quote in 354 is corrected here rather than silently: the line to quote is the five-field one on such a host, `left to the host 195, provided by this platform 150`, summing to the same 345, and the four-field form is what a host without platform names prints. The counts themselves - 60, 313, 345, 100 - are unchanged.
+
+### What this entry does not establish
+
+- That the sweep found every dead guard. It looked for one textual shape in `scripts/*.sh`; a guard written differently, or one in `crates/`, is not covered.
+- That `set -e` is the only way this shape fails. The same code under `set +e` would work, which is why fourteen sites are not defects.
+- That the census line has stopped growing. It grew once; the parser refuses what it does not know rather than adapting, so the next field is a failure with a name rather than a wrong comparison.

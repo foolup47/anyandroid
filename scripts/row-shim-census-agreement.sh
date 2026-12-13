@@ -33,8 +33,14 @@ done
 # (docs/DECISIONS.md entry 355).
 python3 scripts/census-line.py --self-test
 
-parsed=$(python3 scripts/census-line.py --line "$build_line")
-[ $? = 0 ] || { echo "shim census agreement: the build's line has a field this row does not read: $parsed"; echo "shim census agreement: the line was: $build_line"; exit 1; }
+# Not `parsed=$(...)` followed by a `$?` test: under `set -e` the assignment exits the shell when the parser fails, so
+# the test never runs and the row dies with nothing printed. The negative form captures the parser's own words and
+# prints them (docs/DECISIONS.md entry 356).
+if ! parsed=$(python3 scripts/census-line.py --line "$build_line" 2>&1); then
+  echo "shim census agreement: the build's line has a field this row does not read: $parsed"
+  echo "shim census agreement: the line was: $build_line"
+  exit 1
+fi
 build_impl=$(sed -nE 's/^impl=([0-9]+)$/\1/p' <<< "$parsed")
 build_guest=$(sed -nE 's/^guest=([0-9]+)$/\1/p' <<< "$parsed")
 build_host_left=$(sed -nE 's/^host=([0-9]+)$/\1/p' <<< "$parsed")
