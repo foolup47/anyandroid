@@ -48,6 +48,16 @@ POSIX_ONLY = {
 }
 
 DECLARATION = re.compile(r"^\s*(?:pub\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+
+
+def key_of(path) -> str:
+    """The one spelling of a path this audit uses: forward slashes, whatever host built it.
+
+    `str(Path)` is a backslash form on Windows, and a key built that way never matches a POSIX line in the exception
+    file: the same declaration was allowed on Linux and reported on Windows with no code change between them
+    (docs/DECISIONS.md entry 341). Every key, from the tree and from the exception file, goes through here.
+    """
+    return str(path).replace("\\", "/")
 BLOCK_OPEN = re.compile(r'^\s*(?:pub\s+)?extern\s+"(?:C|system)"\s*\{')
 
 
@@ -80,6 +90,7 @@ def guarded(path, line_number):
 
 
 def exceptions():
+    """{key: reason}, with every key in this audit's own spelling."""
     declared = {}
     if not EXCEPTIONS.exists():
         return declared
@@ -89,14 +100,33 @@ def exceptions():
             continue
         parts = stripped.split(None, 1)
         if len(parts) == 2:
-            declared[parts[0]] = parts[1]
+            declared[key_of(parts[0])] = parts[1]
     return declared
+
+
+def self_test():
+    """The key is the same on every host, and an exception written with the other separator still matches."""
+    defects = []
+    if key_of("crates\\shim\\src\\forward.rs") != "crates/shim/src/forward.rs":
+        defects.append("a backslash path does not normalise to the forward-slash key")
+    if key_of("crates/shim/src/forward.rs") != "crates/shim/src/forward.rs":
+        defects.append("a forward-slash path does not keep its key")
+    if key_of("crates/shim/src/forward.rs:11") != key_of("crates\\shim\\src\\forward.rs:11"):
+        defects.append("the same declaration has two keys depending on the separator")
+    for defect in defects:
+        print(f"extern declarations self-test: {defect}")
+    if not defects:
+        print("extern declarations self-test: the key is the same on both hosts, and both spellings of a declaration match")
+    return 1 if defects else 0
 
 
 def main():
     strict = "--strict" in sys.argv[1:]
+    if "--self-test" in sys.argv[1:]:
+        return self_test()
     declared = exceptions()
     defects = []
+    seen = set()
     for path in sorted(CRATES.rglob("*.rs")):
         for open_line, names in blocks_in(path):
             if guarded(path, open_line):
@@ -105,18 +135,23 @@ def main():
                 header = POSIX_ONLY.get(name)
                 if header is None:
                     continue
-                key = f"{path}:{name_line}"
+                key = key_of(f"{path}:{name_line}")
+                seen.add(key)
                 if key in declared:
                     continue
-                defects.append((path, name_line, name, header))
+                defects.append((path, name_line, name, header, key))
 
-    for path, line, name, header in defects:
-        print(f"{path}:{line}: {name} ({header}) is declared with no cfg within {LOOKBACK} lines, so the Windows build links it")
+    for path, line, name, header, key in defects:
+        print(f"{path}:{line}: {name} ({header}) is declared with no cfg within {LOOKBACK} lines, so the Windows build links it [key {key}]")
+    # An exception the tree no longer has is a stale line, and a stale line is how a real defect gets comfortable.
+    for key in sorted(set(declared) - seen):
+        print(f"extern declarations: the exception file names {key}, and no declaration in the tree has that key")
+
     if defects:
-        print(f"extern declarations: {len(defects)} unguarded POSIX-only declaration(s)")
+        print(f"extern declarations: {len(defects)} unguarded POSIX-only declaration(s), {len(declared)} exception key(s) read")
     else:
-        print("extern declarations: every POSIX-only declaration is behind a cfg or declared in the exception file")
-    if strict and defects:
+        print(f"extern declarations: every POSIX-only declaration is behind a cfg or declared in the exception file ({len(declared)} exception key(s) read)")
+    if strict and (defects or set(declared) - seen):
         return 1
     return 0
 

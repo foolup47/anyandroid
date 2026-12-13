@@ -8,4 +8,6 @@
 # for it is dropped as unreachable. The first shim test that calls a forwarder on Windows fails at link with this
 # symbol. It is a latent case of the same class as entry 339, left alone here because the fix is a platform question
 # for the shim (what a forwarder means on Windows) and not a cfg to paste.
+# Owner: the shim's Windows surface, A2 (todo A2 bionic surface, Dec 20). It is answered or replaced there, not left
+# to age here; the entry that put it here is 339, and 341 records what a forwarder on Windows would mean.
 crates/shim/src/forward.rs:11 dlsym(RTLD_NEXT) in the shim's forwarder; reachable from any Windows test that calls a forwarder, not reachable today

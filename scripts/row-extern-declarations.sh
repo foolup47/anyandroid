@@ -10,5 +10,8 @@ set -euo pipefail
 . "$(dirname "$0")/platform.sh"
 cd "$(dirname "$0")/.."
 
+# The key the audit builds and the key the exception file stores must be one spelling on both hosts, which cannot be
+# reproduced here for Windows paths, so the normalisation is tested directly before the tree is read.
+python3 scripts/extern-declarations.py --self-test
 python3 scripts/extern-declarations.py --strict
 echo "extern declarations: no POSIX-only C symbol is declared without a cfg or an exception that says why"

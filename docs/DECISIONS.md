@@ -21759,7 +21759,7 @@ Both were shown failing before they were believed. An example declaring `dlsym` 
 
 ```
 windows target check: every target in the workspace compiles for x86_64-pc-windows-msvc (check only; the link is the Windows job's)
-extern declarations: every POSIX-only declaration is behind a cfg or declared in the exception file
+extern declarations: every POSIX-only declaration is behind a cfg or declared in the exception file (1 exception key(s) read)
 ```
 
 ### What a link check would have taken, and why this host does not have one
@@ -21802,3 +21802,38 @@ An assertion that quotes a message is an assertion about one host. Counts surviv
 - That the Windows counts are stable. 110 and 238 are one run of one object on one Windows image; a different image with different DLLs would answer a different number, which is why the row asserts the sum rather than the split there.
 - That the other rows are free of the same defect. The sweep is described above and not done.
 - That the alias list is complete for Windows. It names the four the probe knows; a bionic name with no Windows equivalent outside that list is not covered.
+
+## 341. The audit's key had two spellings, one per host
+
+The gate-windows run that carried entry 340 ran both of the rows it exists for: A1 printed its five counts with a third load bias (0x21936a40000, against 0x28e189e0000 and Linux's 0x7a347a380000), and the A2 row exited 0 with all four alias names reported - `__errno` as "the host has neither it nor __errno_location", `__sF`, `__ctype_get_mb_cur_max` and `__cxa_thread_atexit_impl` as "no equivalent". Those are read from the gate-windows log of that run, not measured on this host.
+
+gate-windows was red one row later, on the audit added by entry 339, and for the third time in a day the cause was a row written for one host. The audit builds its key from the path it walked, and `str(Path)` is a backslash form on Windows: `crates\shim\src\forward.rs:11`. The exception file stores `crates/shim/src/forward.rs:11`. On the Windows runner nothing matched, so the one line the file exists to allow was reported as a defect and the row exited 1. The same declaration was allowed on Linux and reported on Windows with no code change between them.
+
+### The fix
+
+The key is built in one place, `key_of`, which replaces backslashes with forward slashes, and every key goes through it: the ones the tree walk builds and the ones the exception file stores. A key the tree no longer has is now a defect of its own rather than a silent no-op - `--strict` fails on it, so an exception cannot outlive the declaration it names.
+
+Two things make the mismatch visible instead of diagnosable only by reading the source on two hosts. Every reported declaration prints the key it was matched by: `... so the Windows build links it [key crates/shim/src/forward.rs:11]`. And `--self-test` asserts the normalisation directly - a backslash path, a forward-slash path and a `:line` suffix all produce one key - which the row runs before it reads the tree, because the Windows path form cannot be reproduced on this host.
+
+### The shim's forwarder, and what an exception means here
+
+The exception the file carries is `crates/shim/src/forward.rs:11`, `dlsym` for `RTLD_NEXT` with no cfg. A forwarder asks for the next definition of a name in the search order; Windows has no search order to ask, only modules, so a forwarder there means naming the module whose export is the real one - `ucrtbase.dll` for the C runtime, `kernel32.dll` for the system calls - and proving the shim's own export is not the one that answers. That is a decision about the shim's Windows surface, not a `#[cfg]`, and it is why the exception stands today: no test in the shim reaches a forwarder on Windows, so the rlib's object is dropped as unreachable and the build links. The line now names its owner in the file itself - the shim's Windows surface, A2, Dec 20 - so it is answered or replaced there rather than ageing quietly.
+
+### The sweep
+
+`scripts/wording-assertions.py` reads every `scripts/row-*.sh` and reports the rows that grep for an exact line, split by whether the row carries a host guard and whether the line contains a digit. Measured here, quoted rather than fenced because it is the output of a report script and no gate log reproduces it: "wording assertions: 56 row(s): 44 carry a host guard, 12 do not"; of the 12, "rows with no host guard and at least one exact line without a digit: 2", and they are `row-a1-relocate.sh` (1 exact line, 1 without a digit) and `row-a2-resolve-real.sh` (4 exact lines, 2 without a digit); and 3 of the 44 guarded rows carry such a line too.
+
+The two unguarded rows are the two this day broke, and both are fixed: the A1 row's single assertion is on a variable, and the A2 row's two sentences are now inside `if [ "$platform" = "Linux" ]`. So the count of known wording risks on a host they have not run on is zero, and the list is those five rows, three of which cannot fail on Windows because they never run there.
+
+The heuristic's limit is stated rather than hidden: it sees a literal in the grep, so a row that asserts through a variable - `grep -qxF "$line"` - is invisible to it, and the A1 row shows how common that shape is.
+
+### One line of entry 339's fence
+
+Entry 339's fence quotes this row's summary line, and the audit's output now ends with the number of exception keys it read - "(1 exception key(s) read)" - because this entry made the exception file something a reader can see the size of. The quoted line in entry 339 was updated to what the tool prints now, and this paragraph records that edit: the old text, "extern declarations: every POSIX-only declaration is behind a cfg or declared in the exception file", is what the row printed before the count was added, and the meaning is unchanged.
+
+### What this entry does not establish
+
+- That 341 passes on Windows. The self-test covers the normalisation on this host; the gate-windows run that carries this entry is the measurement.
+- That no other path-keyed comparison in the tree has the same defect. This fixes the audit's own key; nothing else was audited for separator-dependent comparison.
+- That the sweep's two rows are the whole population. It counts literal grep patterns and misses assertions built from variables, `case` statements and `[[ ]]` comparisons, which the rows also use.
+- That the shim's forwarder is safe on Windows. It is unguarded today and links because nothing reaches it; a test that does, fails.
