@@ -22343,3 +22343,32 @@ The length now lives in `crates/native/src/jni_entries.rs` and nothing else writ
 - That the other 226 refusing entries can be identified from their message. They cannot: the refusal is one function and its message names no index. That is the next item, and this entry does not fix it.
 - That the header's names are the ABI's for any JVM other than the one this header comes from. It is Android's, which is the guest's.
 - That the past-end value is 0 in any other build. It is 0 in the one measured.
+
+## 365. The nightly cold Windows run is real, and the job-level concurrency group it was given protected nothing
+
+### What the repository had
+
+Every run of the gate on Windows was warm. The `gate-windows` job restores `Swatinem/rust-cache` and runs `bash scripts/gate.sh`, and that cache is most of a build: its green is a statement about a tree that already had a `target/` and the fetched inputs on disk. The fixture job has no cache step, but it runs on Linux, and the platform this project exists for is Windows. So the only cold evidence the repository had was Linux-shaped, and the Windows claim rested on a run whose cache we could not see inside.
+
+### What was added
+
+A `schedule` trigger on `native-loader.yml` at `0 2 * * *`, and a `cold-windows` job that runs `bash scripts/gate.sh --cold` with no cache action anywhere in it, in its own concurrency group that does not cancel, with its gate log kept as an artifact. It runs on the schedule and on a manual dispatch, and a push shows it as skipped, so the push path keeps its cache and stays fast. The `--cold` mode is the one entry 136 defines: every input a row fetches rather than builds is deleted before the first row runs, and the gate fetches the fonts back itself.
+
+Measured, first run: run 49176978518, job 151280732985, completed success in 6 minutes 0 seconds, and its log carries `gate: cold run, fetched inputs deleted` and `gate: all rows passed (113 rows, 80 skipped: native-fixture, tls-gate-guest, cargo libtlsgate, loader-fixture, ... a5 sha256, a5 forwarded, guest surface, entry-blocks-a5, python3, python3)`. The 80 skipped are the rows entry 292 already says are Linux-only, so the cold run's claim is exactly as wide as the warm one's and no wider: everything that runs on Windows ran, from a tree whose fetched inputs had just been deleted.
+
+### The mistake
+
+The job was given `concurrency: {group: native-loader-cold-windows, cancel-in-progress: false}`, and the comment beside it said that a push landing while the cold run was going would not cancel it. That is false. Concurrency at the workflow level cancels the whole run, every job in it, before a job's own settings are read; a job-level group can serialise that job against other runs' copies of it and cannot protect the run from being cancelled at all.
+
+The evidence is in the same hour as the change. `native-loader` #155 - the push run for 76a4463 - is `cancelled`: the hand-dispatched run 49176978518 took the same workflow-level group, `native-loader-${{ github.ref }}`, and cancelled it. Nothing else about that tip was lost, because `ci` is a separate workflow and its #231 completed success on the same commit (linux and windows). But a nightly cold run cancelled by a push at 02:10 would have been exactly the silent night the job exists to prevent, and the job-level group would have been the reason it looked protected.
+
+### The fix
+
+The workflow-level group now names the event as well as the ref: `native-loader-${{ github.ref }}-${{ github.event_name }}`. A push still cancels a push and a pull_request still cancels a pull_request, which is entry 136's rule and what the artifact names assume; the schedule and a manual dispatch each have a group of their own and are not cancelled by a push landing while they run. The job-level group stays, with `cancel-in-progress: false`, for the one thing it does do: two cold runs do not overlap.
+
+### What this entry does not establish
+
+- That the nightly fires on its cron. The first scheduled run had not happened when this was written; the run quoted above is a manual dispatch of the same job, which is the same code path and not the same trigger.
+- That 6 minutes is a representative time for the job. It is one run on one runner.
+- That the skip set is right. Entry 292 owns which rows are Linux-only; this entry only repeats the count the gate printed.
+- That a cancelled run keeps anything worth reading. #155's job logs were not read for this entry.

@@ -34,8 +34,15 @@ env:
 # Two pushes cannot race this workflow, and a second push to the same ref cancels the run the first one started
 # (docs/DECISIONS.md entry 136). "The run" then means one attempt at a time per ref, which is what the artifact
 # names below assume.
+#
+# The event name is in the group because a job-level `concurrency` does not protect a run from this: this key
+# cancels the whole run, every job in it, before a job's own settings are read (docs/DECISIONS.md entry 365). With
+# the group keyed on the ref alone, a push to main cancelled the nightly cold run and cancelled a hand-dispatched
+# one too - native-loader #155 and #156 on 76a4463. Keyed on the ref and the event, a push still cancels a push and
+# a pull_request still cancels a pull_request, while the schedule and a workflow_dispatch each have a group of
+# their own and are not cancelled by a push landing while they run.
 concurrency:
-  group: native-loader-${{ github.ref }}
+  group: native-loader-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -543,9 +550,10 @@ jobs:
   # inputs on disk. This job has no cache step at all and runs --cold, so its green is a statement about what the
   # tree fetches and builds from nothing.
   #
-  # It has its own concurrency group, and it does not cancel: the workflow's group is per ref with
-  # cancel-in-progress, so a push landing while this runs would cancel it and the night would pass with no cold
-  # answer. A cold run that is cancelled is the failure this job exists to stop being silent about.
+  # Its own concurrency group, which does not cancel, keeps two cold runs from overlapping; it does not by itself
+  # protect the run from a push. That protection is the workflow-level group above, which is keyed on the event as
+  # well as the ref for exactly this job's sake (docs/DECISIONS.md entry 365): a job-level group was tried first and
+  # did not stop the cancellation, because the workflow-level group cancels the whole run.
   #
   # What it skips is the gate's own business: rows that need Linux print a skip line with their reason and the
   # gate's last line counts them (docs/DECISIONS.md entry 292), so this job's claim is as wide as that line says.
