@@ -9,6 +9,7 @@
 
 pub mod trap;
 
+mod assets;
 mod forward;
 mod locale;
 mod pthread;

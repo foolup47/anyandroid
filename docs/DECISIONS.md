@@ -21847,11 +21847,11 @@ A2's surface is the A5 target: `libluanti.so` and `libc++_shared.so`, 818 undefi
 `scripts/a5-data-symbols.py` reads the 818 names from `crates/shim/census/luanti.symbols.txt`, reads the host's tables with `readelf --dyn-syms` over libc, libm, libdl, libpthread, librt and libgcc_s (found through `ldconfig -p`, and the paths it read are printed), drops every `UND` entry - a name a library imports is not one it answers - and classifies each name as implemented by the shim (`crates/shim/implemented.txt`), provided by the guest (`census/luanti.guest-provided.txt`), answered by the host as a function, answered by the host as a data object, or answered by nothing. The classes are printed one per line and the total last.
 
 ```
-a5 data symbols: implemented by the shim 48
+a5 data symbols: implemented by the shim 54
 a5 data symbols: provided by the guest 313
 a5 data symbols: answered by the host as a function 345
 a5 data symbols: answered by the host as a data object 0
-a5 data symbols: answered by nothing 112
+a5 data symbols: answered by nothing 106
 a5 data symbols: 818 name(s) classified, and the classes add up to 818 of 818
 ```
 
@@ -21979,8 +21979,8 @@ The build's own line and the row's independent classification agree, from two di
 
 ```
 a5 data symbols: answered by the host as a function 345
-a5 data symbols: answered by nothing 112
-a5 data symbols: of the 112 trapped, 76 are declared GL traps and 36 are the implementation backlog
+a5 data symbols: answered by nothing 106
+a5 data symbols: of the 106 trapped, 76 are declared GL traps and 30 are the implementation backlog
 ```
 
 and the build's own census line reads "census 818 names: implemented here 48, provided by the guest 313, left to the host 345, trapped here 112", which is quoted in prose rather than in the fence because a count the build computes is not a line a gate log reproduces.
@@ -22045,3 +22045,69 @@ That is a design decision with a cost, and it is recorded here rather than disco
 - That the record-honesty list is complete. It holds the pairs someone added; an invented quote nobody has caught is not in it.
 - That AAsset is the right group to take first. It is the order the schedule set, and this entry records what it costs rather than arguing with it.
 - That the AAsset registry is the only shape. It is the smallest one that can be true; a real asset manager that reads the APK itself would need the APK's zip reader inside the shim.
+
+## 349. The AAsset surface, over a registry the runtime fills
+
+Six of the 106 trapped names are the asset manager: `AAssetManager_fromJava`, `AAssetManager_open`, `AAsset_read`, `AAsset_seek64`, `AAsset_getLength64` and `AAsset_close`. They cannot be implemented inside the shim alone, because the bytes they hand out live in an APK's `assets/` and a shared object has no view of an APK. So the dependency points the way the rest of the shim's do: the runtime parses `assets/` and calls `anyandroid_asset_register(name, bytes, length)`, which is ours rather than the NDK's, and the shim never opens a file and never learns what an APK is.
+
+`crates/shim/src/assets.rs` holds the registry and the six entry points, and three behaviours are deliberate because this is the first surface where a wrong answer is silent rather than loud:
+
+- An unregistered name returns a null handle and prints `shim: AAssetManager_open: no asset is registered under <name>`. It is never a handle to zero bytes: a guest reading nothing from a real asset and a guest reading nothing from a missing one are in different worlds, and the code that consumes them cannot tell them apart.
+- A read past the end returns what is there and reports how much, per the NDK's contract. No padding, no silent truncation.
+- `AAsset_seek64` reports the new offset and refuses a seek before the start rather than wrapping it.
+
+### The row
+
+`scripts/row-shim-assets.sh` takes `assets/Sys/Shaders/brighten.glsl` out of the pinned Dolphin APK with `unzip -p`, registers it through the shim, opens it by name, and compares what the shim returns with the file's own bytes. It is the same standard as A1: read the bytes back out of the thing that was produced and check them against the source. A registry that answered the right length and the wrong contents passes every count and fails the `memcmp`. Measured here: the asset is 43 bytes, sha256 `a96cff0566d65304a9e4763e5c338c292390f79eecfb0faea26a32f7c8b0253e`, and the harness prints `harness: length 43, file 43`, `harness: read 43 byte(s) of a 43-byte asset when asked for 44`, `harness: the bytes are the file's bytes`, `harness: read at the end returned 0`, `harness: a rewind and a four-byte read returned the file's first four bytes` and `harness: opening an unregistered name answered null`.
+
+### What it moves
+
+The implementation count is 54 and the backlog is 30, with 76 GL traps still declared: `census 818 names: implemented here 54, provided by the guest 313, left to the host 345, trapped here 106`.
+
+Three fence lines in entries 342 and 345 quoted the counts as they stood before this change - `implemented by the shim 48`, `answered by nothing 112`, and the 112/76/36 split - and they are updated to 54, 106 and 106/76/30 in place, because a fence has to be a line a gate log reproduces. Their prose is left as the reading of its own day.
+
+### What this entry does not establish
+
+- That a guest's own call reaches this surface. The harness calls it through `dlopen`; no guest has been run against it, and the JNI side of `AAssetManager_fromJava` (which takes an environment and a manager object and ignores both here) is A3's.
+- That the runtime registers anything yet. The registry is empty until something fills it; the row fills it from outside.
+- That an asset read through the registry matches the APK's bytes for assets that are compressed differently. `unzip -p` decompresses; the runtime will have to do the same, and this row proves the shim side, not the parsing side.
+- That `AAsset_seek64`'s clipping past the end matches bionic's. It returns the clipped offset and this entry does not cite bionic's behaviour for that case.
+
+## 350. The build's census and the row's classification, in one log
+
+Entry 345 quoted the build's census line in prose because no gate log printed it: `crates/shim/build.rs` writes it into `exports-report.txt` in the build's output directory, and no row read that file. A number in the record that no run prints is the one thing these entries are not supposed to contain.
+
+`scripts/row-shim-census-agreement.sh` builds the shim, finds the report the build just wrote, prints its census line, prints the row's own five class lines, and asserts that the four counts agree - implemented, provided by the guest, left to the host, trapped - failing with both numbers when they do not. The two classifications are computed by different code from different inputs (the build from its own lists and the host's `nm` tables, the row from `readelf` over the host libraries), so agreement is evidence and disagreement names which half moved.
+
+Measured here: `census 818 names: implemented here 54, provided by the guest 313, left to the host 345, trapped here 106` against the row's 54, 313, 345, 0 and 106, and the row's closing line `shim census agreement: the build and the row classify the same 818 names the same way`.
+
+### What this entry does not establish
+
+- That either classification is right. They agree; a shared mistake would agree too. The row makes the agreement measured, not the numbers true.
+- That the agreement holds on Windows. The row is Linux-guarded because the build's report path and the host tables it reads are this host's.
+
+## 351. The honesty row's needle was written from memory, so it matched the memory
+
+`scripts/record-honesty.py` was added to stop invented quotes (entry 348) and its first needle was the marker, a space, then the alias - written as a literal. The string that was actually in entry 344 carried a backtick before the alias - the marker, a space, a backtick, the alias - so the needle never matched, the row passed on a file that contained the very thing it existed to catch, and 348's claim that the row had been shown failing described a mutation of a string this agent chose rather than the string that was there. A needle written from memory of a string matches the memory.
+
+The needle is a pattern now: the marker followed by any of the alias spellings, whatever punctuation sits between them, so a third spelling cannot slip past. And it was proved the way the repo agent proved the defect: the exact sentence from 344's version of the file - with its backtick - appended to the tree's `docs/DECISIONS.md`, the row run, exit 1 with `docs/DECISIONS.md contains 1 copy(ies) of a string no run produced: '__errno_location'`, the file restored with `diff -q` silent, and the row green again.
+
+348's sentence about that row is corrected by this entry: the row is real, the check it performs is real, and the demonstration it claimed had not happened.
+
+### What this entry does not establish
+
+- That one pair is enough. It covers the one invented quote found so far.
+- That the pattern catches every spelling. It catches the alias names listed in it; an invented quote of a different shape is not in the list.
+
+## 352. The trap row's symbol was compiled in, so implementing a group un-trapped it
+
+`scripts/row-shim-trap.sh` proves the trap mechanism by calling a symbol this shim does not implement and requiring it to abort with its own name and its caller's frame. Its fixture named `AAssetManager_open` in C. Implementing the AAsset group in entry 349 made that name implemented, so the fixture called a working function, the call returned, and the row failed with `shim trap: an unimplemented call did not abort (exit 0)` and `shim trap: AAssetManager_open returned, so the trap is not a trap` - the row was right to fail, and what was wrong was that a row about the trap mechanism had a population of one hard-coded name that another bundle could remove.
+
+The name comes from the build now: the fixture takes the symbol as an argument and calls it through a `void (*)(void)` pointer, and the row takes the first name from the build's own `trap ` list in `exports-report.txt`, printing `shim trap: the symbol under test is <name>, taken from the build's own trap list`. A row about the mechanism follows the mechanism's population instead of pinning one member of it, so the next group implemented cannot silently un-trap the row's subject.
+
+Measured here after the change: `shim trap: an unimplemented symbol aborts with its own name and its caller's frame, exit 134`, with the caller frame printed, and the foreign-stream half unchanged.
+
+### What this entry does not establish
+
+- That the first name in the trap list is representative. It is one trap; the mechanism is the same for all of them, and this row does not exercise a second.
+- That the fixture's `void (*)(void)` call is a faithful model of every trapped signature. A trap aborts before its arguments are read, so the call shape does not matter for the abort - but it would matter for a symbol that stopped trapping, which is exactly the failure this entry is about.

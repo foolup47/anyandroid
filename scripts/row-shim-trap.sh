@@ -18,8 +18,16 @@ trap 'rm -f "$out" "$err"' EXIT
 cc -o "$out" fixtures/shim/trap.c -ldl || {
   echo "shim trap: the fixture did not build"; exit 1; }
 
+# The name is taken from the build's own trap list, not compiled in: a name written here stops being trapped the day
+# its group is implemented, and the row would then test an implemented function and call it a trap (entry 352).
+report=$(find target -name exports-report.txt -newermt '-10 minutes' 2>/dev/null | head -1)
+[ -n "$report" ] || { echo "shim trap: the build wrote no exports-report.txt to read the trap list from"; exit 1; }
+symbol=$(grep -m1 '^trap ' "$report" | awk '{print $2}')
+[ -n "$symbol" ] || { echo "shim trap: the build's trap list is empty, so there is no trap to test"; exit 1; }
+echo "shim trap: the symbol under test is $symbol, taken from the build's own trap list"
+
 set +e
-"$out" "$shim" > "$err" 2>&1
+"$out" "$shim" "$symbol" > "$err" 2>&1
 rc=$?
 set -e
 if [ "$rc" != 134 ]; then
@@ -27,11 +35,11 @@ if [ "$rc" != 134 ]; then
   head -5 "$err"
   exit 1
 fi
-grep -q '^stub called: AAssetManager_open$' "$err" || {
+grep -qxF "stub called: $symbol" "$err" || {
   echo "shim trap: the trap did not name the symbol"; head -5 "$err"; exit 1; }
 grep -q '^caller: ' "$err" || {
   echo "shim trap: the trap did not name the caller"; head -5 "$err"; exit 1; }
-if grep -q 'AAssetManager_open returned' "$err"; then
+if grep -q "$symbol returned" "$err"; then
   echo "shim trap: the unimplemented call returned, so the trap is not a trap"
   exit 1
 fi

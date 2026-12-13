@@ -1,3 +1,9 @@
+AAssetManager_fromJava
+AAssetManager_open
+AAsset_close
+AAsset_getLength64
+AAsset_read
+AAsset_seek64
 __FD_SET_chk
 __android_log_assert
 __android_log_print
