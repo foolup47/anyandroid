@@ -21,6 +21,12 @@ on:
       - 'docs/DECISIONS.md'
       - '.github/workflows/native-loader.yml'
   workflow_dispatch:
+  # The nightly cold run. Every other job here either restores a cache or starts from the tree the push produced,
+  # so a green one says nothing about a tree whose fetched inputs were never there (docs/DECISIONS.md entry 136 is
+  # what --cold means). This is the one run that asks the question on the platform the project exists for, and it
+  # runs once a day rather than on every push so the push path keeps its cache and stays fast.
+  schedule:
+    - cron: '0 2 * * *'
 
 env:
   CARGO_TERM_COLOR: never
@@ -528,3 +534,74 @@ jobs:
         env:
           CARGO_TERM_COLOR: never
         run: bash scripts/gate.sh
+
+  # The cold Windows run: the whole gate, on Windows, with every input a row fetches deleted before the first row
+  # (docs/DECISIONS.md entry 136). The gate-windows job above restores a cache and runs the gate warm, which is the
+  # right trade for a push; the cost is that its green is a statement about a tree that already had its fetched
+  # inputs on disk. This job has no cache step at all and runs --cold, so its green is a statement about what the
+  # tree fetches and builds from nothing.
+  #
+  # It has its own concurrency group, and it does not cancel: the workflow's group is per ref with
+  # cancel-in-progress, so a push landing while this runs would cancel it and the night would pass with no cold
+  # answer. A cold run that is cancelled is the failure this job exists to stop being silent about.
+  #
+  # What it skips is the gate's own business: rows that need Linux print a skip line with their reason and the
+  # gate's last line counts them (docs/DECISIONS.md entry 292), so this job's claim is as wide as that line says.
+  cold-windows:
+    # Nightly, or asked for by hand. A push runs it as skipped, which costs nothing and keeps the push path fast.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    # A cold build on this image is the slowest thing this repository runs: the cache the warm job restores is
+    # most of a build. The number is here so a hung run is cut and says so rather than holding a runner for hours,
+    # and the measured time of the first run is what a reader should compare it against.
+    timeout-minutes: 180
+    concurrency:
+      group: native-loader-cold-windows
+      cancel-in-progress: false
+    env:
+      GATE_LOG: ${{ github.workspace }}/native-loader-gate-cold-windows.log
+    steps:
+      - uses: actions/checkout@v4
+      - name: The Rust toolchain the gate builds with
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      # Deliberately no Swatinem/rust-cache step here, and a comment is not enough to keep one out: the row that
+      # reads this file prints whether a cache action appears in this job at all, so a later edit that adds one
+      # fails a row rather than quietly turning the cold run warm.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
+      - name: LLVM, which the shim's rows read symbols with
+        run: |
+          choco install llvm --no-progress -y
+          echo "/c/Program Files/LLVM/bin" >> "$GITHUB_PATH"
+      # The parity row parses the workflows with PyYAML, and this image's python3 does not ship it
+      # (docs/DECISIONS.md entry 319): without the install the row dies on ModuleNotFoundError and reads as a
+      # parity defect.
+      - name: PyYAML, which the parity row parses the workflows with
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --no-input "pyyaml==6.0.1" || {
+            echo "the parity row needs PyYAML and the pinned install failed: this is an install failure, not a parity defect" >&2
+            exit 1
+          }
+          python3 -c "import yaml; print('pyyaml', yaml.__version__)"
+      # No fonts step: --cold deletes the four fonts with the rest of the fetched inputs and fetches them back
+      # inside the gate, which is the point of the mode (scripts/gate.sh, docs/DECISIONS.md entry 136).
+      - name: The gate, cold, with every fetched input deleted before the first row
+        env:
+          CARGO_TERM_COLOR: never
+        run: bash scripts/gate.sh --cold
+      - name: The gate's own log, kept so the cold line outlives the job
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-loader-cold-windows-gate-log
+          path: ${{ github.workspace }}/native-loader-gate-cold-windows.log
+          if-no-files-found: ignore
+          retention-days: 30
