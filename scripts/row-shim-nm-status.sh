@@ -30,9 +30,9 @@ if [ "$rc" = 0 ]; then
   echo "shim nm status: cargo built the crate with an nm that fails, so a host that answers nothing cannot be told from one that could not be read"
   exit 1
 fi
-printf '%s\n' "$out" | grep -q "nm -D --defined-only" || {
+grep -q "nm -D --defined-only" <<< "$out" || {
   echo "shim nm status: the build script failed but did not name the nm command"; printf '%s\n' "$out" | tail -3; exit 1; }
-printf '%s\n' "$out" | grep -q "cannot read the symbol table" || {
+grep -q "cannot read the symbol table" <<< "$out" || {
   echo "shim nm status: the build script failed but did not carry nm's stderr"; printf '%s\n' "$out" | tail -3; exit 1; }
 echo "shim nm status: the build script fails naming the nm command and its stderr, exit $rc"
 
@@ -47,8 +47,8 @@ if [ "$rc" = 0 ]; then
   echo "shim nm status: the generator succeeded with an nm that fails, so its alias list is unchecked"
   exit 1
 fi
-printf '%s\n' "$out" | grep -q "build-shim: nm -D --defined-only" || {
+grep -q "build-shim: nm -D --defined-only" <<< "$out" || {
   echo "shim nm status: the generator failed but did not name its nm command"; printf '%s\n' "$out" | tail -3; exit 1; }
-printf '%s\n' "$out" | grep -q "cannot read the symbol table" || {
+grep -q "cannot read the symbol table" <<< "$out" || {
   echo "shim nm status: the generator failed but did not carry nm's stderr"; printf '%s\n' "$out" | tail -3; exit 1; }
 echo "shim nm status: the version generator fails naming its nm command and stderr, exit $rc"

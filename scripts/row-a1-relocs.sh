@@ -47,8 +47,8 @@ do
   grep -qxF "$line" "$out" || { echo "a1 relocs: the probe did not say: $line"; exit 1; }
 done
 
-echo "$census" | grep -q 'R_X86_64_64 2 in .rela.dyn' || {
+grep -q 'R_X86_64_64 2 in .rela.dyn' <<< "$census" || {
   echo "a1 relocs: the fixture does not carry two R_X86_64_64 relocations, so the addend was not measured"; exit 1; }
-echo "$census" | grep -q 'R_X86_64_JUMP_SLOT 1 in .rela.plt' || {
+grep -q 'R_X86_64_JUMP_SLOT 1 in .rela.plt' <<< "$census" || {
   echo "a1 relocs: the fixture carries no JUMP_SLOT, so nothing about a PLT slot was measured"; exit 1; }
 echo "a1 relocs: R_X86_64_64 is the symbol plus its addend and JUMP_SLOT is the symbol, both read back out of the image"

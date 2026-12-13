@@ -26,7 +26,7 @@ GUEST = "crates/shim/census/luanti.guest-provided.txt"
 
 # The host libraries a guest's imports could be answered by on this platform. libc, libm and libdl are the three the
 # census says the objects reference through a version node.
-HOST_LIBRARIES = ["libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libgcc_s.so.1"]
+HOST_LIBRARIES = ["libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libgcc_s.so.1", "libz.so.1"]
 
 # Names the guest may import under a bionic spelling that a host either spells differently or does not have. Forwarding
 # one of these by name is the silent-damage case this row exists to count.

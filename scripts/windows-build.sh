@@ -14,7 +14,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=x86_64-pc-windows-msvc
-if ! rustup target list --installed | grep -qx "$target"; then
+installed=$(rustup target list --installed || true)
+if ! grep -qx "$target" <<< "$installed"; then
   echo "windows-build: the $target target is not installed, and this row does not skip itself:"
   echo "windows-build: rustup target add $target"
   exit 1

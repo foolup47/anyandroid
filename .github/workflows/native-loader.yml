@@ -267,6 +267,9 @@ jobs:
       # The A5 population classified by what the host's own tables say each name is (entry 342).
       - name: The A5 census against the host's own symbol tables
         run: bash scripts/ci-log.sh bash scripts/row-a5-data-symbols.sh
+      # No script pipes into grep -q, the shape that dies of SIGPIPE (entry 345).
+      - name: No pipeline can die of a closed pipe
+        run: bash scripts/ci-log.sh bash scripts/row-pipe-closure.sh
       # The PE reader the Windows census is built on, against synthetic images (entry 323).
       - name: The PE reader, against synthetic images
         run: bash scripts/ci-log.sh bash scripts/row-windows-pe-reader.sh
@@ -280,7 +283,7 @@ jobs:
       - name: The A5 entries' quoted blocks, against this job's log
         run: bash scripts/ci-log.sh bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300
       - name: The quoted blocks of every entry the gate's log row names, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344 --entry 345 --entry 346 --entry 347
       # The record quotes, against this repository's history rather than against a log: the old text a correction
       # records, and the lines a row printed at a commit whose log has expired (docs/DECISIONS.md entry 140). A sha
       # that does not resolve fails this step, so a shallow clone cannot turn the check into a skip.

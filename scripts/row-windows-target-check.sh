@@ -11,7 +11,8 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
 target=x86_64-pc-windows-msvc
-if ! rustup target list --installed 2>/dev/null | grep -qx "$target"; then
+installed=$(rustup target list --installed 2>/dev/null || true)
+if ! grep -qx "$target" <<< "$installed"; then
   echo "windows target check: $target is not installed here, installing it"
   if ! rustup target add "$target" 2>&1 | tail -2; then
     echo "windows target check: could not install $target, so nothing was checked"

@@ -182,6 +182,11 @@ fn host_symbols(notes: &mut String) -> BTreeSet<String> {
         "/lib/x86_64-linux-gnu/libpthread.so.0",
         "/lib/x86_64-linux-gnu/librt.so.1",
         "/lib/x86_64-linux-gnu/libgcc_s.so.1",
+        // libz is not part of the C library, and the guest's eleven zlib imports were trapped because this list did not
+        // name it: a name is left to the host when the host's tables have it, and the tables this list reads are the
+        // ones below (docs/DECISIONS.md entry 345). On a platform whose tables do not have them they stay trapped,
+        // which is the honest answer for a name nothing can answer.
+        "/lib/x86_64-linux-gnu/libz.so.1",
     ];
     for path in candidates {
         if !Path::new(path).exists() {

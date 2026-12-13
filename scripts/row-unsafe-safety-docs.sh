@@ -47,13 +47,13 @@ PY
 flipped=$(python3 scripts/unsafe-safety-docs.py . --baseline "$d/flipped.txt") || {
   echo "unsafe safety docs: a baseline written with the other path separator did not pass, so the comparison is still
   reading the separator as a difference"; echo "$flipped"; exit 1; }
-echo "$flipped" | grep -q 'baseline entr(ies) were written with a different path separator and were normalised' || {
+grep -q 'baseline entr(ies) were written with a different path separator and were normalised' <<< "$flipped" || {
   echo "unsafe safety docs: the other separator passed without saying it normalised anything, so a reader cannot tell
   the two apart"; echo "$flipped"; exit 1; }
 
 # 2. A spelling difference that is not a separator is named as a comparison, not reported as a finding.
 dotted=$(python3 scripts/unsafe-safety-docs.py . --baseline "$d/dotted.txt" || true)
-echo "$dotted" | grep -q 'share a file name and a function name, so the two sides may be spelling the same path' || {
+grep -q 'share a file name and a function name, so the two sides may be spelling the same path' <<< "$dotted" || {
   echo "unsafe safety docs: a path spelled with a leading ./ was reported as a finding and not as a spelling"; echo "$dotted"; exit 1; }
 
 # 3. A missing baseline entry fails, and names the finding rather than the comparison.
@@ -61,7 +61,7 @@ set +e
 minus=$(python3 scripts/unsafe-safety-docs.py . --baseline "$d/minus.txt"); minus_rc=$?
 set -e
 [ "$minus_rc" = 1 ] || { echo "unsafe safety docs: a baseline missing an entry passed with exit $minus_rc"; exit 1; }
-echo "$minus" | grep -q 'is not on the baseline' || { echo "unsafe safety docs: a missing entry did not name the finding"; echo "$minus"; exit 1; }
+grep -q 'is not on the baseline' <<< "$minus" || { echo "unsafe safety docs: a missing entry did not name the finding"; echo "$minus"; exit 1; }
 echo "$minus" | tail -1 | sed 's/^/unsafe safety docs: case missing an entry: /'
 
 # 4. A baseline entry the tree no longer supports fails, and names the entry.
@@ -69,7 +69,7 @@ set +e
 plus=$(python3 scripts/unsafe-safety-docs.py . --baseline "$d/plus.txt"); plus_rc=$?
 set -e
 [ "$plus_rc" = 1 ] || { echo "unsafe safety docs: a baseline holding an unsupported entry passed with exit $plus_rc"; exit 1; }
-echo "$plus" | grep -q 'has a contract now and is still on the baseline' || {
+grep -q 'has a contract now and is still on the baseline' <<< "$plus" || {
   echo "unsafe safety docs: an unsupported entry did not name the entry"; echo "$plus"; exit 1; }
 echo "$plus" | tail -1 | sed 's/^/unsafe safety docs: case holding an unsupported entry: /'
 

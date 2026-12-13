@@ -31,7 +31,8 @@ python3 scripts/windows-pe.py exports "$work/sys/KERNEL32.dll" > "$work/exports.
   echo "windows-pe reader: the reader failed on the synthetic library"; exit 1; }
 grep -qxF 'windows-pe: exports 3 name(s) by name, and ordinal-only exports are not read' "$work/exports.txt" || {
   echo "windows-pe reader: the export directory was not read as three names"; exit 1; }
-python3 scripts/windows-pe.py exports "$work/sys/KERNEL32.dll" --json | grep -qxF '{"names": ["Sleep", "GetLastError", "CloseHandle"], "ordinals": []}' || {
+exports_json=$(python3 scripts/windows-pe.py exports "$work/sys/KERNEL32.dll" --json)
+grep -qxF '{"names": ["Sleep", "GetLastError", "CloseHandle"], "ordinals": []}' <<< "$exports_json" || {
   echo "windows-pe reader: the exported names came back wrong, which is what a wrong name-table offset looks like"; exit 1; }
 
 # The census, against a baseline that agrees with it.

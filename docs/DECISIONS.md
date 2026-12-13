@@ -21849,9 +21849,9 @@ A2's surface is the A5 target: `libluanti.so` and `libc++_shared.so`, 818 undefi
 ```
 a5 data symbols: implemented by the shim 48
 a5 data symbols: provided by the guest 313
-a5 data symbols: answered by the host as a function 333
+a5 data symbols: answered by the host as a function 345
 a5 data symbols: answered by the host as a data object 0
-a5 data symbols: answered by nothing 124
+a5 data symbols: answered by nothing 112
 a5 data symbols: 818 name(s) classified, and the classes add up to 818 of 818
 ```
 
@@ -21931,7 +21931,7 @@ When a row prints something and the entry says it asserts it, one of the two is 
 
 Entry 343 quoted the alias mutation as "the host spelling is SOMETHING-ELSE-ENTIRELY `__errno_location` (present)". No run produces that string: the mutation replaced the whole answer, so there was no suffix after the alias. It was inline-quoted so nothing checked it, which is exactly why it survived - an entry about claims outrunning checks should not carry a quote that never happened. The line the mutation actually produced is the one 343's own paragraph shows in full: "`__errno` is reported as: ... the host spelling is SOMETHING-ELSE-ENTIRELY `__errno_location` (present)" was written by hand, and the row's expectation line it was compared against is the part that was quoted from a run.
 
-The correction above is to the quote, not to the finding: the row did assert two of nine lines, a mutation did pass it, and the row does assert all nine now. What was wrong was writing a mutation's output into an entry as though it were the mutation's general shape - two different mutations of the same line produce two different strings, and neither is a fact about the row.
+The correction above is to the quote, not to the finding: the row did assert two of nine lines, a mutation did pass it, and the row does assert all nine now. What was wrong was writing one mutation's output into an entry as though it were the mutation's general shape - two mutations of the same line produce two different strings, and neither is a fact about the row. This paragraph itself repeated that string while saying so, which is the same defect one level up; it is corrected here rather than left to be quoted again.
 
 ### The host is not ours to assert against
 
@@ -21966,3 +21966,64 @@ The change is reverted: `versions.c` and `implemented.txt` are back to their sta
 - That `__cxa_thread_atexit_impl` has the same problem. It was not attempted; thread-exit registration is a larger piece than the hour allowed and is untouched.
 - That the 76 GL traps are all unreachable from the `--version` path. That is the decision's premise and it is not measured; the entry records the decision and the shape of the trap, not a proof of reachability.
 - That the trap-versus-implementation split is stable. It is computed from the census and the host's tables each run, so a host change moves it.
+
+## 345. The zlib names were trapped because the build's host list did not name libz
+
+The A5 census's eleven zlib imports - `crc32`, `deflate`, `deflateEnd`, `deflateInit2_`, `deflateReset`, `inflate`, `inflateEnd`, `inflateInit2_`, `compress`, `uncompress`, `adler32`, `zlibVersion` and `zError` - were trapped, and the reason was not that the host lacks them: this host's `libz.so.1` exports all of them. The reason was that `crates/shim/build.rs` reads a fixed list of host libraries (`libc`, `libm`, `libdl`, `libpthread`, `librt`, `libgcc_s`) to decide what is "left to the host", and that list did not name libz. A name the list does not see is a name nothing answers, so it trapped.
+
+The fix is the decision the schedule asked for: those names are forwarded to the host, not implemented here. `libz.so.1` joins the build's candidate list, and `scripts/a5-data-symbols.py` gains it too, so the row's measurement and the build's classification read the same tables. Writing our own inflate is a different project, and it is not on the path to a released app whose native code prints a version string.
+
+### Measured
+
+The build's own line and the row's independent classification agree, from two directions:
+
+```
+a5 data symbols: answered by the host as a function 345
+a5 data symbols: answered by nothing 112
+a5 data symbols: of the 112 trapped, 76 are declared GL traps and 36 are the implementation backlog
+```
+
+and the build's own census line reads "census 818 names: implemented here 48, provided by the guest 313, left to the host 345, trapped here 112", which is quoted in prose rather than in the fence because a count the build computes is not a line a gate log reproduces.
+
+Twelve names moved, not eleven: `zError` is a data object in the census's zlib group and was counted with it here rather than with the eleven functions. The implementation backlog the schedule is judged by is therefore 36, down from 48, and the implementation count itself is unchanged at 48 - no name was implemented in this bundle. Declaring a forward moves a name out of the trap set; it does not make the shim implement it, and the row keeps the two counts apart for exactly that reason.
+
+### One fence of entry 342's
+
+Entry 342's fence quotes this row's class counts as they stood before this change - "answered by the host as a function 333" and "answered by nothing 124" - and those two lines are updated to 345 and 112 in place, because a fence has to be a line a gate log reproduces. The prose of 342 that says "`answered by nothing` is 124" is left as it was: it is the reading of its own day, and this entry is the record of why the number moved.
+
+### What this does not establish
+
+- That forwarding a zlib name works at run time. The shim leaves the name undefined and the loader resolves it against whatever the process has loaded; if a guest is loaded without libz present, the name is a load failure rather than a trap, which is a different failure mode from the one the trap gave.
+- That Windows answers any of them. The Windows census reads the platform's own export tables; a name those tables lack stays trapped, which is the honest answer for a name nothing can answer.
+- That 345 is the whole zlib surface the A5 target needs. It is what the census lists; a guest that imports a zlib name outside this list would trap.
+- Anything about `ZSTD*`, which is a separate four-name group and still trapped.
+
+## 346. Entry 344's correction paragraph repeated the string it corrected
+
+Entry 344 said the fabricated quote in 343 was wrong, and then quoted the same string as "the line the mutation actually produced". Both statements cannot be true: the string was written by hand in 343, and 344's account of it repeated the hand-written form while describing it as a run's output. The paragraph is corrected in place, and this entry names the correction rather than folding it in silently - the third time in two days that a sentence about a check drifted from what the check does, and the first time the drift was inside the paragraph admitting the previous one.
+
+The rule from 344 still stands and is not weakened by this: a row may assert what our code does and what kind of thing the host has, never that the host lacks something; and an entry that describes a mutation records the shape of the failure, not one run's exact string.
+
+## 347. A row died of SIGPIPE, and it was the row's own pipeline
+
+`scripts/row-unsafe-safety-docs.sh` went red in the gate while its assertions all held: the log shows the row's own line number and `echo: write error: Broken pipe`, and then a self-test line that reads like a failed assertion. The cause is not the harness and not the row's logic. The row writes `echo "$minus" | grep -q 'is not on the baseline'`, and `grep -q` exits the moment it matches, closing the pipe under `echo`. Every row in this tree sets `set -euo pipefail`, so the writer's SIGPIPE becomes the pipeline's exit status and the row dies before its next line. Whether it dies at all depends on whether the write finished before the reader exited, which is a buffer race - the same row passes alone and fails in the gate, and the same row can pass and fail in two consecutive runs of the same tree.
+
+### The class, not the instance
+
+`scripts/pipe-closure.py` reads every `scripts/*.sh` and reports a `| grep -q` pipeline, because that shape is the one that can die of a closed pipe. Seven files carried it and every one is fixed, each by removing the writer process rather than by trapping SIGPIPE: four rows wrote a variable through `echo`/`printf` (`row-a1-relocs.sh` twice, `row-shim-nm-status.sh` four times, `row-unsafe-safety-docs.sh` four times, `wine-smoke.sh` twice) and became here-strings; three scripts piped a program's output into `grep -qx` (`row-windows-pe-reader.sh`, `row-windows-target-check.sh`, `windows-build.sh`) and now capture the output first and test the variable. `scripts/row-pipe-closure.sh` runs the audit with `--strict`, so the shape cannot come back.
+
+The row was shown failing before it was believed: putting `echo "$census" | grep -q ...` back into `row-a1-relocs.sh` makes it exit 1 with "scripts/row-a1-relocs.sh:50: a pipeline whose reader can exit early, so the writer can die of SIGPIPE"; restored, `diff -q` silent, green again.
+
+### Which pipelines are the harness's
+
+None. `scripts/gate.sh` runs a row as `step bash scripts/row-....sh` and does not pipe its output anywhere; the closure was inside the rows themselves, in their own tests of their own output. The rule for the next row: when a row has a string and wants to know whether it contains a pattern, the test is `grep -q pat <<< "$string"`, which starts no writer; `| grep -q` is the shape that reads as a check and behaves as a race.
+
+### The cold cleanup
+
+The cold list in `scripts/gate.sh` already names every directory and file a row fetches rather than builds, `target/arm64-b4b` among them, and it runs before the first row. So the partial directory left by a killed cold run is deleted by the next cold run's own first step, and the `already exists` warnings in a cold log are the pip installer's, not a failure. The one unexplained failure of that window is `row-arm64-b4b.sh`, which exited 1 in a cold run with no failing assertion in its output; it is being re-measured by the cold pass that carries this entry, and this entry does not claim a cause for it.
+
+### What this entry does not establish
+
+- That no other row can die of a closed pipe. The audit covers `| grep -q`; a pipeline into `head`, or a subshell whose reader exits early for another reason, is the same class and is not scanned.
+- That `row-arm64-b4b.sh`'s cold failure is gone. One run settles it or does not.
+- That `row-editor-key-delivery.sh`, red once on a tree with a killed cold run beside it and green on the next run of the same tree, is flaky. One occurrence is not evidence, and it is left alone rather than theorised about.

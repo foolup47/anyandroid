@@ -29,10 +29,10 @@ grep -qE '^a5 data symbols: host C library .+' <<< "$out" ||
 for line in \
   "a5 data symbols: implemented by the shim 48" \
   "a5 data symbols: provided by the guest 313" \
-  "a5 data symbols: answered by the host as a function 333" \
+  "a5 data symbols: answered by the host as a function 345" \
   "a5 data symbols: answered by the host as a data object 0" \
-  "a5 data symbols: answered by nothing 124" \
-  "a5 data symbols: of the 124 trapped, 76 are declared GL traps and 48 are the implementation backlog" \
+  "a5 data symbols: answered by nothing 112" \
+  "a5 data symbols: of the 112 trapped, 76 are declared GL traps and 36 are the implementation backlog" \
   "a5 data symbols: 818 name(s) classified, and the classes add up to 818 of 818"
 do
   grep -qxF "$line" <<< "$out" || { echo "a5 data symbols: the census did not say: $line"; exit 1; }
