@@ -22391,3 +22391,21 @@ The workflow-level group now names the event as well as the ref: `native-loader-
 - That 6 minutes is a representative time for the job. It is one run on one runner.
 - That the skip set is right. Entry 292 owns which rows are Linux-only; this entry only repeats the count the gate printed.
 - That a cancelled run keeps anything worth reading. #155's job logs were not read for this entry.
+
+## 367. The frame rules are measured from the native's side, and the row fails when the refusal is swallowed
+
+The reference table's frame semantics were already the table's and already tested there (entries 233 to 235, 268). What was not measured is the side a wrong answer crashes: a native calls `PushLocalFrame`, `NewLocalRef` and `PopLocalFrame` through the function table it was handed, and what it sees is a pointer or a stopped process, not a `Result`. `crates/native/tests/jni_frames.rs` measures that, three scenarios, each running the test binary as a child that calls the entries through the table:
+
+- `use-after-pop`: a reference issued inside a frame and used after the frame popped. The native sees `jni: reference 2 is handle 1.0 was deleted or freed with its frame`, and the process stops.
+- `stale-handle`: a reference deleted inside its own frame, then used after the slot was handed out again. The native sees `jni: reference 2 is handle 1.0 is gone and its slot now holds a later reference`, and the process stops. That is the case a generation exists for: the answer is a refusal, not the new reference that took the slot.
+- `carried`: a reference carried out of a frame by `PopLocalFrame(env, result)`. The pop answers a non-null reference in the frame below, `IsSameObject` answers 1 for it against the reference it was made from, and the child exits 0 having printed `frames: the carried reference is live and names the object it was made from`. This is the one case where a reference outlives the frame that issued it, and it is legal.
+
+The row was shown failing before it was believed. With `Env::delete_local_ref` changed to swallow the table's refusal and answer `Ok(())`, the first scenario's child exits 0, the parent's assertion fires with `a reference from a popped frame has to stop the native; it exited ExitStatus(unix_wait_status(0))`, and `cargo test -p anyandroid-native --test jni_frames` reports `FAILED. 0 passed; 1 failed`. With the code restored it passes. `scripts/row-jni-frames.sh` runs it and is the 115th row in the gate.
+
+### What this entry does not establish
+
+- That a guest object calling these entries gets the same answers. The native in the test is this tree's own test binary; no guest has been run against the environment.
+- That the refusals are the specification's required behaviour rather than this table's choice. The specification says a local reference is valid until its frame pops; what a use after that is, is undefined there, and this tree chooses a named stop.
+- That the message's wording is stable enough to be an interface. The row asserts the message names the reference (`jni: reference`), not its full sentence.
+- That the carried reference is checked for lifetime beyond the two frames involved. Nothing measures a reference carried out of a frame and then out of the frame below.
+- That exceptions or thread attachment are modelled. Neither exists in this environment; both are A3's remaining items.
