@@ -21847,11 +21847,11 @@ A2's surface is the A5 target: `libluanti.so` and `libc++_shared.so`, 818 undefi
 `scripts/a5-data-symbols.py` reads the 818 names from `crates/shim/census/luanti.symbols.txt`, reads the host's tables with `readelf --dyn-syms` over libc, libm, libdl, libpthread, librt and libgcc_s (found through `ldconfig -p`, and the paths it read are printed), drops every `UND` entry - a name a library imports is not one it answers - and classifies each name as implemented by the shim (`crates/shim/implemented.txt`), provided by the guest (`census/luanti.guest-provided.txt`), answered by the host as a function, answered by the host as a data object, or answered by nothing. The classes are printed one per line and the total last.
 
 ```
-a5 data symbols: implemented by the shim 60
+a5 data symbols: implemented by the shim 63
 a5 data symbols: provided by the guest 313
 a5 data symbols: answered by the host as a function 345
 a5 data symbols: answered by the host as a data object 0
-a5 data symbols: answered by nothing 100
+a5 data symbols: answered by nothing 97
 a5 data symbols: 818 name(s) classified, and the classes add up to 818 of 818
 ```
 
@@ -21979,8 +21979,8 @@ The build's own line and the row's independent classification agree, from two di
 
 ```
 a5 data symbols: answered by the host as a function 345
-a5 data symbols: answered by nothing 100
-a5 data symbols: of the 100 trapped, 76 are declared GL traps and 24 are the implementation backlog
+a5 data symbols: answered by nothing 97
+a5 data symbols: of the 97 trapped, 76 are declared GL traps and 21 are the implementation backlog
 ```
 
 and the build's own census line reads "census 818 names: implemented here 48, provided by the guest 313, left to the host 345, trapped here 112", which is quoted in prose rather than in the fence because a count the build computes is not a line a gate log reproduces.
@@ -22184,3 +22184,36 @@ Entry 354 quotes `census 818 names: implemented here 60, provided by the guest 3
 - That the sweep found every dead guard. It looked for one textual shape in `scripts/*.sh`; a guard written differently, or one in `crates/`, is not covered.
 - That `set -e` is the only way this shape fails. The same code under `set +e` would work, which is why fourteen sites are not defects.
 - That the census line has stopped growing. It grew once; the parser refuses what it does not know rather than adapting, so the next field is a failure with a name rather than a wrong comparison.
+
+## 357. The eleven ASensor names stay traps, because nothing can fill a sensor registry
+
+The question before writing a registry is whether anything can fill it, and the answer is no on all three candidates.
+
+- This host: `ls /sys/bus/iio/devices` and `ls /sys/class/hwmon` answer nothing, and `/dev/input` holds `event0` and `mice` - a container's keyboard and mouse nodes, not an accelerometer. There is no sensor in this machine to read.
+- The Windows target: the shim is a C ABI loaded into a guest process; the Windows sensor API is a COM/WinRT surface with no device behind it on a runner, so a registry there would be filled by nothing in every environment this project builds in.
+- The runtime: it owns the APK, which is why it can fill the asset registry. It owns no sensor, so it has nothing to hand over.
+
+A registry nothing fills is worse than a trap: it looks implemented in the census and answers a guest with an empty sensor list, which is a plausible wrong value rather than a stop. So the eleven names stay in the trap set and the backlog, and this entry is the reason they are not implemented rather than a note that they were skipped. What would change the answer: a host with a real sensor and a way to read it, at which point `ASensorManager_getInstance`, `getSensorList`, `createEventQueue`, `enableSensor`, `setEventRate`, `getEvents`, `disableSensor`, `destroyEventQueue`, `ASensor_getName`, `ASensor_getType` and `ASensor_getMinDelay` become a registry with a filler and can be implemented against it.
+
+### What this entry does not establish
+
+- That no sensor can ever be reached on this platform. It records that none is reachable here today, by the three routes a shim could use.
+- That a guest never calls these names. It does not need to: the census says they resolve, and a trap resolves and stops if entered.
+
+## 358. ALooper: a per-thread looper, a real timeout, and an infinite wait refused
+
+The three ALooper names the census carries are `ALooper_prepare`, `ALooper_forThread` and `ALooper_pollOnce`, and no `ALooper_addFd`, so a guest that imports them can only be polling for a timeout: there is no call in its import list that registers an event source. That is what makes an honest implementation possible rather than a fake one.
+
+`crates/shim/src/looper.rs` keeps a looper handle per thread. `ALooper_prepare` makes one and answers it, and a second call answers the same one; `ALooper_forThread` answers null before a looper exists; `ALooper_pollOnce` waits the requested number of milliseconds, sets the descriptor and event outputs to "nothing" and answers `ALOOPER_POLL_TIMEOUT` (-3). An infinite wait - a negative timeout - is refused with `ALOOPER_POLL_ERROR` (-4) and a line, because with no source registered an infinite wait can never be satisfied and blocking forever would be a hang rather than a wait. A guest that needs a real wait gets one it can see the end of.
+
+`scripts/row-shim-looper.sh` proves each of those through a C harness against the built shim: `before prepare, forThread answered null`, `prepare answered the same looper twice, and forThread agrees: yes`, `pollOnce(120) answered -3 after 120 ms, fd -1, events 0, data null`, and `pollOnce(-1) answered -4` with the shim's line saying why. The elapsed time is checked as well as the return code, so a poll that returned immediately would fail the row.
+
+### What it moves
+
+Implemented 63, backlog 21, GL traps 76: `census 818 names: implemented here 63, provided by the guest 313, left to the host 345, trapped here 97`. Four fence lines in entries 342, 345, 349 and 354 that quoted 60, 100 and the 100/76/24 split are updated in place to 63, 97 and 97/76/21, and their prose is left as the reading of its own day.
+
+### What this entry does not establish
+
+- That a guest that waits for an event gets one. Nothing registers a source, so nothing can arrive; the timeout is the only outcome.
+- That `ALOOPER_POLL_ERROR` is what bionic answers for an infinite wait with no source. It is this shim's answer, chosen so a wait cannot hang; bionic's behaviour for that case is not cited.
+- That a second thread gets a different looper. The handle counter is shared and the storage is per-thread, but the row exercises one thread.

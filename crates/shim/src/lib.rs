@@ -12,6 +12,7 @@ pub mod trap;
 mod assets;
 mod forward;
 mod locale;
+mod looper;
 mod pthread;
 mod stdio;
 mod window;
