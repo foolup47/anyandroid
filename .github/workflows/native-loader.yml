@@ -329,6 +329,8 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-thunk-unwind.sh
       - name: The bias a guest's dl_iterate_phdr callback reads
         run: bash scripts/ci-log.sh bash scripts/row-thunk-phdr.sh
+      - name: The unwind row reports its own verdict truthfully
+        run: bash scripts/ci-log.sh bash scripts/row-thunk-unwind-selftest.sh
       # The GL group declared as traps, with a message that says what it is (entry 361).
       - name: The GL traps name the symbol and the reason
         run: bash scripts/ci-log.sh bash scripts/row-shim-gl-traps.sh

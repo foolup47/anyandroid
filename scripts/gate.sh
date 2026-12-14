@@ -320,6 +320,7 @@ step_linux "runs the guest object against this environment and compares the fron
 step_linux "builds a guest of our own and drives its call back into Java, including both refusal paths" bash scripts/row-jni-guest-fixture.sh
 step_linux "measures what a guest that unwinds sees at the boundary, and names what stands in the way" bash scripts/row-thunk-unwind.sh
 step_linux "compares the load bias a guest's dl_iterate_phdr callback reads with the one this loader recorded" bash scripts/row-thunk-phdr.sh
+step_linux "checks that the unwind row reports its own verdict truthfully, on both paths" bash scripts/row-thunk-unwind-selftest.sh
 step bash scripts/row-shim-gl-traps.sh
 step bash scripts/row-windows-pe-reader.sh
 step bash scripts/row-shim-windows-census.sh

@@ -59,26 +59,29 @@ report_status() {
     echo "thunk unwind: the $label probe exited with status $rc"
   fi
 }
-trap print_frontier
-if [ "${#failures[@]}" -gt 0 ]; then
-  echo "thunk unwind: ${#failures[@]} check(s) failed:"
-  for one in "${failures[@]}"; do
-    echo "thunk unwind:   - $one"
-  done
-  exit 1
-fi
-echo "thunk unwind: every check passed" EXIT
-# The failures, in the order they were found. A check records one and the row carries on, so a run that dies early still
-# prints every diagnostic it reached and the verdict names all of them.
+# The failures and the checks that could not run, declared before anything reads them: reading an undeclared array under
+# `set -u` is what turned the previous version of this block into an error line and a false verdict
+# (docs/DECISIONS.md entry 419).
 failures=()
+notrun=()
+ran=0
 fail() {
   failures+=("$1")
   echo "thunk unwind: FAILED: $1"
 }
-# A check that cannot run because an earlier one failed says so, and that is not a second failure.
+# A check that cannot run because an earlier one failed says so, and is counted apart from a pass and a failure.
 skip() {
+  notrun+=("$1")
   echo "thunk unwind: not run: $1"
 }
+# A named check can be forced to fail, so the failing path is reproducible from the tree rather than from what someone did
+# by hand: `THUNK_FORCE_FAIL=catch bash scripts/row-thunk-unwind.sh`.
+forced() {
+  [ "${THUNK_FORCE_FAIL:-}" = "$1" ]
+}
+# The frontier line is printed on every path, including a run killed by a signal, which is the guarantee entry 410 made
+# and the previous version of this block dropped when it wrote `trap print_frontier` with no signal.
+trap print_frontier EXIT
 
 # Whether the host's libgcc asks _dl_find_object at all: the not-found answer this shim gives (entry 409) only matters if
 # something asks, and this prints the answer for the libgcc on this host rather than leaving it a belief (entry 412).
@@ -152,6 +155,7 @@ echo "thunk unwind: built $out/unwind-guest-static.so ($(stat -c %s "$out/unwind
 dynamic_unanswered=$(cargo run -q -p anyandroid-native --example unanswered -- "$out/unwind-guest.so" 2>&1)
 printf '%s\n' "$dynamic_unanswered" | sed 's/^/  /'
 dynamic_count=$(sed -n 's/.*and \([0-9]*\) are unanswered by this tree.*/\1/p' <<<"$dynamic_unanswered" | head -1)
+ran=$((ran + 1))
 if [ -z "$dynamic_count" ]; then
   fail "the census of the dynamically linked guest printed no count, so nothing was measured about it"
 fi
@@ -175,6 +179,7 @@ fi
 static_unanswered=$(cargo run -q -p anyandroid-native --example unanswered -- "$out/unwind-guest-static.so" 2>&1)
 printf '%s\n' "$static_unanswered" | sed 's/^/  /'
 static_count=$(sed -n 's/.*and \([0-9]*\) are unanswered by this tree.*/\1/p' <<<"$static_unanswered" | head -1)
+ran=$((ran + 1))
 if [ -z "$static_count" ]; then
   fail "the census of the statically linked guest printed no count, so nothing was measured about it"
 fi
@@ -229,12 +234,16 @@ else
   static_frames=$(sed -n 's/.*the guest.s walk reported \([0-9]*\) frame(s).*/\1/p' <<<"$static_out" | head -1)
   [ -n "$static_frames" ] && claim "its walk reported $static_frames frame(s)"
   # The unwinder has to be shown healthy on its own side: a throw and a catch entirely inside the guest.
-  if ! grep -qE 'unwind-guest: caught 42 inside the guest after walking [0-9]+ frame\(s\) of its own' <<<"$static_out"; then
+  ran=$((ran + 1))
+  if forced catch; then
+    fail "the guest's own catch, forced to fail by THUNK_FORCE_FAIL"
+  elif ! grep -qE 'unwind-guest: caught 42 inside the guest after walking [0-9]+ frame\(s\) of its own' <<<"$static_out"; then
     fail "the run reached the probe and died or stopped before the guest's own catch printed: status $static_rc, and its last lines are above"
   fi
   claim "a throw caught inside the guest returned 42"
   # The walk: at least two frames, and the first inside the guest's own mapping. A property, not a number (entry 408).
   walk_frames=$static_frames
+  ran=$((ran + 1))
   if [ -z "$walk_frames" ]; then
     fail "the probe ran with status $static_rc and never printed a frame count, so the walk did not finish"
   fi
@@ -242,16 +251,20 @@ else
     fail "the guest's walk reported $walk_frames frame(s), fewer than the guest's own frame and its caller"
   fi
   range=$(sed -n 's/.*the guest is mapped at 0x\([0-9a-f]*\) for \([0-9]*\) bytes.*/\1 \2/p' <<<"$static_out" | head -1)
+  ran=$((ran + 1))
   if [ -z "$range" ]; then
     fail "the probe printed $walk_frames frame(s) and no mapping line, so the first frame cannot be checked against it"
   fi
   first=$(sed -n 's/.*unwind-guest: frame 0 ip 0x\([0-9a-f]*\).*/\1/p' <<<"$static_out" | head -1)
+  ran=$((ran + 1))
   if [ -z "$first" ]; then
     fail "the walk's first frame is not frame 0 with an address, so nothing was compared"
   fi
+  ran=$((ran + 1))
   if ! awk -v ip="0x$first" -v b="0x${range%% *}" -v n="${range##* }" 'BEGIN { exit !(strtonum(ip) >= strtonum(b) && strtonum(ip) < strtonum(b) + n) }'; then
     fail "the walk's first frame is outside the guest's own mapping, so the bias it walked with is not this object's"
   fi
+  ran=$((ran + 1))
   if ! grep -qF "terminate called after throwing an instance of 'int'" <<<"$static_out"; then
     fail "the run reached the catch and then ended with status $static_rc without the terminate line, so what the throw did is not recorded"
   fi
@@ -268,15 +281,20 @@ if ! cc -shared -fPIC -o "$out/versioned-guest.so" fixtures/thunk/versioned-gues
 fi
 versioned=$(cargo run -q -p anyandroid-native --example unwind_probe -- "$out/versioned-guest.so" 2>&1)
 printf '%s\n' "$versioned" | grep -E 'resolution .*memcpy' | sed 's/^/  /'
+ran=$((ran + 1))
 if ! grep -qF 'memcpy@GLIBC_2.2.5 <- the host table, version not honoured' <<<"$versioned"; then
   fail "the versioned import was not bound with the version recorded as not honoured"
 fi
 print_frontier
+# The verdict, printed once and only here: how many checks ran, how many failed, how many could not run.
+echo "thunk unwind: verdict - $ran check(s) ran, ${#failures[@]} failed, ${#notrun[@]} not run"
+for one in "${failures[@]}"; do
+  echo "thunk unwind:   failed: $one"
+done
+for one in "${notrun[@]}"; do
+  echo "thunk unwind:   not run: $one"
+done
 if [ "${#failures[@]}" -gt 0 ]; then
-  echo "thunk unwind: ${#failures[@]} check(s) failed:"
-  for one in "${failures[@]}"; do
-    echo "thunk unwind:   - $one"
-  done
   exit 1
 fi
 echo "thunk unwind: every check passed"
