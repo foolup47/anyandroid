@@ -216,9 +216,36 @@ pub fn flush_stream(index: usize) -> bool {
 /// start-up code, before it makes a single call into the shim, so the array has to be ready when the name
 /// is handed over rather than on the first call. `shim::table()` calls this; every entry here also seeds
 /// lazily, so a caller that builds a table by hand still gets a filled array.
+/// The `stdout`, `stderr` and `stdin` variables a glibc-built guest imports. Each is a `FILE *` in the guest's data,
+/// and what it must hold is the address of this shim's own `__sF` entry for that stream: a guest that reads the
+/// variable and writes through it then reaches the shim's stdio, and its bytes land where `__sF[1]` and `__sF[2]` send
+/// them - the host's stdout and stderr - rather than nowhere (docs/DECISIONS.md entry 403).
+static STDOUT_SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static STDERR_SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static STDIN_SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The address of one of those variables, which is what a relocation against `stderr` is written with.
+fn stream_variable(index: usize) -> usize {
+    match index {
+        0 => core::ptr::addr_of!(STDIN_SLOT) as usize,
+        1 => core::ptr::addr_of!(STDOUT_SLOT) as usize,
+        _ => core::ptr::addr_of!(STDERR_SLOT) as usize,
+    }
+}
+
 pub fn init() {
     let mut reg = lock();
     reg.ensure();
+    // The three variables point at this shim's `__sF` entries, so a guest that writes through one writes to the
+    // stream the shim already sends to the host.
+    for (index, slot) in [
+        (0usize, &STDIN_SLOT),
+        (1usize, &STDOUT_SLOT),
+        (2usize, &STDERR_SLOT),
+    ] {
+        let file = unsafe { super::bionic::stream(index) } as usize;
+        slot.store(file, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 impl Registry {
@@ -1127,6 +1154,9 @@ pub fn entries() -> Vec<Entry> {
     let f = |name: &'static str, addr: usize, shape: super::Shape| Entry { name, addr, shape };
     vec![
         f("__sF", bionic::sf_address(), DATA),
+        f("stdin", stream_variable(0), DATA),
+        f("stdout", stream_variable(1), DATA),
+        f("stderr", stream_variable(2), DATA),
         f("fopen", fopen as *const () as usize, FILE),
         f("fclose", fclose as *const () as usize, FILE),
         f("fread", fread as *const () as usize, FILE),

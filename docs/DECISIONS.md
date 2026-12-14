@@ -23165,3 +23165,21 @@ Cold gate: `/tmp/cold402.log` line 4084 reads `gate: all rows passed (124 rows, 
 - That a `DTPMOD64` relocation in an object without `PT_TLS` is now refused correctly. The arm asks; no fixture has an object of that shape to measure it with.
 - That binding an unversioned name is safe. It is recorded, not judged.
 - That the version fallback covers module lookups. It does not.
+
+## 403. stderr and stdout are data objects the shim owns, and the unwinder asks for something else
+
+**What the streams are now.** A glibc-built guest imports `stdout`, `stderr` and `stdin` as data: each is a `FILE *` variable in its own data, and the loader writes the address of that variable. The shim now offers all three, and each variable holds the address of the shim's own `__sF` entry for that stream. So a guest that reads the variable and writes through it reaches the shim's stdio, and its bytes land where `__sF[1]` and `__sF[2]` send them - the host's stdout and stderr - rather than nowhere. That was worth deciding rather than stubbing: a `stderr` a guest can write to and nothing sees would be a data object that accepts writes silently, and this one does not.
+
+**What that changed, measured.** The statically linked C++ guest no longer stops at `stderr@GLIBC_2.2.5`. It stops at the next thing its runtime needs: `symbol: dl_iterate_phdr@GLIBC_2.2.5 is undefined in the object and neither libc.so.6, ld-linux-x86-64.so.2 nor the host's table provides it`. That is the unwinder asking where the loaded objects are so it can find their frame tables, and it is the right next thing for A4 to answer rather than a regression.
+
+**The row keeps failing at the frontier it records.** `scripts/row-thunk-unwind.sh` requires the exact message it expects, so the frontier moving is a diff in the row and a red run until the line is updated - which is what happened here: the expected text moved from `stderr@GLIBC_2.2.5` to `dl_iterate_phdr@GLIBC_2.2.5` in the same commit as the change, and the row would have failed had it not.
+
+**The frontier line, measured.** `thunk unwind: no guest that throws can be loaded yet: the dynamically linked one imports _ZTIi@CXXABI_1.3 from libstdc++.so.6, and the statically linked one now stops at dl_iterate_phdr@GLIBC_2.2.5, which is what its unwinder asks for to find its own frame tables; the TLS relocation and the stderr data symbol that stopped it before are fixed`.
+
+Cold gate: `/tmp/cold403.log` line 4088 reads `gate: all rows passed (124 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate403.log` line 3894 with the same line. The cold pass ran on this bundle's tree except this declaration line; the cold-gate checker, the entry-block row and the row-parity check were re-run after it and pass.
+
+### What this entry does not establish
+
+- That a guest's writes to these streams are what a reader sees. The bytes reach the shim's `__sF` entries, and whether they are flushed in the order a reader expects is not measured.
+- That `dl_iterate_phdr` is the last thing standing between the guest and a load. It is the next one.
+- That the unwind itself will work once the guest loads. Nothing has unwound yet.
