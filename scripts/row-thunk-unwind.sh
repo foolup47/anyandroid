@@ -34,4 +34,16 @@ if ! grep -qF 'stderr@GLIBC_2.2.5 is undefined' <<<"$static"; then
   echo "thunk unwind: the statically linked guest did not report the data symbol this row expects"
   exit 1
 fi
+# A versioned import of a name this tree's table carries: the loader binds it and records that the version was not
+# honoured, and the row reads that line (docs/DECISIONS.md entry 402).
+if ! cc -shared -fPIC -o "$out/versioned-guest.so" fixtures/thunk/versioned-guest.c; then
+  echo "thunk unwind: the versioned fixture did not compile"
+  exit 1
+fi
+versioned=$(cargo run -q -p anyandroid-native --example unwind_probe -- "$out/versioned-guest.so" 2>&1)
+printf '%s\n' "$versioned" | grep -E 'resolution .*memcpy' | sed 's/^/  /'
+if ! grep -qF 'memcpy@GLIBC_2.2.5 <- the host table, version not honoured' <<<"$versioned"; then
+  echo "thunk unwind: the versioned import was not bound with the version recorded as not honoured"
+  exit 1
+fi
 echo "thunk unwind: frontier - no guest that throws can be loaded yet: the dynamically linked one imports _ZTIi@CXXABI_1.3 from libstdc++.so.6, and the statically linked one stops at stderr@GLIBC_2.2.5, a data symbol this table does not carry; the TLS relocation that stopped it before is fixed"

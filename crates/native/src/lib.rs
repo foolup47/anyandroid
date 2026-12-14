@@ -770,6 +770,11 @@ impl Image {
                     // exactly what the ABI says it is, and `require_tls` refused a relocation that was what it said it
                     // was (docs/DECISIONS.md entry 401). The object this was found on carries exactly one TLS
                     // relocation, at the offset the message named.
+                    //
+                    // What it still asks for is the segment: an object with no PT_TLS has no thread-local block for the
+                    // module id to name, and dropping that check as well would have applied the relocation silently
+                    // (docs/DECISIONS.md entry 402).
+                    self.require_tls_segment(r_offset, &self.info.sym(sym).name)?;
                     // The id this load registered, which is what the loader's own `__tls_get_addr`
                     // answers from. There is no other module to name.
                     unsafe { std::ptr::write_unaligned(where_, module) };
@@ -788,6 +793,19 @@ impl Image {
                     })
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// The segment half of the TLS check: an object with no `PT_TLS` segment has no thread-local block for any
+    /// relocation to name, whatever symbol it carries. `DTPMOD64` asks this and not for a symbol type, because a
+    /// `DTPMOD64` relocation names its module through the symbol index and never carries an `STT_TLS` symbol
+    /// (docs/DECISIONS.md entry 402).
+    fn require_tls_segment(&self, offset: u64, name: &str) -> Result<(), LoadError> {
+        if self.tls.is_none() {
+            return Err(LoadError::Unsupported(format!(
+                "a thread-local relocation at {offset:#x} against {name} but the object has no PT_TLS"
+            )));
         }
         Ok(())
     }

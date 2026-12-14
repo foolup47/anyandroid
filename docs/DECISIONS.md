@@ -23147,3 +23147,21 @@ Cold gate: `/tmp/cold401.log` line 4082 reads `gate: all rows passed (124 rows, 
 - That a C++ guest can be loaded once `stderr` is carried. Nothing has got that far.
 - That the version fallback is right for a real library. It is right for this tree's table; a version that names a different symbol with the same name would be answered with the wrong one.
 - That the `DTPMOD64` fix is covered by a test. It is covered by the row that stopped on it, and a unit test is owed.
+
+## 402. The DTPMOD64 arm keeps the segment check, and the version fallback is printed where a log can show it
+
+**The check 401 dropped by accident.** `require_tls` did two things: it refused an object with no `PT_TLS` segment, and it refused a symbol whose type is not `STT_TLS`. Entry 401 removed the whole call from the `DTPMOD64` arm, so the symbol-type half went - which was right - and the segment half went too, which was not: a `DTPMOD64` relocation in an object with no thread-local block would now be applied silently, while `TPOFF64` and `DTPOFF64` still refuse exactly that. The arm now calls `require_tls_segment`, so it asks for the segment and not for a symbol, and the split is two functions rather than one with a flag.
+
+**A record nothing prints is not a record.** The version fallback recorded `version not honoured` in the loader's resolution list, and nothing printed that list: the probe printed a count, no row read the line, so no log from this tree could show that a version had been dropped - and binding an unversioned name can bind the wrong version, which makes it exactly the record that has to be visible. The probe now prints every resolution line, and `scripts/row-thunk-unwind.sh` builds `fixtures/thunk/versioned-guest.c` - a guest that imports `memcpy@GLIBC_2.2.5` - and requires `memcpy@GLIBC_2.2.5 <- the host table, version not honoured` in the output.
+
+**The limit, stated rather than discovered later.** The fallback is host-table only. A versioned import whose name a needed module carries unversioned still fails, because the module lookup asks for the version and the fallback does not reach it.
+
+**The frontier line is unchanged in substance and measured again.** `thunk unwind: no guest that throws can be loaded yet: the dynamically linked one imports _ZTIi@CXXABI_1.3 from libstdc++.so.6, and the statically linked one stops at stderr@GLIBC_2.2.5, a data symbol this table does not carry; the TLS relocation that stopped it before is fixed`. Carrying `stderr` and `stdout` as data objects in the shim is the next step, and it is what stands between A4 and its first unwind measurement.
+
+Cold gate: `/tmp/cold402.log` line 4084 reads `gate: all rows passed (124 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate402.log` line 3890 with the same line. The cold pass ran on this bundle's tree except this declaration line; the cold-gate checker, the entry-block row and the row-parity check were re-run after it and pass.
+
+### What this entry does not establish
+
+- That a `DTPMOD64` relocation in an object without `PT_TLS` is now refused correctly. The arm asks; no fixture has an object of that shape to measure it with.
+- That binding an unversioned name is safe. It is recorded, not judged.
+- That the version fallback covers module lookups. It does not.

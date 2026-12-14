@@ -34,6 +34,11 @@ fn main() {
         image.size,
         image.resolutions.len()
     );
+    // Every resolution line, so a record this loader keeps can be read in a log: `version not honoured` is one of
+    // them, and a record nobody can see is the same as no record (docs/DECISIONS.md entry 402).
+    for resolution in &image.resolutions {
+        println!("unwind-probe: resolution {resolution}");
+    }
     let throwing: SysV2 = unsafe {
         std::mem::transmute::<usize, SysV2>(image.symbol("guest_throws").expect("guest_throws").0)
     };
