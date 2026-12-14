@@ -23066,7 +23066,7 @@ So the object returns the reference `NewString` answered for it, and the probe r
 
 So an exception a guest raised itself refuses the entries outside the safe set, and clearing it lets the guest carry on. That is what "exceptions behaving" means in A3's definition, and it is measured from the guest's side rather than from ours.
 
-**Cold gate.** Not run at this bundle's cut: it is owed, and it is the cold pass that bundle 398 records.
+Cold gate: owed - it was not run at this bundle's cut, and it is the cold pass that bundle 398 records.
 
 **What this does not establish.**
 
@@ -23091,3 +23091,41 @@ The boundary is a constant in the script and it is stated here rather than left 
 - That the check's pattern catches every way of writing the line. It reads a `/tmp/cold*.log line N` shape and an owed shape, and an entry that named a cold pass in other words would fail it.
 - That 397's cold pass is 397's own. It was not run at 397's cut; the pass recorded here is on the tree of this bundle.
 - That the fixture's indices match every object. They match this object, measured in 395.
+
+## 399. A4 opens with a measurement: no guest that throws can be loaded yet, and the loader calls one relocation thread-local
+
+**Why this and not a thunk.** A4 is the System V to Windows thunks, and the hazard named in the plan is a guest that unwinds across one. Writing a thunk before knowing what a guest sees at a boundary would be guessing, so this bundle measures the answer we have. `fixtures/thunk/unwind-guest.cpp` is a guest whose exported `guest_throws` raises a C++ exception and catches nothing, and `crates/native/examples/unwind_probe.rs` calls it from a Rust frame through this tree's loader.
+
+**What it measured, verbatim.**
+
+- The dynamically linked guest does not load: `unwind-probe: the guest did not load: symbol: _ZTIi@CXXABI_1.3 is undefined in the object and neither libstdc++.so.6, libc.so.6 nor the host's table provides it`.
+- The same guest with the C++ runtime linked in statically does not load either: `unwind-probe: the guest did not load: unsupported: a thread-local relocation at 0x22ed0 against , which is st_info type 0 and not a TLS symbol`.
+
+**The first is a gap in what this loader resolves.** `nm -D --defined-only /usr/lib/x86_64-linux-gnu/libstdc++.so.6` prints `000000000021d6f8 V _ZTIi@@CXXABI_1.3`: the system library defines the symbol, with a version suffix, and this loader looks it up under the versioned name and does not find it.
+
+**The second is a defect in the loader, named as one.** That object's `readelf -r` holds no TLS relocation at all, and the relocation the loader stopped on is against a symbol whose `st_info` type it itself reports as 0 - so the check that refuses "a thread-local relocation" fired on something that is not one, and its message says so about itself. It is recorded here rather than fixed in passing: A4's first real work is the loader's relocation handling, and it starts from this line.
+
+**The frontier line for A4.** `thunk unwind: no guest that throws can be loaded yet: it imports _ZTIi@CXXABI_1.3 from libstdc++.so.6, which this loader does not resolve, and linking the runtime in statically stops at a relocation the loader calls thread-local`. That is what the thunks cannot yet do, and `scripts/row-thunk-unwind.sh` prints it every run and fails if either reason stops being what it says.
+
+Cold gate: `/tmp/cold400b.log` line 4077 reads `gate: all rows passed (124 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate400.log` line 3879 with the same line.
+
+### What this entry does not establish
+
+- That a guest which throws cannot be loaded at all. Two ways of building it were measured; a guest that throws without the C++ runtime, or one linked against a different libstdc++, is not.
+- That the unwind would misbehave once loaded. Nothing has unwound: the boundary has not been crossed, because the guest never got in.
+- That the loader's relocation check is wrong in general. It fired once, on one object, against a symbol whose type it reports as 0.
+
+## 400. The cold-gate check could not fail, and 398's arm64 sentence named a file that is not there
+
+**The check that could not fail.** Entry 398 introduced `scripts/entry-cold-gate.py` and the verifier found that deleting 398's own cold paragraph still left the check green: the second branch matched prose about cold passes near the word "owed", which 398's limits hold. That is the same defect as an audit needle that cannot fail, and it matters more here than anywhere else in this tree, because this check exists because a sentence could not be trusted to be written.
+
+Both branches are now explicit and matched per line: a line naming a cold log path and a line number, or a line beginning with the fixed declaration `Cold gate: owed -`. The checker prints which branch matched for every entry it checks, so its output shows the work rather than summarising it. Run against this document it prints one line per entry from 397 on: 397 declares its pass owed, 398 names `/tmp/cold398.log` line 3869, 399 declares its pass owed - and the first run after the rewrite failed all three, because 397's and 399's declarations did not begin the line and 398's path sat inside backticks the pattern did not allow.
+
+**What 398 got wrong about the arm64 row.** 398 said `scripts/row-arm64-b2.sh` "downloads a wheel and checks it against a requirements file". There is no requirements file in this tree. The row downloads the wheel and compares its sha256 against the hash the index published for it; the failure was that the downloaded file's hash was not the one the index gave. A reader who went looking for a requirements file would not have found one and would not have known whether the record or the tree was wrong.
+
+Cold gate: `/tmp/cold400b.log` line 4077 reads `gate: all rows passed (124 rows, 1 skipped: shim windows census)`, run from an empty target on the tree of this bundle; the warm pass is `/tmp/gate400.log` line 3879.
+
+### What this entry does not establish
+
+- That the check now catches every entry that omits its cold pass. It catches the shapes it names, per line, and an entry that wrote its cold pass some other way would fail rather than pass - which is the direction that matters.
+- That the arm64 row's failure is understood. Its hash did not match the index's and a retry passed; why the first download differed is not established.
