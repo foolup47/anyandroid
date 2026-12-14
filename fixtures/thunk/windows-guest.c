@@ -1,0 +1,19 @@
+// A guest a Windows host can build and load: one exported function, no imports, no C library.
+//
+// Why it exists: A4's subject is a System V guest running on a Windows host, and item 9 of entry 417 is the row that makes
+// that claim measurable. The guest is an ELF object because the loader maps ELF; the host is Windows because that is the
+// platform the stage names. This file is deliberately trivial - two integers added - so that what the row measures is the
+// boundary and not the guest: if a sum of two integers does not come back, nothing more complicated will
+// (docs/DECISIONS.md entry 422).
+//
+// Build on the Windows host: clang --target=x86_64-unknown-linux-gnu -nostdlib -shared -fPIC -o windows-guest.so windows-guest.c
+
+// Two arguments, both in registers, no floating point, no stack arguments: the simplest crossing there is.
+int guest_sum(int a, int b) {
+  return a + b;
+}
+
+// One argument that is a pointer, so the row can also show that a pointer survives the crossing.
+int guest_deref(const int *p) {
+  return p == 0 ? -1 : *p;
+}

@@ -23592,3 +23592,26 @@ Cold gate: `/tmp/cold421.log` line 5546 reads `gate: all rows passed (126 rows, 
 - That the not-run assertion covers a host where the dynamic guest loads. That branch prints the counts it saw and asserts nothing, by design.
 - That building the guest on the Windows runner will work. Nothing on this host can build for that target, and the row does not exist yet.
 - That ten is the right total for the row's checks. It is the number the selftest asserts today; a check added to the row without updating it makes the selftest fail, which is the direction a stale constant should fail in.
+
+## 422. A guest is built, loaded and called on the host that runs the row
+
+**What item 9 is, and what it is not.** Every Windows row in this gate before this one builds or reads: `windows-build.sh` compiles, the target check compiles, the PE reader reads synthetic images, the census reads export tables. None runs a guest, so a stage called System V to Windows thunks had no Windows host on which a guest had run. `scripts/row-windows-guest.sh` is that row: on a Windows host it builds `fixtures/thunk/windows-guest.c` with `clang --target=x86_64-unknown-linux-gnu -nostdlib -shared`, loads the result with this tree's loader, and calls its two exported functions through it.
+
+**Why the guest is an ELF object on a Windows host.** The loader maps ELF, and the stage's subject is a System V guest - so the guest stays what it always was, and what changes is the host. That is exactly the boundary A4 is about: a System V function entered from a Windows host, with the argument registers and the shadow space of a convention the guest does not use. A PE guest would prove the loader reads PE, which is a different claim and not this stage's.
+
+**Why the guest is trivial.** Two integers added, and a pointer dereferenced. If a sum of two integers does not come back, nothing more complicated will, and the fixture keeps the failure where it belongs - at the boundary rather than inside the guest.
+
+**The guard, and the mutation that fails it.** The probe's own check is the guard: it exits 1 unless both calls return what the guest computes. Mutating the fixture to `return a + b + 1;` and running the probe against that object on this host prints `windows-guest: guest_sum(2, 40) returned 43` and `windows-guest: a call crossed the boundary and did not return what the guest computes`, and exits 1; the unmutated object prints `returned 42` and exits 0. Both runs printed `windows-guest: host linux`, so this is the guard on this host, not on Windows.
+
+**Which host did what.** The row prints, and claims into its frontier line, that the guest was built on this host, that it loaded on this host, and that both calls returned what the guest computes. The probe prints `windows-guest: host <os>`. A prebuilt object shipped from this tree would prove that a loader can load someone else's object; building it here proves what A4 claims. The row refuses to fall back to a prebuilt object, and if `clang` is missing it fails with a frontier line saying so rather than skipping.
+
+**What has not happened yet.** The row has not run on a Windows host. It skips on Linux with the line `windows guest: skipped, builds an ELF guest on this host, loads it and calls into it, which needs a Windows host to be the measurement it claims - this row needs Windows`, and it is a step in the gate and in the Windows job so that the first Windows run after this bundle pushes it is the measurement. Until that run exists, what this entry establishes is that the row, the fixture and the host probe are in the tree and that the same probe works on this host: `guest_sum(2, 40)` returns 42 and `guest_deref(&7)` returns 7, built by this host's `cc`.
+
+Cold gate: /tmp/cold422.log line 5550
+
+### What this entry does not establish
+
+- That a guest runs on a Windows host. Nothing has run there; the row is the instrument, not the measurement.
+- That `clang` on the Windows runner can emit an ELF object for `x86_64-unknown-linux-gnu` without a sysroot. The fixture needs no library, so it should, and it has not been tried there.
+- That the loader's mapping works on Windows for this object. It is the same code path the Linux run uses, and no Windows run has exercised it.
+- That the boundary carries more than two integers and a pointer. Those are what the row calls; the rest of the calling convention is items 5 to 7 and 11.

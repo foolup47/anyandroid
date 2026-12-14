@@ -324,6 +324,7 @@ step_linux "checks that the unwind row reports its own verdict truthfully, on bo
 step bash scripts/row-shim-gl-traps.sh
 step bash scripts/row-windows-pe-reader.sh
 step bash scripts/row-shim-windows-census.sh
+step bash scripts/row-windows-guest.sh
 step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name

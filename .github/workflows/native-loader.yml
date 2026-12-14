@@ -568,6 +568,9 @@ jobs:
       # reader looking for the number does not have to find it inside a 98-row run (docs/DECISIONS.md entry 323).
       - name: What the Windows platform provides, measured from the image and System32
         run: bash scripts/ci-log.sh bash scripts/row-shim-windows-census.sh
+      # A guest built, loaded and called on this host (entry 422).
+      - name: A guest runs on this host
+        run: bash scripts/ci-log.sh bash scripts/row-windows-guest.sh
       - name: The gate
         env:
           CARGO_TERM_COLOR: never
