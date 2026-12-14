@@ -84,6 +84,53 @@ mod crash {
                     }
                 }
             }
+            // The return address on the stack when the signal arrived: one of these words is the caller of whatever
+            // aborted, which is the difference between "libgcc aborts somewhere" and a named function in a named
+            // library (docs/DECISIONS.md entry 414). Each word is printed with the mapping that contains it, and a word
+            // that is in no mapping is printed as a value rather than dropped.
+            let rsp = *(ctx.add(40 + 15 * 8) as *const u64);
+            let mut maps = [0u8; 16384];
+            let maps_fd = raw_syscall3(2, MAPS_PATH.as_ptr() as i64, 0, 0);
+            let maps_len = if maps_fd >= 0 {
+                let n = raw_syscall3(0, maps_fd, maps.as_mut_ptr() as i64, maps.len() as i64);
+                raw_syscall3(3, maps_fd, 0, 0);
+                if n > 0 {
+                    n as usize
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
+            for index in 0..8u64 {
+                let word = *(rsp as *const u64).add(index as usize);
+                raw_write(2, b"unwind-probe: stack word ");
+                raw_write_number(2, index);
+                raw_write(2, b": 0x");
+                raw_write_hex(2, word);
+                let mut named = false;
+                for line in maps[..maps_len].split(|b| *b == b'\n') {
+                    let Some(space) = line.iter().position(|b| *b == b' ') else {
+                        continue;
+                    };
+                    let range = &line[..space];
+                    let Some(dash) = range.iter().position(|b| *b == b'-') else {
+                        continue;
+                    };
+                    let lo = parse_hex(&range[..dash]);
+                    let hi = parse_hex(&range[dash + 1..]);
+                    if word >= lo && word < hi {
+                        raw_write(2, b" in ");
+                        raw_write(2, line);
+                        named = true;
+                        break;
+                    }
+                }
+                if !named {
+                    raw_write(2, b" (not in a mapping)");
+                }
+                raw_write(2, b"\n");
+            }
             signal(sig, 0);
             raise(sig);
         }

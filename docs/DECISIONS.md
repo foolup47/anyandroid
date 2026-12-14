@@ -23372,7 +23372,7 @@ Cold gate: `/tmp/cold411.log` line 4415 reads `gate: all rows passed (125 rows, 
 
 ## 412. What the unwinder is handed, what the host's libgcc asks, and where the abort really is
 
-**The hypothesis, and what this bundle does with it.** 411's runner log shows the host's own walk returning reason 3 after eight frames - a fatal phase-1 error, not the end of the stack - and the guest's walk dying before its callback ran once, with a bare abort at a pc in a library. The belief recorded there was that libgcc's `uw_init_context_1` aborts when its first `uw_frame_state_for` returns an error, which would mean the guest's first frame has no discoverable FDE on that host. This bundle prints the facts that test it, cheapest first, and does not yet attempt the fix.
+**The hypothesis, withdrawn.** This paragraph used to read that 411's runner log showed the host's own walk returning reason 3 after eight frames, a fatal phase-1 error, and that libgcc's `uw_init_context_1` therefore aborts when its first `uw_frame_state_for` returns an error. Entry 413 withdraws that reading and this paragraph is marked as withdrawn rather than left standing: the control's eight-frame cap produced a `reason 3` on this host too, and with the cap raised the walk reaches the top of the stack at 12 frames. What this bundle does is print the facts that would have tested the withdrawn hypothesis, and it still does not attempt the fix.
 
 **What the unwinder is handed.** Before any walk, the probe prints the guest's entry pc and then walks the loaded objects the way the shim's `dl_iterate_phdr` does, printing for the object containing that pc its `dlpi_addr`, whether it carries `PT_GNU_EH_FRAME`, and the address and size that header reports. On this host the answer is `the guest's guest_backtrace entry pc is 0x7fae470b4ca9` and `PT_GNU_EH_FRAME at 0x1d764, 1884 bytes, mapped at 0x7fae470c8764`. So on this host the table is discoverable and the walk works; if the runner prints `the object carries no PT_GNU_EH_FRAME`, that alone explains a phase-1 error and there is nothing further to chase.
 
@@ -23412,3 +23412,24 @@ Cold gate: `/tmp/cold413.log` line 4426 reads `gate: all rows passed (125 rows, 
 - That the eighth frame is the last frame either host's unwinder can describe. It is where the walk stops on this host and on the runner, and nothing here has read the frame tables to say why.
 - That the guest's abort and the control's phase-1 error are the same failure. The shapes match and the pcs are in different libraries; the maps line from the runner will say which library its abort is in.
 - That 64 frames is enough for a stack that could be walked. It is a cap chosen to be past any stack this probe has, not a measured depth.
+
+## 414. The return address on the stack when the abort happened
+
+**What the runner closed.** On the runner the guest carries its frame table - `dlpi_addr 0x76af9d9c4000`, `PT_GNU_EH_FRAME at 0x23784, 2068 bytes, mapped at 0x76af9d9e7784` - and the host's own control reaches the top of the stack with `reason 5, 12 frame(s)` and a final frame at `0x0`. So the table is there, the host's unwinder works on that host, and the guest's walk still dies inside `abort()` in libc before its first callback. What is left is the path libgcc takes to find the guest's table.
+
+**The evidence this bundle adds.** The `SIGABRT` handler reads the stack pointer out of the ucontext and prints the first eight words of the stack, each with the `/proc/self/maps` line that contains it, all through raw syscalls. A word that is in no mapping is printed as a value rather than dropped. One of those words is the return address of whatever called `abort`, which is the difference between "libgcc aborts somewhere" and a named function in a named library. On this host the words land in the probe's own mapping - `stack word 5: 0x564abac6aa6b in ... r-xp ... /downloads/repo/target/debug/examples/unwind_probe` - which is this host's terminate path and not the runner's question. On the runner the same eight lines will name the caller.
+
+**A print that could not run.** The libgcc import line sat after the static probe block, so on the runner - where the probe exits the run - it never printed. It is now at the top of the row, before anything that can exit, because a print whose absence is meant to be information has to run before the first thing that can die.
+
+**Entry 412's opening.** It still asserted the phase-1 reading that 413 withdraws, so the tree held both. It is now marked as withdrawn in place, pointing at 413, rather than left standing as reasoning.
+
+**What is still not done.** Registering the guest's `.eh_frame` at load stays out of this bundle. The order is: the stack words name the caller, and only then is a registration fix a fix with evidence behind it rather than a guess.
+
+Cold gate: `/tmp/cold414.log` line 4435 reads `gate: all rows passed (125 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate414.log` line 4425 with the same line. The cold run deleted every fetched input and refetched it, and this declaration is the only line in the tree that differs from the tree the cold pass ran on.
+
+### What this entry does not establish
+
+- That the eight stack words contain the caller. They are the first eight words from the stack pointer at the signal, and a frame larger than that, or a signal raised from a different stack, would not show it.
+- That the caller will be in libgcc. On this host the words are in the probe's own code; the runner's may be in libc, libgcc or the guest.
+- That the libgcc print now runs on the runner. It is before the fixtures, but nothing has run it there.
+- That a NULL from an allocator is or is not the cause. Nothing has printed an allocator result on that path.
