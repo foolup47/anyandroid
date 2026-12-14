@@ -22715,3 +22715,31 @@ This entry does not move the frontier. It stays `6 FindClass not-in-dex example-
 - That the weak-symbol hypothesis is right. It is the first candidate because this tree has measured those zeros, not because anything connects them to this string.
 - That no other entry is misread. Only `FindClass`'s two pointers are printed; the other ten entries have no such instrumentation.
 - That `ЯK` is stable across runs. It was the same bytes in two runs; nothing says it is deterministic, and a name built from uninitialised memory would not be.
+
+## 382. NewString is handed the right string, FindClass is not handed a class name, and the object's own call site says what it meant to pass
+
+Two measurements and one reading of the object's disassembly, and together they place the fault more precisely than entry 381 could.
+
+**NewString receives the right text.** With the trace on, `NewString` prints what it is handed: `utf16 = 0x56179cc0c8d0, len = 19`, units `[68, 111, 108, 112, 104, 105, 110, 32, 50, 54, 48, 51, 97, 45, 100, 105, 114, 116, 121, ...]`, text `"Dolphin 2603a-dirty"`. So at that call the object's arguments arrive intact, and the corruption is not "before both calls".
+
+**FindClass receives a stack pointer, and the same one relative to the environment every run.** `env = 0x7fff658cf0f0, name = 0x7fff658ccf98, name - env = -8536`, and the earlier run gave `-8536` as well. A name pointer that tracks the environment at a fixed distance is not a `.rodata` address and is not a class name; it is a stack address in the same frame region.
+
+**What the object meant to pass, read from its own file.** The pinned object's call sites that load table entry 6 look like this (`objdump -d --no-show-raw-insn`, the site at `0x4aef13`), quoted in prose rather than fenced because no gate log reproduces an objdump run over a fetched object:
+
+  4aef06: mov %rdi,%rbx
+  4aef09: mov (%rdi),%rax            - rax = *env, the function table
+  4aef0c: lea -0x2ed41c(%rip),%rsi   - rsi = 0x1c1af7
+  4aef13: call *0x30(%rax)           - entry 6, FindClass(env, rsi)
+
+and the bytes at `0x1c1af7`, read out of the file through its `PT_LOAD` mapping, are `java/lang/String\0`. So the object passes its class name in `%rsi` - the second argument, which is the slot this environment reads - and what it puts there is a `.rodata` pointer, not a stack one.
+
+**What that leaves.** Either the site that reached us is a different one that builds a name at run time, or something between the object's call and this entry does not preserve `%rsi`. The measurement that separates them is the return address of the call that reached us; `std::backtrace::Backtrace::force_capture()` was tried in this run and produced no frames in the child's output, so that measurement is not yet made. It is the next thing, and it is cheap: the object is a fixed file, so a return address names the site and the site says which argument register it used.
+
+Nothing was changed in the environment for this entry beyond the two prints, which are behind `AA_JNI_TRACE`. The frontier stays `6 FindClass not-in-dex example-heap`.
+
+### What this entry does not establish
+
+- That `%rsi` is clobbered. The fixed `-8536` offset is consistent with a stack slot and inconsistent with `.rodata`; it does not prove who put it there.
+- That the site at `0x4aef13` is on the `GetVersionString` path. It is one of the object's `call *0x30(%rax)` sites and it is quoted as the shape of the call, not as the caller.
+- That the backtrace attempt is impossible in this harness. It produced nothing this run; the reason is not established, and a return-address read by other means is still open.
+- That `NewString`'s correctness says anything about later calls. It says the object's arguments arrive intact at the first call that reads them; a register clobbered later would not show here.

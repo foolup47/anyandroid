@@ -578,6 +578,21 @@ unsafe extern "C" fn find_class(env: *mut c_void, name: *const core::ffi::c_char
 
 unsafe extern "C" fn new_string(env: *mut c_void, utf16: *const u16, len: i32) -> *mut c_void {
     note(163);
+    // What the object passed, printed before it is read: if this is garbage too, the corruption is before both calls
+    // and the class name is not where it starts (docs/DECISIONS.md entry 382).
+    if tracing() {
+        let at = utf16 as usize;
+        eprintln!("jni trace: NewString utf16 = {at:#x}, len = {len}");
+        if at != 0 && (0..64).contains(&len) {
+            let units: [u16; 32] = unsafe { std::ptr::read_unaligned(utf16 as *const [u16; 32]) };
+            let text: String = units[..len.max(0) as usize]
+                .iter()
+                .map(|u| char::from_u32(*u as u32).unwrap_or('?'))
+                .collect();
+            eprintln!("jni trace: NewString units = {units:?}");
+            eprintln!("jni trace: NewString text = {text:?}");
+        }
+    }
     let e = unsafe { self::env(env) };
     if let Some(why) = e.pending_refusal(163, "NewString") {
         stop(&why);
