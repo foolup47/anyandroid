@@ -93,6 +93,9 @@ pub enum Error {
     /// A frame was popped with no frame pushed. The base frame is the native method's own, and freeing it
     /// is the native method's return, not a call.
     NoFrame,
+    /// The handle names a reference that is not a global, and only a global can be deleted through
+    /// `DeleteGlobalRef`: a local belongs to the frame that issued it (docs/DECISIONS.md entry 387).
+    NotGlobal { handle: Handle },
 }
 
 impl fmt::Display for Error {
@@ -112,6 +115,12 @@ impl fmt::Display for Error {
             }
             Error::NoFrame => {
                 write!(f, "there is no pushed frame to pop")
+            }
+            Error::NotGlobal { handle } => {
+                write!(
+                    f,
+                    "{handle} is not a global reference, and only a global is deleted through DeleteGlobalRef"
+                )
             }
         }
     }
@@ -144,6 +153,9 @@ pub struct Refs {
     free: Vec<u32>,
     frames: Vec<Frame>,
     live: usize,
+    /// The slots issued as global references, each as the slot and the generation it held. A global belongs to
+    /// no frame, so a pop cannot free it and only `delete_global_ref` does (docs/DECISIONS.md entry 387).
+    globals: Vec<(u32, u32)>,
 }
 
 impl Default for Refs {
@@ -160,6 +172,7 @@ impl Refs {
             free: Vec::new(),
             frames: vec![Frame { issued: Vec::new() }],
             live: 0,
+            globals: Vec::new(),
         }
     }
 
@@ -167,6 +180,67 @@ impl Refs {
     /// object comes out of the VM; here it is what a call that answers an object (`FindClass`, `NewObject`,
     /// a field read) does with the object it found. The reference belongs to the innermost open frame.
     pub fn issue(&mut self, object: NonZeroUsize) -> Handle {
+        let handle = self.allocate(object);
+        self.frames
+            .last_mut()
+            .expect("a frame is always open")
+            .issued
+            .push((handle.slot, handle.generation));
+        handle
+    }
+
+    /// Issue a global reference for an object: a handle that is recorded in no frame, so `pop_local_frame` cannot
+    /// free it, and `delete_global_ref` is the only path that does (docs/DECISIONS.md entry 387).
+    pub fn issue_global(&mut self, object: NonZeroUsize) -> Handle {
+        let handle = self.allocate(object);
+        self.globals.push((handle.slot, handle.generation));
+        handle
+    }
+
+    /// `void DeleteGlobalRef(JNIEnv *env, jobject obj)`, index 22: free the global reference and answer the object
+    /// it named, so a caller with a heap behind it can release that object once. `NULL` does nothing. A handle that
+    /// is not live is refused rather than answered with the slot's next occupant, and a handle that is not a global
+    /// is refused as well: deleting a local through this path would leave the frame that issued it holding a slot it
+    /// will free again.
+    pub fn delete_global_ref(
+        &mut self,
+        reference: Option<Handle>,
+    ) -> Result<Option<NonZeroUsize>, Error> {
+        let Some(handle) = reference else {
+            return Ok(None);
+        };
+        if !self
+            .globals
+            .iter()
+            .any(|(slot, generation)| *slot == handle.slot && *generation == handle.generation)
+        {
+            return Err(Error::NotGlobal { handle });
+        }
+        let object = self.resolve(handle)?;
+        self.globals.retain(|(slot, generation)| {
+            !(*slot == handle.slot && *generation == handle.generation)
+        });
+        self.release(handle.slot, handle.generation);
+        Ok(Some(object))
+    }
+
+    /// How many live references name this object, globals and locals together: what decides whether releasing one
+    /// reference releases the object behind it (docs/DECISIONS.md entry 387).
+    pub fn references(&self, object: NonZeroUsize) -> usize {
+        self.slots
+            .iter()
+            .filter(|slot| slot.live && slot.object == object)
+            .count()
+    }
+
+    /// How many global references are live.
+    pub fn globals(&self) -> usize {
+        self.globals.len()
+    }
+
+    /// Take a live slot for an object and answer its handle, recording it in no frame. The caller decides which
+    /// list the handle belongs to.
+    fn allocate(&mut self, object: NonZeroUsize) -> Handle {
         let slot = match self.free.pop() {
             Some(slot) => slot,
             None => {
@@ -185,11 +259,6 @@ impl Refs {
             slot,
             generation: held.generation,
         };
-        self.frames
-            .last_mut()
-            .expect("a frame is always open")
-            .issued
-            .push((handle.slot, handle.generation));
         self.live += 1;
         handle
     }

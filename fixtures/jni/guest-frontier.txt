@@ -1,1 +1,1 @@
-21 NewGlobalRef not-implemented example-heap
+113 GetStaticMethodID not-implemented example-heap

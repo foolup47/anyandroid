@@ -20,16 +20,19 @@
 //!   `JNIEnv *`, and a table entry recovers the environment by casting its `env` argument back.
 //!
 //! What a native may call, and what it may not: the table is [`ENTRIES`] entries long, the length of
-//! the JNI 1.6 interface, and eleven of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
-//! `PopLocalFrame`, `DeleteLocalRef`, `NewLocalRef`, `ExceptionOccurred`, `ExceptionClear`, `ExceptionCheck` and
-//! `NewString`. Every other entry is a refusal generated from the
+//! the JNI 1.6 interface, and thirteen of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
+//! `PopLocalFrame`, `DeleteLocalRef`, `NewLocalRef`, `NewGlobalRef`, `DeleteGlobalRef`, `ExceptionOccurred`,
+//! `ExceptionClear`, `ExceptionCheck` and `NewString`. Every other entry is a refusal generated from the
 //! pinned header, which prints the index and the name of the call it was asked for and ends the process: a native that needs `FindClass` or `GetMethodID` is
 //! not answered with a plausible value, because a wrong answer there is a wrong program rather than a
 //! missing feature. The refusal is the same shape the shim's own refusals take (entry 93).
 //!
 //! What this does not do, and the tests do not claim:
 //!
-//! * No global references (`NewGlobalRef`, `DeleteGlobalRef`), no weak references, no `EnsureLocalCapacity`.
+//! * No weak references (`NewWeakGlobalRef`, `DeleteWeakGlobalRef`), no `EnsureLocalCapacity`.
+//! * A global reference is not checked against the thread that made it: the interface lets any thread delete one, and
+//!   this environment's table is behind `&mut self`, so the same lock that keeps two threads off one environment keeps
+//!   them off its globals.
 //! * No exceptions: this environment never has one pending, so the entries that report or clear one are
 //!   refusals rather than a `NULL` that would be a claim about the VM.
 //! * No `PopLocalFrame` capacity semantics beyond the table's own: the capacity is a floor, as the
@@ -361,23 +364,66 @@ entry is not one of them"
         }
     }
 
+    /// `jobject NewGlobalRef(JNIEnv *env, jobject obj)`: a reference that outlives every frame, so a native can hold an
+    /// object past the call that made it. `NULL` answers `NULL`. The object behind it is the VM's own handle, as with
+    /// every other reference in this tree (docs/DECISIONS.md entry 387).
+    pub fn new_global_ref(&mut self, reference: u64) -> Result<Option<u64>, String> {
+        let Some(handle) = self.handle(reference)? else {
+            return Ok(None);
+        };
+        let object = self
+            .refs
+            .object(handle)
+            .map_err(|e| unusable(reference, e))?;
+        let handle = self.refs.issue_global(object);
+        Ok(Some(self.name(handle)))
+    }
+
+    /// `void DeleteGlobalRef(JNIEnv *env, jobject obj)`: free a global reference and take its object back to the heap
+    /// once. A local reference is refused rather than deleted: the frame that issued it owns it, and freeing it here
+    /// would leave that frame with a slot to free a second time (docs/DECISIONS.md entry 387).
+    pub fn delete_global_ref(&mut self, reference: u64) -> Result<(), String> {
+        let Some(handle) = self.handle(reference)? else {
+            return Ok(());
+        };
+        let object = self
+            .refs
+            .delete_global_ref(Some(handle))
+            .map_err(|e| unusable(reference, e))?;
+        if let Some(object) = object {
+            if self.refs.references(object) == 0 {
+                if let Some(heap) = self.heap.as_mut() {
+                    heap.release(object.get() as u32);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// How many global references are live.
+    pub fn globals(&self) -> usize {
+        self.refs.globals()
+    }
+
     /// `void DeleteLocalRef(JNIEnv *env, jobject ref)`: free the one reference the name holds. Every
     /// other reference to the same object stays live, and `NULL` does nothing, as the interface says.
     pub fn delete_local_ref(&mut self, reference: u64) -> Result<(), String> {
         let Some(handle) = self.handle(reference)? else {
             return Ok(());
         };
-        let object = self
-            .refs
-            .object(handle)
-            .ok()
-            .map(|object| object.get() as u32);
+        let object = self.refs.object(handle).ok();
         match self.refs.delete_local_ref(Some(handle)) {
             Ok(()) => {
-                // The reference is gone; the object behind it goes back to the heap when one is reachable. Without a
-                // heap there is nothing to release and nothing was ever made here (docs/DECISIONS.md entry 377).
-                if let (Some(heap), Some(object)) = (self.heap.as_mut(), object) {
-                    heap.release(object);
+                // The reference is gone; the object behind it goes back to the heap when one is reachable and no live
+                // reference names it any more. Without a heap there is nothing to release and nothing was ever made
+                // here (docs/DECISIONS.md entry 377), and a global and a local can name the same object, so releasing
+                // it on the first of them would leave the second dangling (docs/DECISIONS.md entry 387).
+                if let Some(object) = object {
+                    if self.refs.references(object) == 0 {
+                        if let Some(heap) = self.heap.as_mut() {
+                            heap.release(object.get() as u32);
+                        }
+                    }
                 }
                 Ok(())
             }
@@ -399,9 +445,17 @@ entry is not one of them"
         match self.refs.pop_local_frame_returning_objects(handle) {
             Ok((carried, freed)) => {
                 // Every reference the frame freed takes its object back to the heap, when one is reachable: a pop that
-                // only freed references would leak every object the frame made (docs/DECISIONS.md entry 378).
+                // only freed references would leak every object the frame made (docs/DECISIONS.md entry 378). Only when
+                // no live reference names it: a global made from a local in this frame outlives the pop, and releasing
+                // its object here would leave the global dangling (docs/DECISIONS.md entry 387).
+                let mut released: Vec<std::num::NonZeroUsize> = Vec::new();
+                for object in freed {
+                    if !released.contains(&object) && self.refs.references(object) == 0 {
+                        released.push(object);
+                    }
+                }
                 if let Some(heap) = self.heap.as_mut() {
-                    for object in freed {
+                    for object in released {
                         heap.release(object.get() as u32);
                     }
                 }
@@ -504,6 +558,8 @@ fn table() -> &'static [usize] {
         t[23] = delete_local_ref as *const () as usize;
         t[24] = is_same_object as *const () as usize;
         t[25] = new_local_ref as *const () as usize;
+        t[21] = new_global_ref as *const () as usize;
+        t[22] = delete_global_ref as *const () as usize;
         t
     })
 }
@@ -745,6 +801,32 @@ unsafe extern "C" fn new_local_ref(env: *mut c_void, reference: *mut c_void) -> 
     }
 }
 
+/// `jobject NewGlobalRef(JNIEnv *env, jobject obj)`.
+unsafe extern "C" fn new_global_ref(env: *mut c_void, reference: *mut c_void) -> *mut c_void {
+    note(21);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(21, "NewGlobalRef") {
+        stop(&why);
+    }
+    match e.new_global_ref(reference as u64) {
+        Ok(Some(reference)) => reference as *mut c_void,
+        Ok(None) => std::ptr::null_mut(),
+        Err(why) => stop(&why),
+    }
+}
+
+/// `void DeleteGlobalRef(JNIEnv *env, jobject obj)`.
+unsafe extern "C" fn delete_global_ref(env: *mut c_void, reference: *mut c_void) {
+    note(22);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(22, "DeleteGlobalRef") {
+        stop(&why);
+    }
+    if let Err(why) = e.delete_global_ref(reference as u64) {
+        stop(&why);
+    }
+}
+
 /// A reference this environment was asked about and cannot answer: the table's own refusal, printed,
 /// then the process ends rather than a reference being invented for it.
 fn stop(why: &str) -> ! {
@@ -760,6 +842,111 @@ mod tests {
     /// object and two numbers stand for two objects.
     fn object(handle: u32) -> u32 {
         handle
+    }
+
+    /// A heap that records what it released, so a test can say an object was released once and not twice, and that
+    /// resolves one class.
+    struct RecordingHeap {
+        released: std::rc::Rc<std::cell::RefCell<Vec<u32>>>,
+        class: u32,
+    }
+
+    impl Objects for RecordingHeap {
+        fn find_class(&mut self, _name: &str) -> Option<u32> {
+            Some(self.class)
+        }
+
+        fn release(&mut self, object: u32) {
+            self.released.borrow_mut().push(object);
+        }
+    }
+
+    fn recording_env(class: u32) -> (Env, std::rc::Rc<std::cell::RefCell<Vec<u32>>>) {
+        let released = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let env = Env::with_objects(Box::new(RecordingHeap {
+            released: std::rc::Rc::clone(&released),
+            class,
+        }));
+        (env, released)
+    }
+
+    fn string_class(env: &mut Env) -> u64 {
+        let name = b"java/lang/String\0";
+        unsafe { env.find_class(name.as_ptr() as *const core::ffi::c_char) }
+            .expect("a class name")
+            .expect("a reference")
+    }
+
+    #[test]
+    fn a_global_reference_outlives_the_frame_it_was_made_in_and_its_object_is_released_once() {
+        let (mut env, released) = recording_env(object(0x2000));
+        env.push_local_frame(4);
+        let class = string_class(&mut env);
+        let global = env
+            .new_global_ref(class)
+            .expect("a live local reference")
+            .expect("a global reference");
+        assert_eq!(env.globals(), 1);
+        env.pop_local_frame(0).expect("a pop");
+        assert_eq!(
+            env.object(global)
+                .expect("the global still names its object"),
+            0x2000,
+            "a global reference belongs to no frame, so the pop cannot free it"
+        );
+        assert!(
+            env.object(class).is_err(),
+            "the local reference went with the frame it was made in"
+        );
+        assert_eq!(
+            *released.borrow(),
+            Vec::<u32>::new(),
+            "the pop did not release an object a global still names"
+        );
+        env.delete_global_ref(global)
+            .expect("the global is deleted");
+        assert_eq!(
+            *released.borrow(),
+            vec![0x2000],
+            "the object was released exactly once, by the delete"
+        );
+        assert_eq!(env.globals(), 0);
+    }
+
+    #[test]
+    fn a_deleted_global_is_refused_and_not_answered_with_the_slot_that_took_it() {
+        let (mut env, _released) = recording_env(object(0x2000));
+        let class = string_class(&mut env);
+        let global = env
+            .new_global_ref(class)
+            .expect("a global")
+            .expect("a reference");
+        env.delete_global_ref(global)
+            .expect("the global is deleted");
+        // A new reference takes the slot the deleted global held.
+        let _later = string_class(&mut env);
+        assert!(
+            env.object(global).is_err(),
+            "a deleted global is refused rather than answered with the slot's next occupant"
+        );
+    }
+
+    #[test]
+    fn a_local_reference_is_not_deleted_through_delete_global_ref() {
+        let (mut env, released) = recording_env(object(0x2000));
+        let class = string_class(&mut env);
+        let why = env
+            .delete_global_ref(class)
+            .expect_err("a local reference is not a global");
+        assert!(
+            why.contains("not a global"),
+            "the refusal says what the reference is: {why}"
+        );
+        assert_eq!(
+            env.object(class).expect("the local reference is untouched"),
+            0x2000
+        );
+        assert_eq!(*released.borrow(), Vec::<u32>::new());
     }
 
     #[test]
@@ -847,10 +1034,10 @@ mod tests {
             .filter(|(index, entry)| **entry != jni_refusals::REFUSALS[*index] as usize)
             .count();
         assert_eq!(
-            answering, 11,
-            "GetVersion, FindClass, IsSameObject, the four reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck and NewString"
+            answering, 13,
+            "GetVersion, FindClass, IsSameObject, the six reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck and NewString"
         );
-        for index in [4usize, 6, 15, 17, 19, 20, 23, 24, 25, 163, 228] {
+        for index in [4usize, 6, 15, 17, 19, 20, 21, 22, 23, 24, 25, 163, 228] {
             assert_ne!(
                 table[index],
                 jni_refusals::REFUSALS[index] as usize,

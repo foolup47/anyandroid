@@ -27,6 +27,8 @@ ANSWERS = {
     "delete_local_ref": "DeleteLocalRef",
     "is_same_object": "IsSameObject",
     "new_local_ref": "NewLocalRef",
+    "new_global_ref": "NewGlobalRef",
+    "delete_global_ref": "DeleteGlobalRef",
     "exception_occurred": "ExceptionOccurred",
     "exception_clear": "ExceptionClear",
     "exception_check": "ExceptionCheck",
