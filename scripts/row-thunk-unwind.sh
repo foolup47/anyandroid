@@ -200,6 +200,22 @@ else
   fi
 fi
 
+# Whether the host's libgcc asks _dl_find_object at all: the not-found answer this shim gives (entry 409) only matters if
+# something asks, and this prints the answer for the libgcc on this host rather than leaving it a belief (entry 412).
+libgcc=$(cc -print-file-name=libgcc_s.so.1 2>/dev/null)
+if [ -n "$libgcc" ] && [ -f "$libgcc" ] && command -v llvm-nm >/dev/null 2>&1; then
+  find_object=$(llvm-nm -D --undefined-only "$libgcc" 2>/dev/null | awk '{print $2}' | grep '_dl_find_object' | head -1)
+  if [ -n "$find_object" ]; then
+    echo "thunk unwind: the host's libgcc ($libgcc) imports $find_object, so it asks before it walks"
+    claim "the host's libgcc asks $find_object"
+  else
+    echo "thunk unwind: the host's libgcc ($libgcc) does not import _dl_find_object, so the not-found answer is not on its path"
+    claim "the host's libgcc does not ask _dl_find_object"
+  fi
+else
+  echo "thunk unwind: no libgcc_s and llvm-nm here, so whether the host's unwinder asks _dl_find_object is unmeasured"
+fi
+
 # A versioned import of a name this tree's table carries: the loader binds it and records that the version was not
 # honoured, and the row reads that line (docs/DECISIONS.md entry 402).
 if ! cc -shared -fPIC -o "$out/versioned-guest.so" fixtures/thunk/versioned-guest.c; then

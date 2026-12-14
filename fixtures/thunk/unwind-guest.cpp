@@ -43,10 +43,27 @@ struct walk {
 static _Unwind_Reason_Code each_frame(struct _Unwind_Context *ctx, void *arg) {
   struct walk *w = (struct walk *)arg;
   void *ip = (void *)_Unwind_GetIP(ctx);
-  printf("unwind-guest: frame %d ip %p\n", w->seen, ip);
-  // Flushed here, because the stream is block-buffered when the probe's output is a pipe and a death inside the walk
-  // would otherwise drop the lines that say how far it got (docs/DECISIONS.md entry 410).
-  fflush(stdout);
+  // A raw write, like the crumbs: a death between the print and the flush can still eat a line, and this is the line
+  // that says the callback ran (docs/DECISIONS.md entry 412).
+  char line[96];
+  int n = 0;
+  const char *head = "unwind-guest: frame ";
+  while (head[n]) { line[n] = head[n]; n++; }
+  int digits[8];
+  int d = 0;
+  int seen = w->seen;
+  do { digits[d++] = seen % 10; seen /= 10; } while (seen);
+  while (d > 0) { line[n++] = (char)('0' + digits[--d]); }
+  const char *mid = " ip 0x";
+  for (int i = 0; mid[i]; i++) line[n++] = mid[i];
+  unsigned long value = (unsigned long)ip;
+  char hex[16];
+  int h = 0;
+  do { hex[h++] = "0123456789abcdef"[value & 0xf]; value >>= 4; } while (value);
+  while (h > 0) line[n++] = hex[--h];
+  line[n++] = '\n';
+  line[n] = '\0';
+  crumb(line);
   w->seen++;
   return w->seen >= 16 ? _URC_END_OF_STACK : _URC_NO_REASON;
 }

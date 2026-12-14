@@ -43,11 +43,120 @@ mod crash {
         // program counter. Both are this host's layouts and are named here rather than assumed silently.
         let addr = unsafe { *(info.add(16) as *const usize) };
         let pc = unsafe { *(ctx.add(40 + 16 * 8) as *const u64) };
-        eprintln!("unwind-probe: died on signal {sig} at pc {pc:#x}, faulting address {addr:#x}");
+        // Raw writes, not eprintln: this runs in a signal handler, where the allocator and the stdio lock may be held by
+        // whatever died (docs/DECISIONS.md entry 412).
         unsafe {
+            raw_write(2, b"unwind-probe: died on signal ");
+            raw_write_number(2, sig as u64);
+            raw_write(2, b" at pc 0x");
+            raw_write_hex(2, pc);
+            raw_write(2, b", faulting address 0x");
+            raw_write_hex(2, addr as u64);
+            raw_write(2, b"\n");
+            // Which object the pc is in, for the price of one read: a pc in a library names the library.
+            let mut buf = [0u8; 8192];
+            let fd = raw_syscall3(2, MAPS_PATH.as_ptr() as i64, 0, 0);
+            if fd < 0 {
+                raw_write(
+                    2,
+                    b"unwind-probe: /proc/self/maps could not be opened in the fault handler\n",
+                );
+            } else {
+                let n = raw_syscall3(0, fd, buf.as_mut_ptr() as i64, buf.len() as i64);
+                raw_syscall3(3, fd, 0, 0);
+                if n > 0 {
+                    for line in buf[..n as usize].split(|b| *b == b'\n') {
+                        let Some(space) = line.iter().position(|b| *b == b' ') else {
+                            continue;
+                        };
+                        let range = &line[..space];
+                        let Some(dash) = range.iter().position(|b| *b == b'-') else {
+                            continue;
+                        };
+                        let lo = parse_hex(&range[..dash]);
+                        let hi = parse_hex(&range[dash + 1..]);
+                        if pc >= lo && pc < hi {
+                            raw_write(2, b"unwind-probe: the pc is in ");
+                            raw_write(2, line);
+                            raw_write(2, b"\n");
+                            break;
+                        }
+                    }
+                }
+            }
             signal(sig, 0);
             raise(sig);
         }
+    }
+
+    /// `/proc/self/maps`, NUL-terminated, for the fault handler.
+    const MAPS_PATH: &[u8] = b"/proc/self/maps\0";
+
+    /// A raw `write(2)`, because the handler runs where stdio may be locked.
+    unsafe fn raw_write(fd: i64, bytes: &[u8]) {
+        let _ = raw_syscall3(1, fd, bytes.as_ptr() as i64, bytes.len() as i64);
+    }
+
+    unsafe fn raw_write_hex(fd: i64, mut value: u64) {
+        let mut digits = [0u8; 16];
+        let mut at = digits.len();
+        loop {
+            at -= 1;
+            let digit = (value & 0xf) as u8;
+            digits[at] = if digit < 10 {
+                b'0' + digit
+            } else {
+                b'a' + digit - 10
+            };
+            value >>= 4;
+            if value == 0 {
+                break;
+            }
+        }
+        raw_write(fd, &digits[at..]);
+    }
+
+    unsafe fn raw_write_number(fd: i64, mut value: u64) {
+        let mut digits = [0u8; 20];
+        let mut at = digits.len();
+        loop {
+            at -= 1;
+            digits[at] = b'0' + (value % 10) as u8;
+            value /= 10;
+            if value == 0 {
+                break;
+            }
+        }
+        raw_write(fd, &digits[at..]);
+    }
+
+    /// Three-argument syscalls: open, read, write and close are all this shape on this host.
+    unsafe fn raw_syscall3(number: i64, a: i64, b: i64, c: i64) -> i64 {
+        let result: i64;
+        std::arch::asm!(
+            "syscall",
+            inlateout("rax") number => result,
+            in("rdi") a,
+            in("rsi") b,
+            in("rdx") c,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack)
+        );
+        result
+    }
+
+    fn parse_hex(bytes: &[u8]) -> u64 {
+        let mut value = 0u64;
+        for b in bytes {
+            let digit = match b {
+                b'0'..=b'9' => (b - b'0') as u64,
+                b'a'..=b'f' => (b - b'a' + 10) as u64,
+                _ => return value,
+            };
+            value = value * 16 + digit;
+        }
+        value
     }
 
     pub fn install_fault_reporting() {
@@ -73,8 +182,10 @@ mod crash {
         unsafe {
             *seen += 1;
             println!("unwind-probe: host walk frame {} ip {:#x}", *seen, ip);
-            if *seen >= 8 {
-                return 5; // _URC_END_OF_STACK
+            if *seen >= 64 {
+                // `_URC_END_OF_STACK` from gcc 11's `unwind.h` line 72. The cap is 64 so that a walk which cannot go on
+                // reports the unwinder's own reason rather than this callback's cap (docs/DECISIONS.md entry 413).
+                return 5;
             }
         }
         0 // _URC_NO_REASON
@@ -95,6 +206,49 @@ mod crash {
     pub fn install_fault_reporting() {}
     pub fn host_walk() {}
 }
+/// What a walk of the loaded objects would hand an unwinder for the object containing `symbol`'s address: the bias this
+/// loader recorded, whether the object carries `PT_GNU_EH_FRAME`, and the address and size it reports. An unwinder whose
+/// first frame has no discoverable frame table aborts rather than reporting, so this is printed before any walk
+/// (docs/DECISIONS.md entry 412).
+fn report_unwind_tables(image: &Image, symbol: &str) {
+    let pc = match image.symbol(symbol) {
+        Ok((pc, _)) => pc,
+        Err(_) => {
+            println!(
+                "unwind-probe: {symbol} is not in the object, so there is no entry pc to report"
+            );
+            return;
+        }
+    };
+    println!("unwind-probe: the guest's {symbol} entry pc is {pc:#x}");
+    for (base, name, phdr, phnum) in anyandroid_native::phdr_modules() {
+        if pc < base || pc >= base + image.size {
+            continue;
+        }
+        println!("unwind-probe: the object holding that pc is {name}, dlpi_addr {base:#x}, {phnum} program header(s)");
+        let mut found = false;
+        for index in 0..phnum {
+            let at = (phdr + index * 56) as *const u8;
+            // Elf64_Phdr: p_type at 0, p_offset at 8, p_vaddr at 16, p_filesz at 32, p_memsz at 40.
+            let kind = unsafe { std::ptr::read_unaligned(at as *const u32) };
+            let vaddr = unsafe { std::ptr::read_unaligned(at.add(16) as *const u64) };
+            let filesz = unsafe { std::ptr::read_unaligned(at.add(32) as *const u64) };
+            if kind == 0x6474_e550 {
+                found = true;
+                println!(
+                    "unwind-probe: PT_GNU_EH_FRAME at {:#x}, {} bytes, mapped at {:#x}",
+                    vaddr,
+                    filesz,
+                    base + vaddr as usize
+                );
+            }
+        }
+        if !found {
+            println!("unwind-probe: the object carries no PT_GNU_EH_FRAME, so an unwinder has no frame table to find for it");
+        }
+    }
+}
+
 fn main() {
     // Rust's stdout is line buffered already, so this flush is close to a no-op; it is kept because it costs one call and
     // it makes the intent explicit. What actually survives a death in a call is the breadcrumbs below, which go to stderr
@@ -149,6 +303,7 @@ fn main() {
         "unwind-probe: the guest is mapped at {guest_base:#x} for {} bytes",
         image.size
     );
+    report_unwind_tables(&image, "guest_backtrace");
     crash::host_walk();
     let marker = caller_marker();
     println!("unwind-probe: the caller's frame is in the function at {marker:#x}");

@@ -23357,7 +23357,7 @@ Cold gate: `/tmp/cold410.log` line 4399 reads `gate: all rows passed (125 rows, 
 
 **A fault handler that prints where.** The probe installs handlers for `SIGABRT`, `SIGSEGV`, `SIGILL` and `SIGFPE` with `SA_SIGINFO`, prints the signal, the program counter out of `uc_mcontext.gregs[16]` and the faulting address out of `siginfo_t`, then restores the default handler and re-raises, so the exit status stays the one the fault would have given. A bare abort with no message is exactly the case where the faulting program counter is the only evidence. On this host the terminate path prints `died on signal 6 at pc 0x7f9091a969fc, faulting address 0x3e800000426`, which is the `raise` inside the abort and not a wild jump.
 
-**The control.** Before the probe ever calls into the guest it runs the host's own `_Unwind_Backtrace` on its own stack and prints what that walk reported. On this host it reports eight frames and returns. If that control also aborts on the runner, the problem is the host's unwinder or this binding of it and not the guest's stack at all, which changes the shape of the 2.43 question.
+**The control.** Before the probe ever calls into the guest it runs the host's own `_Unwind_Backtrace` on its own stack and prints what that walk reported. On this host it reports eight frames and returns reason 3, which is `_URC_FATAL_PHASE1_ERROR` (`/usr/lib/gcc/x86_64-linux-gnu/11/include/unwind.h` line 70): the walk could not find unwind information for the next frame and stopped, so it did not reach the bottom of the stack. If that control also aborts on the runner, the problem is the host's unwinder or this binding of it and not the guest's stack at all, which changes the shape of the 2.43 question.
 
 **Two corrections to entry 410.** The ending is `128+N`, not `141+N`; the run printed 134 for signal 6, and `141+N` would have read 147. And the probe's change in 410 is one flush at the start, which is close to a no-op because Rust's stdout is already line buffered: it is kept for the intent and is not a fix, and 410 now says so.
 
@@ -23369,3 +23369,46 @@ Cold gate: `/tmp/cold411.log` line 4415 reads `gate: all rows passed (125 rows, 
 - That the fault handler's offsets are right on the runner's host. `siginfo_t`'s `si_addr` at 16 and `ucontext_t`'s `uc_mcontext` at 40 are this host's layouts, and a different C library could lay them out differently; the handler prints nonsense rather than failing if so, which is itself visible.
 - That the host control proves the guest's stack is fine. It proves the host's unwinder walks the host's own stack; the guest's stack has a different top and its own frame tables.
 - That the row's merged capture keeps the ordering of the two streams. `2>&1` merges them into one pipe, and the ordering within it is the writer's, not the row's.
+
+## 412. What the unwinder is handed, what the host's libgcc asks, and where the abort really is
+
+**The hypothesis, and what this bundle does with it.** 411's runner log shows the host's own walk returning reason 3 after eight frames - a fatal phase-1 error, not the end of the stack - and the guest's walk dying before its callback ran once, with a bare abort at a pc in a library. The belief recorded there was that libgcc's `uw_init_context_1` aborts when its first `uw_frame_state_for` returns an error, which would mean the guest's first frame has no discoverable FDE on that host. This bundle prints the facts that test it, cheapest first, and does not yet attempt the fix.
+
+**What the unwinder is handed.** Before any walk, the probe prints the guest's entry pc and then walks the loaded objects the way the shim's `dl_iterate_phdr` does, printing for the object containing that pc its `dlpi_addr`, whether it carries `PT_GNU_EH_FRAME`, and the address and size that header reports. On this host the answer is `the guest's guest_backtrace entry pc is 0x7fae470b4ca9` and `PT_GNU_EH_FRAME at 0x1d764, 1884 bytes, mapped at 0x7fae470c8764`. So on this host the table is discoverable and the walk works; if the runner prints `the object carries no PT_GNU_EH_FRAME`, that alone explains a phase-1 error and there is nothing further to chase.
+
+**Whether the host's libgcc asks at all.** The row reads the host's `libgcc_s.so.1` with `llvm-nm -D --undefined-only` and prints what it finds. On this host: `the host's libgcc imports _dl_find_object@GLIBC_2.35, so it asks before it walks`. That is worth recording against the belief in entry 409: on this host the not-found answer *is* on the unwinder's path, and the walk still works, so a not-found answer by itself does not break a walk. What differs on the runner is not yet measured.
+
+**Where the abort is.** The fault handler now prints the `/proc/self/maps` line containing the pc, read with raw syscalls rather than through `std`, because it runs in a signal handler where the allocator or the stdio lock may be held by whatever died. On this host the terminate path prints `the pc is in 7f0813028000-7f08131bd000 r-xp ... /usr/lib/x86_64-linux-gnu/libc.so.6`, which is the `raise` inside the abort and not a fault at all. On the runner the same line will say whether the abort is in libc, in libgcc, or in the guest's own code, and that settles which of the two remaining explanations is the one.
+
+**The frame lines are crumbs now.** The per-frame line is written with the same raw `write(2)` as the other breadcrumbs, and it carries the instruction pointer, so the line that says the callback ran is also the line the row checks against the guest's mapping. The line is NUL-terminated before the write, because the first version of it wrote whatever followed the digits on the stack into the log.
+
+**What is not done here.** The third thing 411's list asked for - registering the guest's `.eh_frame` with the unwinder at load, so the walk does not depend on `_dl_find_object` or on our `dl_iterate_phdr` filling every field the way a newer libgcc expects - is not in this bundle. It is a change to the loader rather than to the probe, it needs the registration entry points the guest's own libgcc exports, and doing it before the two prints above have run on the runner would be fixing a path nobody has shown to be the broken one.
+
+Cold gate: `/tmp/cold412.log` line 4421 reads `gate: all rows passed (125 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate412.log` line 4412 with the same line. The cold run deleted every fetched input and refetched it, and this declaration is the only line in the tree that differs from the tree the cold pass ran on.
+
+### What this entry does not establish
+
+- That the guest on the runner carries or lacks `PT_GNU_EH_FRAME`. This host's guest carries it; the runner's print is the measurement.
+- That a not-found `_dl_find_object` is harmless on the runner because it is harmless here. The libgcc versions differ, and the same answer can take a different path.
+- That the abort on the runner is in libgcc. On this host the same signal is in libc's abort path; the maps line is what will say for the runner.
+- That registering the guest's frame tables would fix the runner's walk. Nothing has been registered and nothing has been measured on the runner since 411.
+
+## 413. A constant in an entry comes from the header, and the cap was what stopped the control
+
+**The slip, twice.** Entry 410 quoted the shell's exit-status convention as `141+N`; it is `128+N`, and the run's own 134 for signal 6 said so. Entry 411 then quoted `_URC_END_OF_STACK` as reason 3; in gcc 11's `unwind.h` (this host's copy is `/usr/lib/gcc/x86_64-linux-gnu/11/include/unwind.h`, the enum at lines 65 to 76) the value 3 is `_URC_FATAL_PHASE1_ERROR` on line 70 and `_URC_END_OF_STACK` is 5 on line 72. Both slips were plausible, which is what makes them worth a rule rather than a correction: a constant quoted in an entry is read from the header at the time the entry is written, with the header's path and the line named in the entry, and not from memory.
+
+**What the correction changes.** Reason 3 is not a walk that reached the top of the stack; it is a walk that could not find unwind information for the next frame and stopped. So the runner's control did not quietly complete: it hit a phase-1 error after eight frames, which is the same failure the guest's walk dies of at its first frame. That strengthens the hypothesis in 412 rather than weakening it - on the runner the frame-table path is failing for frames that are not the probe's own, and `uw_init_context_1` aborts when it happens on the very first frame instead of the ninth.
+
+**Measured here, and it changes the reading of the runner's line.** The control's callback returned `_URC_END_OF_STACK` at a cap of eight frames, so what the control printed on the runner could have been its own cap rather than the unwinder's answer - and it was. With the cap raised to 64 this host's control prints `reason 5, 12 frame(s)`, ending on a frame whose instruction pointer is `0x0`, which is the top of the stack. With the cap at 8 the same code printed `reason 3, 8 frame(s)` on this host. So a `reason 3` after exactly eight frames is what this callback's cap produced, and the runner's 411 line - `reason 3` after eight frames - is that, not evidence of a phase-1 error at the ninth frame. The inference that the runner's control had failed to find unwind information for a frame is withdrawn: on this host the identical shape came from the cap, and the runner's line cannot be told apart from it.
+
+**What survives.** The guest's walk still dies before its callback runs once, and that is the measurement the stage rests on. What does not survive is the reading that both walks fail the same way; the host's walk on the runner may well reach the top of its stack once its cap allows it, and 412's prints - the guest's `PT_GNU_EH_FRAME`, the maps line under the abort - are what will say what the guest's walk is missing.
+
+**Corrected in place.** Entries 411 and 412 now say reason 3 is a fatal phase-1 error and that the runner's control did not reach the bottom of its stack. Both are corrections to entries that had already been reported, and they are recorded here rather than made silently.
+
+Cold gate: `/tmp/cold413.log` line 4426 reads `gate: all rows passed (125 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate413.log` line 4416 with the same line. The cold run deleted every fetched input and refetched it, and this declaration is the only line in the tree that differs from the tree the cold pass ran on.
+
+### What this entry does not establish
+
+- That the eighth frame is the last frame either host's unwinder can describe. It is where the walk stops on this host and on the runner, and nothing here has read the frame tables to say why.
+- That the guest's abort and the control's phase-1 error are the same failure. The shapes match and the pcs are in different libraries; the maps line from the runner will say which library its abort is in.
+- That 64 frames is enough for a stack that could be walked. It is a cap chosen to be past any stack this probe has, not a measured depth.
