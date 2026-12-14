@@ -6,6 +6,9 @@
 # past the end of the table.
 set -u
 python3 scripts/jni-table.py || { echo "shim jni table: the constants disagree with the header"; exit 1; }
+# Every sentence that names how many entries this environment answers has to name the number it answers
+# (docs/DECISIONS.md entry 370): a comment that says six while the test asserts nine reads green and misinforms.
+python3 scripts/jni-answered-count.py || { echo "shim jni table: a sentence naming the answered count disagrees with the table"; exit 1; }
 out=$(cargo test -p anyandroid-native the_last_entry_of_the_header_is_inside_the_table 2>&1)
 # The lib test has to be the one that ran: this crate builds three test binaries and a filter that matched
 # nothing still prints "test result: ok. 0 passed", which reads like a pass (the print-nobody-asserts defect).

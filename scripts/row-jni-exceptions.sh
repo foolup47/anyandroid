@@ -1,7 +1,9 @@
 #!/bin/bash
-# What a native sees when it reaches for an exception here: this environment has no exception state, so the six
-# entries that report, clear or raise one are refusals that name the entry (docs/DECISIONS.md entry 368). Each is
-# measured from the native's side, one child per entry, in crates/native/tests/jni_exceptions.rs.
+# What a native sees when it reaches for an exception here: three of the six exception entries - Throw, ThrowNew and
+# ExceptionDescribe - are still refusals that name the entry, because nothing here constructs a throwable
+# (docs/DECISIONS.md entries 368 and 369). ExceptionOccurred, ExceptionClear and ExceptionCheck answer, and the
+# pending row measures them. Each refusal is measured from the native's side, one child per entry, in
+# crates/native/tests/jni_exceptions.rs.
 set -u
 out=$(cargo test -p anyandroid-native --test jni_exceptions 2>&1)
 grep -q 'test result: ok\. 1 passed' <<<"$out" || {

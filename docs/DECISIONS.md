@@ -22456,3 +22456,22 @@ Two consequences elsewhere, both fixed in the same change: the table now answers
 - That `Throw`, `ThrowNew` and `ExceptionDescribe` can stay refusals once a throwable can be constructed. They are refusals now because nothing here makes one, and the entry says why rather than leaving it to be discovered.
 - That an entry called with a pending exception is refused by the specification's own rule rather than by ours. The rule is the specification's; that we enforce it by stopping the process is this tree's choice, and a VM would answer through the interpreter instead.
 - That a pending exception interacts correctly with a native returning to interpreted code, which does not exist yet.
+
+## 370. When a count changes, every sentence that names it changes with it, and a checker now enforces that
+
+The verifier found this one by reading: entry 369 took the environment's answered entries from six to nine, the assertion and the test's count moved, and three sentences still said six - the module doc comment in `crates/native/src/jnienv.rs` ("and six of them answer"), the test's own name (`the_table_is_the_length_of_the_interface_and_answers_six_entries`), and the second line of `scripts/row-jni-exceptions.sh` ("the six entries that report, clear or raise one are refusals"). All three are corrected here. The doc now says nine and names them; the test is renamed `the_table_is_the_length_of_the_interface_and_answers_what_this_environment_implements`; the row's comment says three of the six exception entries are still refusals and names which.
+
+This is the trap-message defect in prose. A comment that says six while a test asserts nine reads green and misinforms the next reader, and the next reader is us in a month. A test's name that says six while it asserts nine is worse, because the name is what a person reads in the failure output and it would send them looking at the wrong thing.
+
+So the rule, stated for the next change of this shape: **when a count changes, every sentence that names it is part of the same change.** Two mechanical consequences, both now in the tree:
+
+- A test is renamed when what it asserts changes. A name that no longer describes the assertion is a claim in the failure output, and claims in failure output are read under pressure.
+- `scripts/jni-answered-count.py` counts the entries the environment answers from the table's own assignments and reads every sentence that names the number - `N of them answer`, `answers N entries`, `answers_N_entries` in a test name, `the N entries this environment answers` - in the nine files the count lives in, and refuses a sentence that disagrees. It is part of `scripts/row-jni-table.sh`, so the gate runs it.
+
+Shown failing before believed: with the doc comment put back to `six of them answer`, the checker prints `jni-answered: crates/native/src/jnienv.rs: 'six of them answer' says 6 and the table answers 9` and `jni-answered: 1 sentence(s) disagree with the 9 entries the table answers`, exit 1; restored, it prints `jni-answered: the table answers 9 entries and every sentence that names the number says 9`.
+
+### What this entry does not establish
+
+- That every sentence about the count is checked. The checker reads four phrasings in nine files; a sentence written another way is not seen, and this catches disagreement rather than silence.
+- That the nine files are all of them. They are the ones the count lives in today; a new file that names the number has to be added to the checker's list.
+- That the rest of the tree's numbers are checked this way. It is the environment's answered count only; the other counts in `docs/DECISIONS.md` are historical entries and are not edited.

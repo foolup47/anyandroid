@@ -20,8 +20,8 @@
 //!   `JNIEnv *`, and a table entry recovers the environment by casting its `env` argument back.
 //!
 //! What a native may call, and what it may not: the table is [`ENTRIES`] entries long, the length of
-//! the JNI 1.6 interface, and six of them answer - `GetVersion`, `IsSameObject`, `PushLocalFrame`,
-//! `PopLocalFrame`, `DeleteLocalRef` and `NewLocalRef`. Every other entry is a refusal generated from the
+//! the JNI 1.6 interface, and nine of them answer - `GetVersion`, `IsSameObject`, `PushLocalFrame`,
+//! `PopLocalFrame`, `DeleteLocalRef`, `NewLocalRef`, `ExceptionOccurred`, `ExceptionClear` and `ExceptionCheck`. Every other entry is a refusal generated from the
 //! pinned header, which prints the index and the name of the call it was asked for and ends the process: a native that needs `FindClass` or `GetMethodID` is
 //! not answered with a plausible value, because a wrong answer there is a wrong program rather than a
 //! missing feature. The refusal is the same shape the shim's own refusals take (entry 93).
@@ -500,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_the_length_of_the_interface_and_answers_six_entries() {
+    fn the_table_is_the_length_of_the_interface_and_answers_what_this_environment_implements() {
         let env = Env::new();
         let table = env.functions();
         assert_eq!(table.len(), ENTRIES);
