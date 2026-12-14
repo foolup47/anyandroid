@@ -7,8 +7,10 @@
 # environment does not answer. It is not in scripts/gate.sh because a knowingly red probe is not a gate row.
 set -u
 # The heap the measurement was taken against, recorded with the frontier: a completion under one heap says nothing about
-# another, so the line names it (docs/DECISIONS.md entry 380).
-heap=${AA_JNI_HEAP:-example-heap}
+# another, so the line names it (docs/DECISIONS.md entry 380). The name carries what the heap does not check, because a
+# reader of the line alone would otherwise take the lookup for a strict one: `nosig` is that this heap resolves a method
+# by name and does not check its signature against the dex (docs/DECISIONS.md entry 390).
+heap=${AA_JNI_HEAP:-example-heap-nosig}
 object=target/android-object/libmain.so
 for f in "$object" target/android-object/classes.dex target/android-object/classes2.dex; do
   [ -f "$f" ] || { echo "probe jni guest environment: $f is not fetched; run scripts/android-object.sh"; exit 2; }

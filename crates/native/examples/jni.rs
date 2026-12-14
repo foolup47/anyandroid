@@ -51,6 +51,8 @@ struct RecordedCall {
 struct ExampleHeap {
     strings: Vec<Vec<u16>>,
     classes: Vec<String>,
+    /// The instance fields this heap resolved, as the class handle, the name and the type.
+    fields: Vec<(u32, String, String)>,
     /// The static methods this heap resolved, as the class handle, the name and the signature.
     methods: Vec<(u32, String, String)>,
     /// Every static call the object made, shared with the probe so it can print them after the call returns.
@@ -69,6 +71,7 @@ impl ExampleHeap {
         ExampleHeap {
             strings: Vec::new(),
             classes: Vec::new(),
+            fields: Vec::new(),
             methods: Vec::new(),
             calls,
             dexes,
@@ -154,6 +157,31 @@ impl anyandroid_native::jnienv::Objects for ExampleHeap {
             });
         }
         Ok(())
+    }
+
+    /// A field resolves when its name occurs in one of the APK's dex files, by the same byte search and with the same
+    /// limit as `static_method`: the string is there, and whether it defines a field is not something a byte search can
+    /// say. The type is not checked for the reason the method signature is not checked (docs/DECISIONS.md entry 390).
+    fn field(
+        &mut self,
+        class: u32,
+        name: &str,
+        signature: &str,
+    ) -> anyandroid_native::jnienv::Field {
+        use anyandroid_native::jnienv::Field;
+        let needle = name.as_bytes();
+        let present = self
+            .dexes
+            .iter()
+            .any(|dex| dex.windows(needle.len()).any(|window| window == needle));
+        if !present {
+            return Field::NoSuchName;
+        }
+        self.fields
+            .push((class, name.to_string(), signature.to_string()));
+        Field::Found {
+            id: self.fields.len() as u32,
+        }
     }
 
     /// The UTF-8 bytes of a string this heap made. A string is `strings[len-1]`, which is the handle `new_string`

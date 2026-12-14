@@ -29,6 +29,7 @@ ANSWERS = {
     "new_local_ref": "NewLocalRef",
     "new_global_ref": "NewGlobalRef",
     "get_static_method_id": "GetStaticMethodID",
+    "get_field_id": "GetFieldID",
     "call_static_void": "CallStaticVoidMethod",
     "get_string_length": "GetStringLength",
     "get_string_utf_chars": "GetStringUTFChars",

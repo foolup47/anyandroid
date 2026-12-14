@@ -22914,3 +22914,22 @@ The limit is stated rather than hidden: a primitive whose value happens to equal
 - That the string argument is the text the object will pass. Nothing has read it back yet, because the call has not happened.
 - That a signature mismatch is caught in every case. An object passed where the signature says `I` is caught; an `int` whose value coincides with a reference name is refused as if it were one, and a `J` or `D` argument is refused rather than read.
 - That the heap's resolution is right. It is a byte search for the name, so it says the string is in the dex, not that the method is defined by it.
+
+## 390. GetFieldID answers in a namespace of its own, the frontier's heap field says what the heap does not check, and the object went on to GetMethodID
+
+**What the object did, measured.** With `GetFieldID` answered, the object's next call is `GetMethodID`, entry 33, and the probe records `33 GetMethodID not-implemented example-heap-nosig`. So the object asked for a field, got one, and asked for an instance method: it is building the object it needs, and the static call is still ahead.
+
+**A field id is not a reference, in a namespace of its own.** `Env` keeps a `fields` list beside `methods` and `issued`, and answers `FIELD_ID_BASE + index` with `FIELD_ID_BASE` = `0x6669_656c_6400_0000`. A `jfieldID` stays valid until its class is unloaded, so like a method id it is in no frame and never reaches the reference table or the object-release path. `FieldId` carries the class, the name and the type, so a field read knows what it is reading.
+
+**The four failures, kept apart.** `Objects::field` answers `Found { id }`, `NoSuchName`, `NoSuchSignature`, `NotAClass` or `Unsupported`, and each becomes its own message naming `NoSuchFieldError` where a VM would raise it. `a_missing_field_a_wrong_type_and_a_non_class_are_three_different_refusals` measures the first three and that a refused lookup answers no identifier; `a_field_id_is_not_a_reference_and_survives_a_frame_pop` measures that the id outlives the frame and is refused as a reference.
+
+**The frontier line carries the heap's limits.** The heap field now reads `example-heap-nosig`, because a reader of that one line would otherwise take the lookup for a strict one: this heap resolves a method or a field by name and does not check its signature or type against the dex, which is the limit entry 389 measured. The label is set where the probe's heap name is set, so any run that uses the example heap records the condition with the measurement, and a strict heap would have to be named something else.
+
+**The proto parser is deferred, deliberately.** A dex stores a prototype as indices into its type table, so checking a signature means reading `proto_ids`, `type_ids` and the class data rather than searching bytes. That is a contained piece of work with its own tests and it is not riding along with the call path: the callback has to be proven first, and entry 391 will be the parser when it is.
+
+### What this entry does not establish
+
+- That the field the object asked for exists. The heap answered by name from a byte search, as it does for methods.
+- That a field read will be correct. No `Get*Field` entry answers yet, so nothing reads one.
+- That the object's next call is the one after `GetMethodID`. It has stopped there; what follows is not known until it is answered.
+- That `GetFieldID` is reached again. This is the first run that answered it, and the object's path may differ on another object.

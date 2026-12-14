@@ -20,10 +20,10 @@
 //!   `JNIEnv *`, and a table entry recovers the environment by casting its `env` argument back.
 //!
 //! What a native may call, and what it may not: the table is [`ENTRIES`] entries long, the length of
-//! the JNI 1.6 interface, and seventeen of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
+//! the JNI 1.6 interface, and eighteen of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
 //! `PopLocalFrame`, `DeleteLocalRef`, `NewLocalRef`, `NewGlobalRef`, `DeleteGlobalRef`, `ExceptionOccurred`,
-//! `ExceptionClear`, `ExceptionCheck`, `NewString`, `GetStaticMethodID`, `CallStaticVoidMethod`, `GetStringLength` and
-//! `GetStringUTFChars`. Every other entry is a refusal generated from the
+//! `ExceptionClear`, `ExceptionCheck`, `NewString`, `GetStaticMethodID`, `CallStaticVoidMethod`, `GetStringLength`,
+//! `GetStringUTFChars` and `GetFieldID`. Every other entry is a refusal generated from the
 //! pinned header, which prints the index and the name of the call it was asked for and ends the process: a native that needs `FindClass` or `GetMethodID` is
 //! not answered with a plausible value, because a wrong answer there is a wrong program rather than a
 //! missing feature. The refusal is the same shape the shim's own refusals take (entry 93).
@@ -91,6 +91,10 @@ pub struct Env {
     pending: Option<u64>,
     /// The UTF-8 buffers `GetStringUTFChars` answered, held so the pointers it handed out stay valid for the process.
     utf: Vec<std::ffi::CString>,
+    /// The fields this environment has answered a lookup for, in the order it answered them. A `jfieldID` is one plus an
+    /// index here, in a namespace of its own: it is not a reference and lives in no frame
+    /// (docs/DECISIONS.md entry 390).
+    fields: Vec<FieldId>,
     /// The methods this environment has answered a lookup for, in the order it answered them. A `jmethodID` is one
     /// plus an index here. It is not a reference and lives in no frame: the specification keeps a method id valid until
     /// its class is unloaded, so a pop cannot free one and the object-release path never sees one
@@ -105,6 +109,19 @@ pub struct Env {
 /// no reference name can take: reference names count from one, so the two spaces cannot collide and a method id passed
 /// where a reference belongs is refused as a reference this environment never issued (docs/DECISIONS.md entry 388).
 pub const METHOD_ID_BASE: u64 = 0x6a6d_6574_0000_0000;
+
+/// The namespace field identifiers live in, distinct from the method one and from reference names for the same reason
+/// (docs/DECISIONS.md entry 390).
+pub const FIELD_ID_BASE: u64 = 0x6669_656c_6400_0000;
+
+/// One field a lookup found, with the type it was found under so a field read knows what it is reading
+/// (docs/DECISIONS.md entry 390).
+pub struct FieldId {
+    pub class: u32,
+    pub name: String,
+    pub signature: String,
+    pub heap_id: u32,
+}
 
 pub struct Method {
     /// The VM's handle for the class the lookup was made on.
@@ -165,6 +182,20 @@ pub enum Argument {
     Int(i32),
 }
 
+/// What a heap answered when it was asked for an instance field, kept apart the same way `StaticMethod` is: a field
+/// that is absent, one that is present under another type, and a handle that is not a class are three different things
+/// a native would see (docs/DECISIONS.md entry 390).
+pub enum Field {
+    /// The class has this field under this type. `id` is the VM's own identifier for the field.
+    Found {
+        id: u32,
+    },
+    NoSuchName,
+    NoSuchSignature,
+    NotAClass,
+    Unsupported,
+}
+
 pub trait Objects {
     /// A new String from UTF-16, answered as a handle the VM's heap owns. The default makes nothing.
     fn new_string(&mut self, _utf16: &[u16]) -> Option<u32> {
@@ -198,6 +229,12 @@ pub trait Objects {
         _arguments: &[Argument],
     ) -> Result<(), String> {
         Err("this heap runs no static methods".to_string())
+    }
+
+    /// The instance field `name` with `type` on the class `class`. The default resolves no fields, which is reported as
+    /// its own answer rather than as a field that is missing (docs/DECISIONS.md entry 390).
+    fn field(&mut self, _class: u32, _name: &str, _type: &str) -> Field {
+        Field::Unsupported
     }
 
     /// The UTF-8 bytes of a string object, without a terminating NUL. The default holds no string.
@@ -338,6 +375,7 @@ impl Env {
             heap: None,
             pending: None,
             utf: Vec::new(),
+            fields: Vec::new(),
             methods: Vec::new(),
         }
     }
@@ -746,6 +784,62 @@ a plausible wrong value"
         Ok(object.get() as u32)
     }
 
+    /// `jfieldID GetFieldID(JNIEnv *env, jclass clazz, const char *name, const char *sig)`: the instance field the class has
+    /// under that name and type, answered as an identifier that is not a reference.
+    ///
+    /// The four failures are kept apart for the reason `GetStaticMethodID`'s are: a field the class does not have, one it
+    /// has under another type, a handle that is not a class, and a heap that resolves no fields are four different things
+    /// (docs/DECISIONS.md entry 390).
+    pub fn field(&mut self, class: u64, name: &str, signature: &str) -> Result<u64, String> {
+        let Some(handle) = self.handle(class)? else {
+            return Err("GetFieldID: a null jclass".to_string());
+        };
+        let object = self.refs.object(handle).map_err(|e| unusable(class, e))?;
+        let Some(heap) = self.heap.as_mut() else {
+            return Err(
+                "GetFieldID needs an object heap, and this environment has none: crates/native holds no heap, so the \
+VM that owns one hands it in through jnienv::Objects; a field id that names no field would be a plausible wrong value"
+                    .to_string(),
+            );
+        };
+        match heap.field(object.get() as u32, name, signature) {
+            Field::Found { id } => {
+                let index = self.fields.len() as u64;
+                self.fields.push(FieldId {
+                    class: object.get() as u32,
+                    name: name.to_string(),
+                    signature: signature.to_string(),
+                    heap_id: id,
+                });
+                Ok(FIELD_ID_BASE + index)
+            }
+            Field::NoSuchName => Err(format!(
+                "GetFieldID: the class has no field {name}, which a VM answers with NoSuchFieldError"
+            )),
+            Field::NoSuchSignature => Err(format!(
+                "GetFieldID: the class has a field {name} but not of type {signature}, which a VM answers with \
+NoSuchFieldError"
+            )),
+            Field::NotAClass => Err(format!(
+                "GetFieldID: reference {class} does not name a class this heap made, and GetFieldID takes a jclass"
+            )),
+            Field::Unsupported => Err(format!(
+                "GetFieldID: this heap resolves no fields, so it did not look for {name} {signature}"
+            )),
+        }
+    }
+
+    /// The field an identifier this environment answered names. An identifier it never answered is `None`.
+    pub fn field_by_id(&self, id: u64) -> Option<&FieldId> {
+        let index = id.checked_sub(FIELD_ID_BASE)?;
+        self.fields.get(index as usize)
+    }
+
+    /// How many fields this environment has answered a lookup for.
+    pub fn fields(&self) -> usize {
+        self.fields.len()
+    }
+
     /// The method an identifier this environment answered names, for the call entry that follows. An identifier it never
     /// answered is `None`.
     pub fn method(&self, id: u64) -> Option<&Method> {
@@ -917,6 +1011,7 @@ fn table() -> &'static [usize] {
         t[24] = is_same_object as *const () as usize;
         t[25] = new_local_ref as *const () as usize;
         t[21] = new_global_ref as *const () as usize;
+        t[94] = get_field_id as *const () as usize;
         t[113] = get_static_method_id as *const () as usize;
         t[141] = call_static_void as *const () as usize;
         t[164] = get_string_length as *const () as usize;
@@ -1202,6 +1297,42 @@ unsafe extern "C" fn get_static_method_id(
     }
 }
 
+/// `jfieldID GetFieldID(JNIEnv *env, jclass clazz, const char *name, const char *sig)`.
+///
+/// # Safety
+/// `name` and `signature` must be NUL-terminated strings when they are not null.
+unsafe extern "C" fn get_field_id(
+    env: *mut c_void,
+    class: *mut c_void,
+    name: *const core::ffi::c_char,
+    signature: *const core::ffi::c_char,
+) -> *mut c_void {
+    note(94);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(94, "GetFieldID") {
+        stop(&why);
+    }
+    let read = |at: *const core::ffi::c_char, what: &str| -> Result<String, String> {
+        if at.is_null() {
+            return Err(format!("GetFieldID: a null {what}"));
+        }
+        unsafe { core::ffi::CStr::from_ptr(at) }
+            .to_str()
+            .map(str::to_string)
+            .map_err(|_| format!("GetFieldID: the {what} is not UTF-8"))
+    };
+    let looked_up = read(name, "field name").and_then(|name| {
+        read(signature, "field type").and_then(|signature| e.field(class as u64, &name, &signature))
+    });
+    match looked_up {
+        Ok(id) => id as *mut c_void,
+        Err(why) => {
+            print_trace("the guest stopped at entry 94 (GetFieldID)");
+            stop(&why)
+        }
+    }
+}
+
 /// `void CallStaticVoidMethod(JNIEnv *env, jclass clazz, jmethodID methodID, ...)`.
 ///
 /// The two argument words are read from the registers a SysV x86-64 caller passes its first two arguments in. A variadic
@@ -1424,6 +1555,19 @@ mod tests {
             Ok(())
         }
 
+        fn field(&mut self, class: u32, name: &str, signature: &str) -> Field {
+            if class != self.class {
+                return Field::NotAClass;
+            }
+            if name != "surface" {
+                return Field::NoSuchName;
+            }
+            if signature != "J" {
+                return Field::NoSuchSignature;
+            }
+            Field::Found { id: 3 }
+        }
+
         fn string_utf8(&mut self, object: u32) -> Option<Vec<u8>> {
             let (_, units) = self.strings.iter().find(|(known, _)| *known == object)?;
             Some(String::from_utf16_lossy(units).into_bytes())
@@ -1567,6 +1711,58 @@ mod tests {
     }
 
     #[test]
+    fn a_field_id_is_not_a_reference_and_survives_a_frame_pop() {
+        let mut env = method_env();
+        env.push_local_frame(4);
+        let class = string_class(&mut env);
+        let id = env
+            .field(class, "surface", "J")
+            .expect("the class has that field");
+        assert_eq!(env.fields(), 1);
+        env.pop_local_frame(0).expect("a pop");
+        assert!(
+            env.field_by_id(id).is_some(),
+            "a field id lives in no frame, so a pop cannot free it"
+        );
+        assert!(
+            env.object(id).is_err(),
+            "a field id is not a reference and is refused as one"
+        );
+        assert_eq!(env.field_by_id(id).map(|f| f.signature.as_str()), Some("J"));
+    }
+
+    #[test]
+    fn a_missing_field_a_wrong_type_and_a_non_class_are_three_different_refusals() {
+        let mut env = method_env();
+        let class = string_class(&mut env);
+        let missing = env
+            .field(class, "texture", "J")
+            .expect_err("the class has no such field");
+        let wrong = env
+            .field(class, "surface", "I")
+            .expect_err("the field is not that type");
+        let other = env
+            .reference(0x3000)
+            .expect("a reference to something else");
+        let not_class = env
+            .field(other, "surface", "J")
+            .expect_err("0x3000 is not a class this heap made");
+        assert!(
+            missing.contains("has no field texture") && missing.contains("NoSuchFieldError"),
+            "{missing}"
+        );
+        assert!(
+            wrong.contains("but not of type I") && wrong.contains("NoSuchFieldError"),
+            "{wrong}"
+        );
+        assert!(
+            not_class.contains("does not name a class this heap made"),
+            "{not_class}"
+        );
+        assert_eq!(env.fields(), 0, "a refused lookup answers no identifier");
+    }
+
+    #[test]
     fn a_string_reads_back_through_the_length_and_utf8_entries() {
         let mut env = method_env();
         let reference = env.reference(0x3000).expect("a reference to the string");
@@ -1699,7 +1895,7 @@ mod tests {
             .filter(|(index, entry)| **entry != jni_refusals::REFUSALS[*index] as usize)
             .count();
         assert_eq!(
-            answering, 17,
+            answering, 18,
             "GetVersion, FindClass, IsSameObject, the six reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck, NewString, GetStaticMethodID, CallStaticVoidMethod, GetStringLength and GetStringUTFChars"
         );
         for index in [

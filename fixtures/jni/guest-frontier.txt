@@ -1,1 +1,1 @@
-94 GetFieldID not-implemented example-heap
+33 GetMethodID not-implemented example-heap-nosig
