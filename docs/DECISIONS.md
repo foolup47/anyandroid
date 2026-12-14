@@ -22673,3 +22673,22 @@ Measured in `crates/native/tests/jni_objects.rs`: with the fake heap, a frame th
 - That the class the guest asked for is the class it wanted. Any name resolves through `ExampleHeap`; the caller-frame difference above is exactly what a real class table has to close.
 - That eleven is the final count. Method lookup and calls are next and each will add to it, which is why the count checker exists.
 - That `none - completed` means the frontier is finished. It means this path of this object reaches no unanswered entry with this heap; another entry point of the same object will.
+
+## 380. The frontier names its heap, the heap refuses what the APK does not carry, and the class name the guest passes is not a class name
+
+Main's objection to entry 379's reading was right: `none - completed` was measured against a heap that resolved every name, which is more capable than any VM, so the completion said nothing about what is being built. Three changes, and the third turned into a finding.
+
+**The frontier records its conditions.** `fixtures/jni/guest-frontier.txt` now has four fields: index, name, reason, heap. The probe takes the heap's name from `AA_JNI_HEAP` (default `example-heap`) and prints it with the frontier, so `none - completed example-heap` and a later `none - completed vm-heap` are different lines and the diff between them means something. The reason vocabulary gained `not-in-dex`.
+
+**The heap refuses what the APK does not carry.** `ExampleHeap` resolves a class name only when that name appears in one of the APK's dex files, by byte search. That is not a class table - it says the string is present, not that a class is defined - but it is the limit of what this example can honestly claim, and a name it does not find is refused rather than answered. The frontier moved back to `6 FindClass`, this time with the reason `not-in-dex`.
+
+**The finding, which is why the frontier moved back and not forward.** The name the environment receives at that call decodes as `ЯK`: two Cyrillic characters, not a class name. Measured, from the run: `jni trace: the guest stopped at entry 6 (FindClass)`, and the refusal line `FindClass: the heap resolved no class for ЯK`. So either the object passes its class name in an encoding this environment does not assume, or the argument this entry reads is not the argument the object passed - the entry's second parameter is being read as a `const char *` and what arrives is not a plausible name. That is the next thing to establish, and it is a reading of the guest's argument rather than a missing capability: the previous run "completed" because the heap answered a handle for whatever bytes arrived, which is exactly the false positive main warned about.
+
+The expected next entry is not `GetStringUTFChars` yet: with the class name unread, the guest cannot get a class, and a reader built on top would be reading a value produced by a chain whose first link is wrong.
+
+### What this entry does not establish
+
+- That `ЯK` is what the object passed. It is what this environment read through the pointer it was given, which is the same thing only if the argument order and encoding are what this entry assumes.
+- That the dex byte search is a class table. It finds the name as bytes; it does not say the name is a defined class.
+- That the frontier is now stable. It moved twice in two entries, and the reason field is what makes those moves legible.
+- That `ExampleHeap`'s string table is honest. It stores UTF-16 and answers handles; nothing reads a value back yet, and `GetStringUTFChars` is not answered by the environment.

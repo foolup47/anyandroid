@@ -39,10 +39,23 @@ const GET_GIT_REVISION: &str = "Java_org_dolphinemu_dolphinemu_NativeLibrary_Get
 const GET_VERSION_STRING: &str = "Java_org_dolphinemu_dolphinemu_NativeLibrary_GetVersionString";
 
 /// The heap behind `jnienv::Objects` for the probe: strings the guest makes, kept so their handles stay distinct.
-#[derive(Default)]
 struct ExampleHeap {
     strings: Vec<Vec<u16>>,
     classes: Vec<String>,
+    /// The dex files this APK carries. A class name resolves only when it appears in one of them: a heap that answered
+    /// every name would be a stand-in for a VM that cannot exist, and every completion through it a false positive
+    /// (docs/DECISIONS.md entry 380).
+    dexes: Vec<Vec<u8>>,
+}
+
+impl ExampleHeap {
+    fn new(dexes: Vec<Vec<u8>>) -> ExampleHeap {
+        ExampleHeap {
+            strings: Vec::new(),
+            classes: Vec::new(),
+            dexes,
+        }
+    }
 }
 
 impl anyandroid_native::jnienv::Objects for ExampleHeap {
@@ -53,11 +66,20 @@ impl anyandroid_native::jnienv::Objects for ExampleHeap {
 
     fn release(&mut self, _object: u32) {}
 
-    /// Any name resolves, and the probe records which names the guest asked for. A real class table is the VM's, and
-    /// this probe is about the order in which the guest asks, not about what a class is
-    /// (docs/DECISIONS.md entry 379).
+    /// A name resolves only when it appears in one of this APK's dex files, as a byte search. That is not a class
+    /// table - it says the string is there, not that a class is defined by it - but it is the limit of what this
+    /// example can honestly claim, and a name it does not find is refused rather than answered
+    /// (docs/DECISIONS.md entry 380).
     fn find_class(&mut self, name: &str) -> Option<u32> {
         self.classes.push(name.to_string());
+        let needle = name.as_bytes();
+        let present = self
+            .dexes
+            .iter()
+            .any(|dex| dex.windows(needle.len()).any(|window| window == needle));
+        if !present {
+            return None;
+        }
         Some(self.strings.len() as u32 + self.classes.len() as u32 + 1)
     }
 }
@@ -708,10 +730,14 @@ fn child(args: &[String]) -> ! {
     // changes the row's checks; a run with the variable set is expected to stop where the environment has a gap.
     let mut owned_env = None;
     if std::env::var_os("AA_JNI_ENV_TABLE").is_some() {
-        // The heap behind the environment's seam, where a VM would put one: a table of the strings the guest makes.
-        // Nothing here interprets them - this probe is about which entries the guest reaches, not about string values.
+        // The heap behind the environment's seam, where a VM would put one: a table of the strings the guest makes,
+        // and class names resolved only when this APK's dex files contain them.
+        let dexes: Vec<Vec<u8>> = dex_paths
+            .iter()
+            .map(|p| std::fs::read(p).unwrap_or_default())
+            .collect();
         let mut owned =
-            anyandroid_native::jnienv::Env::with_objects(Box::new(ExampleHeap::default()));
+            anyandroid_native::jnienv::Env::with_objects(Box::new(ExampleHeap::new(dexes)));
         let jni_env = owned.as_jni_env();
         owned_env = Some(owned);
         env = jni_env as *const *const usize;
