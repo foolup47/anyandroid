@@ -7,13 +7,11 @@
 //
 // Build: g++ -shared -fPIC -o unwind-guest.so unwind-guest.cpp
 
-#include <cstdio>
-
 extern "C" int guest_throws(int depth);
 
 // Raises, with a value the caller can look for. Nothing here catches it: the exception leaves this frame and has to
 // cross whatever the caller put in the way.
 extern "C" int guest_throws(int depth) {
-  std::fprintf(stderr, "unwind-guest: about to throw from depth %d\n", depth);
+  (void)depth;
   throw 42;
 }

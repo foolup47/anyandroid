@@ -30,8 +30,8 @@ if ! g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$out/unwind-guest-st
 fi
 static=$(cargo run -q -p anyandroid-native --example unwind_probe -- "$out/unwind-guest-static.so" 2>&1)
 printf '%s\n' "$static" | sed 's/^/  /'
-if ! grep -qF 'a thread-local relocation at' <<<"$static"; then
-  echo "thunk unwind: the statically linked guest did not report the relocation this row expects"
+if ! grep -qF 'stderr@GLIBC_2.2.5 is undefined' <<<"$static"; then
+  echo "thunk unwind: the statically linked guest did not report the data symbol this row expects"
   exit 1
 fi
-echo "thunk unwind: frontier - no guest that throws can be loaded yet: it imports _ZTIi@CXXABI_1.3 from libstdc++.so.6, which this loader does not resolve, and linking the runtime in statically stops at a relocation the loader calls thread-local"
+echo "thunk unwind: frontier - no guest that throws can be loaded yet: the dynamically linked one imports _ZTIi@CXXABI_1.3 from libstdc++.so.6, and the statically linked one stops at stderr@GLIBC_2.2.5, a data symbol this table does not carry; the TLS relocation that stopped it before is fixed"

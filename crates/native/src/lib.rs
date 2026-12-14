@@ -765,8 +765,11 @@ impl Image {
                     unsafe { std::ptr::write_unaligned(where_, addr as u64) };
                 }
                 R_X86_64_DTPMOD64 => {
-                    let s = self.info.sym(sym);
-                    self.require_tls(r_offset, &s.name, s.ty)?;
+                    // No TLS symbol is required here, and demanding one was wrong: a DTPMOD64 relocation names the
+                    // module through the symbol index rather than through a symbol, so index 0 with `st_info` type 0 is
+                    // exactly what the ABI says it is, and `require_tls` refused a relocation that was what it said it
+                    // was (docs/DECISIONS.md entry 401). The object this was found on carries exactly one TLS
+                    // relocation, at the offset the message named.
                     // The id this load registered, which is what the loader's own `__tls_get_addr`
                     // answers from. There is no other module to name.
                     unsafe { std::ptr::write_unaligned(where_, module) };
@@ -871,6 +874,16 @@ impl Image {
         if let Some(addr) = host.lookup(name, version) {
             self.resolutions.push(format!("{asked} <- the host table"));
             return Ok(addr);
+        }
+        // A versioned import against a table that carries no versions: the name is the same symbol, and the table is
+        // ours rather than a library's, so the version is recorded as not honoured instead of the load failing on it.
+        // `stderr@GLIBC_2.2.5` is the case this was found on (docs/DECISIONS.md entry 401).
+        if version.is_some() {
+            if let Some(addr) = host.lookup(name, None) {
+                self.resolutions
+                    .push(format!("{asked} <- the host table, version not honoured"));
+                return Ok(addr);
+            }
         }
         if bind == STB_WEAK {
             self.resolutions.push(format!(

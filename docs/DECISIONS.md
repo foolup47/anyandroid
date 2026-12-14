@@ -23129,3 +23129,21 @@ Cold gate: `/tmp/cold400b.log` line 4077 reads `gate: all rows passed (124 rows,
 
 - That the check now catches every entry that omits its cold pass. It catches the shapes it names, per line, and an entry that wrote its cold pass some other way would fail rather than pass - which is the direction that matters.
 - That the arm64 row's failure is understood. Its hash did not match the index's and a retry passed; why the first download differed is not established.
+
+## 401. Two loader defects, one of them misread by 400, and the corrections 400 owes
+
+**The TLS relocation, read correctly.** Entry 400 said the loader's check fired "on something that is not a TLS relocation". That was wrong. `R_X86_64_DTPMOD64` names its module through the symbol index rather than through a symbol, so symbol index 0 with `st_info` type 0 is exactly what the ABI says it is, and the object does carry one TLS relocation, at the offset 400 quoted. The defect is ours and narrower: the `DTPMOD64` arm called `require_tls`, which demands an `STT_TLS` symbol - something a `DTPMOD64` relocation never has. A rule demanding the wrong thing of a relocation that is what it says it is, not a spurious check. The arm no longer asks, and the comment there says why.
+
+**The versioned symbol, and how far the fix goes.** A guest that imports `_ZTIi@CXXABI_1.3` is ordinary C++, so `resolve` now falls back to the unversioned name when the table holds the name without the version, and records `version not honoured` in its resolution list rather than failing the load. That is right for a table this tree owns, which has no versions to honour. It does not yet make a C++ guest load, and the reason is measured rather than assumed: with the runtime linked in statically the next stop is `stderr@GLIBC_2.2.5 is undefined in the object and neither libc.so.6, ld-linux-x86-64.so.2 nor the host's table provides it` - a data symbol the shim does not carry, because a static libstdc++ prints through `stderr` on its own account. That is the next piece of work, not a sentence.
+
+**What 400's cold claim should have said.** 400 said the cold pass ran "from an empty target on the tree of this bundle". The last commit of that bundle changed two cold declarations, so the pass covers the tree before that commit. What is true: the pass is `/tmp/cold400b.log` line 4077 on the tree before the final commit, that commit changed only two declaration lines, and the cold-gate checker, the entry-block row and the row-parity check were re-run on the final tree and pass.
+
+**The frontier line, measured.** `thunk unwind: no guest that throws can be loaded yet: the dynamically linked one imports _ZTIi@CXXABI_1.3 from libstdc++.so.6, and the statically linked one stops at stderr@GLIBC_2.2.5, a data symbol this table does not carry; the TLS relocation that stopped it before is fixed`. `scripts/row-thunk-unwind.sh` prints it and fails if either reason changes.
+
+Cold gate: `/tmp/cold401.log` line 4082 reads `gate: all rows passed (124 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate401.log` line 3888 with the same line. The cold pass ran on this bundle's tree except for this declaration line; the cold-gate checker, the entry-block row and the row-parity check were re-run after it and pass.
+
+### What this entry does not establish
+
+- That a C++ guest can be loaded once `stderr` is carried. Nothing has got that far.
+- That the version fallback is right for a real library. It is right for this tree's table; a version that names a different symbol with the same name would be answered with the wrong one.
+- That the `DTPMOD64` fix is covered by a test. It is covered by the row that stopped on it, and a unit test is owed.
