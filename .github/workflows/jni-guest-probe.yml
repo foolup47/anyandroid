@@ -1,0 +1,93 @@
+# An experiment, on a branch, not a row (asked for while A3's closeout was being written).
+#
+# The question: the guest fixture is compiled with `cc -shared -fPIC -nostdlib` and links against nothing, so
+# building it needs no sysroot and no libc - only a compiler that can emit an x86-64 ELF shared object.
+# windows-latest has clang. If clang there can emit that object and our loader can load it, the guest rows stop
+# being Linux-only and A3's evidence can cover the host the project exists for.
+#
+# Dispatch only, and every step continues on error: the answer is the printed block, not the colour. Four steps
+# separate the four things that could stop it - the compiler, the linker, the build of the example, and the loader.
+name: jni-guest-probe
+
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  guest-on-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: 1 the toolchain this runner has
+        continue-on-error: true
+        run: |
+          echo "jni guest probe: host $(uname -s -m)"
+          for t in clang cc gcc ld.lld lld llvm-readelf readelf; do
+            echo "jni guest probe: which $t -> $(command -v $t 2>/dev/null || echo none)"
+          done
+          clang --version 2>&1 | head -3
+          echo "jni guest probe: clang targets that mention x86-64:"
+          clang -print-targets 2>&1 | grep -i 'x86-64' | head -5
+
+      - name: 2 the compiler and the linker emit an x86-64 ELF
+        continue-on-error: true
+        run: |
+          mkdir -p target/jni-guest
+          try_build() {
+            echo "jni guest probe: trying clang $*"
+            if clang "$@" -shared -fPIC -nostdlib -o target/jni-guest/guest.so fixtures/jni-guest/guest.c 2>&1; then
+              echo "jni guest probe: built with clang $*"
+              return 0
+            fi
+            echo "jni guest probe: that invocation did not build"
+            return 1
+          }
+          try_build --target=x86_64-unknown-linux-gnu -fuse-ld=lld ||
+            try_build --target=x86_64-unknown-linux-gnu ||
+            try_build --target=x86_64-linux-gnu -fuse-ld=lld ||
+            try_build --target=x86_64-pc-linux-gnu -fuse-ld=lld ||
+            echo "jni guest probe: no clang invocation produced an object"
+          if [ -f target/jni-guest/guest.so ]; then
+            echo "jni guest probe: $(stat -c %s target/jni-guest/guest.so) bytes, first four $(od -An -tx1 -N4 target/jni-guest/guest.so | tr -d ' ')"
+            file target/jni-guest/guest.so 2>&1 || true
+            (llvm-readelf -h target/jni-guest/guest.so 2>&1 || readelf -h target/jni-guest/guest.so 2>&1 || true) | head -12
+            (llvm-readelf --dyn-syms target/jni-guest/guest.so 2>&1 || true) | head -12
+          else
+            echo "jni guest probe: there is no object, so nothing after this can run"
+          fi
+
+      - name: 3 the example builds on this host
+        continue-on-error: true
+        run: |
+          set +e
+          cargo build -q -p anyandroid-native --example jni_guest 2>&1
+          code=$?
+          echo "jni guest probe: cargo build of the example exited $code"
+
+      - name: 4 the loader loads that object and the guest runs
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/ccbin"
+          printf '#!/bin/sh\nexec clang --target=x86_64-unknown-linux-gnu -fuse-ld=lld "$@"\n' > "$RUNNER_TEMP/ccbin/cc"
+          chmod +x "$RUNNER_TEMP/ccbin/cc"
+          export PATH="$RUNNER_TEMP/ccbin:$PATH"
+          echo "jni guest probe: cc in the row will be $(command -v cc)"
+          set +e
+          bash scripts/row-jni-guest-fixture.sh 2>&1 | tee "$RUNNER_TEMP/jni-guest-windows.log"
+          echo "jni guest probe: the row exited ${PIPESTATUS[0]}"
+
+      - name: 5 the last line of that
+        continue-on-error: true
+        run: |
+          if [ -s "$RUNNER_TEMP/jni-guest-windows.log" ]; then
+            echo "jni guest probe: last line: $(tail -1 "$RUNNER_TEMP/jni-guest-windows.log")"
+          else
+            echo "jni guest probe: the row wrote nothing"
+          fi
