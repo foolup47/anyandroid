@@ -4,13 +4,13 @@
 # A4 inserts thunks between System V and Windows calling conventions, and the hazard in the plan is a guest that unwinds
 # across one. This row builds a guest whose exported function raises a C++ exception (fixtures/thunk/unwind-guest.cpp) and
 # asks this tree's loader to load it, two ways, then measures what it can see (docs/DECISIONS.md entries 399, 404, 406,
-# 407 and 408).
+# 407, 408, 412 and 418).
 #
-# What it requires, and what it must not (entry 344's rule): the row asserts what this tree does - that every name the
-# object imports is answered, that a guest which loads has a walk whose first frame is inside its own mapping, that a
-# throw across the boundary terminates - and it never asserts which symbol a host stopped at, how many frames a walk
-# reports, or which host it is running on. The frontier line is assembled from what the run did, because a line written in
-# advance prints the same story whether or not it happened (entry 408).
+# One exit. Every check records a failure in a list and carries on, every diagnostic is printed from the captured output
+# before any verdict, and the single exit at the bottom prints the verdict. Three times in four bundles a print sat behind
+# an early exit and the runner's log lost the reading it was added for, so the row no longer has early exits: a check that
+# cannot run because an earlier one failed says so, and the exit status is the verdict's, not the first check's
+# (entry 418).
 set -u
 cd "$(dirname "$0")/.." || exit 1
 out=target/thunk
@@ -59,7 +59,26 @@ report_status() {
     echo "thunk unwind: the $label probe exited with status $rc"
   fi
 }
-trap print_frontier EXIT
+trap print_frontier
+if [ "${#failures[@]}" -gt 0 ]; then
+  echo "thunk unwind: ${#failures[@]} check(s) failed:"
+  for one in "${failures[@]}"; do
+    echo "thunk unwind:   - $one"
+  done
+  exit 1
+fi
+echo "thunk unwind: every check passed" EXIT
+# The failures, in the order they were found. A check records one and the row carries on, so a run that dies early still
+# prints every diagnostic it reached and the verdict names all of them.
+failures=()
+fail() {
+  failures+=("$1")
+  echo "thunk unwind: FAILED: $1"
+}
+# A check that cannot run because an earlier one failed says so, and that is not a second failure.
+skip() {
+  echo "thunk unwind: not run: $1"
+}
 
 # Whether the host's libgcc asks _dl_find_object at all: the not-found answer this shim gives (entry 409) only matters if
 # something asks, and this prints the answer for the libgcc on this host rather than leaving it a belief (entry 412).
@@ -78,8 +97,7 @@ else
 fi
 
 if ! command -v g++ >/dev/null 2>&1; then
-  echo "thunk unwind: no g++ on PATH, so the fixture cannot be built and nothing is measured"
-  exit 1
+  fail "no g++ on PATH, so the fixture cannot be built and nothing is measured"
 fi
 stop_line() { sed -n 's/.*the guest did not load: //p' <<<"$1" | head -1; }
 named_symbol() { sed -n 's/.*symbol: \([^ ]*\) is undefined.*/\1/p' <<<"$1" | head -1; }
@@ -120,13 +138,11 @@ frontier_of() {
   printf '%s\n' "${sym:-$stop}"
 }
 if ! g++ -shared -fPIC -o "$out/unwind-guest.so" fixtures/thunk/unwind-guest.cpp; then
-  echo "thunk unwind: the fixture did not compile"
-  exit 1
+  fail "the fixture did not compile"
 fi
 echo "thunk unwind: built $out/unwind-guest.so ($(stat -c %s "$out/unwind-guest.so") bytes) from fixtures/thunk/unwind-guest.cpp"
 if ! g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$out/unwind-guest-static.so" fixtures/thunk/unwind-guest.cpp; then
-  echo "thunk unwind: the statically linked fixture did not compile"
-  exit 1
+  fail "the statically linked fixture did not compile"
 fi
 echo "thunk unwind: built $out/unwind-guest-static.so ($(stat -c %s "$out/unwind-guest-static.so") bytes), statically linked against libstdc++ and libgcc"
 
@@ -137,8 +153,7 @@ dynamic_unanswered=$(cargo run -q -p anyandroid-native --example unanswered -- "
 printf '%s\n' "$dynamic_unanswered" | sed 's/^/  /'
 dynamic_count=$(sed -n 's/.*and \([0-9]*\) are unanswered by this tree.*/\1/p' <<<"$dynamic_unanswered" | head -1)
 if [ -z "$dynamic_count" ]; then
-  echo "thunk unwind: the census of the dynamically linked guest printed no count, so nothing was measured about it"
-  exit 1
+  fail "the census of the dynamically linked guest printed no count, so nothing was measured about it"
 fi
 claim "the dynamically linked guest census: $dynamic_count name(s) unanswered"
 dynamic=$(cargo run -q -p anyandroid-native --example unwind_probe -- "$out/unwind-guest.so" 2>&1)
@@ -146,7 +161,10 @@ dynamic_rc=$?
 printf '%s\n' "$dynamic" | sed 's/^/  /'
 report_status "dynamically linked" "$dynamic_rc"
 if grep -qF 'the guest did not load' <<<"$dynamic"; then
-  dynamic_short=$(frontier_of "$dynamic" "dynamically linked") || exit 1
+  if ! dynamic_short=$(frontier_of "$dynamic" "dynamically linked"); then
+    fail "the dynamically linked guest stopped at a symbol this tree has already answered"
+    dynamic_short="a symbol this tree answered"
+  fi
   claim "the dynamically linked guest does not load and stops at $dynamic_short"
 else
   dynamic_frames=$(sed -n 's/.*the guest.s walk reported \([0-9]*\) frame(s).*/\1/p' <<<"$dynamic" | head -1)
@@ -158,8 +176,7 @@ static_unanswered=$(cargo run -q -p anyandroid-native --example unanswered -- "$
 printf '%s\n' "$static_unanswered" | sed 's/^/  /'
 static_count=$(sed -n 's/.*and \([0-9]*\) are unanswered by this tree.*/\1/p' <<<"$static_unanswered" | head -1)
 if [ -z "$static_count" ]; then
-  echo "thunk unwind: the census of the statically linked guest printed no count, so nothing was measured about it"
-  exit 1
+  fail "the census of the statically linked guest printed no count, so nothing was measured about it"
 fi
 claim "the statically linked guest census: $static_count name(s) unanswered"
 static_out=$(cargo run -q -p anyandroid-native --example unwind_probe -- "$out/unwind-guest-static.so" 2>&1)
@@ -199,7 +216,10 @@ grep 'stack words outside any mapping' <<<"$static_out" | sed 's/^/  /'
 claim "the abort left $named named stack word(s)"
 
 if grep -qF 'the guest did not load' <<<"$static_out"; then
-  static_short=$(frontier_of "$static_out" "statically linked") || exit 1
+  if ! static_short=$(frontier_of "$static_out" "statically linked"); then
+    fail "the statically linked guest stopped at a symbol this tree has already answered"
+    static_short="a symbol this tree answered"
+  fi
   claim "the statically linked guest does not load and stops at $static_short"
 else
   loaded=$(sed -n 's/.*loaded, \([0-9]*\) bytes, \([0-9]*\) symbols resolved.*/\1 bytes, \2 symbols resolved/p' <<<"$static_out" | head -1)
@@ -210,55 +230,53 @@ else
   [ -n "$static_frames" ] && claim "its walk reported $static_frames frame(s)"
   # The unwinder has to be shown healthy on its own side: a throw and a catch entirely inside the guest.
   if ! grep -qE 'unwind-guest: caught 42 inside the guest after walking [0-9]+ frame\(s\) of its own' <<<"$static_out"; then
-    echo "thunk unwind: the run reached the probe and died or stopped before the guest's own catch printed: status $static_rc, and its last lines are above"
-    exit 1
+    fail "the run reached the probe and died or stopped before the guest's own catch printed: status $static_rc, and its last lines are above"
   fi
   claim "a throw caught inside the guest returned 42"
   # The walk: at least two frames, and the first inside the guest's own mapping. A property, not a number (entry 408).
   walk_frames=$static_frames
   if [ -z "$walk_frames" ]; then
-    echo "thunk unwind: the probe ran with status $static_rc and never printed a frame count, so the walk did not finish"
-    exit 1
+    fail "the probe ran with status $static_rc and never printed a frame count, so the walk did not finish"
   fi
   if [ "$walk_frames" -lt 2 ]; then
-    echo "thunk unwind: the guest's walk reported $walk_frames frame(s), fewer than the guest's own frame and its caller"
-    exit 1
+    fail "the guest's walk reported $walk_frames frame(s), fewer than the guest's own frame and its caller"
   fi
   range=$(sed -n 's/.*the guest is mapped at 0x\([0-9a-f]*\) for \([0-9]*\) bytes.*/\1 \2/p' <<<"$static_out" | head -1)
   if [ -z "$range" ]; then
-    echo "thunk unwind: the probe printed $walk_frames frame(s) and no mapping line, so the first frame cannot be checked against it"
-    exit 1
+    fail "the probe printed $walk_frames frame(s) and no mapping line, so the first frame cannot be checked against it"
   fi
   first=$(sed -n 's/.*unwind-guest: frame 0 ip 0x\([0-9a-f]*\).*/\1/p' <<<"$static_out" | head -1)
   if [ -z "$first" ]; then
-    echo "thunk unwind: the walk's first frame is not frame 0 with an address, so nothing was compared"
-    exit 1
+    fail "the walk's first frame is not frame 0 with an address, so nothing was compared"
   fi
   if ! awk -v ip="0x$first" -v b="0x${range%% *}" -v n="${range##* }" 'BEGIN { exit !(strtonum(ip) >= strtonum(b) && strtonum(ip) < strtonum(b) + n) }'; then
-    echo "thunk unwind: the walk's first frame is outside the guest's own mapping, so the bias it walked with is not this object's"
-    exit 1
+    fail "the walk's first frame is outside the guest's own mapping, so the bias it walked with is not this object's"
   fi
   if ! grep -qF "terminate called after throwing an instance of 'int'" <<<"$static_out"; then
-    echo "thunk unwind: the run reached the catch and then ended with status $static_rc without the terminate line, so what the throw did is not recorded"
-    exit 1
+    fail "the run reached the catch and then ended with status $static_rc without the terminate line, so what the throw did is not recorded"
   fi
   claim "a throw across the boundary terminated with status $static_rc"
   if [ "$static_rc" -ne 134 ]; then
-    echo "thunk unwind: the throw ended the process with status $static_rc, not the abort (134) the terminate path gives"
-    exit 1
+    fail "the throw ended the process with status $static_rc, not the abort (134) the terminate path gives"
   fi
 fi
 
 # A versioned import of a name this tree's table carries: the loader binds it and records that the version was not
 # honoured, and the row reads that line (docs/DECISIONS.md entry 402).
 if ! cc -shared -fPIC -o "$out/versioned-guest.so" fixtures/thunk/versioned-guest.c; then
-  echo "thunk unwind: the versioned fixture did not compile"
-  exit 1
+  fail "the versioned fixture did not compile"
 fi
 versioned=$(cargo run -q -p anyandroid-native --example unwind_probe -- "$out/versioned-guest.so" 2>&1)
 printf '%s\n' "$versioned" | grep -E 'resolution .*memcpy' | sed 's/^/  /'
 if ! grep -qF 'memcpy@GLIBC_2.2.5 <- the host table, version not honoured' <<<"$versioned"; then
-  echo "thunk unwind: the versioned import was not bound with the version recorded as not honoured"
-  exit 1
+  fail "the versioned import was not bound with the version recorded as not honoured"
 fi
 print_frontier
+if [ "${#failures[@]}" -gt 0 ]; then
+  echo "thunk unwind: ${#failures[@]} check(s) failed:"
+  for one in "${failures[@]}"; do
+    echo "thunk unwind:   - $one"
+  done
+  exit 1
+fi
+echo "thunk unwind: every check passed"
