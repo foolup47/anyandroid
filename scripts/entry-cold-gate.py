@@ -38,8 +38,62 @@ HEADING = re.compile(r"^## (\d+)\. ", re.M)
 NAMED = re.compile(r"^\s*(?:\*\*)?Cold gate(?::|\*\*)?[^\n]*?/tmp/cold[\w.-]*\.log`?\s+line\s+\d+", re.M)
 # The gate's own last line, as scripts/gate-step.sh prints it: the shape a declaration has to quote.
 QUOTED_GATE = re.compile(r"gate: all rows passed \(\d+ rows, \d+ skipped[^`\n]*\)")
+OWED = re.compile(r"^\s*" + re.escape("Cold gate: owed -"), re.M)
 OWED_PREFIX = "Cold gate: owed -"
-OWED = re.compile(r"^\s*" + re.escape(OWED_PREFIX), re.M)
+# The declaration is one line, and only what that line says counts. The first version of the quoting rule searched the
+# whole entry body, so entry 423's own prose - which quotes a wrong gate line while describing the mutation - satisfied
+# the check for a declaration that quoted nothing, and with the log absent a stub declaration passed
+# (docs/DECISIONS.md entry 424).
+DECLARATION = re.compile(r"^\s*(?:\*\*)?Cold gate(?::|\*\*)")
+QUOTED_ON_LINE = re.compile(r"`(gate: all rows passed \(\d+ rows, \d+ skipped[^`\n]*\))`")
+PATH_AND_LINE = re.compile(r"(/tmp/cold[\w.-]*\.log)`?\s+line\s+(\d+)")
+
+
+def check_strict(number, body):
+    """Entry 423 on: the declaration line carries the path, the line number and the quote, and they have to agree."""
+    line = None
+    for candidate in body.splitlines():
+        if DECLARATION.match(candidate):
+            line = candidate
+            break
+    if line is None:
+        return "entry %d has no line beginning 'Cold gate:', so it declares nothing" % number
+    stripped = line.strip()
+    if stripped.startswith(OWED_PREFIX):
+        if stripped[len(OWED_PREFIX) :].strip():
+            return None
+        return "entry %d's cold gate line declares the pass owed and gives no reason after '%s'" % (number, OWED_PREFIX)
+    where = PATH_AND_LINE.search(line)
+    quoted = QUOTED_ON_LINE.search(line)
+    if not where:
+        return "entry %d's cold gate line names no cold log and no line number" % number
+    if not quoted:
+        return (
+            "entry %d's cold gate line names %s line %s and quotes no gate line on that line, so it says where the log"
+            " is and not what it found" % (number, where.group(1), where.group(2))
+        )
+    log_path = where.group(1)
+    line_number = int(where.group(2))
+    if not os.path.exists(log_path):
+        return None
+    lines = open(log_path, errors="replace").read().splitlines()
+    if not 0 < line_number <= len(lines):
+        return "entry %d's cold gate line points at line %d and %s has %d lines" % (
+            number,
+            line_number,
+            log_path,
+            len(lines),
+        )
+    actual = lines[line_number - 1].strip()
+    if actual != quoted.group(1).strip():
+        return "entry %d's cold gate line quotes '%s' and %s line %d holds '%s'" % (
+            number,
+            quoted.group(1).strip(),
+            log_path,
+            line_number,
+            actual,
+        )
+    return None
 
 
 def main():
@@ -58,54 +112,30 @@ def main():
         end = heads[index + 1].start() if index + 1 < len(heads) else len(text)
         body = text[head.start() : end]
         checked += 1
+        if number >= FIRST_QUOTING:
+            problem = check_strict(number, body)
+            if problem:
+                print("entry cold gate: " + problem)
+                problems.append(number)
+            else:
+                print("entry cold gate: entry %d's declaration line names a cold log, its line and the line it holds" % number)
+            continue
         named = NAMED.search(body)
         if named:
-            if number >= FIRST_QUOTING:
-                quoted = QUOTED_GATE.search(body)
-                if not quoted:
-                    print(
-                        "entry cold gate: entry %d names its cold pass and quotes no gate line, so the declaration says"
-                        " where the log is and not what it found" % number
-                    )
-                    problems.append(number)
-                    continue
-                line_number = int(re.search(r"line\s+(\d+)", named.group(0)).group(1))
-                log_path = re.search(r"(/tmp/cold[\w.-]*\.log)", named.group(0)).group(1)
-                if os.path.exists(log_path):
-                    lines = open(log_path, errors="replace").read().splitlines()
-                    actual = lines[line_number - 1] if 0 < line_number <= len(lines) else ""
-                    if actual.strip() != quoted.group(0).strip():
-                        print(
-                            "entry cold gate: entry %d quotes '%s' and %s line %d holds '%s'"
-                            % (number, quoted.group(0).strip(), log_path, line_number, actual.strip())
-                        )
-                        problems.append(number)
-                        continue
-                    print(
-                        "entry cold gate: entry %d quotes %s line %d, which holds that line"
-                        % (number, log_path, line_number)
-                    )
-                else:
-                    print(
-                        "entry cold gate: entry %d quotes a gate line; %s is not on this host, so only its shape was"
-                        " checked" % (number, log_path)
-                    )
-                continue
             print("entry cold gate: entry %d names its cold pass: %s" % (number, named.group(0).strip()))
             continue
         if OWED.search(body):
             print("entry cold gate: entry %d declares its cold pass owed" % number)
             continue
-        problems.append(number)
-    for number in problems:
         print(
-            "entry cold gate: entry %d says neither where its cold pass is nor, on a line beginning '%s', that it is owed"
-            % (number, OWED_PREFIX)
+            "entry cold gate: entry %d has no line beginning 'Cold gate:' naming a cold log and a line number, and no"
+            " line beginning '%s' with a reason" % (number, OWED_PREFIX)
         )
+        problems.append(number)
     if problems:
         print(
-            "entry cold gate: %d of %d checked entry(s) say nothing about a cold pass"
-            % (len(problems), checked)
+            "entry cold gate: %d of %d checked entry(s) do not say where their cold pass is: %s"
+            % (len(problems), checked, ", ".join(str(n) for n in problems))
         )
         return 1
     print(

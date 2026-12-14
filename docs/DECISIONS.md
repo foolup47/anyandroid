@@ -23642,3 +23642,30 @@ The check was mutated both ways and went red for each, with a different line: wi
 - That clang on that image compiles the object. The compile step is the same command that failed to link in 422, so it is expected to succeed, and it has not been seen succeeding there.
 - That anything about thunks, arity or unwinding is measured. This row calls two fixed-arity functions through `extern "sysv64"` pointers; items 1, 3, 4, 5 to 8, 10 and 11 are untouched.
 - That the selftest's three cases cover the row's other sentences. They cover the build-failure claim, the successful build and the probe's guard; the load line and the two return lines are checked only by the row's own `case` patterns on the host that runs them.
+
+## 424. The declaration is read from its own line, the gate's tree is named by hash, and the guest row runs on Linux in CI
+
+**A check satisfied by prose is not a check.** 423's rule searched the whole entry for a quoted gate line, so entry 423's own paragraph - which quotes a wrong gate line while describing a mutation - satisfied it for a declaration that quoted nothing, and with the log absent a stub declaration passed. The checker now reads one line: the line beginning `Cold gate:`, and only what that line quotes. Its four failure modes are separate sentences, each naming what actually failed, because the old summary loop printed every problem a second time as a declaration that was missing when it was there. Mutated four ways on this tree, red for each with its own line:
+
+- a stub declaration naming a log this host does not have and quoting nothing: `entry cold gate: entry 423's cold gate line names /tmp/cold999.log line 1 and quotes no gate line on that line, so it says where the log is and not what it found`
+- the same stub naming a log that is here: `entry cold gate: entry 423's cold gate line names /tmp/cold423.log line 5563 and quotes no gate line on that line, so it says where the log is and not what it found`
+- the right line number and a wrong row count: `entry cold gate: entry 423's cold gate line quotes 'gate: all rows passed (128 rows, 2 skipped: shim windows census, windows guest)' and /tmp/cold423.log line 5563 holds 'gate: all rows passed (127 rows, 2 skipped: shim windows census, windows guest)'`
+- the right quote and a wrong line number: `entry cold gate: entry 423's cold gate line quotes 'gate: all rows passed (127 rows, 2 skipped: shim windows census, windows guest)' and /tmp/cold423.log line 5550 holds 'fetch-inputs: file-fixtures.sh uses the jar and calls scripts/fetch-r8.sh'`
+
+423's paragraph saying the declaration has to come before every other gate quote described the old check, which read the whole entry body; that ordering rule no longer applies, because the check now reads one line and an entry may quote gate lines anywhere.
+
+The summary line changed with them: it now reads `1 of 27 checked entry(s) do not say where their cold pass is: 423` rather than repeating a missing declaration that was not missing.
+
+**The tree the gate ran on is named, not remembered.** 423 shipped a sentence saying no executable file changed after the gate ran, and nothing in the tree could check it. From this entry the rule is stated with the evidence: the gate ran on a tree whose executable files - every `.sh`, `.py`, `.yml`, `.rs` and `.c` under `scripts/`, `fixtures/`, `.github/` and `crates/` - are hash-identical to the bundled tree. The hash is `d348a1ebc2363f8a` over 405 files, from `sha256sum` of the sorted file list before the warm run and again after the cold run; the two lists are identical, and the verifier recomputed the same hash on the shipped tree. What changed after the run was prose: `docs/DECISIONS.md`, in entry 423 only, where the cold line was filled in and the checker paragraph was rewritten after my first edit mangled the declaration into the end of a paragraph. The gate has not been re-run on the final prose, and this entry is the reason that is now a stated rule rather than an unverifiable claim.
+
+**The row now has a Linux presence in CI.** `scripts/gate.sh` runs in the Windows job and the nightly, and the fixture job ran neither the row nor the gate, so its build path and its three selftest cases were exercised only on one host. The row is now a step in the fixture job, in the gate's order: `row parity: rows in scripts/gate.sh 127, in the fixture job of .github/workflows/native-loader.yml 103, compared one for one 100, declared job-only 3`. On Linux it runs the selftest and the refusal path and skips the Windows measurement, which is the correct split: what runs there is everything that can run there.
+
+**What the Windows gate's skips are.** The Windows job's gate reported 85 of its 127 rows skipped. Those are the rows the gate marks Linux-only: 35 `step_linux` rows, and 50 rows whose script calls `require_linux`, counted from `scripts/gate.sh` by a python3 count of the two shapes. None of them is a row A4 depends on: `scripts/row-windows-guest.sh`, `scripts/row-thunk-phdr.sh`, `scripts/row-thunk-unwind.sh` and `scripts/row-thunk-unwind-selftest.sh` contain no `require_linux`, so they run on both hosts, and the guest row's own line on Windows names the host that built, loaded and called the guest.
+
+Cold gate: /tmp/cold424.log line 5564, which holds `gate: all rows passed (127 rows, 2 skipped: shim windows census, windows guest)`; the warm pass is /tmp/gate424.log line 5552 with the same line.
+
+### What this entry does not establish
+
+- That the four mutations cover every way a declaration can be wrong. They cover a missing quote, a wrong quote and a wrong line number; a declaration that names a log this host does not have is checked for shape only, which is stated in the checker's own output.
+- That the fixture job's new step runs green there. It runs the same commands this host ran, and it has not run in CI.
+- That the 85 skipped rows are exactly the set above. The count comes from the two shapes in `scripts/gate.sh`; a row that skips for another reason would not be counted here.

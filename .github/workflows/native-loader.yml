@@ -337,6 +337,12 @@ jobs:
       # The PE reader the Windows census is built on, against synthetic images (entry 323).
       - name: The PE reader, against synthetic images
         run: bash scripts/ci-log.sh bash scripts/row-windows-pe-reader.sh
+      # The Windows guest row, run where it can still check its own claims: on Linux it runs its three-case selftest -
+      # a refused build reaching the frontier, the build itself, and the probe against a mutated guest - and then skips
+      # the Windows measurement. Without this step those cases ran only on one host and a regression in them would show
+      # up first on a Windows run (docs/DECISIONS.md entry 424).
+      - name: The guest row's own claims, checked where they can be
+        run: bash scripts/ci-log.sh bash scripts/row-windows-guest.sh
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
       - name: Every entry that carries a fence is named by a guard list of that kind
