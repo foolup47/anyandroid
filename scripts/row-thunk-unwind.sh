@@ -28,6 +28,17 @@ fixed=(
   "__sprintf_chk@GLIBC_2.3.4"
   "__isoc23_strtoul@GLIBC_2.38"
 )
+# The frontier line is printed on every run, pass or fail, and it is assembled from the branches the run took. A run that
+# dies early prints "not measured" for the half it did not reach rather than a sentence written in advance (entry 409).
+dynamic_words="not measured"
+static_words="not measured"
+frontier_printed=0
+print_frontier() {
+  [ "$frontier_printed" = 1 ] && return
+  frontier_printed=1
+  echo "thunk unwind: frontier on glibc $glibc, measured here - the dynamically linked guest $dynamic_words; the statically linked guest $static_words"
+}
+trap print_frontier EXIT
 if ! command -v g++ >/dev/null 2>&1; then
   echo "thunk unwind: no g++ on PATH, so the fixture cannot be built and nothing is measured"
   exit 1
@@ -102,8 +113,11 @@ else
 fi
 
 # The statically linked guest: the same, and this is the one that measures the boundary.
-if ! unanswered_for "$out/unwind-guest-static.so" "statically linked"; then
-  echo "thunk unwind: the statically linked guest needs names this tree does not answer; that list is the next bundle's work and it is above"
+static_unanswered=$(cargo run -q -p anyandroid-native --example unanswered -- "$out/unwind-guest-static.so" 2>&1)
+printf '%s\n' "$static_unanswered" | sed 's/^/  /'
+static_count=$(sed -n 's/.*and \([0-9]*\) are unanswered by this tree.*/\1/p' <<<"$static_unanswered" | head -1)
+if [ -z "$static_count" ]; then
+  echo "thunk unwind: the census of the statically linked guest printed no count, so nothing was measured about it"
   exit 1
 fi
 static_out=$(cargo run -q -p anyandroid-native --example unwind_probe -- "$out/unwind-guest-static.so" 2>&1)
@@ -111,7 +125,7 @@ static_rc=$?
 printf '%s\n' "$static_out" | sed 's/^/  /'
 if grep -qF 'the guest did not load' <<<"$static_out"; then
   static_short=$(frontier_of "$static_out" "statically linked") || exit 1
-  static_words="does not load and stops at $static_short"
+  static_words="does not load: $static_count name(s) unanswered, and the load stops at $static_short"
 else
   # The unwinder has to be shown healthy on its own side: a throw and a catch entirely inside the guest.
   if ! grep -qE 'unwind-guest: caught 42 inside the guest after walking [0-9]+ frame\(s\) of its own' <<<"$static_out"; then
@@ -150,7 +164,7 @@ else
     echo "thunk unwind: the throw ended the process with status $static_rc, not the abort (134) the terminate path gives"
     exit 1
   fi
-  static_words="loads and its walk reports $walk_frames frame(s) with frame 0 inside its own mapping, a throw caught inside the guest returns 42, and a throw across the boundary terminates with status 134"
+  static_words="($static_count name(s) unanswered) loads and its walk reports $walk_frames frame(s) with frame 0 inside its own mapping, a throw caught inside the guest returns 42, and a throw across the boundary terminates with status 134"
 fi
 
 # A versioned import of a name this tree's table carries: the loader binds it and records that the version was not

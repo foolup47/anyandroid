@@ -206,6 +206,139 @@ pub unsafe extern "sysv64" fn pthread_mutex_lock(m: *mut c_void) -> i32 {
     }
 }
 
+/// A condition variable this shim owns: a waiters' count and a generation the broadcast bumps. The object's bytes hold
+/// an id, the same way its mutex bytes do, and the state is this shim's rather than the host's, because the object's
+/// `pthread_cond_t` is Bionic's 48 bytes and the host's is its own (docs/DECISIONS.md entry 409).
+struct CondState {
+    inner: Mutex<CondInner>,
+    cv: Condvar,
+}
+
+struct CondInner {
+    waiters: usize,
+    generation: u64,
+}
+
+static CONDS: Mutex<Vec<Option<Arc<CondState>>>> = Mutex::new(Vec::new());
+
+/// The marker a condition variable's first word carries once this shim has initialised it.
+const COND_MAGIC: u32 = 0x434f_4e44;
+/// Where the id sits in the object's `pthread_cond_t`.
+const COND_OFF_ID: usize = 4;
+
+fn cond_state(id: u64) -> Option<Arc<CondState>> {
+    let list = CONDS.lock().expect("the cond table");
+    list.get(id as usize).and_then(|s| s.clone())
+}
+
+fn store_cond(id: u64, state: Arc<CondState>) {
+    let mut list = CONDS.lock().expect("the cond table");
+    if list.len() <= id as usize {
+        list.resize(id as usize + 1, None);
+    }
+    list[id as usize] = Some(state);
+}
+
+unsafe fn cond_for(c: *mut c_void) -> Arc<CondState> {
+    let magic = read_u32(c, 0);
+    if magic == COND_MAGIC {
+        let id = read_u64(c, COND_OFF_ID);
+        if let Some(s) = cond_state(id) {
+            return s;
+        }
+    }
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let state = Arc::new(CondState {
+        inner: Mutex::new(CondInner {
+            waiters: 0,
+            generation: 0,
+        }),
+        cv: Condvar::new(),
+    });
+    store_cond(id, state.clone());
+    write_u32(c, 0, COND_MAGIC);
+    write_u64(c, COND_OFF_ID, id);
+    state
+}
+
+/// `int pthread_cond_wait(pthread_cond_t *, pthread_mutex_t *)`.
+///
+/// The wait releases the mutex this shim owns, waits for a broadcast, and takes the mutex again before it returns, which
+/// is the contract. The release and the take are this shim's own calls, so a waiter and a holder are the same objects
+/// on both sides of the wait; nothing here touches a host condition variable.
+///
+/// # Safety
+///
+/// `c` must point at the object's own `pthread_cond_t` and `m` at a mutex this shim owns and the caller holds.
+pub unsafe extern "sysv64" fn pthread_cond_wait(c: *mut c_void, m: *mut c_void) -> i32 {
+    if c.is_null() || m.is_null() {
+        return 22;
+    }
+    let cond = cond_for(c);
+    let generation = {
+        let mut g = cond.inner.lock().expect("a cond");
+        g.waiters += 1;
+        g.generation
+    };
+    unsafe { pthread_mutex_unlock(m) };
+    {
+        let mut g = cond.inner.lock().expect("a cond");
+        while g.generation == generation {
+            g = cond.cv.wait(g).expect("a cond");
+        }
+        g.waiters -= 1;
+    }
+    unsafe { pthread_mutex_lock(m) };
+    0
+}
+
+/// `int pthread_cond_broadcast(pthread_cond_t *)`: every waiter that was waiting before this call is released.
+///
+/// # Safety
+///
+/// `c` must point at the object's own `pthread_cond_t`.
+pub unsafe extern "sysv64" fn pthread_cond_broadcast(c: *mut c_void) -> i32 {
+    if c.is_null() {
+        return 22;
+    }
+    let cond = cond_for(c);
+    let mut g = cond.inner.lock().expect("a cond");
+    g.generation += 1;
+    cond.cv.notify_all();
+    0
+}
+
+/// `int pthread_cond_signal(pthread_cond_t *)`: one waiter, which is the same generation bump here because the waiters
+/// share one condition. A signal that released one and left the others asleep would need a queue, and nothing in this
+/// tree waits on one yet; the difference is stated rather than hidden (entry 409).
+///
+/// # Safety
+///
+/// `c` must point at the object's own `pthread_cond_t`.
+pub unsafe extern "sysv64" fn pthread_cond_signal(c: *mut c_void) -> i32 {
+    unsafe { pthread_cond_broadcast(c) }
+}
+
+/// `int pthread_cond_destroy(pthread_cond_t *)`: the state is dropped, so a later wait re-initialises the object.
+///
+/// # Safety
+///
+/// `c` must point at the object's own `pthread_cond_t` and no thread may be waiting on it.
+pub unsafe extern "sysv64" fn pthread_cond_destroy(c: *mut c_void) -> i32 {
+    if c.is_null() {
+        return 22;
+    }
+    let id = read_u64(c, COND_OFF_ID);
+    if read_u32(c, 0) == COND_MAGIC {
+        let mut list = CONDS.lock().expect("the cond table");
+        if (id as usize) < list.len() {
+            list[id as usize] = None;
+        }
+    }
+    write_u32(c, 0, 0);
+    0
+}
+
 /// `int pthread_mutex_trylock(pthread_mutex_t *)`: 16 is EBUSY.
 pub unsafe extern "sysv64" fn pthread_mutex_trylock(m: *mut c_void) -> i32 {
     if m.is_null() {
@@ -603,6 +736,10 @@ pub fn entries() -> Vec<Entry> {
         pthread_mutexattr_settype,
         pthread_once,
         pthread_key_create,
+        pthread_cond_wait,
+        pthread_cond_broadcast,
+        pthread_cond_signal,
+        pthread_cond_destroy,
         pthread_key_delete,
         pthread_getspecific,
         pthread_setspecific,

@@ -11,7 +11,7 @@
 
 use core::ffi::{c_int, c_void};
 
-use super::{Entry, BUFFERS, C23, HANDLE, LOCALE, PHDR, SCALARS, STAMP, STRINGS, WIDE};
+use super::{Entry, BUFFERS, C23, DLFIND, HANDLE, LOCALE, PHDR, SCALARS, STAMP, STRINGS, WIDE};
 
 macro_rules! bind {
     ($name:ident ( $($a:ident : $t:ty),* $(,)? ) -> $r:ty) => {
@@ -276,6 +276,8 @@ pub fn entries() -> Vec<Entry> {
         ("dlclose", dlclose, HANDLE),
         ("dlerror", dlerror, HANDLE),
         ("dl_iterate_phdr", dl_iterate_phdr, PHDR),
+        ("secure_getenv", secure_getenv, STRINGS),
+        ("_dl_find_object", _dl_find_object, DLFIND),
         ("__isoc23_strtol", __isoc23_strtol, C23),
         ("__isoc23_strtoul", __isoc23_strtoul, C23),
         ("__isoc23_strtoll", __isoc23_strtoll, C23),
@@ -343,6 +345,43 @@ pub fn entries() -> Vec<Entry> {
         ("inet_pton", inet_pton, STRINGS),
         ("inet_ntop", inet_ntop, STRINGS),
     ]
+}
+
+/// `char *secure_getenv(const char *name)`: the host's own `getenv`.
+///
+/// The difference between this and `getenv` is that a program running with elevated privilege gets nothing here. This
+/// shim runs as the user's own process with the user's own environment, so the answer is the host's `getenv` answer,
+/// and what that means is stated rather than hidden: a guest that would get nothing under a setuid program gets the
+/// value here (docs/DECISIONS.md entry 409).
+///
+/// # Safety
+///
+/// `name` must be NUL-terminated; the returned pointer belongs to the host's environment and must not be freed.
+pub unsafe extern "sysv64" fn secure_getenv(name: *const i8) -> *mut i8 {
+    extern "C" {
+        fn getenv(name: *const i8) -> *mut i8;
+    }
+    unsafe { getenv(name) }
+}
+
+/// `int _dl_find_object(void *address, struct dl_find_object *result)`: always not-found, which is a decision and not a
+/// stub (docs/DECISIONS.md entry 409).
+///
+/// libgcc 12 and later ask this before they fall back to walking the loaded objects. A "not found" answer sends the
+/// caller down that fallback, and the fallback is `dl_iterate_phdr`, which this shim answers with the bias it recorded
+/// (entry 404). Answering "found" would mean filling glibc's `struct dl_find_object` - an address range, a link map and
+/// a set of unwind tables - and a wrong one of those is a wrong unwind rather than a missing one. So the shape says
+/// not-found, the caller takes the path this tree has measured, and what the shape does is written here rather than
+/// left to a reader to infer from a zero.
+///
+/// # Safety
+///
+/// `result` is not written, so it may be anything the caller passed.
+pub unsafe extern "sysv64" fn _dl_find_object(
+    _address: *mut c_void,
+    _result: *mut c_void,
+) -> c_int {
+    -1
 }
 
 /// The struct a `dl_iterate_phdr` callback is handed, in the order and at the offsets glibc's `<link.h>` gives

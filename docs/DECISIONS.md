@@ -7446,10 +7446,10 @@ refused; 242 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 
 ```
 imports the shim binds as an application-dependency stand-in: 0: []
 imports nothing provides and the object asked for weakly: 4: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
-imports the shim does not provide: 74 (first eight: ["vasprintf@LIBC", "localeconv@LIBC", "__vsnprintf_chk@LIBC", "pthread_getattr_np@LIBC", "pthread_attr_getstack@LIBC", "sysinfo@LIBC", "__vsprintf_chk@LIBC", "exit@LIBC"])
-the gap, by Bionic header (22 groups, 74 imports, 0 unmapped):
+imports the shim does not provide: 70 (first eight: ["vasprintf@LIBC", "localeconv@LIBC", "__vsnprintf_chk@LIBC", "pthread_getattr_np@LIBC", "pthread_attr_getstack@LIBC", "sysinfo@LIBC", "__vsprintf_chk@LIBC", "exit@LIBC"])
+the gap, by Bionic header (22 groups, 70 imports, 0 unmapped):
 gap: zstd.h (the application's own static dependency, not Bionic): 4 imports: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
-the gap adds up: 74 grouped + 0 unmapped = 74 not provided; 244 implemented + 30 platform stand-ins + 0 app-dependency stand-ins + 70 refused of the 90 in the table + 4 weak imports nothing provides = 348 imports
+the gap adds up: 70 grouped + 0 unmapped = 70 not provided; 248 implemented + 30 platform stand-ins + 0 app-dependency stand-ins + 66 refused of the 90 in the table + 4 weak imports nothing provides = 348 imports
 refused names: 90 in 9 groups
 imports the loader neither provides, stands in for, refuses, nor leaves at zero as a weak import: []
 checks: 15 of 15 passed
@@ -8542,7 +8542,7 @@ checks: 3 of 3 passed
 The load line of the same row is a count the tree determines, so it is fenced too:
 
 ```log
-  | imports: 348, the shim provides 274, this row binds 70 to a trap each, 4 weak left at zero
+  | imports: 348, the shim provides 278, this row binds 66 to a trap each, 4 weak left at zero
 ```
 
 These counts re-open this block whenever the shim changes, which is the known cost of fencing a count the tree
@@ -23300,3 +23300,28 @@ Cold gate: `/tmp/cold408.log` line 4387 reads `gate: all rows passed (125 rows, 
 - That a guest's call to `__isoc23_strtoul` returns what the C23 form returns. Nothing has called it.
 - That nine is the whole C++ runtime family. It is what this host's `libstdc++.so.6` build asks for, and a different build asks for a different set.
 - That a walk reporting more than two frames would pass the row's frame check. The check is "at least two and the first inside the mapping"; a walk that reported five frames with the first inside would pass, and nothing has produced one.
+
+## 409. Four names the runner needed, a census that measures, and a frontier line on every run
+
+**The runner's census, which is the runner's measurement and not this host's.** On `ubuntu-26.04` the fixture job printed: `target/thunk/unwind-guest.so imports 15, 4 weak, 9 unanswered` - the same nine C++ runtime names this host lists - and `target/thunk/unwind-guest-static.so imports 32, 5 weak, 4 unanswered: secure_getenv@GLIBC_2.17, pthread_cond_broadcast@GLIBC_2.3.2, pthread_cond_wait@GLIBC_2.3.2, _dl_find_object@GLIBC_2.35`. No `__isoc23_strto*` name appears in either list, so entry 408's six names are answered by the table on that host; that is all the runner's list shows. On this host the same fixture imports 26 names, 7 weak, and none unanswered - the difference is the C library the fixture was built against, not the loader.
+
+**The three ordinary ones.** `secure_getenv` is answered with the host's own `getenv`. The difference between the two is that a setuid program gets nothing from `secure_getenv`; this shim runs as the user's own process with the user's own environment, so a guest that would get nothing under elevation gets the value here, and that is stated rather than hidden. `pthread_cond_wait` and `pthread_cond_broadcast` are answered by condition variables this shim owns, in the same registry shape as its mutexes: the object's `pthread_cond_t` bytes carry an id, the waiters and the generation live in this shim, and the wait releases and re-takes the shim's own mutex, so a waiter and a holder are the same objects on both sides. `pthread_cond_signal` is answered as the broadcast, because the waiters share one generation; a signal that released one and left the others asleep would need a queue, and nothing in this tree waits on one yet. `pthread_cond_destroy` drops the state.
+
+**The one that is not ordinary.** `_dl_find_object` always answers not-found, and that is a decision. libgcc 12 and later ask it before they walk the loaded objects; a not-found answer sends them down the fallback, and the fallback is `dl_iterate_phdr`, which this shim answers with the bias it recorded (entry 404). Answering found would mean filling glibc's `struct dl_find_object` - an address range, a link map and a set of unwind tables - and a wrong one of those produces a wrong unwind rather than a missing one. So the shape is `DLFIND`, its words say "an answered not-found", and what it exercises is the path this tree has already measured.
+
+**The census is a measurement, not an assertion.** The row printed the list and exited 1 the moment the count was not zero, so the runner's most informative output arrived as a failed job and nothing after it ran: no probe, no frame count, no frontier line. The count and the list are printed now and the row carries on to the probe; the red comes from the guest not working, not from the census having found something.
+
+**The line prints on every run.** A `trap print_frontier EXIT` assembles the line from the branches the run took, with `not measured` in the half a run never reached, so a host where the guest does not load still yields a readable reading rather than a sentence written in advance. On this host: `thunk unwind: frontier on glibc 2.35, measured here - the dynamically linked guest does not load: 9 name(s) unanswered, and the load stops at _ZTIi@CXXABI_1.3; the statically linked guest (0 name(s) unanswered) loads and its walk reports 2 frame(s) with frame 0 inside its own mapping, a throw caught inside the guest returns 42, and a throw across the boundary terminates with status 134`. On a run that dies before the fixtures are built it prints `the dynamically linked guest not measured; the statically linked guest not measured`.
+
+**Measured where.** The four names being answered is established on this host only, by the census: the runner's own census is what says whether they are answered there, and it has not run against this tree. The frame count, the inside-the-guest catch and the terminate status are measured on glibc 2.35. Nothing in this bundle is measured on the runner.
+
+Cold gate: `/tmp/cold409.log` line 4395 reads `gate: all rows passed (125 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate409.log` line 4383 with the same line. The cold run deleted every fetched input and refetched it, and this declaration is the only line in the tree that differs from the tree the cold pass ran on.
+
+### What this entry does not establish
+
+- That the statically linked guest loads on the runner. The four names are answered here; the runner's census on this tree is the measurement, and it has not run.
+- That the condition variable works. Nothing has waited on one, and the timed wait is still unanswered.
+- That libgcc takes the `dl_iterate_phdr` fallback after a not-found. That is what the shape is for and what the code path says; the run that would show it is the runner's.
+- That a `signal` answered as a broadcast is safe for every caller. It is safe for a caller that re-checks its predicate, which is the contract, and nothing here checks that a caller does.
+
+Entry 409 also moves three numbers in older blocks, and says so rather than leaving it to a diff: four names joined the table (`secure_getenv`, `_dl_find_object` and the two condition variables, with `pthread_cond_signal` and `pthread_cond_destroy` alongside them), so the census rows print more provided and fewer unprovided. Entry 132's block now reads `imports the shim does not provide: 70` and its gap line `the gap, by Bionic header (22 groups, 70 imports, 0 unmapped)` where they read 74 and 75, and entry 147's now reads `the shim provides 278, this row binds 66 to a trap each` where it read 274 and 70. Both are the same row's output on the current tree.
