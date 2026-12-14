@@ -22992,3 +22992,25 @@ The probe's own checks now pass 5 of 5, where they had been 1 of 3. The value is
 - That one environment is right for every mode. The stub path with `AA_JNI_ENV_TABLE` unset still uses the probe's own table, and that is a separate run rather than a second environment inside one.
 - That the object's property value is its only string. This is the one it returned from `GetVersionString`.
 - That the call has happened. The recorded static calls are still 0: `displayToastMsg` has not been reached.
+
+## 394. The chain by reference, and the cold pass bundle 393 did not have
+
+**The gap this closes.** Entry 393 recorded the object's `NewString` arriving with 40 UTF-16 units in one paragraph and the probe reading 19 units back in another, with nothing between them. They are not the same string, and joining them by count would have been wrong twice over: the 40-unit string is the object's `GetGitRevision`, `5e7cc91d8c9a43ca189b288937f65c9763af9c22`, and the 19-unit one is the property, `Dolphin 2603a-dirty`. The trace now prints the reference `NewString` answers and the reference the object returns, so the read is joined by name.
+
+**The chain, measured.** The run prints, in order:
+
+- `jni trace: NewString text = "Dolphin 2603a-dirty"` and `jni trace: NewString answered reference 1`;
+- `Java_org_dolphinemu_dolphinemu_NativeLibrary_GetVersionString returned reference 1`;
+- `returned jstring read through GetStringLength and GetStringUTFChars: 19 UTF-16 unit(s), "Dolphin 2603a-dirty"`;
+- then, after `JNI_OnLoad`, `NewString answered reference 61` and `GetVersionString returned reference 61`, read back as 19 units of the same text;
+- and the second value: `GetGitRevision returned reference 62`, read back as `40 UTF-16 unit(s), "5e7cc91d8c9a43ca189b288937f65c9763af9c22"`, which is the string whose `NewString` carried 40 units.
+
+So the object returns the reference `NewString` answered for it, and the probe reads that reference back as the text the object meant. The read-back is evidence of the chain now, not two numbers near each other.
+
+**The cold pass bundle 393 did not have.** Bundle 393 was cut without a cold gate and the record did not say so; that was my omission and it belongs here rather than in a message. The cold pass for this bundle is run from an empty target, in its own log file rather than in the gate log this entry's blocks are checked against: `/tmp/cold394.log` line 4035 reads `gate: all rows passed (121 rows, 1 skipped: shim windows census)`, and the warm pass is `/tmp/gate394.log` line 3853 with the same line. What it covers is this tree, which is 393 plus this entry and two trace lines, not 393's own tree; that distinction is stated rather than smoothed over.
+
+### What this entry does not establish
+
+- That bundle 393's own tree passes a cold gate. It was never run on that commit.
+- That the two `GetVersionString` reads are the same object. They are two calls, and the references differ between them (1 before `JNI_OnLoad`, 61 after).
+- That the call has happened. The recorded static calls are still 0.

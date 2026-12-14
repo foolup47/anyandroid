@@ -1145,6 +1145,9 @@ fn call_string(image: &Image, env: *const *const usize, name: &str) -> Option<St
     let at = image.symbol(name).ok()?.0;
     let f: SysV2 = unsafe { std::mem::transmute::<usize, SysV2>(at) };
     let returned = unsafe { f(env as i64, 0) };
+    // The reference the object returned, so the read below is joined to the NewString that made it by name
+    // (docs/DECISIONS.md entry 394).
+    println!("{name} returned reference {}", returned as usize);
     read_string(returned as usize)
 }
 

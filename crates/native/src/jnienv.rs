@@ -1303,7 +1303,14 @@ unsafe extern "C" fn new_string(env: *mut c_void, utf16: *const u16, len: i32) -
         stop(&why);
     }
     match unsafe { e.new_string(utf16, len) } {
-        Ok(Some(reference)) => reference as *mut c_void,
+        Ok(Some(reference)) => {
+            // The reference this entry answered, printed so a later read can be joined to it by name rather than by a
+            // count that two different strings could share (docs/DECISIONS.md entry 394).
+            if tracing() {
+                eprintln!("jni trace: NewString answered reference {reference}");
+            }
+            reference as *mut c_void
+        }
         Ok(None) => std::ptr::null_mut(),
         Err(why) => {
             // The entry is answered in name and stops for a reason of its own (no heap), so the trace says which entry
