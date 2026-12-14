@@ -346,6 +346,7 @@ step bash scripts/row-unsafe-safety-docs.sh
 step bash scripts/row-gate-skip-count.sh
 step bash scripts/row-a5-forwarded.sh
 step bash scripts/row-guest-surface.sh
+step python3 scripts/entry-tree-hash.py
 step python3 scripts/entry-fence-coverage.py --strict
 step_linux "checks entry blocks against a log the Linux rows produced" bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300
 # Entries 282, 283 and 285 quote rows that run here and in the probe-guard job, not in the fixture job: their fences

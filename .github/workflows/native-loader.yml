@@ -345,6 +345,10 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-windows-guest.sh
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
+      # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once
+      # and will be wrong again (docs/DECISIONS.md entry 425).
+      - name: The tree the newest entry names, recomputed
+        run: bash scripts/ci-log.sh python3 scripts/entry-tree-hash.py
       - name: Every entry that carries a fence is named by a guard list of that kind
         run: bash scripts/ci-log.sh python3 scripts/entry-fence-coverage.py --strict
       # Every fenced block in the newest entry of docs/DECISIONS.md has to appear in this job's own log. Four

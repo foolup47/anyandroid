@@ -57,43 +57,46 @@ def check_strict(number, body):
             line = candidate
             break
     if line is None:
-        return "entry %d has no line beginning 'Cold gate:', so it declares nothing" % number
+        return ("declares nothing", "entry %d has no line beginning 'Cold gate:', so it declares nothing" % number)
     stripped = line.strip()
     if stripped.startswith(OWED_PREFIX):
         if stripped[len(OWED_PREFIX) :].strip():
-            return None
-        return "entry %d's cold gate line declares the pass owed and gives no reason after '%s'" % (number, OWED_PREFIX)
+            return ("owed", "entry %d's cold gate line declares the pass owed and gives its reason" % number)
+        return (
+            "declares nothing",
+            "entry %d's cold gate line declares the pass owed and gives no reason after '%s'" % (number, OWED_PREFIX),
+        )
     where = PATH_AND_LINE.search(line)
     quoted = QUOTED_ON_LINE.search(line)
     if not where:
-        return "entry %d's cold gate line names no cold log and no line number" % number
+        return ("declares nothing", "entry %d's cold gate line names no cold log and no line number" % number)
     if not quoted:
         return (
+            "names a log and quotes nothing",
             "entry %d's cold gate line names %s line %s and quotes no gate line on that line, so it says where the log"
-            " is and not what it found" % (number, where.group(1), where.group(2))
+            " is and not what it found" % (number, where.group(1), where.group(2)),
         )
     log_path = where.group(1)
     line_number = int(where.group(2))
     if not os.path.exists(log_path):
-        return None
+        return ("shape only", "entry %d's cold gate line names %s line %d and quotes a gate line; that log is not on this"
+                " host, so only the shape of the quote was checked" % (number, log_path, line_number))
     lines = open(log_path, errors="replace").read().splitlines()
     if not 0 < line_number <= len(lines):
-        return "entry %d's cold gate line points at line %d and %s has %d lines" % (
-            number,
-            line_number,
-            log_path,
-            len(lines),
+        return (
+            "names a line the log does not have",
+            "entry %d's cold gate line points at line %d and %s has %d lines"
+            % (number, line_number, log_path, len(lines)),
         )
     actual = lines[line_number - 1].strip()
     if actual != quoted.group(1).strip():
-        return "entry %d's cold gate line quotes '%s' and %s line %d holds '%s'" % (
-            number,
-            quoted.group(1).strip(),
-            log_path,
-            line_number,
-            actual,
+        return (
+            "quotes a line the log does not hold",
+            "entry %d's cold gate line quotes '%s' and %s line %d holds '%s'"
+            % (number, quoted.group(1).strip(), log_path, line_number, actual),
         )
-    return None
+    return ("compared", "entry %d's cold gate line names %s line %d and quotes it, and the log holds that line"
+            % (number, log_path, line_number))
 
 
 def main():
@@ -113,12 +116,11 @@ def main():
         body = text[head.start() : end]
         checked += 1
         if number >= FIRST_QUOTING:
-            problem = check_strict(number, body)
-            if problem:
-                print("entry cold gate: " + problem)
-                problems.append(number)
-            else:
-                print("entry cold gate: entry %d's declaration line names a cold log, its line and the line it holds" % number)
+            result = check_strict(number, body)
+            kind, sentence = result
+            print("entry cold gate: " + sentence)
+            if kind not in ("compared", "shape only", "owed"):
+                problems.append((number, kind))
             continue
         named = NAMED.search(body)
         if named:
@@ -131,12 +133,16 @@ def main():
             "entry cold gate: entry %d has no line beginning 'Cold gate:' naming a cold log and a line number, and no"
             " line beginning '%s' with a reason" % (number, OWED_PREFIX)
         )
-        problems.append(number)
+        problems.append((number, "declares nothing"))
     if problems:
-        print(
-            "entry cold gate: %d of %d checked entry(s) do not say where their cold pass is: %s"
-            % (len(problems), checked, ", ".join(str(n) for n in problems))
-        )
+        by_kind = {}
+        for number, kind in problems:
+            by_kind.setdefault(kind, []).append(number)
+        for kind, numbers in sorted(by_kind.items()):
+            print(
+                "entry cold gate: %d of %d checked entry(s) failed: %s (%s)"
+                % (len(numbers), checked, ", ".join(str(n) for n in numbers), kind)
+            )
         return 1
     print(
         "entry cold gate: %d entry(s) checked from %d on, each names its cold pass or declares it owed"
