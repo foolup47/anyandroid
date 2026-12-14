@@ -251,6 +251,8 @@ pub fn register_host_module(name: &str) {
         name: name.to_string(),
         path: name.to_string(),
         base: 0,
+        phdr: 0,
+        phnum: 0,
         tls_block: 0,
         symtab: 0,
         strtab: 0,
@@ -260,6 +262,20 @@ pub fn register_host_module(name: &str) {
         verdef: None,
         verneed: None,
     });
+}
+
+/// The modules registered so far with what a `dl_iterate_phdr` callback reads: the load bias this loader
+/// wrote into the module's relocations, its name, where its program headers are and how many there are
+/// (docs/DECISIONS.md entry 404).
+pub fn phdr_modules() -> Vec<(usize, String, usize, usize)> {
+    MODULES
+        .lock()
+        .map(|m| {
+            m.iter()
+                .map(|x| (x.base, x.name.clone(), x.phdr, x.phnum))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The modules registered so far, as (id, name), oldest first.
@@ -486,6 +502,8 @@ impl Image {
                 name: String::new(),
                 path: path.to_string(),
                 base,
+                phdr: base + phoff,
+                phnum,
                 tls_block: 0,
                 symtab: 0,
                 strtab: 0,

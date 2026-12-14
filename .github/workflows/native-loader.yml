@@ -323,9 +323,12 @@ jobs:
       # object never reaches (entry 396).
       - name: A guest of our own calls back into Java
         run: bash scripts/ci-log.sh bash scripts/row-jni-guest-fixture.sh
-      # What a guest that unwinds sees at a boundary we inserted (entry 399).
+      # What a guest that unwinds sees at a boundary we inserted (entry 399), and what the guest's own
+      # dl_iterate_phdr is handed (entry 404).
       - name: What a guest that unwinds sees
         run: bash scripts/ci-log.sh bash scripts/row-thunk-unwind.sh
+      - name: The bias a guest's dl_iterate_phdr callback reads
+        run: bash scripts/ci-log.sh bash scripts/row-thunk-phdr.sh
       # The GL group declared as traps, with a message that says what it is (entry 361).
       - name: The GL traps name the symbol and the reason
         run: bash scripts/ci-log.sh bash scripts/row-shim-gl-traps.sh

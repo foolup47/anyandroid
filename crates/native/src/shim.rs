@@ -129,6 +129,10 @@ pub const LOCALE: Shape = Shape {
     class: "opaque locale_t",
     why: "an opaque locale handle the caller gets from this family and hands back to it",
 };
+pub const PHDR: Shape = Shape {
+    class: "a loaded-object walk",
+    why: "the callback is the object's own code and this shim calls it with the object's convention, once per object this loader registered, handing it a struct in the layout glibc's header gives it: the load bias this loader wrote, the name, the program headers and their count, so an unwinder reads the same fields it reads on a Linux host; the walk stops when the callback returns non-zero and the callback's value is the return",
+};
 pub const HANDLE: Shape = Shape {
     class: "opaque handle",
     why: "a handle the caller only passes back, or a pointer to memory the caller owns",

@@ -319,6 +319,7 @@ step bash scripts/row-jni-objects.sh
 step_linux "runs the guest object against this environment and compares the frontier" bash scripts/row-jni-guest-frontier.sh
 step_linux "builds a guest of our own and drives its call back into Java, including both refusal paths" bash scripts/row-jni-guest-fixture.sh
 step_linux "measures what a guest that unwinds sees at the boundary, and names what stands in the way" bash scripts/row-thunk-unwind.sh
+step_linux "compares the load bias a guest's dl_iterate_phdr callback reads with the one this loader recorded" bash scripts/row-thunk-phdr.sh
 step bash scripts/row-shim-gl-traps.sh
 step bash scripts/row-windows-pe-reader.sh
 step bash scripts/row-shim-windows-census.sh

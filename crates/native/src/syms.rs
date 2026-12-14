@@ -117,6 +117,11 @@ pub struct Module {
     pub name: String,
     pub path: String,
     pub base: usize,
+    /// Where this module's program headers are in this process, and how many: what a `dl_iterate_phdr`
+    /// callback is handed as `dlpi_phdr` and `dlpi_phnum`, and where an unwinder looks for `PT_GNU_EH_FRAME`
+    /// (docs/DECISIONS.md entry 404).
+    pub phdr: usize,
+    pub phnum: usize,
     pub tls_block: usize,
     pub symtab: u64,
     pub strtab: u64,

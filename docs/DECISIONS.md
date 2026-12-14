@@ -7446,10 +7446,10 @@ refused; 242 implemented + 30 platform stand-ins + 4 app-dependency stand-ins + 
 ```
 imports the shim binds as an application-dependency stand-in: 0: []
 imports nothing provides and the object asked for weakly: 4: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
-imports the shim does not provide: 75 (first eight: ["vasprintf@LIBC", "localeconv@LIBC", "__vsnprintf_chk@LIBC", "pthread_getattr_np@LIBC", "pthread_attr_getstack@LIBC", "sysinfo@LIBC", "__vsprintf_chk@LIBC", "exit@LIBC"])
-the gap, by Bionic header (23 groups, 75 imports, 0 unmapped):
+imports the shim does not provide: 74 (first eight: ["vasprintf@LIBC", "localeconv@LIBC", "__vsnprintf_chk@LIBC", "pthread_getattr_np@LIBC", "pthread_attr_getstack@LIBC", "sysinfo@LIBC", "__vsprintf_chk@LIBC", "exit@LIBC"])
+the gap, by Bionic header (22 groups, 74 imports, 0 unmapped):
 gap: zstd.h (the application's own static dependency, not Bionic): 4 imports: ["ZSTD_trace_compress_begin", "ZSTD_trace_compress_end", "ZSTD_trace_decompress_end", "ZSTD_trace_decompress_begin"]
-the gap adds up: 75 grouped + 0 unmapped = 75 not provided; 243 implemented + 30 platform stand-ins + 0 app-dependency stand-ins + 71 refused of the 90 in the table + 4 weak imports nothing provides = 348 imports
+the gap adds up: 74 grouped + 0 unmapped = 74 not provided; 244 implemented + 30 platform stand-ins + 0 app-dependency stand-ins + 70 refused of the 90 in the table + 4 weak imports nothing provides = 348 imports
 refused names: 90 in 9 groups
 imports the loader neither provides, stands in for, refuses, nor leaves at zero as a weak import: []
 checks: 15 of 15 passed
@@ -8542,7 +8542,7 @@ checks: 3 of 3 passed
 The load line of the same row is a count the tree determines, so it is fenced too:
 
 ```log
-  | imports: 348, the shim provides 273, this row binds 71 to a trap each, 4 weak left at zero
+  | imports: 348, the shim provides 274, this row binds 70 to a trap each, 4 weak left at zero
 ```
 
 These counts re-open this block whenever the shim changes, which is the known cost of fencing a count the tree
@@ -23183,3 +23183,32 @@ Cold gate: `/tmp/cold403.log` line 4088 reads `gate: all rows passed (124 rows, 
 - That a guest's writes to these streams are what a reader sees. The bytes reach the shim's `__sF` entries, and whether they are flushed in the order a reader expects is not measured.
 - That `dl_iterate_phdr` is the last thing standing between the guest and a load. It is the next one.
 - That the unwind itself will work once the guest loads. Nothing has unwound yet.
+
+## 404. dl_iterate_phdr hands a guest the bias this loader recorded, and walks only the objects it mapped
+
+**The callback contract.** `dl_iterate_phdr` is the call an unwinder makes to find the loaded objects, and it reads the load bias and the program headers from each object to locate `.eh_frame_hdr`. A wrong bias does not fail: it unwinds in the wrong place, which is the worst kind of wrong for A4, so the struct is the decision and the measurement is what makes it a record. The shim now answers the name with `crates/native/src/shim/posix.rs`'s `dl_iterate_phdr`, which builds a `DlPhdrInfo` in the order and at the offsets glibc's `<link.h>` gives its fields (`dlpi_addr`, `dlpi_name`, `dlpi_phdr`, `dlpi_phnum`, then the four bookkeeping fields), and calls the guest's callback under the guest's convention. The bias is `Module::base`, the value this loader already wrote into the module's relocations, and the program headers are `base + phoff` with the count `check_header` read from the object's own ELF header; both are now fields on the module so there is one answer rather than two (entry 87's rule for the registry).
+
+**What the walk covers, and what it does not.** The walk covers every object this loader mapped, in registration order, under the name it registered. It does not cover the process's own main object, because that object is this host's program and not one this loader mapped: `dlpi_name` is the empty string for a main object in the ABI, and a guest here is never the main object, so no entry carries an empty name. It also does not cover a module registered as a stand-in for a name the process provides from its own code: that module has no bias and no program headers, and handing an unwinder a zero bias with no program headers would put an object in its walk that is not there. That distinction is what a reader needs at A5, because an unwinder that cannot see an object produces a truncated backtrace that looks plausible.
+
+**The convention is named rather than inherited.** The callback is declared `extern "sysv64"`, not `extern "C"`. On a Windows host `C` is the Windows convention and the guest's argument registers would not be the ones it reads; this is the same split A4 is about, met early, and the shim answers it by naming the convention instead of letting the host's default decide.
+
+**Measured.** `scripts/row-thunk-phdr.sh` builds `fixtures/thunk/phdr-guest.c` and runs `crates/native/examples/phdr_probe.rs` on it. The probe prints what the registry holds (two modules: the `libc.so.6` stand-in with bias `0x0` and phnum `0`, and the guest with its real bias and phnum `11`), then hands the guest the bias and count it recorded and calls the guest's own walk. The guest's callback printed `bias 0x7f1797b12000 phdr 0x7f1797b12040 phnum 11` for itself, printed that this is the bias and count the loader recorded, and the walk returned `0` after one object. A second callback returning `7` stopped the walk after one object and its value became the walk's value, which is the stop contract measured rather than asserted. The row requires those lines, requires that the registry held the stand-in as well, and fails if any `MISMATCH` line appears, so a bias that disagrees with the loader's cannot pass.
+
+**What that changed, measured.** On this host (glibc 2.35) the statically linked C++ guest no longer stops at `dl_iterate_phdr@GLIBC_2.2.5`. It stops at `symbol: __tls_get_addr@GLIBC_2.3 is undefined in the object and neither libc.so.6, ld-linux-x86-64.so.2 nor the host's table provides it`. The reason is in the loader: the arm at `crates/native/src/lib.rs` that answers with the loader's own `__tls_get_addr` requires `version.is_none()`, and this import carries `GLIBC_2.3`. That is the next piece, and it is recorded here rather than fixed here.
+
+**The row now asserts a shape, not a host's symbol.** This bundle also changes what `scripts/row-thunk-unwind.sh` requires, because requiring the exact message broke entry 344's rule and made a host fact into a red tip. It now requires that the guest did not load, that the loader's message names the symbol it stopped at, and that this symbol is not in a recorded list of symbols this tree has already answered (`stdout@GLIBC_2.2.5`, `stderr@GLIBC_2.2.5`, `stdin@GLIBC_2.2.5`, `dl_iterate_phdr@GLIBC_2.2.5`). The list grows as fixes land, so a regression to a symbol we fixed turns the row red and a host that stops somewhere new does not. The row prints the symbol it stopped at either way, and the frontier line carries the host's C library version, because our hosts now differ. The same shape applies to the phdr row's line.
+
+**The red tip this replaced.** Commit `75d91ec` was red on `ubuntu-26.04`, whose glibc is 2.38, while the machine that measured the frontier runs 2.35. On 2.38 the statically linked C++ guest stops at `__isoc23_strtoul@GLIBC_2.38`; on 2.35 it stops at `dl_iterate_phdr@GLIBC_2.2.5`. The row required the exact text, so it failed for the host and not for the tree. That is the same shape as the four red tips on Dec 13: a row that encodes a fact about one machine.
+
+**The frontier line, measured on this host.** `thunk unwind: frontier on glibc 2.35 - no guest that throws can be loaded yet: the dynamically linked one stops at _ZTIi@CXXABI_1.3, the statically linked one stops at __tls_get_addr@GLIBC_2.3, and neither is a symbol this tree has already answered (stdout@GLIBC_2.2.5 stderr@GLIBC_2.2.5 stdin@GLIBC_2.2.5 dl_iterate_phdr@GLIBC_2.2.5); what stopped them before - the stderr data symbol, the TLS relocation and dl_iterate_phdr - is fixed`.
+
+Cold gate: `/tmp/cold404.log` line 3918 reads `gate: all rows passed (125 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate404.log` line 3906 with the same line. The cold run deleted every fetched input and refetched it, and this declaration is the only line in the tree that differs from the tree the cold pass ran on.
+
+### What this entry does not establish
+
+- That an unwinder reading this struct finds a frame table. The struct is handed over with the recorded bias; no unwind has read it yet, because no guest that throws can be loaded.
+- That the walk is what a Linux host's walk would return. It covers the objects this loader mapped and no main object; a host's walk also carries the main object and every shared object the host itself loaded.
+- That the eight fields are enough for every unwinder. The four bookkeeping fields are filled with this shim's own answers (`dlpi_adds` is the module count, `dlpi_subs` zero, the TLS fields zero), and nothing has read them.
+- That a callback that keeps the `dlpi_name` pointer after returning sees anything valid: the name bytes live for the walk only.
+
+Entry 404 also moves two numbers in older blocks, and says so here rather than leaving it to a diff: the shim's table gained `dl_iterate_phdr`, so the census rows print one name more provided and one fewer unprovided. Entry 132's block now reads `imports the shim does not provide: 74` where it read 75, and entry 147's now reads `the shim provides 274, this row binds 70 to a trap each` where it read 273 and 71. Both are the same row's output on the current tree, not a re-measurement with a different method.
