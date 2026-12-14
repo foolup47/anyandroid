@@ -57,6 +57,14 @@ impl Objects for FixtureHeap {
         Ok(())
     }
 
+    fn throwable(&mut self, class: u32, message: &str) -> Option<u32> {
+        if class != 1 {
+            return None;
+        }
+        self.strings.push(message.encode_utf16().collect());
+        Some(0x7000 + self.strings.len() as u32)
+    }
+
     fn new_string(&mut self, utf16: &[u16]) -> Option<u32> {
         self.strings.push(utf16.to_vec());
         Some(self.strings.len() as u32)
@@ -143,10 +151,11 @@ fn main() {
     let returned = unsafe { on_load(vm_argument, 0, 0) };
     println!("jni-guest: JNI_OnLoad returned {returned} ({returned:#x})");
 
-    let entry_point = if mode == "--mismatch" {
-        "Java_anyandroid_fixture_Guest_mismatch"
-    } else {
-        "Java_anyandroid_fixture_Guest_call"
+    let entry_point = match mode.as_str() {
+        "--mismatch" => "Java_anyandroid_fixture_Guest_mismatch",
+        "--raise" => "Java_anyandroid_fixture_Guest_raise",
+        "--raise-clear" => "Java_anyandroid_fixture_Guest_raise_clear",
+        _ => "Java_anyandroid_fixture_Guest_call",
     };
     let exported: SysV2 = unsafe {
         std::mem::transmute::<usize, SysV2>(image.symbol(entry_point).expect("the exported call").0)

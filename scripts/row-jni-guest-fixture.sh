@@ -48,7 +48,22 @@ if ! grep -qF 'was called with exception reference 1 pending' <<<"$pending"; the
   echo "jni guest fixture: a call made with an exception pending was not refused"
   fail=1
 fi
+# The guest raises through ThrowNew and then calls an entry outside the safe set: that call must be refused while the
+# exception is pending (docs/DECISIONS.md entry 397).
+raise_out=$(run --raise)
+printf '%s\n' "$raise_out" | grep -E 'jni: ' | sed 's/^/  /'
+if ! grep -qF 'was called with exception reference' <<<"$raise_out"; then
+  echo "jni guest fixture: a guest that raised an exception was not refused at its next unsafe entry"
+  fail=1
+fi
+# The guest raises, sees the exception, clears it and carries on: the call after the clear must be delivered.
+cleared=$(run --raise-clear)
+printf '%s\n' "$cleared" | grep -E 'jni-guest: the guest made|read back' | sed 's/^/  /'
+if ! grep -qF 'the guest made 2 static call(s)' <<<"$cleared"; then
+  echo "jni guest fixture: a guest that cleared its own exception did not go on to make its call"
+  fail=1
+fi
 if [ "$fail" -ne 0 ]; then
   exit 1
 fi
-echo "jni guest fixture: a guest of our own calls back through the tables, and both failure sides refuse"
+echo "jni guest fixture: a guest of our own calls back through the tables, raises and clears its own exception, and every failure side refuses"

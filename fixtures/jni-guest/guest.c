@@ -23,11 +23,17 @@ typedef const void **JavaVM;
 #define GET_STATIC_METHOD_ID 113
 #define NEW_STRING 163
 #define CALL_STATIC_VOID 141
+#define THROW_NEW 14
+#define EXCEPTION_CHECK 228
+#define EXCEPTION_CLEAR 17
 
 typedef jclass (*find_class_t)(JNIEnv *, const char *);
 typedef jmethodID (*get_static_method_id_t)(JNIEnv *, jclass, const char *, const char *);
 typedef jstring (*new_string_t)(JNIEnv *, const unsigned short *, int);
 typedef void (*call_static_void_t)(JNIEnv *, jclass, jmethodID, ...);
+typedef int (*throw_new_t)(JNIEnv *, jclass, const char *);
+typedef unsigned char (*exception_check_t)(JNIEnv *);
+typedef void (*exception_clear_t)(JNIEnv *);
 
 static const unsigned short MESSAGE[] = {'c', 'a', 'l', 'l', 'e', 'd'};
 
@@ -69,6 +75,34 @@ int Java_anyandroid_fixture_Guest_mismatch(JNIEnv *env, jclass ignored) {
   /* Two words, and the second one is a string where the signature declares an int. */
   call(env, cls, method, text, text);
   return 0;
+}
+
+/* Raise an exception through ThrowNew and then call an entry outside the specification's safe set, which must be refused
+ * before it runs. */
+int Java_anyandroid_fixture_Guest_raise(JNIEnv *env, jclass ignored) {
+  (void)ignored;
+  find_class_t find_class = (find_class_t)ENTRY(env, FIND_CLASS);
+  throw_new_t throw_new = (throw_new_t)ENTRY(env, THROW_NEW);
+  jclass cls = find_class(env, "anyandroid/Fixture");
+  if (throw_new(env, cls, "raised by the guest") != 0) return 1;
+  /* Outside the safe set, with an exception pending: the environment must refuse this call. */
+  find_class(env, "anyandroid/Fixture");
+  return 0;
+}
+
+/* Raise, see the pending exception, clear it, and carry on: the call after the clear must be delivered. */
+int Java_anyandroid_fixture_Guest_raise_clear(JNIEnv *env, jclass ignored) {
+  (void)ignored;
+  find_class_t find_class = (find_class_t)ENTRY(env, FIND_CLASS);
+  throw_new_t throw_new = (throw_new_t)ENTRY(env, THROW_NEW);
+  exception_check_t check = (exception_check_t)ENTRY(env, EXCEPTION_CHECK);
+  exception_clear_t clear = (exception_clear_t)ENTRY(env, EXCEPTION_CLEAR);
+  jclass cls = find_class(env, "anyandroid/Fixture");
+  if (throw_new(env, cls, "raised then cleared") != 0) return 1;
+  if (check(env) == 0) return 2;
+  clear(env);
+  if (check(env) != 0) return 3;
+  return guest_callback(env);
 }
 
 /* The library's start-up entry point: ask the VM for the environment, then call back into Java through it. */

@@ -23052,3 +23052,42 @@ So the object returns the reference `NewString` answered for it, and the probe r
 - That any released application calls back into Java. None observed does.
 - That the guest's call reaches real Java code. The heap records the call and runs nothing: the seam is ours, and the method does not execute.
 - That the two refusal paths cover every wrong call. They cover a type that does not match and an exception pending; a signature this environment cannot decode is measured in entry 389's tests rather than here.
+
+## 397. A guest raises its own exception, sees it, and clears it
+
+**What was missing.** The pending slot existed and the safe set was enforced, but the only thing that could fill the slot was our own code calling `Env::raise`: `Throw` and `ThrowNew` refused, because nothing could construct a throwable. So the exception half was measured on a state we set ourselves and never on one a guest created.
+
+**What answers now.** `Objects::throwable(class, message)` is where a heap makes one, and `ThrowNew` raises what it answers; `Throw` raises an existing throwable and refuses a null one. Both are entries 13 and 14, the table answers twenty-three entries, and `ExceptionDescribe` is the only exception entry left as a generated refusal, which `crates/native/tests/jni_exceptions.rs` now measures on its own.
+
+**What the guest measured, in two modes of the fixture.**
+
+- `--raise`: the guest calls `ThrowNew`, then calls `FindClass`, and is refused before that call runs: `JNI entry 6 (FindClass) was called with exception reference 4 pending; the specification allows ExceptionOccurred, ExceptionDescribe, ExceptionClear, ExceptionCheck, the Release family, DeleteLocalRef, DeleteGlobalRef, DeleteWeakGlobalRef, MonitorExit, PushLocalFrame and PopLocalFrame while one is pending, and this entry is not one of them`.
+- `--raise-clear`: the guest raises, `ExceptionCheck` answers non-zero, `ExceptionClear` runs, `ExceptionCheck` answers zero, and the call that follows is delivered: `the guest made 2 static call(s)` and the text reads back as `6 UTF-16 unit(s), "called"`.
+
+So an exception a guest raised itself refuses the entries outside the safe set, and clearing it lets the guest carry on. That is what "exceptions behaving" means in A3's definition, and it is measured from the guest's side rather than from ours.
+
+**Cold gate.** Not run at this bundle's cut: it is owed, and it is the cold pass that bundle 398 records.
+
+**What this does not establish.**
+
+- That a throwable is a real object. The heap makes an identity and records the message; nothing constructs a Java throwable and nothing unwinds.
+- That `ExceptionDescribe` should stay a refusal. It prints a stack trace in a VM, and this tree has no stack to print.
+- That every safe-set entry behaves. The set is enforced by index and measured here at `FindClass` and `ExceptionClear`.
+
+## 398. The cold pass is in the record because a check asks for it, and what 396's entry left out
+
+**Why a check and not a sentence.** Two bundles in a row were cut with a cold pass that existed only in a message to the person who asked for it. A sentence I have to remember is a sentence I will forget, so `scripts/entry-cold-gate.py` reads `docs/DECISIONS.md`, finds every entry from 397 on, and refuses one that neither names its cold log with a line nor says the pass is owed. It found entry 397 on its first run, which is the demonstration: the entry that fails it is the one a reader would be misled by.
+
+The boundary is a constant in the script and it is stated here rather than left to memory: entries are append-only, so the check starts at the entry that introduced it and does not retroactively rewrite the four hundred before it.
+
+**What bundle 396's entry left out.** The first cold pass for 396 failed on `scripts/row-arm64-b2.sh`, which downloads a wheel and checks it against a requirements file; the downloaded file's sha256 did not match and the row stopped with the hash it expected and the hash it got. That failure was not this change - the row downloads and hashes a Python wheel - and a retry passed with 122 rows. A reader who found only the pass would not know a cold run had failed that day at all, which is why it is here.
+
+**The fixture is not a toy, and the reason is a number.** The indices the fixture's C file calls through - `FindClass` 6, `GetStaticMethodID` 113, `CallStaticVoidMethod` 141 - are the same entries entry 395's disassembly of the Dolphin object measured it reaching (`6, 21, 23, 33, 94, 113` from `JNI_OnLoad`, and the `CallStatic*` family from the thunk function). So the fixture exercises the same table a real released object reaches, and its success is evidence about that table rather than about a table of its own.
+
+**Cold gate.** `/tmp/cold398.log` line 3869 reads `gate: all rows passed (123 rows, 1 skipped: shim windows census)`, run from an empty target on this tree; the warm pass is the same bundle's `/tmp/gate398.log`.
+
+### What this entry does not establish
+
+- That the check's pattern catches every way of writing the line. It reads a `/tmp/cold*.log line N` shape and an owed shape, and an entry that named a cold pass in other words would fail it.
+- That 397's cold pass is 397's own. It was not run at 397's cut; the pass recorded here is on the tree of this bundle.
+- That the fixture's indices match every object. They match this object, measured in 395.

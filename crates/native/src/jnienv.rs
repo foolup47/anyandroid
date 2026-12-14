@@ -20,7 +20,7 @@
 //!   `JNIEnv *`, and a table entry recovers the environment by casting its `env` argument back.
 //!
 //! What a native may call, and what it may not: the table is [`ENTRIES`] entries long, the length of
-//! the JNI 1.6 interface, and twenty-one of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
+//! the JNI 1.6 interface, and twenty-three of them answer - `GetVersion`, `Throw`, `ThrowNew`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
 //! `PopLocalFrame`, `DeleteLocalRef`, `NewLocalRef`, `NewGlobalRef`, `DeleteGlobalRef`, `ExceptionOccurred`,
 //! `ExceptionClear`, `ExceptionCheck`, `NewString`, `GetStaticMethodID`, `CallStaticVoidMethod`, `GetStringLength`,
 //! `GetStringUTFChars`, `GetFieldID`, `GetMethodID`, `NewObject` and `CallVoidMethod`. Every other entry is a refusal generated from the
@@ -258,6 +258,13 @@ pub trait Objects {
         _arguments: &[Argument],
     ) -> Result<(), String> {
         Err("this heap runs no instance methods".to_string())
+    }
+
+    /// A throwable of this class with this message, answered as a handle the heap owns, or nothing when the heap cannot
+    /// make one. The default makes none, so `ThrowNew` refuses rather than raising a reference to nothing
+    /// (docs/DECISIONS.md entry 397).
+    fn throwable(&mut self, _class: u32, _message: &str) -> Option<u32> {
+        None
     }
 
     /// The UTF-8 bytes of a string object, without a terminating NUL. The default holds no string.
@@ -1052,6 +1059,44 @@ NoSuchFieldError"
         }
     }
 
+    /// `jint Throw(JNIEnv *env, jthrowable obj)`: make an existing throwable the pending exception. A null throwable is
+    /// refused, because the specification answers `NullPointerException` for it and this environment has no exception to
+    /// raise without an object (docs/DECISIONS.md entry 397).
+    pub fn throw(&mut self, reference: u64) -> Result<(), String> {
+        let Some(handle) = self.handle(reference)? else {
+            return Err("Throw: a null throwable".to_string());
+        };
+        self.refs
+            .object(handle)
+            .map_err(|e| unusable(reference, e))?;
+        self.raise(reference);
+        Ok(())
+    }
+
+    /// `jint ThrowNew(JNIEnv *env, jclass clazz, const char *message)`: a throwable the heap makes, made pending. The
+    /// heap is what constructs it, so an environment with no heap, or one whose heap makes no throwable, refuses rather
+    /// than raising a reference to nothing (docs/DECISIONS.md entry 397).
+    pub fn throw_new(&mut self, class: u64, message: &str) -> Result<(), String> {
+        let Some(handle) = self.handle(class)? else {
+            return Err("ThrowNew: a null jclass".to_string());
+        };
+        let object = self.refs.object(handle).map_err(|e| unusable(class, e))?;
+        let Some(heap) = self.heap.as_mut() else {
+            return Err("ThrowNew needs an object heap, and this environment has none".to_string());
+        };
+        let Some(throwable) = heap.throwable(object.get() as u32, message) else {
+            return Err(format!(
+                "ThrowNew: the heap made no throwable of class {} with a message",
+                object.get()
+            ));
+        };
+        let reference = self.reference(throwable).ok_or_else(|| {
+            "ThrowNew: the heap answered handle 0, which is no throwable".to_string()
+        })?;
+        self.raise(reference);
+        Ok(())
+    }
+
     /// `jboolean IsSameObject(JNIEnv *env, jobject a, jobject b)`: whether two references name the same
     /// object, with `NULL` equal to `NULL` and to nothing else.
     pub fn is_same_object(&mut self, a: u64, b: u64) -> Result<bool, String> {
@@ -1146,6 +1191,8 @@ fn table() -> &'static [usize] {
         t[24] = is_same_object as *const () as usize;
         t[25] = new_local_ref as *const () as usize;
         t[21] = new_global_ref as *const () as usize;
+        t[13] = throw as *const () as usize;
+        t[14] = throw_new as *const () as usize;
         t[94] = get_field_id as *const () as usize;
         t[33] = get_method_id as *const () as usize;
         t[28] = new_object as *const () as usize;
@@ -1441,6 +1488,50 @@ unsafe extern "C" fn get_static_method_id(
             // The entry is answered in name and stops for a reason of its own, so the trace says which entry the guest
             // reached before the stop, the same line a refusal prints (docs/DECISIONS.md entry 388).
             print_trace("the guest stopped at entry 113 (GetStaticMethodID)");
+            stop(&why)
+        }
+    }
+}
+
+/// `jint Throw(JNIEnv *env, jthrowable obj)`.
+unsafe extern "C" fn throw(env: *mut c_void, reference: *mut c_void) -> i32 {
+    note(13);
+    let e = unsafe { self::env(env) };
+    match e.throw(reference as u64) {
+        Ok(()) => 0,
+        Err(why) => {
+            print_trace("the guest stopped at JNI table slot 13 (Throw)");
+            stop(&why)
+        }
+    }
+}
+
+/// `jint ThrowNew(JNIEnv *env, jclass clazz, const char *message)`.
+///
+/// # Safety
+/// `message` must be a NUL-terminated string when it is not null.
+unsafe extern "C" fn throw_new(
+    env: *mut c_void,
+    class: *mut c_void,
+    message: *const core::ffi::c_char,
+) -> i32 {
+    note(14);
+    let e = unsafe { self::env(env) };
+    let text = if message.is_null() {
+        String::new()
+    } else {
+        match unsafe { core::ffi::CStr::from_ptr(message) }.to_str() {
+            Ok(text) => text.to_string(),
+            Err(_) => {
+                print_trace("the guest stopped at JNI table slot 14 (ThrowNew)");
+                stop("ThrowNew: the message is not UTF-8")
+            }
+        }
+    };
+    match e.throw_new(class as u64, &text) {
+        Ok(()) => 0,
+        Err(why) => {
+            print_trace("the guest stopped at JNI table slot 14 (ThrowNew)");
             stop(&why)
         }
     }
@@ -1819,6 +1910,15 @@ mod tests {
             Field::Found { id: 3 }
         }
 
+        fn throwable(&mut self, class: u32, message: &str) -> Option<u32> {
+            if class != self.class {
+                return None;
+            }
+            self.strings
+                .push((0x8000, message.encode_utf16().collect::<Vec<u16>>()));
+            Some(0x8000)
+        }
+
         fn string_utf8(&mut self, object: u32) -> Option<Vec<u8>> {
             let (_, units) = self.strings.iter().find(|(known, _)| *known == object)?;
             Some(String::from_utf16_lossy(units).into_bytes())
@@ -2055,6 +2155,51 @@ mod tests {
     }
 
     #[test]
+    fn a_heap_made_throwable_becomes_pending_and_refuses_an_unsafe_entry() {
+        let mut env = Env::with_objects(Box::new(MethodHeap {
+            class: object(0x2000),
+            methods: Vec::new(),
+            calls: Vec::new(),
+            strings: Vec::new(),
+            refuse_instantiation: false,
+        }));
+        let class = string_class(&mut env);
+        env.throw_new(class, "raised")
+            .expect("the heap makes a throwable");
+        let pending = env.pending().expect("an exception is pending");
+        assert_ne!(pending, 0);
+        let why = env
+            .pending_refusal(6, "FindClass")
+            .expect("FindClass is outside the safe set");
+        assert!(why.contains("exception reference"), "{why}");
+        assert!(
+            env.pending_refusal(17, "ExceptionClear").is_none(),
+            "ExceptionClear is in the safe set"
+        );
+        env.exception_clear();
+        assert!(env.pending().is_none());
+    }
+
+    #[test]
+    fn throwing_nothing_and_making_no_throwable_are_two_refusals() {
+        let mut env = method_env();
+        let null = env.throw(0).expect_err("a null throwable");
+        assert!(null.contains("a null throwable"), "{null}");
+        // An environment with no heap at all refuses ThrowNew rather than raising nothing.
+        let mut bare = Env::new();
+        let bare_class = bare.reference(0x2000).expect("a reference");
+        let why = bare
+            .throw_new(bare_class, "message")
+            .expect_err("this environment has no heap");
+        assert!(why.contains("needs an object heap"), "{why}");
+        let _ = string_class(&mut env);
+        assert!(
+            env.pending().is_none(),
+            "a refused throw leaves nothing pending"
+        );
+    }
+
+    #[test]
     fn a_string_reads_back_through_the_length_and_utf8_entries() {
         let mut env = method_env();
         let reference = env.reference(0x3000).expect("a reference to the string");
@@ -2187,7 +2332,7 @@ mod tests {
             .filter(|(index, entry)| **entry != jni_refusals::REFUSALS[*index] as usize)
             .count();
         assert_eq!(
-            answering, 21,
+            answering, 23,
             "GetVersion, FindClass, IsSameObject, the six reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck, NewString, GetStaticMethodID, CallStaticVoidMethod, GetStringLength and GetStringUTFChars"
         );
         for index in [

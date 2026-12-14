@@ -1,9 +1,11 @@
 //! What a native sees when it reaches for an exception in this environment.
 //!
-//! Three of the six exception entries still answer nothing: `Throw`, `ThrowNew` and `ExceptionDescribe` are refusals,
-//! and the refusal names the entry it was asked for (docs/DECISIONS.md entries 368 and 369). This file measures that
-//! from the native's side, one child per entry. `ExceptionOccurred`, `ExceptionClear` and `ExceptionCheck` answer now
-//! and are measured in `jni_pending.rs`.
+//! One of the six exception entries still answers nothing: `ExceptionDescribe` is a refusal, and the refusal names the
+//! entry it was asked for (docs/DECISIONS.md entries 368 and 369). This file measures that from the native's side, one
+//! child per entry. `ExceptionOccurred`, `ExceptionClear` and `ExceptionCheck` answer and are measured in
+//! `jni_pending.rs`; `Throw` and `ThrowNew` answer now and are measured from a guest's side by
+//! `scripts/row-jni-guest-fixture.sh`, which raises through `ThrowNew` and reads the pending exception back
+//! (docs/DECISIONS.md entry 397).
 //!
 //! The indices and names are the pinned header's (`fixtures/jni/jni.h`), which is also where the refusal table's
 //! names come from, so this test and the generated table cannot disagree about which index is which call.
@@ -16,7 +18,7 @@ const PROBE: &str = "AA_JNI_EXCEPTION_PROBE";
 
 /// The exception entries, by the header's index: `Throw`, `ThrowNew`, `ExceptionOccurred`, `ExceptionDescribe`,
 /// `ExceptionClear`, and `ExceptionCheck` last in the table.
-const ENTRIES: [(usize, &str); 3] = [(13, "Throw"), (14, "ThrowNew"), (16, "ExceptionDescribe")];
+const ENTRIES: [(usize, &str); 1] = [(16, "ExceptionDescribe")];
 
 fn probe(index: usize) -> ! {
     let mut env = Env::new();

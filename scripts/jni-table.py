@@ -31,6 +31,8 @@ ANSWERS = {
     "get_static_method_id": "GetStaticMethodID",
     "get_field_id": "GetFieldID",
     "get_method_id": "GetMethodID",
+    "throw": "Throw",
+    "throw_new": "ThrowNew",
     "new_object": "NewObject",
     "call_void": "CallVoidMethod",
     "call_static_void": "CallStaticVoidMethod",
