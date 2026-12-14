@@ -30,6 +30,7 @@ ANSWERS = {
     "exception_occurred": "ExceptionOccurred",
     "exception_clear": "ExceptionClear",
     "exception_check": "ExceptionCheck",
+    "new_string": "NewString",
 }
 
 

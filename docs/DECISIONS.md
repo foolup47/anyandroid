@@ -22604,3 +22604,34 @@ Nothing is chosen here. The measurement that decides it is the next one: whether
 - That the frontier row runs where the object is not fetched. It is Linux-only and needs `scripts/android-object.sh` to have run.
 - That the stub row is worthless. It proves the object's code runs and returns a value Java cannot fake; what it does not prove is anything about A3's tables, and its name now says which table it used.
 - That the three options for `NewString` are exhaustive. They are the three this tree's shape suggests; a fourth may be better and is not ruled out.
+
+## 377. The environment's seam to an object heap, and NewString through it
+
+Main took the decision entry 376 left open, and it is option one: a trait the environment calls to make an object, implemented where the heap is, and refusing where there is none. The two alternatives lost for reasons worth recording. The generic-over-a-heap version infects every signature in `crates/native` with a VM type and breaks the property that this crate is dependency-free. Refusing forever blocks A3 by construction: the frontier is `NewString`, and nothing beyond it can move while the entry is a flat refusal.
+
+**The seam.** `crates/native/src/jnienv.rs` declares `pub trait Objects` with two directions:
+
+- `fn new_string(&mut self, utf16: &[u16]) -> Option<u32>` - a String from UTF-16, answered as a handle the VM's heap owns.
+- `fn release(&mut self, object: u32)` - the object behind a handle the environment is done naming.
+
+Both directions are there on purpose. Creating an object without releasing it is a leak, and this environment's frames free local references: if deletion does not reach the heap, every reference a guest's frame releases leaks the object behind it. `Env::with_objects(heap)` builds an environment with one; `Env::new()` has none.
+
+**The refusal without a heap.** `NewString` (163) through an environment with no heap stops with `jni: NewString needs an object heap, and this environment has none: crates/native holds no heap, so the VM that owns one hands it in through jnienv::Objects; a reference to an object that does not exist would be a plausible wrong value`. That keeps every row that runs without a VM honest - the fixture harness, the unit tests and the frontier probe all still refuse rather than inventing a reference.
+
+**NewString through a heap.** With a heap, `NewString` reads the UTF-16 the native passed, asks the heap for an object, and answers a local reference to it in the innermost frame. A negative length and a null pointer with a non-zero length are errors naming which; a zero length asks the heap for an empty string.
+
+**Measured** in `crates/native/tests/jni_objects.rs`, with a fake heap that records what it was asked for and what came back:
+
+- with no heap, `Env::new_string` returns the refusal above and no reference;
+- with the fake heap, `NewString` answers a non-null reference, the heap was asked for exactly one string and was handed the same UTF-16 the native passed, and `DeleteLocalRef` on that reference calls `release` with the object the reference named.
+
+Shown failing before believed: with the release call removed from `delete_local_ref`, the test fails on `deleting the reference released the object it named`, `FAILED. 1 passed; 1 failed`; restored, it passes. `scripts/row-jni-objects.sh` runs it as the 121st gate row.
+
+**The frontier did not move, and the entry says why.** `fixtures/jni/guest-frontier.txt` still records `163 NewString`, and the row still passes: the object reaches `NewString` and stops there because the probe hands it an environment with no heap. What changed is the reason for the stop, not the entry - the frontier file names the entry and not the reason, and that is a limit of its format which this entry records rather than hides. The next step is a heap behind the seam where the VM is, and the day the probe runs with one, the frontier line moves to whatever the object asks for next.
+
+### What this entry does not establish
+
+- That a frame pop releases its objects. `PopLocalFrame` frees the frame's references through the reference table, and the release path is wired for `DeleteLocalRef` only: the table does not hand back the objects a frame's pop frees, so those are not released through the seam yet. That is a leak this entry names rather than a leak it fixes, and it is the next thing the seam needs.
+- That the VM implements the trait. Nothing here does; the fake heap is a test double, and `crates/vm` does not yet hand one in.
+- That `NewString`'s object is a `java.lang.String`. The trait says "a String from UTF-16" and the heap decides what that means; nothing here reads a class.
+- That the frontier's format is adequate. It names an entry, not a reason, and the reason changed in this entry without the file changing.

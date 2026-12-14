@@ -20,8 +20,9 @@
 //!   `JNIEnv *`, and a table entry recovers the environment by casting its `env` argument back.
 //!
 //! What a native may call, and what it may not: the table is [`ENTRIES`] entries long, the length of
-//! the JNI 1.6 interface, and nine of them answer - `GetVersion`, `IsSameObject`, `PushLocalFrame`,
-//! `PopLocalFrame`, `DeleteLocalRef`, `NewLocalRef`, `ExceptionOccurred`, `ExceptionClear` and `ExceptionCheck`. Every other entry is a refusal generated from the
+//! the JNI 1.6 interface, and ten of them answer - `GetVersion`, `IsSameObject`, `PushLocalFrame`,
+//! `PopLocalFrame`, `DeleteLocalRef`, `NewLocalRef`, `ExceptionOccurred`, `ExceptionClear`, `ExceptionCheck` and
+//! `NewString`. Every other entry is a refusal generated from the
 //! pinned header, which prints the index and the name of the call it was asked for and ends the process: a native that needs `FindClass` or `GetMethodID` is
 //! not answered with a plausible value, because a wrong answer there is a wrong program rather than a
 //! missing feature. The refusal is the same shape the shim's own refusals take (entry 93).
@@ -77,6 +78,9 @@ pub struct Env {
     /// `jobject` is one plus an index here: the reference itself - its slot, its generation, its
     /// lifetime - is the table's, and this is only the name the native sees.
     issued: Vec<refs::Handle>,
+    /// Where objects come from, when a heap is reachable. `None` is the ordinary case for this crate: a row that runs
+    /// without a VM has no heap, and `NewString` refuses rather than inventing a reference.
+    heap: Option<Box<dyn Objects>>,
     /// The exception currently pending in this environment, if one is: a reference to the throwable, which is the
     /// object `ExceptionOccurred` answers. It belongs to the environment and survives a frame pop, because an
     /// exception raised inside a pushed frame is still pending after the pop (docs/DECISIONS.md entry 369).
@@ -87,6 +91,25 @@ impl Default for Env {
     fn default() -> Self {
         Env::new()
     }
+}
+
+/// Where objects come from, and where they go back to.
+///
+/// The environment names objects the VM's heap owns: a reference carries a handle the VM issued, and this crate has no
+/// heap of its own and never will - it is dependency-free on purpose. So the two directions an environment cannot
+/// answer alone are behind this trait, and the environment holds it as `Option`: with no heap it refuses `NewString`
+/// by name rather than inventing a reference, and every row that runs without a VM keeps refusing
+/// (docs/DECISIONS.md entry 377).
+///
+/// Both directions are here on purpose. Creating an object without releasing it is a leak, and our frames free local
+/// references: if deletion does not reach the heap, every reference a guest's frame releases leaks the object behind
+/// it.
+pub trait Objects {
+    /// A new String from UTF-16, answered as a handle the VM's heap owns.
+    fn new_string(&mut self, utf16: &[u16]) -> Option<u32>;
+
+    /// The object behind a handle this environment is done naming. Called when a reference is deleted.
+    fn release(&mut self, object: u32);
 }
 
 /// One counter per table index, so a run can say which entries a guest actually called. Counted always; printed only
@@ -154,8 +177,53 @@ impl Env {
             functions: table().as_ptr(),
             refs: Refs::new(),
             issued: Vec::new(),
+            heap: None,
             pending: None,
         }
+    }
+
+    /// An environment that can make objects: the same environment with the heap it asks for them.
+    pub fn with_objects(heap: Box<dyn Objects>) -> Env {
+        Env {
+            heap: Some(heap),
+            ..Env::new()
+        }
+    }
+
+    /// `jstring NewString(JNIEnv *env, const jchar *unicode, jsize len)`: a new String, as a local reference in the
+    /// innermost frame. With no heap reachable this is an error naming that, not a reference to nothing.
+    ///
+    /// # Safety
+    /// `utf16` must point at `len` readable `u16`s when `len` is positive, and may be null only when `len` is zero.
+    /// A negative `len` is refused without reading.
+    pub unsafe fn new_string(
+        &mut self,
+        utf16: *const u16,
+        len: i32,
+    ) -> Result<Option<u64>, String> {
+        let Some(heap) = self.heap.as_mut() else {
+            return Err(
+                "NewString needs an object heap, and this environment has none: crates/native holds no heap, so the \
+VM that owns one hands it in through jnienv::Objects; a reference to an object that does not exist would be a \
+plausible wrong value"
+                    .to_string(),
+            );
+        };
+        if len < 0 {
+            return Err(format!("NewString: a negative length {len}"));
+        }
+        if len == 0 {
+            let object = heap.new_string(&[]).unwrap_or(0);
+            return Ok(self.reference(object));
+        }
+        if utf16.is_null() {
+            return Err("NewString: a null string with a non-zero length".to_string());
+        }
+        let chars = unsafe { std::slice::from_raw_parts(utf16, len as usize) };
+        let object = heap
+            .new_string(chars)
+            .ok_or_else(|| "NewString: the heap answered no object".to_string())?;
+        Ok(self.reference(object))
     }
 
     /// The `JNIEnv *` to call a native method with. The caller must not move the environment while the
@@ -253,8 +321,20 @@ entry is not one of them"
         let Some(handle) = self.handle(reference)? else {
             return Ok(());
         };
+        let object = self
+            .refs
+            .object(handle)
+            .ok()
+            .map(|object| object.get() as u32);
         match self.refs.delete_local_ref(Some(handle)) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                // The reference is gone; the object behind it goes back to the heap when one is reachable. Without a
+                // heap there is nothing to release and nothing was ever made here (docs/DECISIONS.md entry 377).
+                if let (Some(heap), Some(object)) = (self.heap.as_mut(), object) {
+                    heap.release(object);
+                }
+                Ok(())
+            }
             Err(e) => Err(unusable(reference, e)),
         }
     }
@@ -352,6 +432,7 @@ fn table() -> &'static [usize] {
         }
         t[4] = get_version as *const () as usize;
         t[15] = exception_occurred as *const () as usize;
+        t[163] = new_string as *const () as usize;
         t[17] = exception_clear as *const () as usize;
         t[228] = exception_check as *const () as usize;
         t[19] = push_local_frame as *const () as usize;
@@ -379,6 +460,24 @@ unsafe extern "C" fn get_version(env: *mut c_void) -> i32 {
         stop(&why);
     }
     JNI_VERSION_1_6
+}
+
+unsafe extern "C" fn new_string(env: *mut c_void, utf16: *const u16, len: i32) -> *mut c_void {
+    note(163);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(163, "NewString") {
+        stop(&why);
+    }
+    match unsafe { e.new_string(utf16, len) } {
+        Ok(Some(reference)) => reference as *mut c_void,
+        Ok(None) => std::ptr::null_mut(),
+        Err(why) => {
+            // The entry is answered in name and stops for a reason of its own (no heap), so the trace says which entry
+            // the guest reached before the stop, the same line a refusal prints (docs/DECISIONS.md entry 377).
+            print_trace("the guest stopped at entry 163 (NewString)");
+            stop(&why)
+        }
+    }
 }
 
 unsafe extern "C" fn exception_check(env: *mut c_void) -> u8 {
@@ -569,10 +668,10 @@ mod tests {
             .filter(|(index, entry)| **entry != jni_refusals::REFUSALS[*index] as usize)
             .count();
         assert_eq!(
-            answering, 9,
-            "GetVersion, IsSameObject, the four reference calls, and ExceptionOccurred, ExceptionClear and ExceptionCheck"
+            answering, 10,
+            "GetVersion, IsSameObject, the four reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck and NewString"
         );
-        for index in [4usize, 15, 17, 19, 20, 23, 24, 25, 228] {
+        for index in [4usize, 15, 17, 19, 20, 23, 24, 25, 163, 228] {
             assert_ne!(
                 table[index],
                 jni_refusals::REFUSALS[index] as usize,
