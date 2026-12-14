@@ -104,6 +104,8 @@ mod crash {
                 0
             };
             let mut skipped = 0u64;
+            let mut not_executable = 0u64;
+            let mut executable = 0u64;
             for index in 0..128u64 {
                 let word = *(rsp as *const u64).add(index as usize);
                 let mut found = false;
@@ -121,8 +123,10 @@ mod crash {
                     found = true;
                     let perms = fields.next().unwrap_or(b"----");
                     if perms.first() != Some(&b'r') || perms.get(2) != Some(&b'x') {
+                        not_executable += 1;
                         break;
                     }
+                    executable += 1;
                     let file_offset = parse_hex(fields.next().unwrap_or(b"0"));
                     let mut rest = fields;
                     let mut path: &[u8] = b"";
@@ -154,9 +158,15 @@ mod crash {
                     skipped += 1;
                 }
             }
-            raw_write(2, b"unwind-probe: stack words outside any mapping: ");
+            // Three buckets, so a reader can see that 128 words were scanned and where the rest went
+            // (docs/DECISIONS.md entry 416).
+            raw_write(2, b"unwind-probe: stack words scanned 128: ");
+            raw_write_number(2, executable);
+            raw_write(2, b" executable, ");
+            raw_write_number(2, not_executable);
+            raw_write(2, b" in non-executable mappings, ");
             raw_write_number(2, skipped);
-            raw_write(2, b"\n");
+            raw_write(2, b" outside any mapping\n");
             signal(sig, 0);
             raise(sig);
         }
