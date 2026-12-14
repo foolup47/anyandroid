@@ -23724,3 +23724,27 @@ Cold gate: /tmp/cold426.log line 5570, which holds `gate: all rows passed (128 r
 - That every earlier number in this record now has a method attached. The three above do; the ones from before 424 were never about the executable tree.
 - That the recipe is stable across hosts. `LC_ALL=C sort` fixes the order, and the file set is fixed by the find expression; a host whose `find` orders differently would still produce the same sorted lines.
 - That item 1's row exists. It is the next bundle.
+
+## 427. Four corrections to 426, and why the row is not in this bundle
+
+**1. The label was backwards.** 426 labelled `d348a1ebc2363f8a` over 405 files as 423's tree by the pre-426 method. It is 423's tree by the method 426 adopted - the one the printed recipe produces, which is what 424 used when it wrote the number - and `829aa93ed6b06ccf` is that same tree without the trailing newline, as the verifier computed it. The value was right and the label was wrong, which is what happens when a label is written from memory of the order things happened rather than from the thing itself.
+
+**2. The mutation pair is two runs, not one.** `544442480af442f1` is the row's output on the tree with `// mutation 426` appended to `crates/native/src/canary.rs`, and `f373e59fcab2489b` is its output on the same tree after `git checkout --` restored the file. Both values are the row's own output by the printed recipe, from two runs; the entry says so rather than presenting them as one measurement.
+
+**3. `42f3d5c1ce5adaed` is a shape now, not a value.** No line in any file produces it, so under 426's own rule it cannot be quoted as a number. What 425 measured there is that its checker's working tree had a value different from the entry's, and that the difference was the missing trailing newline; the value itself is history that cannot be reproduced and is not quoted again.
+
+**4. The mutation is position-dependent.** Appending `// mutation 426` to `crates/native/src/canary.rs` gives `544442480af442f1`; prepending the same line to the same file gives `118584363e54e554`, which is the row's output on this tree and the same value the verifier got. The word "appended" in 426 pins it, and this entry says plainly that a reader who adds the line anywhere else will get a different number and that the record is not wrong when they do.
+
+Executable tree: `f373e59fcab2489b` over 406 files, unchanged from 426, and the row prints it with the recipe 426 quotes.
+
+**A finding about the numbers themselves.** Reconstructing 423's tree from the repository - every `.sh`, `.py`, `.yml`, `.rs` and `.c` file under `scripts/`, `fixtures/`, `.github/` and `crates/` at commit `c95a920`, hashed by both methods - gives `80f7c24da34ff17d` and `421bcf03e4915ed0` over 405 files, not `829aa93ed6b06ccf` and not `d348a1ebc2363f8a`. The difference is that the recorded numbers were computed over a working tree, and a working tree can hold a file the commit does not. So every number before 426 is a measurement of a working tree that no longer exists, which is exactly why 426's rule asks for the recipe and not only the value, and why this entry quotes them as history.
+
+**Why the row is not here.** Item 1's row is the bundle's real work and it is not in this one. I had the time to write a row and not the time to gate and verify it in the same run, and a row shipped ungated is the thing every bundle this evening has been about. The four corrections above are record-only and touch no executable file except none at all. The row starts the next bundle, to the decision written in 425.
+
+Cold gate: /tmp/cold427.log line 5571, which holds `gate: all rows passed (128 rows, 2 skipped: shim windows census, windows guest)`; the warm pass is /tmp/gate427.log line 5563 with the same line.
+
+### What this entry does not establish
+
+- That `829aa93ed6b06ccf` is right. It is the verifier's number for 423's tree by the pre-426 method; my own reconstruction of that tree gives a different value, and this entry says so rather than choosing.
+- That the four corrections cover every unlabelled number in the record. They cover the ones the verifier named.
+- Anything about item 1's row, which does not exist yet.
