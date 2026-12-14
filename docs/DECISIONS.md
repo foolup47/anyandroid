@@ -23563,7 +23563,7 @@ Cold gate: `/tmp/cold419.log` line 4481 reads `gate: all rows passed (126 rows, 
 
 **Not-run is a real path.** `skip()` had no caller, so every verdict read `0 not run` whatever happened. The dynamically linked guest does not load on this host, so its dependent walk check is now recorded as not run rather than failed, and the verdict reads `9 check(s) ran, 0 failed, 1 not run`. On a host where that guest loads the count is 0, which is why the selftest prints the verdict rather than asserting a number.
 
-**The selftest's own output is in the log.** Both of its runs print their full output to stdout as they are captured, so the verdict lines an entry quotes are in the job log rather than only in files CI does not upload. The script is committed 755 like every other row script.
+**The selftest's own output - corrected in 421.** This paragraph said the runs print their output to stdout as they are captured. They did not: `run_once` printed into a `$(...)` capture, so the text went into a variable and never reached the log. Entry 421 echoes each captured run back out with a `green:`, `red:` or `early:` prefix, so the verdict lines an entry quotes are in the job log, and the numbers are quoted from that output rather than from the host that ran them. The script is committed 755 like every other row script.
 
 **The standard for the rest of the stage.** Every sentence in an entry that names a behaviour of the row or the shim gets a check that fails without that behaviour, and the verifier's mutation test is the acceptance test for each new guard. If the check cannot be written, the sentence goes rather than the check.
 
@@ -23575,3 +23575,20 @@ Cold gate: `/tmp/cold420.log` line 4486 reads `gate: all rows passed (126 rows, 
 - That the not-run path covers every dependent check. Only the dynamic guest's walk is wired to it.
 - That the selftest's log is complete in CI. It prints what it captures; a runner that truncates the job log would lose it.
 - That no other row has an unguarded sentence of this kind. This standard is written for the rest of the stage, not applied backwards.
+
+## 421. The selftest's lines reach the log, the not-run count is asserted, and how a Windows guest will be built
+
+**The output that never left the variable.** 420 said the selftest's runs print their output to stdout as they are captured. They did not: `run_once` printed into a `$(...)` capture, so the text went into a variable and nowhere else. Each captured run is now echoed back out with a `green:`, `red:` or `early:` prefix, so the verdict lines an entry quotes are in the job log, and the entry quotes them from there rather than from the host that ran them. That is the third bundle in a row where a record described a print no reader could see, and 420 now says where the lines come from rather than that they are in the log.
+
+**Mutation S is guarded.** Making `skip()` record a pass instead of a not-run changed the verdict from `9 ran, 0 failed, 1 not run` to `10 ran, 0 failed, 0 not run` and nothing failed. The selftest now reads the verdict and asserts the accounting where the skip applies: on a host where the dynamically linked guest does not load, the verdict must read exactly 9 ran and 1 not run, so a skipped check cannot be counted among those that ran; on a host where that guest does load, the assertion is skipped visibly, with the counts it saw, rather than passing silently. Re-run against mutation S the selftest exits 1, which is the acceptance test this stage now uses for a guard.
+
+**How a Windows guest will be built, decided in writing before the code.** Item 9 needs a guest binary a Windows host can load, and there are two ways to get one: build it on the Windows runner with that host's own compiler, or ship a prebuilt object in the tree. The choice is to build it on the Windows runner with MSVC, for the reason the stage exists: a prebuilt object shipped from this tree proves that a loader can load an object someone else made, while an object built on the Windows host by that host's compiler proves what A4 claims - that a guest built for the target runs there. The row will say which host built the guest, which host loaded it, and which host ran each check, because that sentence is the first thing a reader needs when a Windows claim appears in a report. What a prebuilt object would add - a guest that does not depend on the runner's toolchain - is the second thing to do if the date allows, not the first.
+
+Cold gate: `/tmp/cold421.log` line 5546 reads `gate: all rows passed (126 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate421.log` line 5534 with the same line. The cold run deleted every fetched input and refetched it, and this declaration is the only line in the tree that differs from the tree the cold pass ran on.
+
+### What this entry does not establish
+
+- That the selftest's echoed output survives a runner that truncates a job log. It is printed; whether a log keeps it is the runner's business.
+- That the not-run assertion covers a host where the dynamic guest loads. That branch prints the counts it saw and asserts nothing, by design.
+- That building the guest on the Windows runner will work. Nothing on this host can build for that target, and the row does not exist yet.
+- That ten is the right total for the row's checks. It is the number the selftest asserts today; a check added to the row without updating it makes the selftest fail, which is the direction a stale constant should fail in.

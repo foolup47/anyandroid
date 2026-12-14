@@ -23,6 +23,7 @@ if ! green=$(run_once green THUNK_FORCE_FAIL=); then
   echo "thunk unwind selftest: the row failed with no check forced, so this selftest cannot judge its reporting"
   exit 1
 fi
+printf '%s\n' "$green" | sed 's/^/  green: /'
 green_count=$(grep -cF "$pass_line" <<<"$green")
 if [ "$green_count" -ne 1 ]; then
   echo "thunk unwind selftest: the pass line appears $green_count time(s) in a green run, and it must appear exactly once"
@@ -37,9 +38,35 @@ if ! grep -qF "$frontier" <<<"$green"; then
   echo "thunk unwind selftest: a green run printed no frontier line"
   exit 1
 fi
+# The not-run accounting is asserted where the skip applies, and the assertion is the thing that fails: a row that
+# reclassified a skipped check as one that ran would change the counts and this check would exit 1
+# (docs/DECISIONS.md entry 421). The total is ten checks; on a host where the dynamically linked guest does not load one of
+# them is not run, and on a host where it does load all ten run.
+verdict=$(grep -E '^thunk unwind: verdict - ' <<<"$green" | tail -1)
+ran=$(sed -n 's/.*verdict - \([0-9]*\) check(s) ran.*/\1/p' <<<"$verdict")
+not_run=$(sed -n 's/.* \([0-9]*\) not run.*/\1/p' <<<"$verdict")
+failed=$(sed -n 's/.* \([0-9]*\) failed.*/\1/p' <<<"$verdict")
+if [ -z "$ran" ] || [ -z "$not_run" ] || [ -z "$failed" ]; then
+  echo "thunk unwind selftest: the verdict line could not be read, so the not-run accounting is not asserted"
+  exit 1
+fi
+if grep -qF 'the dynamically linked guest does not load' <<<"$green"; then
+  if [ "$not_run" -ne 1 ]; then
+    echo "thunk unwind selftest: the dynamic guest does not load here and the verdict reports $not_run not run, where this row skips exactly one check"
+    exit 1
+  fi
+  if [ "$ran" -ne 9 ]; then
+    echo "thunk unwind selftest: the dynamic guest does not load here and the verdict reports $ran checks ran, where nine of the ten are reached"
+    exit 1
+  fi
+  echo "thunk unwind selftest: the dynamic guest does not load here, and the verdict reports 9 ran, $failed failed, 1 not run - the skipped check is not counted among those that ran"
+else
+  echo "thunk unwind selftest: not asserted - the dynamic guest loads on this host, so nothing is skipped and the not-run count is 0 by construction ($ran ran, $failed failed, $not_run not run)"
+fi
 echo "thunk unwind selftest: a green run prints the pass line once, not first, and carries a frontier line"
 echo "thunk unwind selftest: running the row with the catch check forced to fail"
 red=$(run_once red THUNK_FORCE_FAIL=catch) && red_rc=0 || red_rc=$?
+printf '%s\n' "$red" | sed 's/^/  red: /'
 if [ "$red_rc" -eq 0 ]; then
   echo "thunk unwind selftest: the row exited 0 with a check forced to fail, so it cannot report a failure at all"
   exit 1
@@ -66,6 +93,7 @@ echo "thunk unwind selftest: a red run exits 1, names the check that failed, pri
 # (docs/DECISIONS.md entry 420).
 echo "thunk unwind selftest: running the row so that it ends early, before any verdict"
 early=$(run_once early THUNK_DIE_AFTER=1) && early_rc=0 || early_rc=$?
+printf '%s\n' "$early" | sed 's/^/  early: /'
 if [ "$early_rc" -ne 3 ]; then
   echo "thunk unwind selftest: the row ended early with status $early_rc, and 3 is the status it gives itself"
   exit 1
