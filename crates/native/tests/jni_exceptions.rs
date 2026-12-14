@@ -1,9 +1,9 @@
 //! What a native sees when it reaches for an exception in this environment.
 //!
-//! There is no exception state here: `Env` never has one pending, so the six entries that report, clear or raise one
-//! are refusals, and the refusal names the entry it was asked for (docs/DECISIONS.md entry 368). This file measures
-//! that from the native's side, one child per entry: the child calls the entry through the table the environment
-//! handed it, and the parent reads the child's stderr and exit status.
+//! Three of the six exception entries still answer nothing: `Throw`, `ThrowNew` and `ExceptionDescribe` are refusals,
+//! and the refusal names the entry it was asked for (docs/DECISIONS.md entries 368 and 369). This file measures that
+//! from the native's side, one child per entry. `ExceptionOccurred`, `ExceptionClear` and `ExceptionCheck` answer now
+//! and are measured in `jni_pending.rs`.
 //!
 //! The indices and names are the pinned header's (`fixtures/jni/jni.h`), which is also where the refusal table's
 //! names come from, so this test and the generated table cannot disagree about which index is which call.
@@ -16,14 +16,7 @@ const PROBE: &str = "AA_JNI_EXCEPTION_PROBE";
 
 /// The exception entries, by the header's index: `Throw`, `ThrowNew`, `ExceptionOccurred`, `ExceptionDescribe`,
 /// `ExceptionClear`, and `ExceptionCheck` last in the table.
-const ENTRIES: [(usize, &str); 6] = [
-    (13, "Throw"),
-    (14, "ThrowNew"),
-    (15, "ExceptionOccurred"),
-    (16, "ExceptionDescribe"),
-    (17, "ExceptionClear"),
-    (228, "ExceptionCheck"),
-];
+const ENTRIES: [(usize, &str); 3] = [(13, "Throw"), (14, "ThrowNew"), (16, "ExceptionDescribe")];
 
 fn probe(index: usize) -> ! {
     let mut env = Env::new();

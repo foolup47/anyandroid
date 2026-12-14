@@ -9,4 +9,4 @@ grep -q 'test result: ok\. 1 passed' <<<"$out" || {
   echo "shim jni exceptions: a native that reached for an exception was not told which entry it called"
   exit 1
 }
-echo "shim jni exceptions: Throw, ThrowNew, ExceptionOccurred, ExceptionDescribe, ExceptionClear and ExceptionCheck each stop the native by index and name, because this environment has no exception state"
+echo "shim jni exceptions: Throw, ThrowNew and ExceptionDescribe each stop the native by index and name; ExceptionOccurred, ExceptionClear and ExceptionCheck answer, and the pending row measures them"

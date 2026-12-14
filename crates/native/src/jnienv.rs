@@ -59,6 +59,10 @@ mod jni_entries;
 // answer is told which entry it called (docs/DECISIONS.md entry 365).
 #[path = "jni_refusals.rs"]
 mod jni_refusals;
+// The entries the JNI specification allows with a pending exception, checked against the pinned header
+// (docs/DECISIONS.md entry 369).
+#[path = "jni_pending_safe.rs"]
+mod jni_pending_safe;
 pub use jni_entries::ENTRIES;
 
 /// The environment one native method call is made in: a reference table, the references it has handed
@@ -73,6 +77,10 @@ pub struct Env {
     /// `jobject` is one plus an index here: the reference itself - its slot, its generation, its
     /// lifetime - is the table's, and this is only the name the native sees.
     issued: Vec<refs::Handle>,
+    /// The exception currently pending in this environment, if one is: a reference to the throwable, which is the
+    /// object `ExceptionOccurred` answers. It belongs to the environment and survives a frame pop, because an
+    /// exception raised inside a pushed frame is still pending after the pop (docs/DECISIONS.md entry 369).
+    pending: Option<u64>,
 }
 
 impl Default for Env {
@@ -96,6 +104,7 @@ impl Env {
             functions: table().as_ptr(),
             refs: Refs::new(),
             issued: Vec::new(),
+            pending: None,
         }
     }
 
@@ -129,6 +138,50 @@ impl Env {
                 Err(e) => Err(unusable(reference, e)),
             },
         }
+    }
+
+    /// Make `reference` the pending exception. Nothing in the interface calls this yet: no entry here constructs a
+    /// throwable, so `Throw` and `ThrowNew` are refusals and this is the only way a pending exception exists - the VM
+    /// will call it when an interpreted `athrow` or a failed call has one (docs/DECISIONS.md entry 369).
+    pub fn raise(&mut self, reference: u64) {
+        self.pending = Some(reference);
+    }
+
+    /// The reference that is pending, if one is.
+    pub fn pending(&self) -> Option<u64> {
+        self.pending
+    }
+
+    /// Why an entry may not run now, or `None` when it may. An entry that is not in the specification's safe set
+    /// must not run while an exception is pending, and the message names both the entry and the pending exception so
+    /// a native's caller can see which call it was and what it was carrying.
+    pub fn pending_refusal(&self, index: usize, name: &str) -> Option<String> {
+        let pending = self.pending?;
+        if jni_pending_safe::safe(index) {
+            return None;
+        }
+        Some(format!(
+            "JNI entry {index} ({name}) was called with exception reference {pending} pending; the specification allows \
+ExceptionOccurred, ExceptionDescribe, ExceptionClear, ExceptionCheck, the Release family, DeleteLocalRef, \
+DeleteGlobalRef, DeleteWeakGlobalRef, MonitorExit, PushLocalFrame and PopLocalFrame while one is pending, and this \
+entry is not one of them"
+        ))
+    }
+
+    /// `jboolean ExceptionCheck(JNIEnv *env)`: whether an exception is pending.
+    pub fn exception_check(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// `void ExceptionClear(JNIEnv *env)`: clear the pending exception. No exception pending is not an error.
+    pub fn exception_clear(&mut self) {
+        self.pending = None;
+    }
+
+    /// `jthrowable ExceptionOccurred(JNIEnv *env)`: the pending exception, as a local reference in the innermost
+    /// frame, or `NULL` when none is pending.
+    pub fn exception_occurred(&mut self) -> Option<u64> {
+        self.pending
     }
 
     /// `jobject NewLocalRef(JNIEnv *env, jobject ref)`: a second reference to the same object, in the
@@ -248,6 +301,9 @@ fn table() -> &'static [usize] {
             *entry = jni_refusals::REFUSALS[index] as usize;
         }
         t[4] = get_version as *const () as usize;
+        t[15] = exception_occurred as *const () as usize;
+        t[17] = exception_clear as *const () as usize;
+        t[228] = exception_check as *const () as usize;
         t[19] = push_local_frame as *const () as usize;
         t[20] = pop_local_frame as *const () as usize;
         t[23] = delete_local_ref as *const () as usize;
@@ -266,14 +322,39 @@ unsafe fn env<'a>(env: *mut c_void) -> &'a mut Env {
 }
 
 /// `jint GetVersion(JNIEnv *env)`.
-unsafe extern "C" fn get_version(_env: *mut c_void) -> i32 {
+unsafe extern "C" fn get_version(env: *mut c_void) -> i32 {
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(4, "GetVersion") {
+        stop(&why);
+    }
     JNI_VERSION_1_6
+}
+
+unsafe extern "C" fn exception_check(env: *mut c_void) -> u8 {
+    let e = unsafe { self::env(env) };
+    u8::from(e.exception_check())
+}
+
+unsafe extern "C" fn exception_clear(env: *mut c_void) {
+    let e = unsafe { self::env(env) };
+    e.exception_clear();
+}
+
+unsafe extern "C" fn exception_occurred(env: *mut c_void) -> *mut c_void {
+    let e = unsafe { self::env(env) };
+    match e.exception_occurred() {
+        Some(reference) => reference as *mut c_void,
+        None => std::ptr::null_mut(),
+    }
 }
 
 /// `jint PushLocalFrame(JNIEnv *env, jint capacity)`: 0 for success, which is the only answer this
 /// environment can give (a reservation that fails is the host allocator's abort, not a `jint`).
 unsafe extern "C" fn push_local_frame(env: *mut c_void, capacity: i32) -> i32 {
     let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(19, "PushLocalFrame") {
+        stop(&why);
+    }
     e.push_local_frame(capacity.max(0) as u32);
     0
 }
@@ -281,6 +362,9 @@ unsafe extern "C" fn push_local_frame(env: *mut c_void, capacity: i32) -> i32 {
 /// `jobject PopLocalFrame(JNIEnv *env, jobject result)`.
 unsafe extern "C" fn pop_local_frame(env: *mut c_void, result: *mut c_void) -> *mut c_void {
     let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(20, "PopLocalFrame") {
+        stop(&why);
+    }
     match e.pop_local_frame(result as u64) {
         Ok(Some(reference)) => reference as *mut c_void,
         Ok(None) => std::ptr::null_mut(),
@@ -291,6 +375,9 @@ unsafe extern "C" fn pop_local_frame(env: *mut c_void, result: *mut c_void) -> *
 /// `void DeleteLocalRef(JNIEnv *env, jobject ref)`.
 unsafe extern "C" fn delete_local_ref(env: *mut c_void, reference: *mut c_void) {
     let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(23, "DeleteLocalRef") {
+        stop(&why);
+    }
     if let Err(why) = e.delete_local_ref(reference as u64) {
         stop(&why);
     }
@@ -299,6 +386,9 @@ unsafe extern "C" fn delete_local_ref(env: *mut c_void, reference: *mut c_void) 
 /// `jboolean IsSameObject(JNIEnv *env, jobject a, jobject b)`.
 unsafe extern "C" fn is_same_object(env: *mut c_void, a: *mut c_void, b: *mut c_void) -> u8 {
     let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(24, "IsSameObject") {
+        stop(&why);
+    }
     match e.is_same_object(a as u64, b as u64) {
         Ok(same) => same as u8,
         Err(why) => stop(&why),
@@ -308,6 +398,9 @@ unsafe extern "C" fn is_same_object(env: *mut c_void, a: *mut c_void, b: *mut c_
 /// `jobject NewLocalRef(JNIEnv *env, jobject ref)`.
 unsafe extern "C" fn new_local_ref(env: *mut c_void, reference: *mut c_void) -> *mut c_void {
     let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(25, "NewLocalRef") {
+        stop(&why);
+    }
     match e.new_local_ref(reference as u64) {
         Ok(Some(reference)) => reference as *mut c_void,
         Ok(None) => std::ptr::null_mut(),
@@ -417,10 +510,10 @@ mod tests {
             .filter(|(index, entry)| **entry != jni_refusals::REFUSALS[*index] as usize)
             .count();
         assert_eq!(
-            answering, 6,
-            "GetVersion, IsSameObject and the four reference calls"
+            answering, 9,
+            "GetVersion, IsSameObject, the four reference calls, and ExceptionOccurred, ExceptionClear and ExceptionCheck"
         );
-        for index in [4usize, 19, 20, 23, 24, 25] {
+        for index in [4usize, 15, 17, 19, 20, 23, 24, 25, 228] {
             assert_ne!(
                 table[index],
                 jni_refusals::REFUSALS[index] as usize,

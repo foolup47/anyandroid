@@ -22428,3 +22428,31 @@ Shown failing before believed, as with the frames row: with `refuse_named` chang
 - That the specification forbids every entry while an exception is pending. It lists the ones that are allowed; this entry records the rule and does not enumerate its exceptions.
 - That the composer is the only place a reason is pasted into a sentence. It is the one this tree has for a reference; a future refusal with its own reason needs the same treatment, and nothing enforces that.
 - That the six exception entries are the whole surface. `ExceptionDescribe` prints and returns void; the rest are here, and the class-file and monitor entries a pending exception also touches are not.
+
+## 369. The pending exception lives on the environment, and the safe set is the specification's list
+
+The environment had no exception state, so the six entries that report, clear or raise one were all refusals (entry 368). This adds the state, and the rules around it, in the order the milestone needs them: the table the rules are checked against first, then the state, then the three shapes measured from the native's side.
+
+**The safe set is not ours to choose.** The JNI specification's design chapter, "Exception Handling" (`https://docs.oracle.com/en/java/javase/21/docs/specs/jni/design.html`), says: "After an exception has been raised, the native code must first clear the exception before making other JNI calls. When there is a pending exception, the JNI functions that are safe to call are:" and lists them. `crates/native/src/jni_pending_safe.rs` is that list, 22 `JNIEnv` entries by the header's index: `ExceptionOccurred`, `ExceptionDescribe`, `ExceptionClear`, `ExceptionCheck`, the three `ReleaseString` calls, the eight `Release<Type>ArrayElements` calls, `ReleasePrimitiveArrayCritical`, `DeleteLocalRef`, `DeleteGlobalRef`, `DeleteWeakGlobalRef`, `MonitorExit`, `PushLocalFrame`, `PopLocalFrame`. `DetachCurrentThread` is in the specification's list and is not in this table: it is an entry of the `JavaVM` interface table, index 4 there, and this environment models the environment table only.
+
+Why the wide reading, stated so a later reader does not narrow it: the commonest pattern in real native code is check, delete the local reference, return, and it depends on `DeleteLocalRef` being allowed while an exception is pending. Refusing an entry a native legitimately calls breaks ordinary applications; allowing one the specification does not list costs a native that was already doing something undefined. Where the specification's wording left a name ambiguous it is in the set, and the row says which names it expanded.
+
+**The state.** `Env` has a pending slot holding the reference of the throwable. It belongs to the environment, not to a frame, so an exception raised inside a pushed frame is still pending after the pop - the shape `survives` measures. `ExceptionCheck` (228) answers 1 or 0, `ExceptionClear` (17) clears it, `ExceptionOccurred` (15) answers the reference or null, and every entry that is not in the safe set calls `pending_refusal` first and stops with a message naming both the entry and the pending reference. Nothing in the interface sets the slot yet: `Throw` (13), `ThrowNew` (14) and `ExceptionDescribe` (16) are still refusals, because nothing here can construct a throwable, and `Env::raise` is the only way one becomes pending - the VM will call it when an interpreted `athrow` or a failed call produces one. That is the deliberate order: the state machine and its refusals land before the entry that could answer a plausible success (entry 368's paragraph on `ThrowNew`).
+
+Measured from the native's side, three shapes in `crates/native/tests/jni_pending.rs`, each a child process calling through the table:
+
+- `pattern`: with a reference raised as pending, `ExceptionCheck` answers 1, `DeleteLocalRef` runs, `ExceptionClear` clears, `ExceptionCheck` answers 0, and the child prints `pending: check, delete and return completed with an exception pending`.
+- `unsafe`: with one pending, `GetVersion` (index 4, not in the set) stops the native with a message naming `JNI entry 4 (GetVersion)` and the pending reference.
+- `survives`: raised inside a pushed frame, still pending after `PopLocalFrame` answers, and `ExceptionCheck` still answers 1.
+
+Shown failing before believed, as with the frames and exception rows: with `pending_refusal` changed to return `None` unconditionally, the `unsafe` child exits 0 and the row fires with `an entry outside the safe set has to stop the native; it exited ExitStatus(unix_wait_status(0))`, `FAILED. 0 passed; 1 failed`. Restored, it passes.
+
+Two consequences elsewhere, both fixed in the same change: the table now answers 9 entries rather than 6, so the environment's own test counts 9 and names them; and `jni_refusal.rs` used index 228 (`ExceptionCheck`) as its refused entry, which now answers, so it calls index 6 (`FindClass`) instead.
+
+### What this entry does not establish
+
+- That a guest object sees any of this. Every child is this tree's own test binary; no guest has been run against the environment.
+- That the safe set is complete for every JNI version. It is the list in the specification revision cited, for the `JNIEnv` table of 233 entries; a later revision's additions are not here, and `DetachCurrentThread` is deliberately not here for the reason given.
+- That `Throw`, `ThrowNew` and `ExceptionDescribe` can stay refusals once a throwable can be constructed. They are refusals now because nothing here makes one, and the entry says why rather than leaving it to be discovered.
+- That an entry called with a pending exception is refused by the specification's own rule rather than by ours. The rule is the specification's; that we enforce it by stopping the process is this tree's choice, and a VM would answer through the interpreter instead.
+- That a pending exception interacts correctly with a native returning to interpreted code, which does not exist yet.

@@ -12,8 +12,9 @@ use core::ffi::c_void;
 /// Set in the child, so the same test binary runs the probe instead of spawning one.
 const PROBE: &str = "AA_JNI_REFUSAL_PROBE";
 
-/// Index 228 of the JNI native interface table: `ExceptionCheck`, from `fixtures/jni/jni.h`.
-const EXCEPTION_CHECK: usize = 228;
+/// Index 6 of the JNI native interface table: `FindClass`, from `fixtures/jni/jni.h`. It was 228 until
+/// `ExceptionCheck` started answering (entry 369); this test needs an entry that still refuses.
+const FIND_CLASS: usize = 6;
 
 fn probe() -> ! {
     let mut env = Env::new();
@@ -24,7 +25,7 @@ fn probe() -> ! {
         let entry: unsafe extern "C" fn(*mut c_void) -> ! = std::mem::transmute::<
             usize,
             unsafe extern "C" fn(*mut c_void) -> !,
-        >(*table.add(EXCEPTION_CHECK));
+        >(*table.add(FIND_CLASS));
         entry(jni_env);
     }
 }
@@ -51,11 +52,11 @@ fn a_native_that_calls_a_refused_entry_is_told_which_one() {
         out.status
     );
     assert!(
-        stderr.contains("228"),
+        stderr.contains("6"),
         "the refusal has to name the index the native called; the native saw:\n{stderr}"
     );
     assert!(
-        stderr.contains("ExceptionCheck"),
+        stderr.contains("FindClass"),
         "the refusal has to name the call; the native saw:\n{stderr}"
     );
 }
