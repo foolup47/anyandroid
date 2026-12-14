@@ -89,6 +89,56 @@ impl Default for Env {
     }
 }
 
+/// One counter per table index, so a run can say which entries a guest actually called. Counted always; printed only
+/// when `AA_JNI_TRACE` is set, so the ordinary gate rows stay quiet (docs/DECISIONS.md entry 375).
+static CALLS: std::sync::OnceLock<Vec<std::sync::atomic::AtomicUsize>> = std::sync::OnceLock::new();
+
+fn calls() -> &'static Vec<std::sync::atomic::AtomicUsize> {
+    CALLS.get_or_init(|| {
+        (0..ENTRIES)
+            .map(|_| std::sync::atomic::AtomicUsize::new(0))
+            .collect()
+    })
+}
+
+/// Count one call of the entry at `index`.
+pub fn note(index: usize) {
+    if let Some(counter) = calls().get(index) {
+        counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Whether the run asked for the call trace.
+pub fn tracing() -> bool {
+    std::env::var_os("AA_JNI_TRACE").is_some()
+}
+
+/// The entries called so far and how many times each, in index order, for a run that asked for the trace.
+pub fn trace() -> Vec<(usize, usize)> {
+    calls()
+        .iter()
+        .enumerate()
+        .map(|(index, counter)| (index, counter.load(std::sync::atomic::Ordering::Relaxed)))
+        .filter(|(_, count)| *count > 0)
+        .collect()
+}
+
+/// Print the trace to stderr when the run asked for it. Called before a refusal ends the process, because the trace up
+/// to the stop is the useful part: it names the first entry the guest needed and this environment does not answer.
+pub fn print_trace(why: &str) {
+    if !tracing() {
+        return;
+    }
+    let trace = trace();
+    eprintln!("jni trace: {why}");
+    if trace.is_empty() {
+        eprintln!("jni trace: no entry was called before this point");
+    }
+    for (index, count) in trace {
+        eprintln!("jni trace: entry {index} was called {count} time(s)");
+    }
+}
+
 /// The sentence for a reference this environment cannot use. The reason is a clause after a colon, not a sentence
 /// of its own: pasting `{handle} was deleted or freed with its frame` after `reference {n} is` welded two sentences
 /// into "reference 2 is handle 1.0 was deleted or freed with its frame" (docs/DECISIONS.md entry 368). Every refusal
@@ -323,6 +373,7 @@ unsafe fn env<'a>(env: *mut c_void) -> &'a mut Env {
 
 /// `jint GetVersion(JNIEnv *env)`.
 unsafe extern "C" fn get_version(env: *mut c_void) -> i32 {
+    note(4);
     let e = unsafe { self::env(env) };
     if let Some(why) = e.pending_refusal(4, "GetVersion") {
         stop(&why);
@@ -331,16 +382,19 @@ unsafe extern "C" fn get_version(env: *mut c_void) -> i32 {
 }
 
 unsafe extern "C" fn exception_check(env: *mut c_void) -> u8 {
+    note(228);
     let e = unsafe { self::env(env) };
     u8::from(e.exception_check())
 }
 
 unsafe extern "C" fn exception_clear(env: *mut c_void) {
+    note(17);
     let e = unsafe { self::env(env) };
     e.exception_clear();
 }
 
 unsafe extern "C" fn exception_occurred(env: *mut c_void) -> *mut c_void {
+    note(15);
     let e = unsafe { self::env(env) };
     match e.exception_occurred() {
         Some(reference) => reference as *mut c_void,
@@ -351,6 +405,7 @@ unsafe extern "C" fn exception_occurred(env: *mut c_void) -> *mut c_void {
 /// `jint PushLocalFrame(JNIEnv *env, jint capacity)`: 0 for success, which is the only answer this
 /// environment can give (a reservation that fails is the host allocator's abort, not a `jint`).
 unsafe extern "C" fn push_local_frame(env: *mut c_void, capacity: i32) -> i32 {
+    note(19);
     let e = unsafe { self::env(env) };
     if let Some(why) = e.pending_refusal(19, "PushLocalFrame") {
         stop(&why);
@@ -361,6 +416,7 @@ unsafe extern "C" fn push_local_frame(env: *mut c_void, capacity: i32) -> i32 {
 
 /// `jobject PopLocalFrame(JNIEnv *env, jobject result)`.
 unsafe extern "C" fn pop_local_frame(env: *mut c_void, result: *mut c_void) -> *mut c_void {
+    note(20);
     let e = unsafe { self::env(env) };
     if let Some(why) = e.pending_refusal(20, "PopLocalFrame") {
         stop(&why);
@@ -374,6 +430,7 @@ unsafe extern "C" fn pop_local_frame(env: *mut c_void, result: *mut c_void) -> *
 
 /// `void DeleteLocalRef(JNIEnv *env, jobject ref)`.
 unsafe extern "C" fn delete_local_ref(env: *mut c_void, reference: *mut c_void) {
+    note(23);
     let e = unsafe { self::env(env) };
     if let Some(why) = e.pending_refusal(23, "DeleteLocalRef") {
         stop(&why);
@@ -385,6 +442,7 @@ unsafe extern "C" fn delete_local_ref(env: *mut c_void, reference: *mut c_void) 
 
 /// `jboolean IsSameObject(JNIEnv *env, jobject a, jobject b)`.
 unsafe extern "C" fn is_same_object(env: *mut c_void, a: *mut c_void, b: *mut c_void) -> u8 {
+    note(24);
     let e = unsafe { self::env(env) };
     if let Some(why) = e.pending_refusal(24, "IsSameObject") {
         stop(&why);
@@ -397,6 +455,7 @@ unsafe extern "C" fn is_same_object(env: *mut c_void, a: *mut c_void, b: *mut c_
 
 /// `jobject NewLocalRef(JNIEnv *env, jobject ref)`.
 unsafe extern "C" fn new_local_ref(env: *mut c_void, reference: *mut c_void) -> *mut c_void {
+    note(25);
     let e = unsafe { self::env(env) };
     if let Some(why) = e.pending_refusal(25, "NewLocalRef") {
         stop(&why);

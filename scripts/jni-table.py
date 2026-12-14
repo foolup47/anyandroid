@@ -110,10 +110,11 @@ def emit(names, path):
         "",
         "/// Print the entry a native called and end the process. The alternative is a value nobody computed.",
         "pub(crate) fn refuse_named(index: usize, name: &str) -> ! {",
+        "    super::note(index);",
+        "    super::print_trace(&format!(\"the guest stopped at entry {index} ({name})\"));",
         "    eprintln!(",
-        "        \"jni: a native called JNI entry {index} ({name}), which this environment does not answer; it answers \\",
-        "GetVersion, IsSameObject, PushLocalFrame, PopLocalFrame, DeleteLocalRef and NewLocalRef, and refuses every \\",
-        "other entry rather than answer it with a guess\"",
+        "        \"jni: a native called JNI entry {index} ({name}), which this environment does not answer; it refuses \\",
+        "rather than answer with a guess, and AA_JNI_TRACE prints which entries it did call\"",
         "    );",
         "    std::process::abort()",
         "}",
@@ -188,6 +189,12 @@ def main():
                 "crates/native/src/jnivm_refusals.rs: index %d is %s in the file and %s in the header"
                 % (index, name, vm_names[index])
             )
+    # A refusal message that recites the answered entries by name goes stale the moment the table grows, which is how
+    # the environment's message still named six after it answered nine (docs/DECISIONS.md entry 375).
+    if re.search(r"it answers (GetVersion|IsSameObject|PushLocalFrame)", open("crates/native/src/jni_refusals.rs").read()):
+        problems.append(
+            "crates/native/src/jni_refusals.rs: a refusal recites the answered entries by name; that list goes stale"
+        )
     vm_declared = re.search(r"pub const ENTRIES: usize = (\d+);", vm_text)
     if vm_declared is None:
         problems.append("crates/native/src/jnivm_refusals.rs: no `pub const ENTRIES: usize = N;`")

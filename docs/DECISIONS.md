@@ -22559,3 +22559,25 @@ What that does not show, and this is the gap this entry records: the environment
 - That the guest object reaches any particular JNI entry. Nothing records the calls yet; the run's evidence is the returned value, not a call trace.
 - That the object's calls are answered rather than trapped. The example binds names nothing provides to traps, and a trap ends the child; the run ended by returning a value, which means the calls it made were served, but not which ones.
 - That `AttachCurrentThreadAsDaemon`'s refusal is permanent. It is deliberate and the conditions for changing it are named above.
+
+## 375. The guest's calls are counted now, and the first thing a real object asks this environment for is NewString
+
+Entry 374 recorded that the guest-object row proves a value comes back but not which JNI entries the guest called. This is the instrument, and the first measurement it produced changes the shape of A3's remaining work.
+
+**The instrument.** `crates/native/src/jnienv.rs` keeps one counter per table index: every answering entry counts itself, and the generated refusal counts before it stops. Nothing prints unless `AA_JNI_TRACE` is set, so the ordinary gate rows stay quiet; with it set, `print_trace` prints the entries called and how many times, and the refusal prints the trace before it ends the process, because the trace up to the stop is the useful part - it names the first entry the guest needed and this environment does not answer. `Env::trace()` and `Env::print_trace()` are the accessors.
+
+**The finding that had to come first.** The `--example jni` row does not hand the object this environment at all: it builds a table of its own stubs (`get_version`, `find_class`, `exception_*`, the string calls) and passes that. So the row's green says the object's code runs, and says nothing about A3's tables. A probe path was added to the example: with `AA_JNI_ENV_TABLE` set, the object is handed `anyandroid_native::jnienv::Env`'s own table instead. `scripts/probe-jni-guest-environment.sh` runs that and is deliberately not a gate row, because it is expected to stop.
+
+**The measurement.** With the environment's table, the pinned Dolphin object stops at its first call: `jni trace: the guest stopped at entry 163 (NewString)`, `jni trace: entry 163 was called 1 time(s)`, and the refusal names it. So a real released object's first request of this environment is `NewString` - not `GetVersion`, not `FindClass`. The expectation stated before the run was that the object would reach few of the nine entries this environment answers; what falsifies it would be a run that reaches many of them, and this run reached none of the nine before stopping. A low count is not a pass: it says the object's path needs an entry we do not have, and it names it.
+
+**What that means for the rest of A3.** `NewString` (163) takes a `jstring` from UTF-16 and hands back a reference, so it needs the string table and the reference table this environment already has; it is the cheapest of the guest's requests and the next thing to build. After it, the order is whatever the trace says next, and the expectation from the milestone's name is `FindClass`, a `Get*MethodID` and a `Call*` - class and method tables we own, which is the part of A3 that has not been built.
+
+**A stale recital found by the same run.** The refusal message still said "it answers GetVersion, IsSameObject, PushLocalFrame, PopLocalFrame, DeleteLocalRef and NewLocalRef" - six names, after the environment began answering nine. `scripts/jni-answered-count.py` did not catch it because the sentence names entries rather than a number. The generated message no longer recites a list at all: it names the entry it was called for, says it refuses rather than guess, and points at `AA_JNI_TRACE`. The checker now also refuses a generated refusal that recites answered names, so the class is covered by a pattern rather than by a number.
+
+### What this entry does not establish
+
+- That the counts are complete. An entry called through a table another component built is not counted; only this environment's table counts.
+- That the guest's first call is `NewString` on every path. It is the first call on the `GetVersionString` path of this object; another entry point may start elsewhere.
+- That the trace is cheap enough to leave on. It is one relaxed atomic add per call and is always on; only the printing is gated.
+- That `NewString` is the right next implementation. It is the next request, not necessarily the most valuable one; the trace of the next run decides.
+- That the probe's stop is the only gap. It is the first one; a run that gets past `NewString` will stop at the next.

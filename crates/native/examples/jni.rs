@@ -677,7 +677,19 @@ fn child(args: &[String]) -> ! {
     slots[SLOT_RELEASE_STRING_UTF_CHARS] = release_string as *const () as usize;
     slots[SLOT_EXCEPTION_CHECK] = exception_check as *const () as usize;
     let table_ptr: *const usize = slots.as_ptr();
-    let env: *const *const usize = &table_ptr;
+    let mut env: *const *const usize = &table_ptr;
+    // A probe, not part of the row's assertions: with `AA_JNI_ENV_TABLE` set, the object is handed the environment
+    // this tree's JNI implementation owns (`anyandroid_native::jnienv`) instead of this example's own stubs, so what
+    // the guest sees is the real environment's answers and refusals (docs/DECISIONS.md entry 375). Nothing here
+    // changes the row's checks; a run with the variable set is expected to stop where the environment has a gap.
+    let mut owned_env = None;
+    if std::env::var_os("AA_JNI_ENV_TABLE").is_some() {
+        let mut owned = anyandroid_native::jnienv::Env::new();
+        let jni_env = owned.as_jni_env();
+        owned_env = Some(owned);
+        env = jni_env as *const *const usize;
+    }
+    let _keep_env_alive = &mut owned_env;
 
     // The property value, GetVersionString: it must occur in the object and in neither dex. Called directly first,
     // and through JNI_OnLoad only if the direct call gives nothing.

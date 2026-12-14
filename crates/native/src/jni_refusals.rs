@@ -7,10 +7,11 @@ use core::ffi::c_void;
 
 /// Print the entry a native called and end the process. The alternative is a value nobody computed.
 pub(crate) fn refuse_named(index: usize, name: &str) -> ! {
+    super::note(index);
+    super::print_trace(&format!("the guest stopped at entry {index} ({name})"));
     eprintln!(
-        "jni: a native called JNI entry {index} ({name}), which this environment does not answer; it answers \
-GetVersion, IsSameObject, PushLocalFrame, PopLocalFrame, DeleteLocalRef and NewLocalRef, and refuses every \
-other entry rather than answer it with a guess"
+        "jni: a native called JNI entry {index} ({name}), which this environment does not answer; it refuses \
+rather than answer with a guess, and AA_JNI_TRACE prints which entries it did call"
     );
     std::process::abort()
 }

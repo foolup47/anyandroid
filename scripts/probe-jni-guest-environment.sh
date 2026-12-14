@@ -1,0 +1,21 @@
+#!/bin/bash
+# A probe, not a gate row: what the pinned Dolphin object sees when it is handed this tree's own JNI environment
+# instead of the example's private stubs. The row `--example jni` measures a value coming back through the example's
+# table; this measures the guest against the environment A3 built (docs/DECISIONS.md entry 375).
+#
+# It is expected to stop, and the stop is the measurement: the trace names the first entry the object needed and this
+# environment does not answer. It is not in scripts/gate.sh because a knowingly red probe is not a gate row.
+set -u
+object=target/android-object/libmain.so
+for f in "$object" target/android-object/classes.dex target/android-object/classes2.dex; do
+  [ -f "$f" ] || { echo "probe jni guest environment: $f is not fetched; run scripts/android-object.sh"; exit 2; }
+done
+out=$(AA_JNI_ENV_TABLE=1 AA_JNI_TRACE=1 cargo run -q -p anyandroid-native --example jni -- \
+  "$object" target/android-object/classes.dex target/android-object/classes2.dex 2>&1)
+printf '%s\n' "$out" | grep -E 'jni trace|jni: a native' || true
+first=$(printf '%s\n' "$out" | sed -n 's/.*jni trace: the guest stopped at entry \([0-9]*\) (\(.*\)).*/\1 \2/p' | head -1)
+if [ -z "$first" ]; then
+  echo "probe jni guest environment: the guest did not stop at a refusal this run, so nothing was measured"
+  exit 1
+fi
+echo "probe jni guest environment: the guest's first call through this environment is entry $first, which it refuses"
