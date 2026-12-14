@@ -55,7 +55,7 @@ pub const LOG_BUF_SIZE: usize = 1024;
 /// The stub's instruction sequence: the object's convention, and the same instructions on either object
 /// format.
 macro_rules! stub_body {
-    ($sym:literal, $gp:literal, $forward:literal) => {
+    ($sym:literal, $gp:literal, $forward:literal, $keep:literal) => {
         concat!(
             $sym,
             ":\n",
@@ -84,6 +84,7 @@ macro_rules! stub_body {
             "  mov %rax, -40(%rbp)\n",
             "  lea -224(%rbp), %rax\n",
             "  mov %rax, -32(%rbp)\n",
+            $keep,
             "  lea -48(%rbp), %rcx\n",
             "  call ",
             $forward,
@@ -101,6 +102,9 @@ macro_rules! stub_body {
 #[cfg(not(target_os = "windows"))]
 macro_rules! stub {
     ($sym:literal, $gp:literal, $forward:literal) => {
+        stub!($sym, $gp, $forward, "");
+    };
+    ($sym:literal, $gp:literal, $forward:literal, $keep:literal) => {
         core::arch::global_asm!(
             concat!(
                 ".globl ",
@@ -109,7 +113,7 @@ macro_rules! stub {
                 ".type ",
                 $sym,
                 ", @function\n",
-                stub_body!($sym, $gp, $forward),
+                stub_body!($sym, $gp, $forward, $keep),
                 ".size ",
                 $sym,
                 ", .-",
@@ -126,8 +130,16 @@ macro_rules! stub {
 #[cfg(target_os = "windows")]
 macro_rules! stub {
     ($sym:literal, $gp:literal, $forward:literal) => {
+        stub!($sym, $gp, $forward, "");
+    };
+    ($sym:literal, $gp:literal, $forward:literal, $keep:literal) => {
         core::arch::global_asm!(
-            concat!(".globl ", $sym, "\n", stub_body!($sym, $gp, $forward),),
+            concat!(
+                ".globl ",
+                $sym,
+                "\n",
+                stub_body!($sym, $gp, $forward, $keep),
+            ),
             options(att_syntax)
         );
     };
@@ -140,8 +152,18 @@ stub!(
     "24",
     "__shim_forward_android_log_print"
 );
+// `int __sprintf_chk(char *s, int flag, size_t slen, const char *fmt, ...)`: four named arguments, so the format
+// arrives in `rcx`, which is the register the va_list is built in. The stub moves it to `r8` before it takes `rcx`
+// for the list, and the forward reads its arguments in that order (docs/DECISIONS.md entry 406).
+stub!(
+    "__shim_variadic_sprintf_chk",
+    "32",
+    "__shim_forward_sprintf_chk",
+    "  mov %rcx, %r8\n"
+);
 
 extern "sysv64" {
+    fn __shim_variadic_sprintf_chk();
     fn __shim_variadic_snprintf();
     fn __shim_variadic_printf();
     fn __shim_variadic_android_log_print();
@@ -161,6 +183,26 @@ pub unsafe extern "sysv64" fn __shim_forward_snprintf(
     ap: *mut VaListTag,
 ) -> i32 {
     forward_vsnprintf(buf, n, fmt, ap)
+}
+
+/// `int __sprintf_chk(char *, int, size_t, const char *, ...)`: the fortify form of `sprintf`, with the destination's
+/// size and the fortify flag ahead of the format. The flag says what the caller's compiler knew about the buffer and
+/// is not read here; the size is, because it is what bounds the write. The forward takes the list in `rcx` and the
+/// format in `r8` in that order, which is the order the stub leaves them in.
+///
+/// # Safety
+///
+/// `buf` must point at `slen` writable bytes and `fmt` must be NUL-terminated; `ap` must be a `va_list` for that
+/// format built by the object's own convention, which is what this walks.
+#[no_mangle]
+pub unsafe extern "sysv64" fn __shim_forward_sprintf_chk(
+    buf: *mut u8,
+    _flag: i32,
+    slen: usize,
+    ap: *mut VaListTag,
+    fmt: *const u8,
+) -> i32 {
+    forward_vsnprintf(buf, slen, fmt, ap)
 }
 
 /// `int printf(const char *, ...)`: one named argument.
@@ -394,6 +436,11 @@ pub fn entries() -> Vec<Entry> {
         Entry {
             name: "printf",
             addr: __shim_variadic_printf as *const () as usize,
+            shape: VARIADIC,
+        },
+        Entry {
+            name: "__sprintf_chk",
+            addr: __shim_variadic_sprintf_chk as *const () as usize,
             shape: VARIADIC,
         },
         Entry {

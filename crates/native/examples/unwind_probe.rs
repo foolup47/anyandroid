@@ -39,6 +39,29 @@ fn main() {
     for resolution in &image.resolutions {
         println!("unwind-probe: resolution {resolution}");
     }
+    // The frames this guest can see, printed before anything throws: the caller's own address is printed here so the
+    // walk can be compared with it rather than believed (docs/DECISIONS.md entry 406).
+    #[inline(never)]
+    fn caller_marker() -> usize {
+        caller_marker as *const () as usize
+    }
+    let walk: unsafe extern "sysv64" fn() -> i64 = unsafe {
+        std::mem::transmute::<usize, unsafe extern "sysv64" fn() -> i64>(
+            image.symbol("guest_backtrace").expect("guest_backtrace").0,
+        )
+    };
+    let guest_base = anyandroid_native::phdr_modules()
+        .last()
+        .map(|(base, _, _, _)| *base)
+        .unwrap_or(0);
+    println!(
+        "unwind-probe: the guest is mapped at {guest_base:#x} for {} bytes",
+        image.size
+    );
+    let marker = caller_marker();
+    println!("unwind-probe: the caller's frame is in the function at {marker:#x}");
+    let frames = unsafe { walk() };
+    println!("unwind-probe: the guest's walk reported {frames} frame(s)");
     let throwing: SysV2 = unsafe {
         std::mem::transmute::<usize, SysV2>(image.symbol("guest_throws").expect("guest_throws").0)
     };

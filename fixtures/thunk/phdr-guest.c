@@ -17,9 +17,11 @@ static unsigned int want_phnum;
 static int seen;
 
 static int print_object(struct dl_phdr_info *info, size_t size, void *data) {
-  (void)size;
   (void)data;
   seen++;
+  printf("phdr-guest: the callback was handed size %zu, and the struct is %zu bytes here\n", size, sizeof(struct dl_phdr_info));
+  if (size != sizeof(struct dl_phdr_info))
+    printf("phdr-guest: SIZE MISMATCH the callback's size argument is not the size of the struct\n");
   printf("phdr-guest: object %s bias %#lx phdr %p phnum %u\n",
          info->dlpi_name, (unsigned long)info->dlpi_addr,
          (const void *)info->dlpi_phdr, (unsigned)info->dlpi_phnum);

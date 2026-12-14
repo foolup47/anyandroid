@@ -871,9 +871,19 @@ impl Image {
                 "a symbol relocation at {offset:#x} names symbol 0, which has no name to resolve"
             )));
         }
-        if name == "__tls_get_addr" && version.is_none() {
-            self.resolutions
-                .push(format!("{asked} <- the loader's own __tls_get_addr"));
+        if name == "__tls_get_addr" {
+            // The loader's own TLS entry answers this name under any version (docs/DECISIONS.md entry 406). A versioned
+            // import is the same call with a version attached: the version says which C library defined the name, and
+            // this loader is what answers it, so the version is recorded as not honoured rather than made a refusal.
+            // The refusal is kept for a name nothing answers, which is the path below.
+            match version {
+                None => self
+                    .resolutions
+                    .push(format!("{asked} <- the loader's own __tls_get_addr")),
+                Some(_) => self.resolutions.push(format!(
+                    "{asked} <- the loader's own __tls_get_addr, version not honoured"
+                )),
+            }
             return Ok(tls_get_addr_address());
         }
         // The object's own definition comes first. A shared object that is not preempted resolves its

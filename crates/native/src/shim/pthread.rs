@@ -584,11 +584,15 @@ pub unsafe extern "sysv64" fn pthread_setname_np(_thread: i64, _name: *const i8)
 }
 
 /// The names, in the table's shape.
+///
+/// One name is not a `pthread_*` identifier and cannot go through the macro below: glibc's `__pthread_key_create` is
+/// the same call under an internal name, and a guest built against glibc imports that one. It is added after the list
+/// with the same shape, so the two are one entry each rather than an alias table (docs/DECISIONS.md entry 406).
 pub fn entries() -> Vec<Entry> {
     macro_rules! e {
         ($($name:ident),* $(,)?) => { vec![ $( Entry { name: stringify!($name), addr: $name as *const () as usize, shape: PTHREAD } ),* ] };
     }
-    e!(
+    let mut out = e!(
         pthread_mutex_init,
         pthread_mutex_destroy,
         pthread_mutex_lock,
@@ -613,7 +617,13 @@ pub fn entries() -> Vec<Entry> {
         pthread_attr_setstacksize,
         pthread_attr_getstacksize,
         pthread_setname_np,
-    )
+    );
+    out.push(Entry {
+        name: "__pthread_key_create",
+        addr: pthread_key_create as *const () as usize,
+        shape: PTHREAD,
+    });
+    out
 }
 
 /// The layout facts the probe prints: the name, the Bionic size in bytes and the header line that says so.

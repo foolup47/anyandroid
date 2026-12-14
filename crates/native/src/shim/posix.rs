@@ -350,7 +350,7 @@ pub struct DlPhdrInfo {
 /// no longer owns. The pointers are the module's real load bias and program headers, so a callback that writes
 /// through them writes into the loaded object.
 pub unsafe extern "sysv64" fn dl_iterate_phdr(
-    callback: Option<unsafe extern "sysv64" fn(*mut DlPhdrInfo, usize) -> c_int>,
+    callback: Option<unsafe extern "sysv64" fn(*mut DlPhdrInfo, usize, usize) -> c_int>,
     data: usize,
 ) -> c_int {
     let Some(callback) = callback else { return 0 };
@@ -383,7 +383,10 @@ pub unsafe extern "sysv64" fn dl_iterate_phdr(
             dlpi_tls_modid: 0,
             dlpi_tls_data: core::ptr::null_mut(),
         };
-        let answer = unsafe { callback(&mut info, data) };
+        // Three arguments, not two: glibc's callback takes the struct, the size of the struct and the caller's own
+        // pointer. Calling it with two put the caller's pointer in the size slot and left the third argument holding
+        // whatever the register happened to have, which is what a guest's unwinder dereferenced (entry 406).
+        let answer = unsafe { callback(&mut info, core::mem::size_of::<DlPhdrInfo>(), data) };
         if answer != 0 {
             return answer;
         }

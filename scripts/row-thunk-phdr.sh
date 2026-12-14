@@ -30,6 +30,18 @@ if ! grep -qF 'phdr-guest: the stopping walk returned 7 after 1 object(s)' <<<"$
   echo "thunk phdr: a callback returning 7 did not stop the walk and become its return"
   exit 1
 fi
+# The callback takes three arguments - the struct, the size of the struct and the caller's own pointer - and the size
+# is what a guest can use to tell whether the struct it is reading is the one it was compiled against. A walk that
+# handed two arguments put the caller's pointer in the size slot, which read as a size of zero to anything that looked,
+# and this line is what would have caught it (docs/DECISIONS.md entry 406).
+if ! grep -qF 'phdr-guest: the callback was handed size 64, and the struct is 64 bytes here' <<<"$walk"; then
+  echo "thunk phdr: the callback was not handed the size of the struct it was given"
+  exit 1
+fi
+if grep -q 'SIZE MISMATCH' <<<"$walk"; then
+  echo "thunk phdr: the size argument and the struct the guest reads disagree"
+  exit 1
+fi
 # The registry holds a stand-in for libc.so.6 as well as the guest; the stand-in is not a mapped object and must
 # not appear in the walk, or an unwinder would be handed an object with no bias and no program headers.
 if ! grep -qF 'phdr-probe: the loader recorded 2 module(s)' <<<"$walk"; then

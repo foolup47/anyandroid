@@ -80,23 +80,52 @@ if ! g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$out/unwind-guest-st
   echo "thunk unwind: the statically linked fixture did not compile"
   exit 1
 fi
-static=$(cargo run -q -p anyandroid-native --example unwind_probe -- "$out/unwind-guest-static.so" 2>&1)
-printf '%s\n' "$static" | sed 's/^/  /'
-if ! grep -qF 'the guest did not load' <<<"$static"; then
-  echo "thunk unwind: the statically linked guest loaded, so this row is measuring a different question than it records"
-  exit 1
-fi
-static_stop=$(stop_line "$static")
-if [ -z "$static_stop" ]; then
-  echo "thunk unwind: the statically linked guest did not load and the loader printed no reason, so nothing was measured"
-  exit 1
-fi
-echo "thunk unwind: the statically linked guest stopped at: $static_stop"
-static_sym=$(named_symbol "$static")
-[ -n "$static_sym" ] || static_sym=$(refused_target "$static")
-if [ -n "$static_sym" ] && is_fixed "$static_sym"; then
-  echo "thunk unwind: the statically linked guest stopped at $static_sym, which this tree has already answered: that is a regression, not a frontier"
-  exit 1
+static_out=$(cargo run -q -p anyandroid-native --example unwind_probe -- "$out/unwind-guest-static.so" 2>&1)
+static_rc=$?
+printf '%s\n' "$static_out" | sed 's/^/  /'
+# The statically linked guest loads now, and the two things A4 exists to measure are measured here: the frames its own
+# unwinder can see, and what a throw does when it reaches the boundary this tree inserted (docs/DECISIONS.md entry 406).
+if ! grep -qF 'the guest did not load' <<<"$static_out"; then
+  if ! grep -qE 'unwind-guest: frame [0-9]+ ip 0x' <<<"$static_out"; then
+    echo "thunk unwind: the statically linked guest loaded and its walk reported no frame at all"
+    exit 1
+  fi
+  # The first frame has to be inside the guest's own mapping, or the walk is reading a different object.
+  base=$(sed -n 's/.*the guest is mapped at 0x\([0-9a-f]*\) for \([0-9]*\) bytes.*/\1 \2/p' <<<"$static_out" | head -1)
+  if [ -z "$base" ]; then
+    echo "thunk unwind: the probe did not print where the guest is mapped, so the frame cannot be checked against it"
+    exit 1
+  fi
+  first=$(sed -n 's/.*unwind-guest: frame 0 ip 0x\([0-9a-f]*\).*/\1/p' <<<"$static_out" | head -1)
+  if [ -z "$first" ]; then
+    echo "thunk unwind: the walk's first frame is not frame 0 with an address, so nothing was compared"
+    exit 1
+  fi
+  if ! awk -v ip="0x$first" -v b="0x${base%% *}" -v n="${base##* }" 'BEGIN { exit !(strtonum(ip) >= strtonum(b) && strtonum(ip) < strtonum(b) + n) }'; then
+    echo "thunk unwind: the walk's first frame is outside the guest's own mapping, so the bias it walked with is not this object's"
+    exit 1
+  fi
+  # The throw reaches the boundary and the C++ runtime's answer is measured rather than assumed: no handler across a
+  # frame we inserted, so it terminates. A throw that starts unwinding past this line is a different measurement.
+  if ! grep -qF "terminate called after throwing an instance of 'int'" <<<"$static_out"; then
+    echo "thunk unwind: the throw from the statically linked guest neither terminated nor was reported"
+    exit 1
+  fi
+  if [ "$static_rc" -ne 134 ]; then
+    echo "thunk unwind: the throw ended the process with status $static_rc, not the abort (134) the terminate path gives"
+    exit 1
+  fi
+  static_short="terminate on a throw across the boundary, after a walk of $(grep -cE 'unwind-guest: frame [0-9]+ ip 0x' <<<"$static_out") frame(s)"
+else
+  static_stop=$(stop_line "$static_out")
+  echo "thunk unwind: the statically linked guest stopped at: $static_stop"
+  static_sym=$(named_symbol "$static_out")
+  [ -n "$static_sym" ] || static_sym=$(refused_target "$static_out")
+  if [ -n "$static_sym" ] && is_fixed "$static_sym"; then
+    echo "thunk unwind: the statically linked guest stopped at $static_sym, which this tree has already answered: that is a regression, not a frontier"
+    exit 1
+  fi
+  static_short=${static_sym:-$static_stop}
 fi
 # A versioned import of a name this tree's table carries: the loader binds it and records that the version was not
 # honoured, and the row reads that line (docs/DECISIONS.md entry 402).
@@ -111,5 +140,4 @@ if ! grep -qF 'memcpy@GLIBC_2.2.5 <- the host table, version not honoured' <<<"$
   exit 1
 fi
 dynamic_short=${dynamic_sym:-$dynamic_stop}
-static_short=${static_sym:-$static_stop}
-echo "thunk unwind: frontier on glibc $glibc - no guest that throws can be loaded yet: the dynamically linked one stops at $dynamic_short, the statically linked one stops at $static_short, and neither is a symbol this tree has already answered (${fixed[*]}); what stopped them before - the stderr data symbol, the TLS relocation and dl_iterate_phdr - is fixed"
+echo "thunk unwind: frontier on glibc $glibc - the dynamically linked guest still does not load and stops at $dynamic_short, and the statically linked one loads and measures $static_short; neither is a symbol this tree has already answered (${fixed[*]})"

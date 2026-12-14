@@ -15,3 +15,31 @@ extern "C" int guest_throws(int depth) {
   (void)depth;
   throw 42;
 }
+
+// Walks the frames this guest can see, so the walk can be compared with the frames that are really there.
+//
+// Why it exists: an unwinder that is handed a wrong load bias does not fail, it produces a plausible but truncated
+// trace. Before the throw is measured, the walk itself is measured: the guest prints every instruction pointer its own
+// unwinder reports, and the probe prints where its own frame is, so the two can be compared rather than trusted
+// (docs/DECISIONS.md entry 406).
+#include <unwind.h>
+#include <stdio.h>
+
+struct walk {
+  int seen;
+};
+
+static _Unwind_Reason_Code each_frame(struct _Unwind_Context *ctx, void *arg) {
+  struct walk *w = (struct walk *)arg;
+  void *ip = (void *)_Unwind_GetIP(ctx);
+  printf("unwind-guest: frame %d ip %p\n", w->seen, ip);
+  w->seen++;
+  return w->seen >= 16 ? _URC_END_OF_STACK : _URC_NO_REASON;
+}
+
+// Returns how many frames the walk reported, and prints each one.
+extern "C" int guest_backtrace(void) {
+  struct walk w = {0};
+  _Unwind_Backtrace(each_frame, &w);
+  return w.seen;
+}

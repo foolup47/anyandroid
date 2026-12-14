@@ -35,6 +35,21 @@ mod host {
 }
 
 /// The shim's one way of refusing a call it has decided not to make.
+/// `void __cxa_pure_virtual(void)`: the C++ ABI's answer to a call through a pointer to a pure virtual function. The
+/// ABI says the program is in an error state and the function does not return; this one records the call and ends the
+/// process through the shim's own abort path, so a guest that reaches it says which name it reached rather than
+/// returning into whatever the call site does next (docs/DECISIONS.md entry 406).
+///
+/// # Safety
+///
+/// It does not return: the process ends here, so a caller that reaches it does not run any code after the call.
+pub unsafe extern "sysv64" fn __cxa_pure_virtual() -> ! {
+    fail(
+        "__cxa_pure_virtual",
+        "a guest called a pure virtual function: the C++ ABI makes this a program error that does not return",
+    )
+}
+
 pub fn fail(what: &str, detail: &str) -> ! {
     eprintln!("shim: {what}: {detail}");
     std::process::abort()
@@ -327,6 +342,7 @@ pub fn entries() -> Vec<Entry> {
     #[allow(unused_mut)]
     let mut out = table![
         ("__errno", __errno, SCALARS),
+        ("__cxa_pure_virtual", __cxa_pure_virtual, SCALARS),
         ("__stack_chk_fail", __stack_chk_fail, SCALARS),
         ("__assert2", __assert2, CHECKED),
         ("__memcpy_chk", __memcpy_chk, CHECKED),
