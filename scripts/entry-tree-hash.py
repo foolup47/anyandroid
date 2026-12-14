@@ -40,7 +40,13 @@ def tree_hash(paths):
         with open(path, "rb") as handle:
             digest = hashlib.sha256(handle.read()).hexdigest()
         lines.append("%s  %s" % (digest, path))
-    return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:16]
+    return hashlib.sha256(("\n".join(lines) + "\n").encode()).hexdigest()[:16]
+
+
+RECIPE = (
+    "find scripts fixtures .github crates -type f \\( -name '*.sh' -o -name '*.py' -o -name '*.yml' -o -name '*.rs'"
+    " -o -name '*.c' \\) | LC_ALL=C sort | xargs sha256sum | sha256sum"
+)
 
 
 def main():
@@ -59,6 +65,8 @@ def main():
     stated = STATED.search(body)
     paths = executable_files()
     actual = tree_hash(paths)
+    # The recipe, printed with the number, so a reader can arrive at the same value without reading this file.
+    print("entry tree hash: reproduced by: %s" % RECIPE)
     if not stated:
         print(
             "entry tree hash: entry %d states no executable-tree hash, so the tree it was cut from cannot be checked"
@@ -71,7 +79,10 @@ def main():
             % (number, stated.group(1), stated.group(2), actual, len(paths))
         )
         return 1
-    print("entry tree hash: entry %d states `%s` over %d files, and this tree computes the same" % (number, actual, len(paths)))
+    print(
+        "entry tree hash: entry %d states `%s` over %d files, and this tree computes the same value by the recipe above"
+        % (number, actual, len(paths))
+    )
     return 0
 
 

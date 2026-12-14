@@ -23696,3 +23696,31 @@ Cold gate: /tmp/cold425.log line 5568, which holds `gate: all rows passed (128 r
 - That the tree-hash check covers entries before 424. It reads the newest entry only, and the rule starts at 424.
 - That a shape-only pass means the quote is right. It means the quote has the gate's shape and the log was not there to compare against.
 - That the thunk row's sentinel scheme catches every wrong mapping. It catches a swap between two argument positions; a mapping that is wrong only for an argument it does not set would not be seen.
+
+## 426. The tree hash is the one the recipe prints, and a quoted number says how to reproduce it
+
+**The check and the recipe disagreed.** 425's checker hashed the sorted `sha256sum` lines without a trailing newline; `sha256sum` over the same lines includes one, so the same tree had two numbers - `d9d04336dbe2384e` by the checker's method and `dbbccfe48c635240` by the documented one - and the entry quoted the first without saying which method made it. A reader following the recipe the record gives could not arrive at the number the record states, which is the problem the check was written to fix, moved one step along. The checker now hashes the sorted lines with the trailing newline, and prints the recipe beside the number, so the value it compares is the value that recipe prints.
+
+Executable tree: `f373e59fcab2489b` over 406 files, and the row prints it with its recipe:
+
+`find scripts fixtures .github crates -type f \( -name '*.sh' -o -name '*.py' -o -name '*.yml' -o -name '*.rs' -o -name '*.c' \) | LC_ALL=C sort | xargs sha256sum | sha256sum`
+
+**The rule, for this entry and every entry after it.** A quoted number carries its reproduction: the exact command, or the exact line and the file it was appended to. A number that cannot be reproduced is quoted as a shape, not as a value. Historical numbers are labelled as history, because an unlabelled one reads as current.
+
+Under that rule, the earlier numbers in this record are:
+
+- `d348a1ebc2363f8a` over 405 files: 423's tree, by the pre-426 method (sorted lines, no trailing newline). It was quoted in 424 as 424's own, which is the error 425 records.
+- `42f3d5c1ce5adaed` over 406 files and `d9d04336dbe2384e` over 406 files: the tree-hash checker's own working tree at two points in 425, by the pre-426 method. They are history, not the tree any bundle shipped.
+- `645a39ddea04ccbf`: the 425 mutation, by the pre-426 method, made by appending the line `// mutation` to `crates/native/src/canary.rs`. Reproducible now only as history, because the method changed under it.
+
+The mutation for this entry is reproducible from what is written here: the line `// mutation 426` appended to `crates/native/src/canary.rs` takes the tree from `f373e59fcab2489b` to `544442480af442f1`, and `git checkout -- crates/native/src/canary.rs` returns it to `f373e59fcab2489b`. Both values come from the row's own output on this tree, by the recipe above, and the second is the number this entry states.
+
+**What the check still cannot see.** It reads the newest entry only, so an older entry's number is not recomputed, and a number that is labelled as history is not checked at all - the labelling is what a reader has to trust, and this entry's list of history is the only place that trust is written down.
+
+Cold gate: /tmp/cold426.log line 5570, which holds `gate: all rows passed (128 rows, 2 skipped: shim windows census, windows guest)`; the warm pass is /tmp/gate426.log line 5562 with the same line.
+
+### What this entry does not establish
+
+- That every earlier number in this record now has a method attached. The three above do; the ones from before 424 were never about the executable tree.
+- That the recipe is stable across hosts. `LC_ALL=C sort` fixes the order, and the file set is fixed by the find expression; a host whose `find` orders differently would still produce the same sorted lines.
+- That item 1's row exists. It is the next bundle.
