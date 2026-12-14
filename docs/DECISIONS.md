@@ -23212,3 +23212,24 @@ Cold gate: `/tmp/cold404.log` line 3918 reads `gate: all rows passed (125 rows, 
 - That a callback that keeps the `dlpi_name` pointer after returning sees anything valid: the name bytes live for the walk only.
 
 Entry 404 also moves two numbers in older blocks, and says so here rather than leaving it to a diff: the shim's table gained `dl_iterate_phdr`, so the census rows print one name more provided and one fewer unprovided. Entry 132's block now reads `imports the shim does not provide: 74` where it read 75, and entry 147's now reads `the shim provides 274, this row binds 70 to a trap each` where it read 273 and 71. Both are the same row's output on the current tree, not a re-measurement with a different method.
+
+## 405. A bundle is the tree its manifest describes, and a row reports the stop it actually hit
+
+Four defects from the verifier's pass over 404. None is in the loader; three are in the harness around it, which is the part this stage keeps finding faults in.
+
+**The bundle carried what the manifest excluded.** The 404 tarball held 3.5 MB of the fonts under `assets/fonts` and three `scripts/__pycache__/*.pyc` files that the manifest does not list, so a transfer of "the tree" was 4.06 MB where the tree it described was 1.9 MB. Both are gitignored and nothing wrong reached the repository, but a bundle whose size does not track its tree is a record of something else. Bundling is now `scripts/bundle.sh <number> [outdir]`, with one exclusion list (build output at any depth, `.git`, `__pycache__`, `*.pyc`, and the fonts the manifest already leaves out) used by the manifest walk, and the same exclusions passed to `tar`. The script then compares the tarball's file list with the manifest's and fails on any difference, naming the files on each side: two lists that drift apart would produce a bundle that is not the tree its manifest describes, which is exactly the defect this script exists for. Run on this tree it reports 770 files and the tarball holds exactly those 770.
+
+**A row that could only read one failure shape.** `scripts/row-thunk-unwind.sh` read the stopped symbol out of `symbol: X is undefined`. A load can also fail at a relocation (`a thread-local relocation at 0x.. against X but the object has no PT_TLS`), which is the shape this stage produces next, and on that message the old row got an empty symbol and failed for the wrong reason. The row now prints the loader's own sentence either way, and consults the fixed list only when a message names a symbol: a symbol we have answered is a regression, an unnamed stop is a frontier. Checked on two synthetic messages, one of each shape - the symbol shape yields `__tls_get_addr@GLIBC_2.3` and the refusal shape yields `__tls_get_addr` - and that check is synthetic, not a guest's: the real refusal has not been produced yet.
+
+**Two entry lists that did not grow with the entries.** Entry 404 was in neither `entry-blocks.py` list, so its quoted lines were checked against nothing, and entries 399 and 400 were in the log list but not the record list. All three are in both now. The rule from here is the cold-gate check's rule: an entry that quotes a line goes on the list in the same bundle that writes it.
+
+**A fallback that could never run.** `scripts/windows-build.sh` line 30 read `nm_tool=$(llvm_tool llvm-nm) || exit 1`, and line 32 then tested `[ -z "$nm_tool" ]` for the path that reads the object's bytes instead of its symbol table. The `|| exit 1` meant the test could never be true, so `llvm-nm` was a hard stop in a row whose own text offers a softer path. A dead fallback is worse than no fallback because it reads as resilience that is not there. The line is now `|| nm_tool=""`, so the weaker path is reachable and `llvm_tool` still prints its setup line to stderr, which is how a reader learns why the weaker path was taken.
+
+Cold gate: `/tmp/cold405.log` line 3927 reads `gate: all rows passed (125 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate405.log` line 3915 with the same line. The cold run deleted every fetched input and refetched it, and this declaration is the only line in the tree that differs from the tree the cold pass ran on.
+
+### What this entry does not establish
+
+- That the bundle's exclusion list is complete. It excludes what is known to be output or third-party bytes today; a new kind of build output needs adding in one place, and nothing detects its absence.
+- That the relocation-refusal shape the row now handles is the shape this tree will produce. The row was checked on a synthetic message in that shape; no load has failed that way yet.
+- That the Windows row's weaker path works on a host with no `llvm-nm`. It is reachable now; nothing has run it there.
+- That the entry-block lists are complete for entries before 399. They are maintained from 399 on, and the older ones were listed when they were written.

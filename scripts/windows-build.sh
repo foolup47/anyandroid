@@ -27,7 +27,11 @@ echo "windows-build: cargo build -p anyandroid-native --lib --target $target: th
 cargo build -p anyandroid-native --lib --target "$target"
 rlib=target/$target/debug/libanyandroid_native.rlib
 . scripts/llvm-tool.sh
-nm_tool=$(llvm_tool llvm-nm) || exit 1
+# A missing llvm-nm is not a setup stop here, because this row has a weaker path that reads the object's bytes: the
+# `|| exit 1` this line used to carry made the branch below unreachable, so the fallback read as resilience that was
+# not there (docs/DECISIONS.md entry 405). `llvm_tool` still prints its setup line on stderr, so a reader sees why the
+# weaker path was taken.
+nm_tool=$(llvm_tool llvm-nm) || nm_tool=""
 if [ -z "$nm_tool" ]; then
   # No symbol-table reader here, so the names are looked for in the object's own bytes rather than in its
   # symbol table: weaker evidence, and the row says which one it is giving.

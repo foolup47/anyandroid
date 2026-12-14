@@ -30,9 +30,21 @@ if ! command -v g++ >/dev/null 2>&1; then
   echo "thunk unwind: no g++ on PATH, so the fixture cannot be built and nothing is measured"
   exit 1
 fi
-# The symbol a load failure stopped at, read out of the loader's own message rather than assumed.
-stopped_at() {
+# What a load failure stopped at, read out of the loader's own message rather than assumed.
+#
+# A load can fail in more than one shape, and this stage will produce the other one next: a symbol the resolver cannot
+# find reads `symbol: X@GLIBC is undefined`, while a relocation it refuses reads `a thread-local relocation at 0x.. against
+# X but ...`. Reading only the first shape made the second one an empty symbol, which the row reported as a failure to
+# measure rather than as the stop it was. So the row prints the loader's own sentence either way, and the fixed list is
+# consulted only when the message names a symbol (docs/DECISIONS.md entry 405).
+stop_line() {
+  sed -n 's/.*the guest did not load: //p' <<<"$1" | head -1
+}
+named_symbol() {
   sed -n 's/.*symbol: \([^ ]*\) is undefined.*/\1/p' <<<"$1" | head -1
+}
+refused_target() {
+  sed -n 's/.*relocation at \(0x[0-9a-f]*\) against \([^ ,]*\).*/\2/p' <<<"$1" | head -1
 }
 is_fixed() {
   local sym=$1 f
@@ -52,13 +64,16 @@ if ! grep -qF 'the guest did not load' <<<"$dynamic"; then
   echo "thunk unwind: the dynamically linked guest loaded, so this row is measuring a different question than it records"
   exit 1
 fi
-dynamic_stop=$(stopped_at "$dynamic")
+dynamic_stop=$(stop_line "$dynamic")
 if [ -z "$dynamic_stop" ]; then
-  echo "thunk unwind: the dynamically linked guest did not load and its message named no symbol, so nothing was measured"
+  echo "thunk unwind: the dynamically linked guest did not load and the loader printed no reason, so nothing was measured"
   exit 1
 fi
-if is_fixed "$dynamic_stop"; then
-  echo "thunk unwind: the dynamically linked guest stopped at $dynamic_stop, which this tree has already answered: that is a regression, not a frontier"
+echo "thunk unwind: the dynamically linked guest stopped at: $dynamic_stop"
+dynamic_sym=$(named_symbol "$dynamic")
+[ -n "$dynamic_sym" ] || dynamic_sym=$(refused_target "$dynamic")
+if [ -n "$dynamic_sym" ] && is_fixed "$dynamic_sym"; then
+  echo "thunk unwind: the dynamically linked guest stopped at $dynamic_sym, which this tree has already answered: that is a regression, not a frontier"
   exit 1
 fi
 if ! g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$out/unwind-guest-static.so" fixtures/thunk/unwind-guest.cpp; then
@@ -71,13 +86,16 @@ if ! grep -qF 'the guest did not load' <<<"$static"; then
   echo "thunk unwind: the statically linked guest loaded, so this row is measuring a different question than it records"
   exit 1
 fi
-static_stop=$(stopped_at "$static")
+static_stop=$(stop_line "$static")
 if [ -z "$static_stop" ]; then
-  echo "thunk unwind: the statically linked guest did not load and its message named no symbol, so nothing was measured"
+  echo "thunk unwind: the statically linked guest did not load and the loader printed no reason, so nothing was measured"
   exit 1
 fi
-if is_fixed "$static_stop"; then
-  echo "thunk unwind: the statically linked guest stopped at $static_stop, which this tree has already answered: that is a regression, not a frontier"
+echo "thunk unwind: the statically linked guest stopped at: $static_stop"
+static_sym=$(named_symbol "$static")
+[ -n "$static_sym" ] || static_sym=$(refused_target "$static")
+if [ -n "$static_sym" ] && is_fixed "$static_sym"; then
+  echo "thunk unwind: the statically linked guest stopped at $static_sym, which this tree has already answered: that is a regression, not a frontier"
   exit 1
 fi
 # A versioned import of a name this tree's table carries: the loader binds it and records that the version was not
@@ -92,4 +110,6 @@ if ! grep -qF 'memcpy@GLIBC_2.2.5 <- the host table, version not honoured' <<<"$
   echo "thunk unwind: the versioned import was not bound with the version recorded as not honoured"
   exit 1
 fi
-echo "thunk unwind: frontier on glibc $glibc - no guest that throws can be loaded yet: the dynamically linked one stops at $dynamic_stop, the statically linked one stops at $static_stop, and neither is a symbol this tree has already answered (${fixed[*]}); what stopped them before - the stderr data symbol, the TLS relocation and dl_iterate_phdr - is fixed"
+dynamic_short=${dynamic_sym:-$dynamic_stop}
+static_short=${static_sym:-$static_stop}
+echo "thunk unwind: frontier on glibc $glibc - no guest that throws can be loaded yet: the dynamically linked one stops at $dynamic_short, the statically linked one stops at $static_short, and neither is a symbol this tree has already answered (${fixed[*]}); what stopped them before - the stderr data symbol, the TLS relocation and dl_iterate_phdr - is fixed"

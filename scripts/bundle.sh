@@ -1,0 +1,51 @@
+#!/bin/bash
+# Cut a bundle: the full tree as a tarball, and the per-file manifest that says what is in it.
+#
+# The exclusion list is one list, used by both halves, because a bundle and its manifest that disagree about what is in
+# the tree are two records of different things. `target/` at any depth is build output, `.git` is the repository, and
+# `__pycache__` and `*.pyc` are byte-compiled copies of scripts already in the tree: none of them is an input, and a
+# tarball that carries them is larger than the tree it claims to be. The fonts under `assets/fonts` are excluded for the
+# same reason they are excluded from the manifest, and it is a decision rather than an accident: they are 3.5 MB of
+# third-party binaries that the tree fetches by their recorded hashes (docs/DECISIONS.md entry 136), so a transfer that
+# carries them carries a copy nothing verifies.
+#
+#   scripts/bundle.sh 405          -> /downloads/anyandroid-405.tar.gz and /downloads/tree-manifest-405.txt
+#
+# The manifest line is `<sha256>  <size>  <path>`, one per file, sorted by path, which is the form the bundle reports
+# diff against the previous bundle's manifest.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+n=${1:-}
+if [ -z "$n" ]; then
+  echo "bundle: usage: scripts/bundle.sh <number>"
+  exit 1
+fi
+out=${2:-/downloads}
+excluded() {
+  case "$1" in
+    */target/*|target/*|*/.git/*|.git/*|*/__pycache__/*|__pycache__/*|*.pyc) return 0;;
+    assets/fonts/*.ttf) return 0;;
+  esac
+  return 1
+}
+manifest="$out/tree-manifest-$n.txt"
+: > "$manifest"
+count=0
+while IFS= read -r p; do
+  if excluded "$p"; then continue; fi
+  printf '%s  %s  %s\n' "$(sha256sum "$p" | cut -d' ' -f1)" "$(stat -c %s "$p")" "$p" >> "$manifest"
+  count=$((count + 1))
+done < <(find . \( -name target -o -name .git -o -name __pycache__ \) -prune -o -type f ! -name '*.pyc' -print | sed 's|^\./||' | sort)
+tar --exclude=./target --exclude=target --exclude=./.git --exclude=__pycache__ --exclude='*.pyc' --exclude='./assets/fonts/*.ttf' -czf "$out/anyandroid-$n.tar.gz" -C . . || exit 1
+# The tarball and the manifest have to hold the same files, and that is checked rather than assumed: two exclusion
+# lists that drift apart would give a bundle that is not the tree its manifest describes, which is the defect this
+# script was written for. A mismatch names the files on each side.
+tar_list=$(tar -tzf "$out/anyandroid-$n.tar.gz" | sed 's|^\./||' | while IFS= read -r p; do case "$p" in ""|*/) continue;; esac; printf '%s\n' "$p"; done | sort)
+manifest_list=$(awk '{ $1=""; $2=""; sub(/^  /, ""); print }' "$manifest" | sort)
+if [ "$tar_list" != "$manifest_list" ]; then
+  echo "bundle: the tarball and the manifest do not hold the same files"
+  diff <(printf '%s\n' "$tar_list") <(printf '%s\n' "$manifest_list") | head -20
+  exit 1
+fi
+echo "bundle: $out/anyandroid-$n.tar.gz $(stat -c %s "$out/anyandroid-$n.tar.gz") bytes sha256 $(sha256sum "$out/anyandroid-$n.tar.gz" | cut -d' ' -f1)"
+echo "bundle: $manifest $count files, and the tarball holds exactly those $count"
