@@ -1,0 +1,61 @@
+//! The environment a thread gets when it attaches, and where that environment lives.
+//!
+//! A `JNIEnv` belongs to a thread: `AttachCurrentThread` answers one for the calling thread, `DetachCurrentThread`
+//! frees it, and two threads never share one. This module is that per-thread record.
+//!
+//! **Where it lives, and where it must not.** Not in the guest's `%fs` block. Our loader gives every thread it starts a
+//! `PT_TLS` image and points the thread pointer at it with `WRFSBASE`; that block is the guest's, and anything added to
+//! it changes what the guest reads at offsets it computes for itself. The platform's `%gs` is untouched by our loader -
+//! the gate's own measurement separated the three bases and found `%gs` still pointing at the TEB - and guest threads
+//! are real OS threads, so they have an ordinary TEB and ordinary platform TLS. So the record lives in the platform's
+//! thread-local storage, keyed by the OS thread, and the guest's `%fs` image is left exactly as the guest built it
+//! (docs/DECISIONS.md entry 372).
+//!
+//! **What this does not do.** Nothing reclaims a record from a thread that attaches and never detaches. It is freed by
+//! `detach`, and a thread that exits without detaching leaves one boxed environment behind - the platform's thread-local
+//! destructors run on a normal thread exit, so the box is freed then, and a thread that is killed outright leaks it.
+//! There is no cap and no registry: nothing enumerates attached threads, so nothing can reclaim them.
+//!
+//! The environment is boxed so its address is stable: `JNIEnv *` is a pointer into it, and a native may hold it for as
+//! long as it is attached.
+
+use crate::jnienv::Env;
+use core::cell::RefCell;
+use core::ffi::c_void;
+
+thread_local! {
+    /// The environment this thread attached with, if it did. Boxed so the address a `JNIEnv *` carries does not move.
+    static ENV: RefCell<Option<Box<Env>>> = const { RefCell::new(None) };
+}
+
+/// Attach the calling thread, or answer the environment it already has. The pointer is a `JNIEnv *` and stays valid
+/// until the same thread calls [`detach`].
+pub fn attach() -> *mut c_void {
+    ENV.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(Box::new(Env::new()));
+        }
+        let env = slot.as_mut().expect("just attached");
+        env.as_jni_env()
+    })
+}
+
+/// Whether the calling thread is attached.
+pub fn attached() -> bool {
+    ENV.with(|slot| slot.borrow().is_some())
+}
+
+/// Detach the calling thread: free its environment. Detaching a thread that is not attached is not an error, which is
+/// what the specification says of `DetachCurrentThread`.
+pub fn detach() {
+    ENV.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
+}
+
+/// The address of the environment this thread attached with, without attaching it. For a test or a diagnostic that
+/// wants to compare two threads' environments.
+pub fn current() -> Option<*mut c_void> {
+    ENV.with(|slot| slot.borrow_mut().as_mut().map(|env| env.as_jni_env()))
+}

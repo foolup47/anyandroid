@@ -22495,3 +22495,48 @@ Measured from the native's side: calling entry 4 through the table stops the pro
 - That the `PT_TLS`/`WRFSBASE` block is the right place for a per-thread environment. It is named as the seam and not chosen; the decision is the next entry's.
 - That the JavaVM table's entries are the whole `JavaVM` surface. `GetJavaVM` and the version constants live elsewhere, and this entry does not touch them.
 - That any of the five refusals is permanent. `GetEnv` and `AttachCurrentThread` are refusals until an environment can belong to a thread, and this entry says what that requires rather than implying the refusals are the design.
+
+## 372. A thread's environment lives in platform thread-local storage, and the three properties that decide it are measured
+
+`AttachCurrentThread` answered nothing (entry 371). It answers an environment now, and the environment a thread gets is a per-thread record that lives in the platform's thread-local storage - not in the guest's `%fs` block.
+
+**Why not `%fs`.** Our loader gives every thread it starts a `PT_TLS` image and points the thread pointer at it with `WRFSBASE`. That block is the guest's: anything added to it changes what the guest reads at offsets it computes for itself. The platform's `%gs` is untouched by our loader - the gate's own measurement separated the three bases and found `%gs` still pointing at the TEB - and guest threads are real OS threads, so they have an ordinary TEB and ordinary platform TLS. The record therefore lives in the platform's thread-local storage, keyed by the OS thread, and the guest's `%fs` image is left exactly as the guest built it.
+
+**The state.** `crates/native/src/threads.rs`: a `thread_local` slot holding `Option<Box<Env>>`, so the environment's address is stable for as long as the thread is attached (`JNIEnv *` is a pointer into it). `attach()` creates it or answers the one the thread already has; `detach()` frees it; `attached()` and `current()` report without attaching. `crates/native/src/javavm.rs` now answers three entries: `AttachCurrentThread` (4) attaches and writes the environment through its `JNIEnv **`, `DetachCurrentThread` (5) frees it and treats a thread that was not attached as success, and `GetEnv` (6) answers the calling thread's environment or `JNI_EDETACHED` with a null answer - it never attaches, which is what the specification says of it. `GetEnv` also answers `JNI_EVERSION` (`-3`) for a version it does not speak rather than pretending. `DestroyJavaVM` (3) and `AttachCurrentThreadAsDaemon` (7) still refuse by name.
+
+**The three properties, measured** in `crates/native/tests/jni_attach.rs`, through the table's own entries rather than an internal helper:
+
+- A second thread that attaches gets its own environment, not the main thread's (`assert_ne!` on the two pointers, and each thread's `GetEnv` answers its own).
+- The main thread's environment is unchanged after the second thread attaches and detaches (the same pointer before and after).
+- Attaching and detaching leave the thread pointer where it was: `arch_prctl(ARCH_GET_FS)` is read before attaching, while attached, and after detaching, and the three bases are equal. That check is `cfg`'d to Linux x86-64 because it is that kernel's call; on Windows the row is the platform's own business and this entry says so rather than implying the measurement covers it.
+
+Both properties that could be faked were shown failing before believed. With `attach()` changed to hand every thread one shared environment, the second thread's environment equals the main thread's and the test fails on `a second thread gets its own environment`. With `detach()` changed to do nothing, the test fails on `assertion left == right failed: a detached thread has no environment again`. Restored, it passes.
+
+**A thread that attaches and never detaches.** The record is freed by `detach()`. A thread that exits without detaching has its box freed by the platform's thread-local destructors on a normal thread exit; a thread killed outright leaks its box. Nothing enumerates attached threads, so nothing can reclaim a record from a live thread that abandoned it, and there is no cap: a program that attaches threads and never detaches them grows by one environment per thread until those threads exit. That is stated rather than fixed, because a registry that enumerates threads is a design decision this entry does not make.
+
+### What this entry does not establish
+
+- That a guest thread reaches `AttachCurrentThread` through the guest's own pthread shim. The second thread in the test is a Rust thread; no guest object has been run against the table.
+- That the `%fs` image is preserved on Windows. The thread-pointer measurement is Linux x86-64's `arch_prctl`; on Windows the claim is the reasoning about `%gs` and the TEB, not a measurement in this entry.
+- That two environments on two threads are usable at the same time. Nothing shares a `JNIEnv` across threads in the test, and nothing checks what happens when a reference from one thread's environment is passed to another.
+- That the version check in `GetEnv` is the specification's set of versions. It answers `JNI_VERSION_1_6` and refuses anything else with `JNI_EVERSION`; later versions exist and are not spoken here.
+- That a detached thread's references are freed. `detach` drops the environment, which drops its reference table; nothing measures that a native holding a `jobject` across a detach gets a refusal rather than a stale handle.
+
+## 373. The JavaVM names are checked by two mechanisms, and the drift was shown failing; the nightly moves off the hour
+
+Two changes, both small, both about a check that could not be seen to fail.
+
+**The JavaVM name check.** `scripts/jni-table.py` compared the environment table's names against the header and, for the JavaVM table, compared only its length: a wrong name in the checked-in `jnivm_refusals.rs` - `DestroyJavaVMX` for `DestroyJavaVM` - printed the agree line and exited 0. The only thing standing between that file and the header was the row's regenerate-rustfmt-diff step, and that step needs `rustfmt` on the box, so the verifier could not run it and nobody had seen the drift check fail.
+
+The checker now compares the JavaVM names as well: it reads `refuse_named(index, "Name")` out of `crates/native/src/jnivm_refusals.rs` and refuses an index whose header name is not the one written. Measured, with `refuse_named(3, "DestroyJavaVMX")` in the file: `jni-table: crates/native/src/jnivm_refusals.rs: index 3 is DestroyJavaVMX in the file and DestroyJavaVM in the header`, `jni-table: 1 disagreement(s) with fixtures/jni/jni.h`, checker exit 1 and row exit 1 with `shim jni javavm: the JavaVM table disagrees with the header`. Restored: checker exit 0, row exit 0.
+
+The row also no longer depends on a toolchain being present to say anything: when `rustfmt` is missing it prints `no rustfmt on this box, so the regenerate-and-diff check is skipped; scripts/jni-table.py checked every name against the header` and continues to the native's-side test, rather than failing for a missing tool or passing silently. So there are two independent checks of the names, and the one that needs nothing but Python is the one that runs everywhere.
+
+**The nightly's minute.** `.github/workflows/native-loader.yml` asked for `0 2 * * *` and the nightly had not fired 25 minutes past its slot. That is GitHub's scheduler queue at the top of the hour, not a fault in the job, and the change to `17 2 * * *` is about the queue rather than about a failure: nothing in the job was broken and nothing in the job is fixed. It is recorded here so a later reader does not read the change as a fix.
+
+### What this entry does not establish
+
+- That the two checks agree about anything but names and length. Neither compares argument counts or return types of the JavaVM entries; the environment table has that check (`scripts/zstd-prototypes.py`'s shape is not applied here).
+- That the nightly now fires on time. It is a request for a less congested minute; the scheduler's delay is not ours to control.
+- That the skipped regenerate-and-diff path on a rustfmt-less box is as strong as the one with rustfmt. It is not: it compares nothing, and says so.
+- That `refuse_named`'s index and name are the only way a JavaVM entry can be written wrong. A wrong function body would pass both checks.

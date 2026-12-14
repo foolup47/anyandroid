@@ -173,7 +173,22 @@ def main():
         )
 
     vm_names = vm_members(open(HEADER).read())
-    vm_declared = re.search(r"pub const ENTRIES: usize = (\d+);", open("crates/native/src/jnivm_refusals.rs").read())
+    vm_text = open("crates/native/src/jnivm_refusals.rs").read()
+    # The JavaVM names are checked here as well as by the row's regenerate-and-diff step, so a drift is caught by a
+    # check that does not need a formatter on the box (docs/DECISIONS.md entry 373).
+    for index, name in re.findall(r"refuse_named\((\d+), \"([A-Za-z_][A-Za-z0-9_]*)\"\)", vm_text):
+        index = int(index)
+        if index >= len(vm_names):
+            problems.append(
+                "crates/native/src/jnivm_refusals.rs: index %d is past the header's %d JavaVM entries"
+                % (index, len(vm_names))
+            )
+        elif vm_names[index] != name:
+            problems.append(
+                "crates/native/src/jnivm_refusals.rs: index %d is %s in the file and %s in the header"
+                % (index, name, vm_names[index])
+            )
+    vm_declared = re.search(r"pub const ENTRIES: usize = (\d+);", vm_text)
     if vm_declared is None:
         problems.append("crates/native/src/jnivm_refusals.rs: no `pub const ENTRIES: usize = N;`")
     elif int(vm_declared.group(1)) != len(vm_names):

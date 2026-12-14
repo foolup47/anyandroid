@@ -58,7 +58,59 @@ impl JavaVm {
     }
 }
 
-/// The function table, built once, every entry a refusal generated from the header.
+/// `jint JNI_OK`: success.
+pub const JNI_OK: i32 = 0;
+/// `jint JNI_EDETACHED`: the thread is not attached to the VM.
+pub const JNI_EDETACHED: i32 = -2;
+/// The interface version `GetEnv` reports when it answers one: JNI 1.6.
+pub const JNI_VERSION_1_6: i32 = 0x0001_0006;
+
+/// `jint AttachCurrentThread(JavaVM *vm, JNIEnv **penv, void *args)`: attach the calling thread and answer its
+/// environment. The record lives in the platform's thread-local storage, never in the guest's `%fs` image
+/// (docs/DECISIONS.md entry 372).
+unsafe extern "C" fn attach_current_thread(
+    _vm: *mut c_void,
+    penv: *mut *mut c_void,
+    _args: *mut c_void,
+) -> i32 {
+    if penv.is_null() {
+        return -1;
+    }
+    let env = crate::threads::attach();
+    unsafe { *penv = env };
+    JNI_OK
+}
+
+/// `jint DetachCurrentThread(JavaVM *vm)`: free the calling thread's environment. Not attached is not an error.
+unsafe extern "C" fn detach_current_thread(_vm: *mut c_void) -> i32 {
+    crate::threads::detach();
+    JNI_OK
+}
+
+/// `jint GetEnv(JavaVM *vm, void **penv, jint version)`: the calling thread's environment if it is attached, and
+/// `JNI_EDETACHED` with a null answer if it is not. It never attaches: the specification says so.
+unsafe extern "C" fn get_env(_vm: *mut c_void, penv: *mut *mut c_void, version: i32) -> i32 {
+    if penv.is_null() {
+        return -1;
+    }
+    if version != JNI_VERSION_1_6 {
+        // JNI_EVERSION: the interface version this environment does not speak.
+        unsafe { *penv = std::ptr::null_mut() };
+        return -3;
+    }
+    match crate::threads::current() {
+        Some(env) => {
+            unsafe { *penv = env };
+            JNI_OK
+        }
+        None => {
+            unsafe { *penv = std::ptr::null_mut() };
+            JNI_EDETACHED
+        }
+    }
+}
+
+/// The function table, built once: the generated refusals, with the three thread entries replaced.
 fn table() -> &'static [usize] {
     static TABLE: std::sync::OnceLock<[usize; ENTRIES]> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
@@ -66,6 +118,9 @@ fn table() -> &'static [usize] {
         for (index, entry) in t.iter_mut().enumerate() {
             *entry = jnivm_refusals::REFUSALS[index] as usize;
         }
+        t[4] = attach_current_thread as *const () as usize;
+        t[5] = detach_current_thread as *const () as usize;
+        t[6] = get_env as *const () as usize;
         t
     })
 }
@@ -74,18 +129,26 @@ fn table() -> &'static [usize] {
 mod tests {
     use super::*;
 
-    /// The table is the header's length and every entry is the refusal generated for that index.
+    /// The table is the header's length, the three thread entries answer, and every other entry is the refusal
+    /// generated for its index.
     #[test]
-    fn the_java_vm_table_is_the_headers_length_and_refuses_every_entry() {
+    fn the_java_vm_table_is_the_headers_length_and_answers_three_entries() {
         let table = table();
         assert_eq!(
             table.len(),
             8,
             "the header's JNIInvokeInterface has 8 entries"
         );
-        for (index, entry) in table.iter().enumerate() {
+        for index in [4usize, 5, 6] {
+            assert_ne!(
+                table[index],
+                jnivm_refusals::REFUSALS[index] as usize,
+                "entry {index} answers"
+            );
+        }
+        for index in [0usize, 1, 2, 3, 7] {
             assert_eq!(
-                *entry,
+                table[index],
                 jnivm_refusals::REFUSALS[index] as usize,
                 "entry {index} is the refusal generated for it"
             );

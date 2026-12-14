@@ -1,8 +1,10 @@
 //! What a native sees when it reaches the JavaVM table, measured from the native's side.
 //!
-//! Every entry of `struct JNIInvokeInterface` is a refusal here (docs/DECISIONS.md entry 371), and the refusal names
-//! the entry by index and by the header's name, so a native that called `AttachCurrentThread` is told that and not
-//! that "the table" refused it. One child per entry, each calling through the table the `JavaVM *` points at.
+//! Two entries of `struct JNIInvokeInterface` are still refusals here - `DestroyJavaVM` and
+//! `AttachCurrentThreadAsDaemon` - and the refusal names the entry by index and by the header's name, so a native that
+//! called one is told which (docs/DECISIONS.md entries 371 and 372). `AttachCurrentThread`, `DetachCurrentThread` and
+//! `GetEnv` answer now and are measured in `jni_attach.rs`. One child per refusing entry, each calling through the
+//! table the `JavaVM *` points at.
 
 use anyandroid_native::javavm::JavaVm;
 use core::ffi::c_void;
@@ -10,15 +12,9 @@ use core::ffi::c_void;
 /// Set in the child, with the entry's index, so the same test binary runs the probe instead of spawning one.
 const PROBE: &str = "AA_JNI_VM_PROBE";
 
-/// The JavaVM entries this tree refuses, by the header's index. `AttachCurrentThreadAsDaemon` is here too: it is the
-/// same absence as `AttachCurrentThread`, and a native that calls it deserves the same named refusal.
-const ENTRIES: [(usize, &str); 5] = [
-    (3, "DestroyJavaVM"),
-    (4, "AttachCurrentThread"),
-    (5, "DetachCurrentThread"),
-    (6, "GetEnv"),
-    (7, "AttachCurrentThreadAsDaemon"),
-];
+/// The JavaVM entries this tree still refuses, by the header's index: `DestroyJavaVM` (no VM to destroy) and
+/// `AttachCurrentThreadAsDaemon` (a daemon attachment is a lifetime rule this tree has not decided).
+const ENTRIES: [(usize, &str); 2] = [(3, "DestroyJavaVM"), (7, "AttachCurrentThreadAsDaemon")];
 
 fn probe(index: usize) -> ! {
     let mut vm = JavaVm::new();
