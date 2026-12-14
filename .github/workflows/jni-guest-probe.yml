@@ -77,7 +77,33 @@ jobs:
           code=$?
           echo "jni guest probe: cargo build of the example exited $code"
 
-      - name: 4 the loader loads that object and the guest runs
+      - name: 4 the object's program headers and dynamic section
+        continue-on-error: true
+        run: |
+          f=target/jni-guest/guest.so
+          if [ ! -f "$f" ]; then echo "jni guest probe: no object to read"; exit 0; fi
+          echo "jni guest probe: readelf -h:"
+          readelf -h "$f" 2>&1 | head -14
+          echo "jni guest probe: readelf -l:"
+          readelf -l "$f" 2>&1 | head -24
+          echo "jni guest probe: readelf -d:"
+          readelf -d "$f" 2>&1 | head -16
+          echo "jni guest probe: readelf --dyn-syms:"
+          readelf --dyn-syms "$f" 2>&1 | head -12
+
+      - name: 5 the example by hand, with each exit code
+        continue-on-error: true
+        run: |
+          set +e
+          f=target/jni-guest/guest.so
+          if [ ! -f "$f" ]; then echo "jni guest probe: no object to load"; exit 0; fi
+          for mode in "" "--mismatch" "--raise" "--raise-clear"; do
+            echo "jni guest probe: running the example with mode '${mode:-none}'"
+            cargo run -q -p anyandroid-native --example jni_guest -- "$f" $mode
+            echo "jni guest probe: that run exited $?"
+          done
+
+      - name: 6 the loader loads that object and the guest runs
         continue-on-error: true
         run: |
           mkdir -p "$RUNNER_TEMP/ccbin"
@@ -89,7 +115,7 @@ jobs:
           bash scripts/row-jni-guest-fixture.sh 2>&1 | tee "$RUNNER_TEMP/jni-guest-windows.log"
           echo "jni guest probe: the row exited ${PIPESTATUS[0]}"
 
-      - name: 5 the last line of that
+      - name: 7 the last line of that
         continue-on-error: true
         run: |
           if [ -s "$RUNNER_TEMP/jni-guest-windows.log" ]; then
