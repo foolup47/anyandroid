@@ -61,3 +61,25 @@ if grep -qF "$pass_line" <<<"$red"; then
   exit 1
 fi
 echo "thunk unwind selftest: a red run exits 1, names the check that failed, prints the frontier line and never prints the pass line"
+# The trap's own guarantee: a run that ends early, before any verdict, still prints its frontier line, and the line can
+# only have come from the EXIT trap because the row no longer calls print_frontier itself
+# (docs/DECISIONS.md entry 420).
+echo "thunk unwind selftest: running the row so that it ends early, before any verdict"
+early=$(run_once early THUNK_DIE_AFTER=1) && early_rc=0 || early_rc=$?
+if [ "$early_rc" -ne 3 ]; then
+  echo "thunk unwind selftest: the row ended early with status $early_rc, and 3 is the status it gives itself"
+  exit 1
+fi
+if ! grep -qF "$frontier" <<<"$early"; then
+  echo "thunk unwind selftest: a run that ended early printed no frontier line, so the EXIT trap is not what prints it"
+  exit 1
+fi
+if grep -qF "thunk unwind: verdict" <<<"$early"; then
+  echo "thunk unwind selftest: a run that ended early printed a verdict"
+  exit 1
+fi
+if grep -qF "$pass_line" <<<"$early"; then
+  echo "thunk unwind selftest: a run that ended early printed the pass line"
+  exit 1
+fi
+echo "thunk unwind selftest: a run that ends early exits 3, prints its frontier line from the trap and prints no verdict"

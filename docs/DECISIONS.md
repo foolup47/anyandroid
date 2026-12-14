@@ -23540,6 +23540,8 @@ Cold gate: `/tmp/cold418.log` line 4476 reads `gate: all rows passed (125 rows, 
 
 **The failing path is reproducible from the tree.** `THUNK_FORCE_FAIL=catch bash scripts/row-thunk-unwind.sh` forces the guest's-own-catch check to fail. The row prints its frontier line, its verdict names the forced check, and it exits 1. That is a named hook rather than a hand edit, so the next person can reproduce a red run without touching the script.
 
+**What the guard does not catch, named.** The verifier's mutation C put `trap print_frontier` back without its signal spec - exactly what 418 shipped - and the selftest passed, because the row also called `print_frontier` itself before the verdict, so the frontier assertion was satisfied without the trap. Entry 420 removes that call, so the trap is the only source of the line and mutation C now loses it, and adds a third selftest case that ends the row early and asserts the line is still printed.
+
 **The selftest that catches this class.** `scripts/row-thunk-unwind-selftest.sh` runs the row twice and asserts what the output says about itself: in a green run the pass line appears exactly once and is not the first line, and a frontier line is present; in a run with the catch check forced to fail, the exit status is 1, the verdict names that check, the frontier line is present, and the pass line does not appear at all. It is a gate step and a workflow step, so the two lists stay one list. A row that prints a verdict before it has one now fails a check of its own.
 
 **Measured.** On this host the green run reports `verdict - 9 check(s) ran, 0 failed, 0 not run` and the pass line last; the forced run reports `verdict - 9 check(s) ran, 1 failed, 0 not run` with `failed: the guest's own catch, forced to fail by THUNK_FORCE_FAIL`, exits 1, and prints no pass line.
@@ -23552,3 +23554,24 @@ Cold gate: `/tmp/cold419.log` line 4481 reads `gate: all rows passed (126 rows, 
 - That the selftest would catch every false verdict. It catches a pass line printed early, more than once, or in a red run; a verdict that named the wrong count would pass it.
 - That no other row has the same defect. This one was found by reading the output; nothing in the gate asks any other row what its output says about itself.
 - That the forced failure exercises the same path a real failure takes. It enters at the catch check rather than at whatever a real fault would break first.
+
+## 420. The trap is the only source of the frontier line, and not-run is a real path
+
+**Three gaps the verifier found in 419, closed.** Mutation C - `trap print_frontier` put back without its signal spec, which is exactly what 418 shipped - passed 419's selftest, because the row also called `print_frontier` itself before the verdict: the frontier assertion was satisfied without the trap, so the one fix in 419 with no check behind it was the trap, and entry 410's guarantee was still unproven. The explicit call is gone, so the trap is the only source of the line; a wrong trap now loses it and the selftest fails.
+
+**The early-ending case is tested.** `THUNK_DIE_AFTER=1` makes the row end with status 3 after its first check, before any verdict. The selftest's third case runs the row that way and asserts the status is 3, the frontier line is present, and neither the verdict nor the pass line appears. That is the case the trap exists for, and it is now a check rather than a claim.
+
+**Not-run is a real path.** `skip()` had no caller, so every verdict read `0 not run` whatever happened. The dynamically linked guest does not load on this host, so its dependent walk check is now recorded as not run rather than failed, and the verdict reads `9 check(s) ran, 0 failed, 1 not run`. On a host where that guest loads the count is 0, which is why the selftest prints the verdict rather than asserting a number.
+
+**The selftest's own output is in the log.** Both of its runs print their full output to stdout as they are captured, so the verdict lines an entry quotes are in the job log rather than only in files CI does not upload. The script is committed 755 like every other row script.
+
+**The standard for the rest of the stage.** Every sentence in an entry that names a behaviour of the row or the shim gets a check that fails without that behaviour, and the verifier's mutation test is the acceptance test for each new guard. If the check cannot be written, the sentence goes rather than the check.
+
+Cold gate: `/tmp/cold420.log` line 4486 reads `gate: all rows passed (126 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate420.log` line 4474 with the same line. The cold run deleted every fetched input and refetched it, and this declaration is the only line in the tree that differs from the tree the cold pass ran on.
+
+### What this entry does not establish
+
+- That mutation C is now caught on every host. It is caught on this host, where the row runs to its verdict; a host where the row dies earlier than the first check would not reach the trap's test.
+- That the not-run path covers every dependent check. Only the dynamic guest's walk is wired to it.
+- That the selftest's log is complete in CI. It prints what it captures; a runner that truncates the job log would lose it.
+- That no other row has an unguarded sentence of this kind. This standard is written for the rest of the stage, not applied backwards.

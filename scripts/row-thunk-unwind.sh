@@ -79,6 +79,14 @@ skip() {
 forced() {
   [ "${THUNK_FORCE_FAIL:-}" = "$1" ]
 }
+# A forced death, so the EXIT trap's guarantee is exercised rather than assumed: the row ends here with a status of its
+# own and no verdict, and the frontier line has to come from the trap or not at all (entry 420).
+die_after_first_check() {
+  if [ "${THUNK_DIE_AFTER:-}" = "1" ]; then
+    echo "thunk unwind: ending the run early because THUNK_DIE_AFTER is set"
+    exit 3
+  fi
+}
 # The frontier line is printed on every path, including a run killed by a signal, which is the guarantee entry 410 made
 # and the previous version of this block dropped when it wrote `trap print_frontier` with no signal.
 trap print_frontier EXIT
@@ -99,6 +107,7 @@ else
   echo "thunk unwind: no libgcc_s and llvm-nm here, so whether the host's unwinder asks _dl_find_object is unmeasured"
 fi
 
+die_after_first_check
 if ! command -v g++ >/dev/null 2>&1; then
   fail "no g++ on PATH, so the fixture cannot be built and nothing is measured"
 fi
@@ -165,6 +174,7 @@ dynamic_rc=$?
 printf '%s\n' "$dynamic" | sed 's/^/  /'
 report_status "dynamically linked" "$dynamic_rc"
 if grep -qF 'the guest did not load' <<<"$dynamic"; then
+  skip "the dynamically linked guest's walk, because that guest does not load on this host"
   if ! dynamic_short=$(frontier_of "$dynamic" "dynamically linked"); then
     fail "the dynamically linked guest stopped at a symbol this tree has already answered"
     dynamic_short="a symbol this tree answered"
@@ -285,7 +295,8 @@ ran=$((ran + 1))
 if ! grep -qF 'memcpy@GLIBC_2.2.5 <- the host table, version not honoured' <<<"$versioned"; then
   fail "the versioned import was not bound with the version recorded as not honoured"
 fi
-print_frontier
+# The verdict, printed once and only here. The frontier line above it comes from the EXIT trap and from nowhere else, so a
+# run whose trap is wrong loses the line and the selftest sees it (docs/DECISIONS.md entry 420).
 # The verdict, printed once and only here: how many checks ran, how many failed, how many could not run.
 echo "thunk unwind: verdict - $ran check(s) ran, ${#failures[@]} failed, ${#notrun[@]} not run"
 for one in "${failures[@]}"; do
