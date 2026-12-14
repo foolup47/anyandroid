@@ -20,9 +20,10 @@
 //!   `JNIEnv *`, and a table entry recovers the environment by casting its `env` argument back.
 //!
 //! What a native may call, and what it may not: the table is [`ENTRIES`] entries long, the length of
-//! the JNI 1.6 interface, and fourteen of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
+//! the JNI 1.6 interface, and seventeen of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
 //! `PopLocalFrame`, `DeleteLocalRef`, `NewLocalRef`, `NewGlobalRef`, `DeleteGlobalRef`, `ExceptionOccurred`,
-//! `ExceptionClear`, `ExceptionCheck`, `NewString` and `GetStaticMethodID`. Every other entry is a refusal generated from the
+//! `ExceptionClear`, `ExceptionCheck`, `NewString`, `GetStaticMethodID`, `CallStaticVoidMethod`, `GetStringLength` and
+//! `GetStringUTFChars`. Every other entry is a refusal generated from the
 //! pinned header, which prints the index and the name of the call it was asked for and ends the process: a native that needs `FindClass` or `GetMethodID` is
 //! not answered with a plausible value, because a wrong answer there is a wrong program rather than a
 //! missing feature. The refusal is the same shape the shim's own refusals take (entry 93).
@@ -88,6 +89,8 @@ pub struct Env {
     /// object `ExceptionOccurred` answers. It belongs to the environment and survives a frame pop, because an
     /// exception raised inside a pushed frame is still pending after the pop (docs/DECISIONS.md entry 369).
     pending: Option<u64>,
+    /// The UTF-8 buffers `GetStringUTFChars` answered, held so the pointers it handed out stay valid for the process.
+    utf: Vec<std::ffi::CString>,
     /// The methods this environment has answered a lookup for, in the order it answered them. A `jmethodID` is one
     /// plus an index here. It is not a reference and lives in no frame: the specification keeps a method id valid until
     /// its class is unloaded, so a pop cannot free one and the object-release path never sees one
@@ -149,6 +152,19 @@ pub enum StaticMethod {
     Unsupported,
 }
 
+/// One argument of a call this environment delivers to a heap, decoded from the method's signature. Only the kinds this
+/// tree decodes are here: a signature that asks for another kind is refused by name rather than read as one of these
+/// (docs/DECISIONS.md entry 389).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Argument {
+    /// A reference this environment issued, or `0` for `NULL`.
+    Object(u32),
+    /// A `Z`, as 0 or 1.
+    Boolean(u8),
+    /// An `I`.
+    Int(i32),
+}
+
 pub trait Objects {
     /// A new String from UTF-16, answered as a handle the VM's heap owns. The default makes nothing.
     fn new_string(&mut self, _utf16: &[u16]) -> Option<u32> {
@@ -170,6 +186,29 @@ pub trait Objects {
     /// (docs/DECISIONS.md entry 388).
     fn static_method(&mut self, _class: u32, _name: &str, _signature: &str) -> StaticMethod {
         StaticMethod::Unsupported
+    }
+
+    /// Deliver a static void call the environment decoded to the VM that owns the method. The default runs nothing and
+    /// says so: a heap that cannot run a method must not answer as though it had
+    /// (docs/DECISIONS.md entry 389).
+    fn call_static_void(
+        &mut self,
+        _class: u32,
+        _method: u32,
+        _arguments: &[Argument],
+    ) -> Result<(), String> {
+        Err("this heap runs no static methods".to_string())
+    }
+
+    /// The UTF-8 bytes of a string object, without a terminating NUL. The default holds no string.
+    fn string_utf8(&mut self, _object: u32) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// The length of a string object in UTF-16 code units, which is what `GetStringLength` answers. The default holds
+    /// no string.
+    fn string_length(&self, _object: u32) -> Option<usize> {
+        None
     }
 }
 
@@ -227,6 +266,64 @@ pub fn print_trace(why: &str) {
 /// of its own: pasting `{handle} was deleted or freed with its frame` after `reference {n} is` welded two sentences
 /// into "reference 2 is handle 1.0 was deleted or freed with its frame" (docs/DECISIONS.md entry 368). Every refusal
 /// that carries a reason goes through this, so the wording is fixed in one place.
+/// The kinds of argument this environment decodes from a method signature. Only these three: a signature that asks for
+/// another kind is refused by name, because reading a `J` or a `D` from the wrong register would be a plausible wrong
+/// value (docs/DECISIONS.md entry 389).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    Object,
+    Boolean,
+    Int,
+}
+
+/// The arguments a signature declares, or why this environment cannot decode it. The return type must be `V` for a void
+/// call, and a signature that names an object or a primitive this environment does not decode is refused by name.
+fn decode_arguments(signature: &str) -> Result<Vec<Kind>, String> {
+    let bytes = signature.as_bytes();
+    if bytes.first() != Some(&b'(') {
+        return Err(format!("the signature {signature} does not start with ("));
+    }
+    let Some(close) = signature.rfind(')') else {
+        return Err(format!("the signature {signature} has no closing )"));
+    };
+    let returns = &signature[close + 1..];
+    if returns != "V" {
+        return Err(format!(
+            "the signature {signature} returns {returns}, and CallStaticVoidMethod takes a void method"
+        ));
+    }
+    let mut kinds = Vec::new();
+    let mut rest = &signature[1..close];
+    while !rest.is_empty() {
+        let first = rest.as_bytes()[0] as char;
+        match first {
+            'L' => {
+                let Some(end) = rest.find(';') else {
+                    return Err(format!(
+                        "the signature {signature} has an object type with no ;"
+                    ));
+                };
+                kinds.push(Kind::Object);
+                rest = &rest[end + 1..];
+            }
+            'Z' => {
+                kinds.push(Kind::Boolean);
+                rest = &rest[1..];
+            }
+            'I' => {
+                kinds.push(Kind::Int);
+                rest = &rest[1..];
+            }
+            other => {
+                return Err(format!(
+                    "the signature {signature} asks for {other}, and this environment decodes L, Z and I arguments only"
+                ));
+            }
+        }
+    }
+    Ok(kinds)
+}
+
 fn unusable(reference: u64, why: impl std::fmt::Display) -> String {
     format!("reference {reference} cannot be used: {why}")
 }
@@ -240,6 +337,7 @@ impl Env {
             issued: Vec::new(),
             heap: None,
             pending: None,
+            utf: Vec::new(),
             methods: Vec::new(),
         }
     }
@@ -500,6 +598,154 @@ jclass"
         }
     }
 
+    /// `void CallStaticVoidMethod(JNIEnv *env, jclass clazz, jmethodID methodID, ...)`: the call the object makes, decoded
+    /// from the signature the lookup was made under and handed to the heap that owns the method.
+    ///
+    /// The arguments arrive as the words the C caller passed, because a variadic entry cannot read its own arguments in
+    /// Rust: the entry that calls this reads a fixed number of registers and this decodes only as many as the signature
+    /// declares, so a signature longer than the words the entry reads is refused rather than decoded from whatever was in
+    /// the register (docs/DECISIONS.md entry 389).
+    ///
+    /// A mismatch is refused in both directions: an object argument must be a name this environment issued, and a
+    /// boolean must be 0 or 1 and must not be a name this environment issued, which is what a string passed where the
+    /// signature says `Z` or `I` looks like. The limit is stated rather than hidden: a primitive whose value happens to
+    /// equal a name this environment issued is refused too.
+    pub fn call_static_void(&mut self, method_id: u64, words: &[u64]) -> Result<(), String> {
+        let Some(method) = self.method(method_id) else {
+            return Err(format!(
+                "CallStaticVoidMethod: {method_id:#x} is not a method this environment answered"
+            ));
+        };
+        let class = method.class;
+        let heap_id = method.heap_id;
+        let kinds = decode_arguments(&method.signature)?;
+        let mut arguments = Vec::with_capacity(kinds.len());
+        for (index, kind) in kinds.iter().enumerate() {
+            let Some(word) = words.get(index).copied() else {
+                return Err(format!(
+                    "CallStaticVoidMethod: the signature declares {} argument(s) and the entry reads {}",
+                    kinds.len(),
+                    words.len()
+                ));
+            };
+            arguments.push(match kind {
+                Kind::Object => match self.handle(word)? {
+                    None => Argument::Object(0),
+                    Some(handle) => {
+                        let object = self
+                            .refs
+                            .object(handle)
+                            .map_err(|e| unusable(word, e))?;
+                        Argument::Object(object.get() as u32)
+                    }
+                },
+                Kind::Boolean => {
+                    if word > 1 {
+                        return Err(format!(
+                            "CallStaticVoidMethod: argument {index} is {word}, and the signature says Z, so it is neither 0 nor 1"
+                        ));
+                    }
+                    Argument::Boolean(word as u8)
+                }
+                Kind::Int => {
+                    if word != 0 && self.handle(word).is_ok() {
+                        return Err(format!(
+                            "CallStaticVoidMethod: argument {index} is {word}, a name this environment issued, and the signature says I; an object was passed where the signature declares an int"
+                        ));
+                    }
+                    Argument::Int(word as i32)
+                }
+            });
+        }
+        if tracing() {
+            // The proof that the call carried what the object meant: each object argument is read back through this
+            // environment's own GetStringLength and GetStringUTFChars before the call is delivered, so the text is
+            // printed even when the guest stops at its next call (docs/DECISIONS.md entry 389).
+            for (index, argument) in arguments.iter().enumerate() {
+                let Argument::Object(object) = argument else {
+                    continue;
+                };
+                if *object == 0 {
+                    continue;
+                }
+                let read = self.reference(*object).map(|reference| {
+                    let units = self.string_length(reference).ok();
+                    let text = self
+                        .get_string_utf_chars(reference)
+                        .ok()
+                        .map(|pointer| unsafe { std::ffi::CStr::from_ptr(pointer) })
+                        .map(|text| text.to_string_lossy().to_string());
+                    (units, text)
+                });
+                eprintln!(
+                    "jni trace: CallStaticVoidMethod argument {index} read back: GetStringLength {:?}, GetStringUTFChars {:?}",
+                    read.as_ref().and_then(|(units, _)| *units),
+                    read.as_ref().and_then(|(_, text)| text.clone())
+                );
+            }
+        }
+        let Some(heap) = self.heap.as_mut() else {
+            return Err(
+                "CallStaticVoidMethod needs an object heap, and this environment has none: crates/native holds no heap, \
+so the VM that owns one hands it in through jnienv::Objects; a call reported as delivered that ran nothing would be \
+a plausible wrong value"
+                    .to_string(),
+            );
+        };
+        heap.call_static_void(class, heap_id, &arguments)
+    }
+
+    /// `jsize GetStringLength(JNIEnv *env, jstring string)`: the string's length in UTF-16 code units. A reference this
+    /// environment did not issue, or one that names something the heap does not hold as a string, is refused.
+    pub fn string_length(&mut self, reference: u64) -> Result<i32, String> {
+        let object = self.string_object(reference)?;
+        let Some(heap) = self.heap.as_ref() else {
+            return Err(
+                "GetStringLength needs an object heap, and this environment has none".to_string(),
+            );
+        };
+        let length = heap.string_length(object).ok_or_else(|| {
+            format!("GetStringLength: the heap holds no string for object {object}")
+        })?;
+        Ok(length as i32)
+    }
+
+    /// `const char *GetStringUTFChars(JNIEnv *env, jstring string, jboolean *isCopy)`: the string's UTF-8 bytes, held by
+    /// this environment until the process ends, which is why `ReleaseStringUTFChars` is still a refusal: freeing the
+    /// buffer would leave a pointer a native may still hold (docs/DECISIONS.md entry 389).
+    pub fn get_string_utf_chars(
+        &mut self,
+        reference: u64,
+    ) -> Result<*const core::ffi::c_char, String> {
+        let object = self.string_object(reference)?;
+        let Some(heap) = self.heap.as_mut() else {
+            return Err(
+                "GetStringUTFChars needs an object heap, and this environment has none".to_string(),
+            );
+        };
+        let bytes = heap.string_utf8(object).ok_or_else(|| {
+            format!("GetStringUTFChars: the heap holds no string for object {object}")
+        })?;
+        let text = std::ffi::CString::new(bytes).map_err(|_| {
+            "GetStringUTFChars: the string contains a NUL, which UTF-8 does not".to_string()
+        })?;
+        let pointer = text.as_ptr();
+        self.utf.push(text);
+        Ok(pointer)
+    }
+
+    /// The object a reference names, for the two string entries, refusing a reference this environment did not issue.
+    fn string_object(&mut self, reference: u64) -> Result<u32, String> {
+        let Some(handle) = self.handle(reference)? else {
+            return Err("a null jstring".to_string());
+        };
+        let object = self
+            .refs
+            .object(handle)
+            .map_err(|e| unusable(reference, e))?;
+        Ok(object.get() as u32)
+    }
+
     /// The method an identifier this environment answered names, for the call entry that follows. An identifier it never
     /// answered is `None`.
     pub fn method(&self, id: u64) -> Option<&Method> {
@@ -672,6 +918,9 @@ fn table() -> &'static [usize] {
         t[25] = new_local_ref as *const () as usize;
         t[21] = new_global_ref as *const () as usize;
         t[113] = get_static_method_id as *const () as usize;
+        t[141] = call_static_void as *const () as usize;
+        t[164] = get_string_length as *const () as usize;
+        t[169] = get_string_utf_chars as *const () as usize;
         t[22] = delete_global_ref as *const () as usize;
         t
     })
@@ -953,6 +1202,74 @@ unsafe extern "C" fn get_static_method_id(
     }
 }
 
+/// `void CallStaticVoidMethod(JNIEnv *env, jclass clazz, jmethodID methodID, ...)`.
+///
+/// The two argument words are read from the registers a SysV x86-64 caller passes its first two arguments in. A variadic
+/// entry cannot read its own arguments in Rust, so this is a fixed arity that matches the signature the object uses:
+/// `(Ljava/lang/String;Z)V` is two words, and `decode_arguments` refuses a signature that declares more than the words
+/// this entry reads (docs/DECISIONS.md entry 389).
+unsafe extern "C" fn call_static_void(
+    env: *mut c_void,
+    _class: *mut c_void,
+    method: *mut c_void,
+    first: usize,
+    second: usize,
+) {
+    note(141);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(141, "CallStaticVoidMethod") {
+        stop(&why);
+    }
+    match e.call_static_void(method as u64, &[first as u64, second as u64]) {
+        Ok(()) => {}
+        Err(why) => {
+            print_trace("the guest stopped at entry 141 (CallStaticVoidMethod)");
+            stop(&why)
+        }
+    }
+}
+
+/// `jsize GetStringLength(JNIEnv *env, jstring string)`.
+unsafe extern "C" fn get_string_length(env: *mut c_void, reference: *mut c_void) -> i32 {
+    note(164);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(164, "GetStringLength") {
+        stop(&why);
+    }
+    match e.string_length(reference as u64) {
+        Ok(length) => length,
+        Err(why) => {
+            print_trace("the guest stopped at entry 164 (GetStringLength)");
+            stop(&why)
+        }
+    }
+}
+
+/// `const char *GetStringUTFChars(JNIEnv *env, jstring string, jboolean *isCopy)`.
+unsafe extern "C" fn get_string_utf_chars(
+    env: *mut c_void,
+    reference: *mut c_void,
+    is_copy: *mut u8,
+) -> *const core::ffi::c_char {
+    note(169);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(169, "GetStringUTFChars") {
+        stop(&why);
+    }
+    match e.get_string_utf_chars(reference as u64) {
+        Ok(pointer) => {
+            if !is_copy.is_null() {
+                unsafe { *is_copy = 0 };
+            }
+            pointer
+        }
+        Err(why) => {
+            print_trace("the guest stopped at entry 169 (GetStringUTFChars)");
+            stop(&why)
+        }
+    }
+}
+
 /// `jobject NewGlobalRef(JNIEnv *env, jobject obj)`.
 unsafe extern "C" fn new_global_ref(env: *mut c_void, reference: *mut c_void) -> *mut c_void {
     note(21);
@@ -1070,6 +1387,8 @@ mod tests {
     struct MethodHeap {
         class: u32,
         methods: Vec<(&'static str, &'static str)>,
+        calls: Vec<(u32, u32, Vec<Argument>)>,
+        strings: Vec<(u32, Vec<u16>)>,
     }
 
     impl Objects for MethodHeap {
@@ -1094,12 +1413,41 @@ mod tests {
             }
             StaticMethod::Found { id: 7 }
         }
+
+        fn call_static_void(
+            &mut self,
+            class: u32,
+            method: u32,
+            arguments: &[Argument],
+        ) -> Result<(), String> {
+            self.calls.push((class, method, arguments.to_vec()));
+            Ok(())
+        }
+
+        fn string_utf8(&mut self, object: u32) -> Option<Vec<u8>> {
+            let (_, units) = self.strings.iter().find(|(known, _)| *known == object)?;
+            Some(String::from_utf16_lossy(units).into_bytes())
+        }
+
+        fn string_length(&self, object: u32) -> Option<usize> {
+            self.strings
+                .iter()
+                .find(|(known, _)| *known == object)
+                .map(|(_, units)| units.len())
+        }
     }
 
     fn method_env() -> Env {
         Env::with_objects(Box::new(MethodHeap {
             class: object(0x2000),
-            methods: vec![("decode", "(Ljava/lang/String;)I")],
+            methods: vec![
+                ("decode", "(Ljava/lang/String;)I"),
+                ("displayToastMsg", "(Ljava/lang/String;Z)V"),
+                ("count", "(I)V"),
+                ("count", "(J)V"),
+            ],
+            calls: Vec::new(),
+            strings: vec![(0x3000, "Dolphin".encode_utf16().collect())],
         }))
     }
 
@@ -1167,6 +1515,67 @@ mod tests {
         );
         assert_eq!(env.methods(), 0);
         let _ = class;
+    }
+
+    #[test]
+    fn a_call_decodes_its_arguments_from_the_signature_and_delivers_them() {
+        let mut env = method_env();
+        let class = string_class(&mut env);
+        let id = env
+            .static_method(class, "displayToastMsg", "(Ljava/lang/String;Z)V")
+            .expect("the class has that method");
+        let text = env.reference(0x3000).expect("a reference to the string");
+        env.call_static_void(id, &[text, 1])
+            .expect("the call is delivered");
+        assert_eq!(
+            env.method(id).expect("the method").signature,
+            "(Ljava/lang/String;Z)V"
+        );
+    }
+
+    #[test]
+    fn a_string_passed_where_the_signature_says_int_is_refused() {
+        let mut env = method_env();
+        let class = string_class(&mut env);
+        let id = env
+            .static_method(class, "count", "(I)V")
+            .expect("the class has that method");
+        let text = env.reference(0x3000).expect("a reference to the string");
+        let why = env
+            .call_static_void(id, &[text, 0])
+            .expect_err("a reference is not an int");
+        assert!(
+            why.contains("an object was passed where the signature declares an int"),
+            "the refusal says what the mismatch is: {why}"
+        );
+    }
+
+    #[test]
+    fn a_signature_this_environment_does_not_decode_is_refused_by_name() {
+        let mut env = method_env();
+        let class = string_class(&mut env);
+        let id = env
+            .static_method(class, "count", "(J)V")
+            .expect("the class has that method");
+        let why = env
+            .call_static_void(id, &[0, 0])
+            .expect_err("a long argument is not decoded");
+        assert!(
+            why.contains("asks for J") && why.contains("decodes L, Z and I"),
+            "the refusal names the type it cannot read: {why}"
+        );
+    }
+
+    #[test]
+    fn a_string_reads_back_through_the_length_and_utf8_entries() {
+        let mut env = method_env();
+        let reference = env.reference(0x3000).expect("a reference to the string");
+        assert_eq!(env.string_length(reference).expect("a length"), 7);
+        let pointer = env
+            .get_string_utf_chars(reference)
+            .expect("the string's bytes");
+        let text = unsafe { std::ffi::CStr::from_ptr(pointer) };
+        assert_eq!(text.to_str().unwrap(), "Dolphin");
     }
 
     #[test]
@@ -1290,10 +1699,12 @@ mod tests {
             .filter(|(index, entry)| **entry != jni_refusals::REFUSALS[*index] as usize)
             .count();
         assert_eq!(
-            answering, 14,
-            "GetVersion, FindClass, IsSameObject, the six reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck, NewString and GetStaticMethodID"
+            answering, 17,
+            "GetVersion, FindClass, IsSameObject, the six reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck, NewString, GetStaticMethodID, CallStaticVoidMethod, GetStringLength and GetStringUTFChars"
         );
-        for index in [4usize, 6, 15, 17, 19, 20, 21, 22, 23, 24, 25, 113, 163, 228] {
+        for index in [
+            4usize, 6, 15, 17, 19, 20, 21, 22, 23, 24, 25, 113, 141, 163, 164, 169, 228,
+        ] {
             assert_ne!(
                 table[index],
                 jni_refusals::REFUSALS[index] as usize,

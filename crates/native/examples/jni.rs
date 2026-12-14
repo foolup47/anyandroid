@@ -39,9 +39,22 @@ const GET_GIT_REVISION: &str = "Java_org_dolphinemu_dolphinemu_NativeLibrary_Get
 const GET_VERSION_STRING: &str = "Java_org_dolphinemu_dolphinemu_NativeLibrary_GetVersionString";
 
 /// The heap behind `jnienv::Objects` for the probe: strings the guest makes, kept so their handles stay distinct.
+/// One static call the object made, recorded so the probe can print what was delivered and read the string argument
+/// back through the environment's own entries (docs/DECISIONS.md entry 389).
+#[derive(Clone, Debug)]
+struct RecordedCall {
+    name: String,
+    signature: String,
+    arguments: Vec<anyandroid_native::jnienv::Argument>,
+}
+
 struct ExampleHeap {
     strings: Vec<Vec<u16>>,
     classes: Vec<String>,
+    /// The static methods this heap resolved, as the class handle, the name and the signature.
+    methods: Vec<(u32, String, String)>,
+    /// Every static call the object made, shared with the probe so it can print them after the call returns.
+    calls: std::sync::Arc<std::sync::Mutex<Vec<RecordedCall>>>,
     /// The dex files this APK carries. A class name resolves only when it appears in one of them: a heap that answered
     /// every name would be a stand-in for a VM that cannot exist, and every completion through it a false positive
     /// (docs/DECISIONS.md entry 380).
@@ -49,10 +62,15 @@ struct ExampleHeap {
 }
 
 impl ExampleHeap {
-    fn new(dexes: Vec<Vec<u8>>) -> ExampleHeap {
+    fn with_log(
+        dexes: Vec<Vec<u8>>,
+        calls: std::sync::Arc<std::sync::Mutex<Vec<RecordedCall>>>,
+    ) -> ExampleHeap {
         ExampleHeap {
             strings: Vec::new(),
             classes: Vec::new(),
+            methods: Vec::new(),
+            calls,
             dexes,
         }
     }
@@ -81,6 +99,72 @@ impl anyandroid_native::jnienv::Objects for ExampleHeap {
             return None;
         }
         Some(self.strings.len() as u32 + self.classes.len() as u32 + 1)
+    }
+
+    /// A method resolves when its name appears in one of this APK's dex files: the same byte search `find_class` does,
+    /// with the same limit - it says the string is there, not that the method is defined by it.
+    ///
+    /// The signature is not checked, and that is deliberate rather than skipped: a dex stores a method's prototype as
+    /// indices into its type table, not as a signature string, so a byte search for `(Ljava/lang/String;Z)V` finds
+    /// nothing in either dex file and a heap that searched for it would answer `NoSuchSignature` for a method that
+    /// exists. The alternative was to answer `Found` for a signature this heap cannot check, and to say so here rather
+    /// than report a failure it did not have (docs/DECISIONS.md entry 389).
+    fn static_method(
+        &mut self,
+        class: u32,
+        name: &str,
+        signature: &str,
+    ) -> anyandroid_native::jnienv::StaticMethod {
+        use anyandroid_native::jnienv::StaticMethod;
+        let present = |needle: &[u8], dexes: &Vec<Vec<u8>>| {
+            dexes
+                .iter()
+                .any(|dex| dex.windows(needle.len()).any(|window| window == needle))
+        };
+        if !present(name.as_bytes(), &self.dexes) {
+            return StaticMethod::NoSuchName;
+        }
+        self.methods
+            .push((class, name.to_string(), signature.to_string()));
+        StaticMethod::Found {
+            id: self.methods.len() as u32,
+        }
+    }
+
+    /// The call is recorded and nothing runs: this heap is not a VM, and saying a method ran when no code did would be
+    /// the one thing this probe exists to avoid (docs/DECISIONS.md entry 389).
+    fn call_static_void(
+        &mut self,
+        class: u32,
+        method: u32,
+        arguments: &[anyandroid_native::jnienv::Argument],
+    ) -> Result<(), String> {
+        let Some((_, name, signature)) = self
+            .methods
+            .get(method.saturating_sub(1) as usize)
+            .filter(|(known, _, _)| *known == class)
+        else {
+            return Err(format!("the heap has no method {method} on class {class}"));
+        };
+        if let Ok(mut calls) = self.calls.lock() {
+            calls.push(RecordedCall {
+                name: name.clone(),
+                signature: signature.clone(),
+                arguments: arguments.to_vec(),
+            });
+        }
+        Ok(())
+    }
+
+    /// The UTF-8 bytes of a string this heap made. A string is `strings[len-1]`, which is the handle `new_string`
+    /// answered.
+    fn string_utf8(&mut self, object: u32) -> Option<Vec<u8>> {
+        let units = self.strings.get(object.checked_sub(1)? as usize)?;
+        Some(String::from_utf16_lossy(units).into_bytes())
+    }
+
+    fn string_length(&self, object: u32) -> Option<usize> {
+        Some(self.strings.get(object.checked_sub(1)? as usize)?.len())
     }
 }
 
@@ -728,6 +812,10 @@ fn child(args: &[String]) -> ! {
     // this tree's JNI implementation owns (`anyandroid_native::jnienv`) instead of this example's own stubs, so what
     // the guest sees is the real environment's answers and refusals (docs/DECISIONS.md entry 375). Nothing here
     // changes the row's checks; a run with the variable set is expected to stop where the environment has a gap.
+    // The static calls the object makes, recorded by the heap and printed after the call returns
+    // (docs/DECISIONS.md entry 389).
+    let call_log: std::sync::Arc<std::sync::Mutex<Vec<RecordedCall>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut owned_env = None;
     let mut owned_vm = None;
     let mut vm_arg: *const *const usize = env;
@@ -738,8 +826,9 @@ fn child(args: &[String]) -> ! {
             .iter()
             .map(|p| std::fs::read(p).unwrap_or_default())
             .collect();
-        let mut owned =
-            anyandroid_native::jnienv::Env::with_objects(Box::new(ExampleHeap::new(dexes.clone())));
+        let mut owned = anyandroid_native::jnienv::Env::with_objects(Box::new(
+            ExampleHeap::with_log(dexes.clone(), std::sync::Arc::clone(&call_log)),
+        ));
         let jni_env = owned.as_jni_env();
         owned_env = Some(owned);
         env = jni_env as *const *const usize;
@@ -751,7 +840,10 @@ fn child(args: &[String]) -> ! {
         owned_vm = Some(vm);
         // The thread that enters `JNI_OnLoad` is attached on a device, and the environment its `GetEnv` answers has to
         // be the one the object will make its calls through - heap included (docs/DECISIONS.md entry 385).
-        let attached = anyandroid_native::threads::attach_with(Box::new(ExampleHeap::new(dexes)));
+        let attached = anyandroid_native::threads::attach_with(Box::new(ExampleHeap::with_log(
+            dexes,
+            std::sync::Arc::clone(&call_log),
+        )));
         eprintln!("probe: the loading thread is attached, environment {attached:p}");
     }
     let _keep_vm_alive = &mut owned_vm;
@@ -802,6 +894,66 @@ fn child(args: &[String]) -> ! {
         );
         via = "the exported entry point, after JNI_OnLoad";
     }
+    // What the object asked the VM to do. The arguments are the ones the environment decoded from the signature, and
+    // the string is read back through the environment's own GetStringLength and GetStringUTFChars, so the text is
+    // evidence that the call carried what the object meant rather than a handle of the right shape
+    // (docs/DECISIONS.md entry 389).
+    let recorded = call_log
+        .lock()
+        .map(|calls| calls.clone())
+        .unwrap_or_default();
+    println!("static calls the object made: {}", recorded.len());
+    for call in &recorded {
+        println!(
+            "static call: {}{} with {} argument(s) {:?}",
+            call.name,
+            call.signature,
+            call.arguments.len(),
+            call.arguments
+        );
+        for argument in &call.arguments {
+            let anyandroid_native::jnienv::Argument::Object(object) = argument else {
+                continue;
+            };
+            let Some(env_owned) = owned_env.as_mut() else {
+                continue;
+            };
+            let Some(reference) = env_owned.reference(*object) else {
+                continue;
+            };
+            let table = env_owned.functions();
+            let utf_chars: unsafe extern "C" fn(
+                *mut std::ffi::c_void,
+                *mut std::ffi::c_void,
+                *mut u8,
+            ) -> *const std::ffi::c_char = unsafe { std::mem::transmute(table[169]) };
+            let length: unsafe extern "C" fn(*mut std::ffi::c_void, *mut std::ffi::c_void) -> i32 =
+                unsafe { std::mem::transmute(table[164]) };
+            let env_pointer = env_owned.as_jni_env();
+            let mut is_copy = 1u8;
+            let pointer = unsafe {
+                utf_chars(
+                    env_pointer,
+                    reference as *mut std::ffi::c_void,
+                    &mut is_copy,
+                )
+            };
+            let text = if pointer.is_null() {
+                None
+            } else {
+                Some(
+                    unsafe { std::ffi::CStr::from_ptr(pointer) }
+                        .to_string_lossy()
+                        .to_string(),
+                )
+            };
+            let units = unsafe { length(env_pointer, reference as *mut std::ffi::c_void) };
+            println!(
+                "static call argument read back: GetStringLength {units}, GetStringUTFChars {text:?}, isCopy {is_copy}"
+            );
+        }
+    }
+
     let dexes: Vec<(String, Vec<u8>)> = dex_paths
         .iter()
         .map(|p| (p.clone(), std::fs::read(p).unwrap_or_default()))

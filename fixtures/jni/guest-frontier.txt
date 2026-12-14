@@ -1,1 +1,1 @@
-113 GetStaticMethodID no-methods example-heap
+94 GetFieldID not-implemented example-heap

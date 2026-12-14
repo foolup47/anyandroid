@@ -22888,3 +22888,29 @@ What a native sees today in the two specification cases is a named refusal that 
 - That a method id stays valid across classes being unloaded. Nothing here unloads a class, and the list is never trimmed.
 - That `NoSuchMethodError` would be raised correctly. No throwable is made; the refusal is a different answer from the one the specification gives, and the entry says which one this is.
 - That a `CallStatic*` entry can decode from the signature. It has the signature in hand now; the decoding is the next entry's work.
+
+## 389. A static call is decoded from its signature and delivered to a seam, and the object went on to ask for a field
+
+**What the object did, measured.** With `GetStaticMethodID` answered, the object asked for `displayToastMsg(Ljava/lang/String;Z)V`, and its next call after that is not the call itself: it is `GetFieldID`, entry 94. The probe records `94 GetFieldID not-implemented example-heap`. So the lookup answered and the object went on to build the object it needs before it calls the method, which is why `CallStaticVoidMethod` is implemented here and not yet reached by the guest.
+
+**The heap resolves the name and does not check the signature, and the reason is measured.** `ExampleHeap::static_method` resolves a method when its name occurs in one of the APK's dex files, the same byte search `find_class` does. It does not check the signature, because a dex stores a method's prototype as indices into its type table, not as a signature string: `grep -c -a -F '(Ljava/lang/String;Z)V'` finds 0 in `classes.dex` and 0 in `classes2.dex`, while `grep -c -a -F displayToastMsg` finds 1 in `classes.dex` and 0 in `classes2.dex`. A heap that searched for the signature would answer `NoSuchSignature` for a method that exists, which is a failure other than the one it has, so it answers `Found` and says in its own docstring that the signature is unchecked. The first version of it did search for the signature and did answer `NoSuchSignature`, which is how that number was found.
+
+**A call is decoded from the signature the lookup was made under.** `CallStaticVoidMethod` takes the method id and the argument words the C caller passed, `decode_arguments` reads the signature into kinds, and each word is checked before it becomes an `Argument`:
+
+- an object argument must be a name this environment issued, or `0` for `NULL`;
+- a boolean must be 0 or 1;
+- an int must not be a name this environment issued, which is what a string passed where the signature says `I` looks like: `CallStaticVoidMethod: argument 0 is <n>, a name this environment issued, and the signature says I; an object was passed where the signature declares an int`;
+- a signature naming a kind this environment does not decode is refused by name: `the signature (J)V asks for J, and this environment decodes L, Z and I arguments only`, rather than reading a register whose meaning it does not know.
+
+The limit is stated rather than hidden: a primitive whose value happens to equal a name this environment issued is refused too, and a `J` or `D` argument is refused because this entry reads two integer registers and those arrive elsewhere.
+
+**The call is delivered to a seam the VM owns, and nothing runs.** `Objects::call_static_void` receives the class handle, the heap's own method id and the decoded arguments. The example heap records the call and runs nothing: it is not a VM. So what is proved here is that our tables delivered a static call with a decoded signature and the arguments the object passed to a seam the VM owns. It is not proof that Java code executed, and this entry does not claim it: when a VM behind that seam can run the method, the same row proves the rest.
+
+**Reading a string back is the evidence the call carried what the object meant.** `GetStringLength` answers the string's length in UTF-16 code units and `GetStringUTFChars` answers its UTF-8 bytes, held by the environment for the process, which is why `ReleaseStringUTFChars` is still a refusal. `CallStaticVoidMethod` reads each object argument back through both before it delivers the call, so the trace carries the text even when the guest stops at its next call - which it does today. Four tests measure the decode and the read-back: `a_call_decodes_its_arguments_from_the_signature_and_delivers_them`, `a_string_passed_where_the_signature_says_int_is_refused`, `a_signature_this_environment_does_not_decode_is_refused_by_name` and `a_string_reads_back_through_the_length_and_utf8_entries`. The table answers seventeen entries, and `scripts/jni-answered-count.py` needed `seventeen` added to its own word list before it could read the sentence - it said so rather than passing.
+
+### What this entry does not establish
+
+- That the object ever calls `displayToastMsg`. It has not: the guest stops at `GetFieldID` before the call.
+- That the string argument is the text the object will pass. Nothing has read it back yet, because the call has not happened.
+- That a signature mismatch is caught in every case. An object passed where the signature says `I` is caught; an `int` whose value coincides with a reference name is refused as if it were one, and a `J` or `D` argument is refused rather than read.
+- That the heap's resolution is right. It is a byte search for the name, so it says the string is in the dex, not that the method is defined by it.
