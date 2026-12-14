@@ -15,8 +15,11 @@ out=$(AA_JNI_ENV_TABLE=1 AA_JNI_TRACE=1 cargo run -q -p anyandroid-native --exam
 printf '%s\n' "$out" | grep -E 'jni trace|jni: a native' || true
 first=$(printf '%s\n' "$out" | sed -n 's/.*jni trace: the guest stopped at entry \([0-9]*\) (\(.*\)).*/\1 \2/p' | head -1)
 if [ -z "$first" ]; then
-  echo "probe jni guest environment: the guest did not stop at a refusal this run, so nothing was measured"
-  exit 1
+  # No refusal: the guest got through the call with a heap behind the environment. That is the frontier's fourth
+  # state and the file records it, so a later stop is a diff rather than a silence.
+  echo "probe jni guest environment: the guest reached no unanswered entry; the call completed"
+  echo "none - completed"
+  exit 0
 fi
 # The reason, as a third field: a stop can be a refusal for an entry this environment does not answer, or an entry it
 # answers that cannot run without a heap. The file records which, so a change of cause is a diff too.
@@ -26,3 +29,4 @@ else
   reason=not-implemented
 fi
 echo "probe jni guest environment: the guest's first call through this environment is entry $first, stopped because $reason"
+echo "$first $reason"

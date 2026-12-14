@@ -22654,3 +22654,22 @@ Measured in `crates/native/tests/jni_objects.rs`: with the fake heap, a frame th
 - That the frontier is 6 on every path. It is where the `GetVersionString` path stops with a heap behind it.
 - That releasing on pop covers every path a reference dies by. A reference freed by a stale-handle refusal, or one whose environment is dropped by `DetachCurrentThread`, does not go through this path.
 - That the third field's vocabulary is complete. `not-implemented` and `no-heap` are the two reasons seen so far; a third will need a third word.
+
+## 379. One seam with default refusals, FindClass through it, and the frontier's fourth state
+
+**One seam, not two.** Class resolution goes on the trait entry 377 introduced rather than beside it. `Objects` now has three methods - `new_string`, `release`, `find_class` - and every one of them has a default: `new_string` makes nothing, `release` does nothing, `find_class` resolves nothing. An implementation says what it can do and inherits a refusal for the rest, so a heap that can make strings and cannot resolve classes refuses `FindClass` by name rather than answering a reference to nothing. The environment will grow method lookup, calls, field access and array creation, and one seam with defaults is the shape that survives that; one option per capability is not.
+
+**FindClass (6) through it.** `Env::find_class` reads the NUL-terminated name, asks the heap, and answers a local reference in the innermost frame. A null name, a name that is not UTF-8, an unresolvable name and no heap at all are four different errors, each naming which. The table now answers eleven entries.
+
+**What FindClass cannot honour yet, stated where a reader will find it.** The specification resolves a class through the class loader of the method that is calling. This environment has no caller frame - a native is entered with a `JNIEnv *` and nothing that says which Java method, if any, called it - so the name is handed to the heap and whatever it answers is what the guest gets. On a device a guest that expects its own loader's version of a class gets it; here it gets the VM's. That is a real difference from a device and it is in the doc comment on the method as well as here.
+
+**Measured**, in `crates/native/tests/jni_objects.rs`: `find_class` asks the heap for the name the native passed and answers a reference for a class it resolves; a name it cannot resolve is refused with `FindClass: the heap resolved no class for java/lang/NotThere`; an environment with no heap refuses with `FindClass needs an object heap, ...`. Shown failing before believed: with the heap asked for a fixed `java/lang/String` instead of the name the native passed, the test fails, `FAILED. 4 passed; 1 failed`; restored, `5 passed`.
+
+**The frontier's fourth state.** With `ExampleHeap` resolving every class name, the pinned object now gets past `FindClass` and `NewString` and completes the call. So `fixtures/jni/guest-frontier.txt` records `none - completed`: no entry is unanswered on this path any more. The probe and the row both handle it, so a later stop is a diff rather than a silence. What the completion does *not* prove is that the value came back correctly: the example's own reader says `jni: the object returned a jstring this environment did not create`, because the example decodes the returned reference with its own stub table's conventions, and a reference this environment issued is not one of its. That is the next gap, and it is in the reader rather than in the environment.
+
+### What this entry does not establish
+
+- That the guest's call into Java works. It reaches the entries and returns; nothing yet decodes what it returned, and the example's reader explicitly cannot.
+- That the class the guest asked for is the class it wanted. Any name resolves through `ExampleHeap`; the caller-frame difference above is exactly what a real class table has to close.
+- That eleven is the final count. Method lookup and calls are next and each will add to it, which is why the count checker exists.
+- That `none - completed` means the frontier is finished. It means this path of this object reaches no unanswered entry with this heap; another entry point of the same object will.

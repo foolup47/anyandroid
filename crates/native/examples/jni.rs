@@ -42,6 +42,7 @@ const GET_VERSION_STRING: &str = "Java_org_dolphinemu_dolphinemu_NativeLibrary_G
 #[derive(Default)]
 struct ExampleHeap {
     strings: Vec<Vec<u16>>,
+    classes: Vec<String>,
 }
 
 impl anyandroid_native::jnienv::Objects for ExampleHeap {
@@ -51,6 +52,14 @@ impl anyandroid_native::jnienv::Objects for ExampleHeap {
     }
 
     fn release(&mut self, _object: u32) {}
+
+    /// Any name resolves, and the probe records which names the guest asked for. A real class table is the VM's, and
+    /// this probe is about the order in which the guest asks, not about what a class is
+    /// (docs/DECISIONS.md entry 379).
+    fn find_class(&mut self, name: &str) -> Option<u32> {
+        self.classes.push(name.to_string());
+        Some(self.strings.len() as u32 + self.classes.len() as u32 + 1)
+    }
 }
 
 fn main() {

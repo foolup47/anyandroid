@@ -20,7 +20,7 @@
 //!   `JNIEnv *`, and a table entry recovers the environment by casting its `env` argument back.
 //!
 //! What a native may call, and what it may not: the table is [`ENTRIES`] entries long, the length of
-//! the JNI 1.6 interface, and ten of them answer - `GetVersion`, `IsSameObject`, `PushLocalFrame`,
+//! the JNI 1.6 interface, and eleven of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
 //! `PopLocalFrame`, `DeleteLocalRef`, `NewLocalRef`, `ExceptionOccurred`, `ExceptionClear`, `ExceptionCheck` and
 //! `NewString`. Every other entry is a refusal generated from the
 //! pinned header, which prints the index and the name of the call it was asked for and ends the process: a native that needs `FindClass` or `GetMethodID` is
@@ -104,12 +104,24 @@ impl Default for Env {
 /// Both directions are here on purpose. Creating an object without releasing it is a leak, and our frames free local
 /// references: if deletion does not reach the heap, every reference a guest's frame releases leaks the object behind
 /// it.
+/// Every method has a default that refuses, so an implementation says what it can do and inherits a refusal for the
+/// rest: a heap that can make strings but cannot resolve classes refuses `FindClass` by name rather than answering a
+/// reference to nothing (docs/DECISIONS.md entry 379).
 pub trait Objects {
-    /// A new String from UTF-16, answered as a handle the VM's heap owns.
-    fn new_string(&mut self, utf16: &[u16]) -> Option<u32>;
+    /// A new String from UTF-16, answered as a handle the VM's heap owns. The default makes nothing.
+    fn new_string(&mut self, _utf16: &[u16]) -> Option<u32> {
+        None
+    }
 
-    /// The object behind a handle this environment is done naming. Called when a reference is deleted.
-    fn release(&mut self, object: u32);
+    /// The object behind a handle this environment is done naming. Called when a reference is deleted or a frame pops.
+    /// The default has nothing to do, which is right for a heap that never made the object.
+    fn release(&mut self, _object: u32) {}
+
+    /// The class with this binary name (`java/lang/String`), answered as a handle the VM's heap owns. The default
+    /// resolves nothing.
+    fn find_class(&mut self, _name: &str) -> Option<u32> {
+        None
+    }
 }
 
 /// One counter per table index, so a run can say which entries a guest actually called. Counted always; printed only
@@ -188,6 +200,40 @@ impl Env {
             heap: Some(heap),
             ..Env::new()
         }
+    }
+
+    /// `jclass FindClass(JNIEnv *env, const char *name)`: the named class, as a local reference in the innermost frame.
+    ///
+    /// What this does not do, and the difference from a device: the specification resolves the name through the class
+    /// loader of the method that is calling, and this environment has no caller frame, so it asks the heap for the name
+    /// and takes what it is given. A guest that expects its own loader's version of a class gets whatever the VM hands
+    /// in (docs/DECISIONS.md entry 379).
+    ///
+    /// # Safety
+    /// `name` must be a NUL-terminated string when it is not null.
+    pub unsafe fn find_class(
+        &mut self,
+        name: *const core::ffi::c_char,
+    ) -> Result<Option<u64>, String> {
+        if name.is_null() {
+            return Err("FindClass: a null class name".to_string());
+        }
+        let name = unsafe { std::ffi::CStr::from_ptr(name) };
+        let name = name
+            .to_str()
+            .map_err(|_| "FindClass: the class name is not UTF-8".to_string())?;
+        let Some(heap) = self.heap.as_mut() else {
+            return Err(
+                "FindClass needs an object heap, and this environment has none: crates/native holds no heap, so the \
+VM that owns one hands it in through jnienv::Objects; a reference to a class that does not exist would be a \
+plausible wrong value"
+                    .to_string(),
+            );
+        };
+        let object = heap
+            .find_class(name)
+            .ok_or_else(|| format!("FindClass: the heap resolved no class for {name}"))?;
+        Ok(self.reference(object))
     }
 
     /// `jstring NewString(JNIEnv *env, const jchar *unicode, jsize len)`: a new String, as a local reference in the
@@ -439,6 +485,7 @@ fn table() -> &'static [usize] {
             *entry = jni_refusals::REFUSALS[index] as usize;
         }
         t[4] = get_version as *const () as usize;
+        t[6] = find_class as *const () as usize;
         t[15] = exception_occurred as *const () as usize;
         t[163] = new_string as *const () as usize;
         t[17] = exception_clear as *const () as usize;
@@ -468,6 +515,22 @@ unsafe extern "C" fn get_version(env: *mut c_void) -> i32 {
         stop(&why);
     }
     JNI_VERSION_1_6
+}
+
+unsafe extern "C" fn find_class(env: *mut c_void, name: *const core::ffi::c_char) -> *mut c_void {
+    note(6);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(6, "FindClass") {
+        stop(&why);
+    }
+    match unsafe { e.find_class(name) } {
+        Ok(Some(reference)) => reference as *mut c_void,
+        Ok(None) => std::ptr::null_mut(),
+        Err(why) => {
+            print_trace("the guest stopped at entry 6 (FindClass)");
+            stop(&why)
+        }
+    }
 }
 
 unsafe extern "C" fn new_string(env: *mut c_void, utf16: *const u16, len: i32) -> *mut c_void {
@@ -676,10 +739,10 @@ mod tests {
             .filter(|(index, entry)| **entry != jni_refusals::REFUSALS[*index] as usize)
             .count();
         assert_eq!(
-            answering, 10,
-            "GetVersion, IsSameObject, the four reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck and NewString"
+            answering, 11,
+            "GetVersion, FindClass, IsSameObject, the four reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck and NewString"
         );
-        for index in [4usize, 15, 17, 19, 20, 23, 24, 25, 163, 228] {
+        for index in [4usize, 6, 15, 17, 19, 20, 23, 24, 25, 163, 228] {
             assert_ne!(
                 table[index],
                 jni_refusals::REFUSALS[index] as usize,

@@ -15,6 +15,7 @@ use std::rc::Rc;
 struct FakeHeap {
     made: Rc<RefCell<Vec<Vec<u16>>>>,
     released: Rc<RefCell<Vec<u32>>>,
+    classes: Rc<RefCell<Vec<String>>>,
     next: u32,
 }
 
@@ -27,6 +28,16 @@ impl Objects for FakeHeap {
 
     fn release(&mut self, object: u32) {
         self.released.borrow_mut().push(object);
+    }
+
+    fn find_class(&mut self, name: &str) -> Option<u32> {
+        if name == "java/lang/String" {
+            self.classes.borrow_mut().push(name.to_string());
+            self.next += 1;
+            Some(self.next)
+        } else {
+            None
+        }
     }
 }
 
@@ -61,6 +72,7 @@ fn a_frame_pop_releases_every_object_the_frame_made() {
     let heap = FakeHeap {
         made: Rc::clone(&made),
         released: Rc::clone(&released),
+        classes: Rc::new(RefCell::new(Vec::new())),
         next: 0,
     };
     let mut env = Env::with_objects(Box::new(heap));
@@ -91,9 +103,11 @@ fn a_frame_pop_releases_every_object_the_frame_made() {
 fn new_string_reaches_the_heap_and_deleting_the_reference_releases_the_object() {
     let made = Rc::new(RefCell::new(Vec::new()));
     let released = Rc::new(RefCell::new(Vec::new()));
+    let classes = Rc::new(RefCell::new(Vec::new()));
     let heap = FakeHeap {
         made: Rc::clone(&made),
         released: Rc::clone(&released),
+        classes,
         next: 0,
     };
     let mut env = Env::with_objects(Box::new(heap));
@@ -120,5 +134,44 @@ fn new_string_reaches_the_heap_and_deleting_the_reference_releases_the_object() 
         released.borrow().as_slice(),
         &[1u32],
         "deleting the reference released the object it named"
+    );
+}
+
+#[test]
+fn find_class_asks_the_heap_for_the_name_and_refuses_a_class_it_cannot_resolve() {
+    let classes = Rc::new(RefCell::new(Vec::new()));
+    let heap = FakeHeap {
+        made: Rc::new(RefCell::new(Vec::new())),
+        released: Rc::new(RefCell::new(Vec::new())),
+        classes: Rc::clone(&classes),
+        next: 0,
+    };
+    let mut env = Env::with_objects(Box::new(heap));
+    let known = std::ffi::CString::new("java/lang/String").expect("a name");
+    let reference = unsafe { env.find_class(known.as_ptr()) }.expect("the heap resolves it");
+    assert!(reference.is_some(), "FindClass answered a reference");
+    assert_eq!(
+        classes.borrow().as_slice(),
+        &["java/lang/String".to_string()],
+        "the heap was asked for the name the native passed"
+    );
+
+    let unknown = std::ffi::CString::new("java/lang/NotThere").expect("a name");
+    let why =
+        unsafe { env.find_class(unknown.as_ptr()) }.expect_err("the heap resolves nothing for it");
+    assert!(
+        why.contains("resolved no class for java/lang/NotThere"),
+        "the refusal has to name the class: {why}"
+    );
+}
+
+#[test]
+fn an_environment_with_no_heap_refuses_find_class_too() {
+    let mut env = Env::new();
+    let name = std::ffi::CString::new("java/lang/String").expect("a name");
+    let why = unsafe { env.find_class(name.as_ptr()) }.expect_err("no heap, no class");
+    assert!(
+        why.contains("FindClass needs an object heap"),
+        "the refusal has to say what is missing: {why}"
     );
 }

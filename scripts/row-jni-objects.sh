@@ -4,7 +4,7 @@
 # releasing objects leaks every one of them (docs/DECISIONS.md entry 377).
 set -u
 out=$(cargo test -p anyandroid-native --test jni_objects 2>&1)
-grep -q 'test result: ok\. 3 passed' <<<"$out" || {
+grep -q 'test result: ok\. 5 passed' <<<"$out" || {
   printf '%s\n' "$out" | tail -25
   echo "shim jni objects: the environment's seam to an object heap is not what it has to be"
   exit 1

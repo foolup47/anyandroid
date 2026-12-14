@@ -31,6 +31,7 @@ ANSWERS = {
     "exception_clear": "ExceptionClear",
     "exception_check": "ExceptionCheck",
     "new_string": "NewString",
+    "find_class": "FindClass",
 }
 
 
