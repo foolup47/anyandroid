@@ -183,7 +183,7 @@ step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run
 # loaded in a child, `GetVersionString` is called through its exported entry point, and the row fails unless the
 # returned string occurs in the object and in neither dex, so Java cannot have produced it. It runs after the row
 # that fetches the object and the two dexes, and next to the chain row it extends.
-step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so target/android-object/classes.dex target/android-object/classes2.dex
+step_linux "runs a Rust example against an ELF fixture built on Linux, with the example's own stub table" cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so target/android-object/classes.dex target/android-object/classes2.dex
 # A2's census (docs/DECISIONS.md entries 124, 127 and 128): the surface the measured app's own x86_64 libraries
 # need, read out of the pinned APK rather than recalled, and attributed to the object's version need, to a platform
 # library's own export list, or to nothing, so every count in the entries is printed by a row in this log. The row
@@ -314,6 +314,7 @@ step bash scripts/row-jni-exceptions.sh
 step bash scripts/row-jni-pending.sh
 step bash scripts/row-jni-javavm.sh
 step bash scripts/row-jni-attach.sh
+step_linux "runs the guest object against this environment and compares the frontier" bash scripts/row-jni-guest-frontier.sh
 step bash scripts/row-shim-gl-traps.sh
 step bash scripts/row-windows-pe-reader.sh
 step bash scripts/row-shim-windows-census.sh
@@ -343,7 +344,7 @@ step_linux "checks entry blocks against a log the Linux rows produced" bash scri
 # Entries 282, 283 and 285 quote rows that run here and in the probe-guard job, not in the fixture job: their fences
 # are tagged for that log and checked by it (docs/DECISIONS.md entry 311).
 step_linux "checks the probe-guard rows' blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind probe-guard --entry 282 --entry 283 --entry 285
-step_linux "checks entry blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344 --entry 345 --entry 346 --entry 347 --entry 348 --entry 349 --entry 350 --entry 351 --entry 352 --entry 353 --entry 354 --entry 355 --entry 356 --entry 357 --entry 358 --entry 359 --entry 360 --entry 361 --entry 362 --entry 363 --entry 364 --entry 365 --entry 366 --entry 367 --entry 368 --entry 369 --entry 370 --entry 371 --entry 372 --entry 373 --entry 374 --entry 375
+step_linux "checks entry blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 264 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344 --entry 345 --entry 346 --entry 347 --entry 348 --entry 349 --entry 350 --entry 351 --entry 352 --entry 353 --entry 354 --entry 355 --entry 356 --entry 357 --entry 358 --entry 359 --entry 360 --entry 361 --entry 362 --entry 363 --entry 364 --entry 365 --entry 366 --entry 367 --entry 368 --entry 369 --entry 370 --entry 371 --entry 372 --entry 373 --entry 374 --entry 375 --entry 376
 # The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
 # (docs/DECISIONS.md entry 140). This tree is not a repository, so the row prints how many it did not check and why;

@@ -22581,3 +22581,26 @@ Entry 374 recorded that the guest-object row proves a value comes back but not w
 - That the trace is cheap enough to leave on. It is one relaxed atomic add per call and is always on; only the printing is gated.
 - That `NewString` is the right next implementation. It is the next request, not necessarily the most valuable one; the trace of the next run decides.
 - That the probe's stop is the only gap. It is the first one; a run that gets past `NewString` will stop at the next.
+
+## 376. The guest's frontier is a checked-in fact, and NewString needs an object source before it can be written
+
+Two things the last measurement made necessary, and one thing it turned out to block.
+
+**The frontier is recorded.** `fixtures/jni/guest-frontier.txt` holds one line, `163 NewString`: the first JNI entry the pinned Dolphin object reaches that this environment does not answer. `scripts/row-jni-guest-frontier.sh` runs the probe, reads the entry it stopped at, and refuses a frontier that is not the one recorded. So implementing an entry cannot silently move the frontier: the commit that moves it changes the file, and that diff is the record of progress. Shown failing before believed - with the file saying `163 FindClass`, the row exits 1 with `the guest now stops at '163 NewString' and fixtures/jni/guest-frontier.txt records '163 FindClass'`; restored, it exits 0 with `the guest's first unanswered entry is '163 NewString', as recorded`. It is a Linux-only gate row because it needs the fetched object, and it is the 120th row.
+
+**The stub row says so in its name.** The gate line for `--example jni` now reads "runs a Rust example against an ELF fixture built on Linux, with the example's own stub table". A row that looks like guest evidence and is evidence about stubs is the defect this names: nothing may read as guest evidence unless it goes through our environment, and the name is where a person reads it first.
+
+**NewString (163) needs something this crate does not have.** `NewString` takes UTF-16 and answers a `jstring` - a reference to a new String object. The environment's references name objects the VM's heap owns (`Env::reference` takes a `u32` handle that came from the VM), and `crates/native` has no heap and no class table: it is dependency-free on purpose and knows nothing about `java.lang.String`. So `NewString` cannot be written inside the environment without answering with a reference to an object that does not exist - which is exactly the plausible wrong value this tree refuses. The options, for the next entry to choose between:
+
+- a trait the environment calls to make an object (`fn new_string(&mut self, utf16: &[u16]) -> Option<u32>`), implemented by the VM where the heap is, and a no-heap implementation that refuses. The environment stays dependency-free and the table is complete; what changes is that the table carries a seam.
+- the VM owning the whole environment and the environment being generic over a heap. Larger, and it moves `crates/vm`'s path-include relationship.
+- the environment refusing `NewString` by name until a heap is reachable from it, which is what it does now, and the frontier staying at 163.
+
+Nothing is chosen here. The measurement that decides it is the next one: whether the object's path needs the *value* of the string (so a heap is unavoidable) or only a reference to something it passes straight back to us.
+
+### What this entry does not establish
+
+- That 163 is the frontier on every path. It is the frontier on `GetVersionString`'s path of this object.
+- That the frontier row runs where the object is not fetched. It is Linux-only and needs `scripts/android-object.sh` to have run.
+- That the stub row is worthless. It proves the object's code runs and returns a value Java cannot fake; what it does not prove is anything about A3's tables, and its name now says which table it used.
+- That the three options for `NewString` are exhaustive. They are the three this tree's shape suggests; a fourth may be better and is not ruled out.
