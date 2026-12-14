@@ -25,6 +25,17 @@ extern "C" int guest_throws(int depth) {
 #include <unwind.h>
 #include <stdio.h>
 
+// A breadcrumb written with a raw write(2), not through stdio.
+//
+// Why: this guest's printf goes through the shim's stdio into the host's FILE, and a process that dies inside a call never
+// reaches a flush. A raw syscall cannot be buffered away, so a log that has a breadcrumb and nothing after it says the
+// guest reached that point and died there (docs/DECISIONS.md entry 411).
+static void crumb(const char *s) {
+  unsigned long n = 0;
+  while (s[n]) n++;
+  __asm__ volatile("syscall" : : "a"(1L), "D"(2L), "S"(s), "d"(n) : "rcx", "r11", "memory");
+}
+
 struct walk {
   int seen;
 };
@@ -43,7 +54,9 @@ static _Unwind_Reason_Code each_frame(struct _Unwind_Context *ctx, void *arg) {
 // Returns how many frames the walk reported, and prints each one.
 extern "C" int guest_backtrace(void) {
   struct walk w = {0};
+  crumb("unwind-guest: entered guest_backtrace, before _Unwind_Backtrace\n");
   _Unwind_Backtrace(each_frame, &w);
+  crumb("unwind-guest: _Unwind_Backtrace returned\n");
   return w.seen;
 }
 

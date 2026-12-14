@@ -10,10 +10,97 @@
 use anyandroid_native::{inspect, register_host_module, shim, Image, SysV2};
 use std::io::Write;
 
+/// The fault reporting and the host control, on the hosts that have signals and `_Unwind_Backtrace` under these names.
+/// The declarations are POSIX-only and are inside a `cfg(unix)` module so a Windows build does not link them
+/// (docs/DECISIONS.md entry 411).
+#[cfg(unix)]
+mod crash {
+    /// The signals a bad call is likely to end in. A bare abort prints nothing, so the only evidence a run leaves is where it
+    /// was: this handler prints the signal, the faulting address and the program counter, then restores the default handler
+    /// and re-raises, so the process's exit status stays the one the fault would have given it
+    /// (docs/DECISIONS.md entry 411).
+    #[repr(C)]
+    struct SigAction {
+        handler: usize,
+        mask: [u64; 16],
+        flags: i32,
+        restorer: usize,
+    }
+
+    #[cfg(unix)]
+    extern "C" {
+        fn sigaction(signum: i32, act: *const SigAction, old: *mut SigAction) -> i32;
+        fn raise(sig: i32) -> i32;
+        fn signal(sig: i32, handler: usize) -> usize;
+        fn _Unwind_Backtrace(cb: extern "C" fn(*mut u8, *mut u8) -> i32, arg: *mut u8) -> i32;
+        fn _Unwind_GetIP(ctx: *mut u8) -> usize;
+    }
+
+    const SA_SIGINFO: i32 = 4;
+
+    extern "C" fn on_fault(sig: i32, info: *mut u8, ctx: *mut u8) {
+        // siginfo_t's si_addr sits at offset 16 on this host, and ucontext_t's uc_mcontext at 40, whose gregs[16] is the
+        // program counter. Both are this host's layouts and are named here rather than assumed silently.
+        let addr = unsafe { *(info.add(16) as *const usize) };
+        let pc = unsafe { *(ctx.add(40 + 16 * 8) as *const u64) };
+        eprintln!("unwind-probe: died on signal {sig} at pc {pc:#x}, faulting address {addr:#x}");
+        unsafe {
+            signal(sig, 0);
+            raise(sig);
+        }
+    }
+
+    pub fn install_fault_reporting() {
+        let action = SigAction {
+            handler: on_fault as *const () as usize,
+            mask: [0; 16],
+            flags: SA_SIGINFO,
+            restorer: 0,
+        };
+        for sig in [6, 11, 4, 8] {
+            unsafe {
+                sigaction(sig, &action, std::ptr::null_mut());
+            }
+        }
+    }
+
+    /// The control that separates this host from the guest: the host's own `_Unwind_Backtrace` on the probe's own stack,
+    /// before anything calls into the guest. If this aborts on a host, the problem is the host's unwinder or this binding of
+    /// it, not the guest's stack, and the investigation changes shape (docs/DECISIONS.md entry 411).
+    extern "C" fn host_frame(ctx: *mut u8, arg: *mut u8) -> i32 {
+        let seen = arg as *mut usize;
+        let ip = unsafe { _Unwind_GetIP(ctx) };
+        unsafe {
+            *seen += 1;
+            println!("unwind-probe: host walk frame {} ip {:#x}", *seen, ip);
+            if *seen >= 8 {
+                return 5; // _URC_END_OF_STACK
+            }
+        }
+        0 // _URC_NO_REASON
+    }
+
+    pub fn host_walk() {
+        let mut seen = 0usize;
+        eprintln!("unwind-probe: before the host's own _Unwind_Backtrace");
+        let reason = unsafe { _Unwind_Backtrace(host_frame, &mut seen as *mut usize as *mut u8) };
+        eprintln!(
+            "unwind-probe: after the host's own _Unwind_Backtrace: reason {reason}, {seen} frame(s)"
+        );
+    }
+}
+
+#[cfg(not(unix))]
+mod crash {
+    pub fn install_fault_reporting() {}
+    pub fn host_walk() {}
+}
 fn main() {
-    // Line buffered on every path: the probe's own lines are what a reader has when the run dies in a call, and a block
-    // buffer would hold them until a flush that a killed process never reaches (docs/DECISIONS.md entry 410).
+    // Rust's stdout is line buffered already, so this flush is close to a no-op; it is kept because it costs one call and
+    // it makes the intent explicit. What actually survives a death in a call is the breadcrumbs below, which go to stderr
+    // and are written unbuffered (docs/DECISIONS.md entries 410 and 411).
     let _ = std::io::stdout().flush();
+    crash::install_fault_reporting();
     let object = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "target/thunk/unwind-guest.so".to_string());
@@ -62,6 +149,7 @@ fn main() {
         "unwind-probe: the guest is mapped at {guest_base:#x} for {} bytes",
         image.size
     );
+    crash::host_walk();
     let marker = caller_marker();
     println!("unwind-probe: the caller's frame is in the function at {marker:#x}");
     // A stack deeper than two, because two frames agree by luck (docs/DECISIONS.md entry 407). Each level prints its
@@ -90,7 +178,11 @@ fn main() {
         );
         level_two(walk)
     }
+    // Breadcrumbs on stderr, unbuffered, immediately before and after the call: a log with "before" and nothing after
+    // says the callback never ran; a log with the guest's own frames says it did (docs/DECISIONS.md entry 411).
+    eprintln!("unwind-probe: before the guest's walk");
     let frames = level_one(walk);
+    eprintln!("unwind-probe: after the guest's walk");
     println!("unwind-probe: the guest's walk reported {frames} frame(s)");
     // The guest's own catch, which needs nothing from this tree's frames: if this fails, the unwinder is not healthy and
     // the boundary measurement below says nothing (docs/DECISIONS.md entry 407).
