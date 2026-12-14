@@ -568,13 +568,17 @@ jobs:
       # reader looking for the number does not have to find it inside a 98-row run (docs/DECISIONS.md entry 323).
       - name: What the Windows platform provides, measured from the image and System32
         run: bash scripts/ci-log.sh bash scripts/row-shim-windows-census.sh
-      # A guest built, loaded and called on this host (entry 422).
-      - name: A guest runs on this host
-        run: bash scripts/ci-log.sh bash scripts/row-windows-guest.sh
       - name: The gate
         env:
           CARGO_TERM_COLOR: never
         run: bash scripts/gate.sh
+      # A guest built, loaded and called on this host (entries 422 and 423). After the gate, not before it: as a step
+      # before the gate, this row's first red run stopped the job and left every other Windows row's result unknown,
+      # which is what the gate exists to prevent (docs/DECISIONS.md entry 423). The row is also one of the gate's own
+      # rows, so the gate's list carries it; this step is what puts its lines in the job log beside the census.
+      - name: A guest runs on this host
+        if: always()
+        run: bash scripts/ci-log.sh bash scripts/row-windows-guest.sh
 
   # The cold Windows run: the whole gate, on Windows, with every input a row fetches deleted before the first row
   # (docs/DECISIONS.md entry 136). The gate-windows job above restores a cache and runs the gate warm, which is the

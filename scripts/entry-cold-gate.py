@@ -17,10 +17,16 @@ than trusting a summary line (docs/DECISIONS.md entry 400).
 Entries written before this check existed are not rewritten - entries are append-only - so the check starts at the entry
 that introduced it, and that boundary is a constant here rather than a memory.
 """
+import os
 import re
 import sys
 
 FIRST_CHECKED = 397
+# From this entry on the declaration also has to quote the gate line it points at, and when that log is on this host the
+# quoted line has to be the line the log actually holds at that number. Entry 422 shipped a declaration naming a line and
+# saying nothing about what it found, and this check accepted it because it only looked for the phrase - a check that
+# cannot fail (docs/DECISIONS.md entry 423).
+FIRST_QUOTING = 423
 DOC = "docs/DECISIONS.md"
 
 HEADING = re.compile(r"^## (\d+)\. ", re.M)
@@ -30,6 +36,8 @@ HEADING = re.compile(r"^## (\d+)\. ", re.M)
 # number: a paragraph that quotes a path in passing is not a declaration, which is the defect this check was rewritten
 # for (docs/DECISIONS.md entry 400).
 NAMED = re.compile(r"^\s*(?:\*\*)?Cold gate(?::|\*\*)?[^\n]*?/tmp/cold[\w.-]*\.log`?\s+line\s+\d+", re.M)
+# The gate's own last line, as scripts/gate-step.sh prints it: the shape a declaration has to quote.
+QUOTED_GATE = re.compile(r"gate: all rows passed \(\d+ rows, \d+ skipped[^`\n]*\)")
 OWED_PREFIX = "Cold gate: owed -"
 OWED = re.compile(r"^\s*" + re.escape(OWED_PREFIX), re.M)
 
@@ -52,6 +60,37 @@ def main():
         checked += 1
         named = NAMED.search(body)
         if named:
+            if number >= FIRST_QUOTING:
+                quoted = QUOTED_GATE.search(body)
+                if not quoted:
+                    print(
+                        "entry cold gate: entry %d names its cold pass and quotes no gate line, so the declaration says"
+                        " where the log is and not what it found" % number
+                    )
+                    problems.append(number)
+                    continue
+                line_number = int(re.search(r"line\s+(\d+)", named.group(0)).group(1))
+                log_path = re.search(r"(/tmp/cold[\w.-]*\.log)", named.group(0)).group(1)
+                if os.path.exists(log_path):
+                    lines = open(log_path, errors="replace").read().splitlines()
+                    actual = lines[line_number - 1] if 0 < line_number <= len(lines) else ""
+                    if actual.strip() != quoted.group(0).strip():
+                        print(
+                            "entry cold gate: entry %d quotes '%s' and %s line %d holds '%s'"
+                            % (number, quoted.group(0).strip(), log_path, line_number, actual.strip())
+                        )
+                        problems.append(number)
+                        continue
+                    print(
+                        "entry cold gate: entry %d quotes %s line %d, which holds that line"
+                        % (number, log_path, line_number)
+                    )
+                else:
+                    print(
+                        "entry cold gate: entry %d quotes a gate line; %s is not on this host, so only its shape was"
+                        " checked" % (number, log_path)
+                    )
+                continue
             print("entry cold gate: entry %d names its cold pass: %s" % (number, named.group(0).strip()))
             continue
         if OWED.search(body):
