@@ -45,6 +45,18 @@ fn fs_base() -> u64 {
     base
 }
 
+/// The same reading on Windows, where the host this project exists for lives: `RDFSBASE` is a user-mode instruction
+/// wherever `WRFSBASE` works, and our loader uses `WRFSBASE` on this host, so the instruction is there to read the base
+/// it wrote. Nothing is substituted if it is not: the test would fault, and that is the finding rather than a fallback.
+#[cfg(all(target_arch = "x86_64", target_os = "windows"))]
+fn fs_base() -> u64 {
+    let base: u64;
+    unsafe {
+        core::arch::asm!("rdfsbase {}", out(reg) base, options(nomem, nostack, preserves_flags));
+    }
+    base
+}
+
 #[test]
 fn a_thread_gets_its_own_environment_and_the_thread_pointer_is_left_alone() {
     let mut vm = JavaVm::new();
@@ -61,7 +73,10 @@ fn a_thread_gets_its_own_environment_and_the_thread_pointer_is_left_alone() {
     );
     assert!(env.is_null(), "an unattached thread gets a null answer");
 
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ))]
     let fs_before = fs_base();
 
     assert_eq!(
@@ -126,7 +141,10 @@ fn a_thread_gets_its_own_environment_and_the_thread_pointer_is_left_alone() {
         "the main thread's environment is unchanged after another thread attached and detached"
     );
 
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ))]
     let fs_during = fs_base();
 
     assert_eq!(
@@ -141,7 +159,10 @@ fn a_thread_gets_its_own_environment_and_the_thread_pointer_is_left_alone() {
         "a detached thread has no environment again"
     );
 
-    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ))]
     {
         let fs_after = fs_base();
         assert_eq!(

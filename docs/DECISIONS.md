@@ -22540,3 +22540,22 @@ The row also no longer depends on a toolchain being present to say anything: whe
 - That the nightly now fires on time. It is a request for a less congested minute; the scheduler's delay is not ours to control.
 - That the skipped regenerate-and-diff path on a rustfmt-less box is as strong as the one with rustfmt. It is not: it compares nothing, and says so.
 - That `refuse_named`'s index and name are the only way a JavaVM entry can be written wrong. A wrong function body would pass both checks.
+
+## 374. The thread-pointer reading exists on Windows, and the guest object is entered but its JNI calls are not yet recorded
+
+Two things, one done and one found.
+
+**The Windows reading.** Entry 372 measured the thread pointer with `arch_prctl(ARCH_GET_FS)` on Linux and argued the Windows case from `%gs` and the TEB. Windows is the host this project exists for, so `crates/native/tests/jni_attach.rs` now reads the base with `RDFSBASE` there - a user-mode instruction wherever `WRFSBASE` works, and our loader uses `WRFSBASE` on this host - before attaching, while attached and after detaching, requiring the same base three times. Nothing is substituted if the instruction is absent: the test would fault and that is the finding, not a fallback. What is established here and now: the test type-checks for the Windows target (`cargo check --target x86_64-pc-windows-msvc -p anyandroid-native --tests`, exit 0) and the Linux path passes. What is not: it has not been *run* on Windows from this box, because there is no MSVC linker here and no Windows host; it will run in the Windows CI job, and until its log is read the Windows claim is compiled and not observed.
+
+**The guest object.** The tree already enters a real released `.so` and gets a value Java cannot fake: `cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so ...` loads the pinned Dolphin object (15285456 bytes, sha256 `3c9999b9aedf6af505ff7b3fd28ad2f86b80d6a0c958608b1399e8e56b151c81`), calls `GetVersionString`, and checks the returned string against the files in the same run. Measured this run: `GetVersionString: "Dolphin 2603a-dirty" (19 bytes)`, one occurrence of it inside the object, zero in `classes.dex` (4864340 bytes) and zero in `classes2.dex` (493040 bytes), `checks: 5 of 5 passed`, `checks: 3 of 3 passed`, child exit 0. So a guest object is entered and its code runs.
+
+What that does not show, and this is the gap this entry records: the environment does not record which JNI entries the guest calls. The run prints no per-entry trace, so "what the guest sees" is not measured entry by entry - the row proves a value came back through an environment, not which calls it made or which of them answered, refused or were served by a trap. A3's definition is a guest calling back into Java through these tables with references and exceptions behaving, and that cannot be claimed until the calls are recorded and asserted. The next bundle's centre is that instrument: a count per index in the environment, printed by the example run, and a row that asserts the guest reached the reference calls it needs - and the first honest expectation is that it reaches few of them, because the object's JNI surface is far larger than the nine entries this environment answers.
+
+**AttachCurrentThreadAsDaemon** stays a named refusal, deliberately. A daemon attachment is a lifetime rule: the thread does not keep the VM alive, and nothing here has a VM lifetime to keep alive. What would have to change: a VM with a lifetime, a count of non-daemon attached threads, and a rule for what a daemon thread's environment outlives. Until then the refusal names the entry rather than answering an attachment whose lifetime nobody defined.
+
+### What this entry does not establish
+
+- That the Windows reading runs or passes. It type-checks for the target and has not been observed on a Windows host from this box.
+- That the guest object reaches any particular JNI entry. Nothing records the calls yet; the run's evidence is the returned value, not a call trace.
+- That the object's calls are answered rather than trapped. The example binds names nothing provides to traps, and a trap ends the child; the run ended by returning a value, which means the calls it made were served, but not which ones.
+- That `AttachCurrentThreadAsDaemon`'s refusal is permanent. It is deliberate and the conditions for changing it are named above.
