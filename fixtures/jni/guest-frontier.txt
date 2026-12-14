@@ -1,1 +1,1 @@
-113 GetStaticMethodID not-implemented example-heap
+113 GetStaticMethodID no-methods example-heap

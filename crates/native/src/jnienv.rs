@@ -20,9 +20,9 @@
 //!   `JNIEnv *`, and a table entry recovers the environment by casting its `env` argument back.
 //!
 //! What a native may call, and what it may not: the table is [`ENTRIES`] entries long, the length of
-//! the JNI 1.6 interface, and thirteen of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
+//! the JNI 1.6 interface, and fourteen of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
 //! `PopLocalFrame`, `DeleteLocalRef`, `NewLocalRef`, `NewGlobalRef`, `DeleteGlobalRef`, `ExceptionOccurred`,
-//! `ExceptionClear`, `ExceptionCheck` and `NewString`. Every other entry is a refusal generated from the
+//! `ExceptionClear`, `ExceptionCheck`, `NewString` and `GetStaticMethodID`. Every other entry is a refusal generated from the
 //! pinned header, which prints the index and the name of the call it was asked for and ends the process: a native that needs `FindClass` or `GetMethodID` is
 //! not answered with a plausible value, because a wrong answer there is a wrong program rather than a
 //! missing feature. The refusal is the same shape the shim's own refusals take (entry 93).
@@ -88,6 +88,28 @@ pub struct Env {
     /// object `ExceptionOccurred` answers. It belongs to the environment and survives a frame pop, because an
     /// exception raised inside a pushed frame is still pending after the pop (docs/DECISIONS.md entry 369).
     pending: Option<u64>,
+    /// The methods this environment has answered a lookup for, in the order it answered them. A `jmethodID` is one
+    /// plus an index here. It is not a reference and lives in no frame: the specification keeps a method id valid until
+    /// its class is unloaded, so a pop cannot free one and the object-release path never sees one
+    /// (docs/DECISIONS.md entry 388).
+    methods: Vec<Method>,
+}
+
+/// One method a lookup found: the class it belongs to, its name, the signature it was found under, and the heap's own
+/// identifier for it. The signature is carried because the call entry that follows has to decode arguments from it
+/// (docs/DECISIONS.md entry 388).
+/// The namespace method identifiers live in. A `jmethodID` is opaque to a native, and this environment gives it a value
+/// no reference name can take: reference names count from one, so the two spaces cannot collide and a method id passed
+/// where a reference belongs is refused as a reference this environment never issued (docs/DECISIONS.md entry 388).
+pub const METHOD_ID_BASE: u64 = 0x6a6d_6574_0000_0000;
+
+pub struct Method {
+    /// The VM's handle for the class the lookup was made on.
+    pub class: u32,
+    pub name: String,
+    pub signature: String,
+    /// The identifier the heap answered with, kept beside the one this environment hands the native.
+    pub heap_id: u32,
 }
 
 impl Default for Env {
@@ -110,6 +132,23 @@ impl Default for Env {
 /// Every method has a default that refuses, so an implementation says what it can do and inherits a refusal for the
 /// rest: a heap that can make strings but cannot resolve classes refuses `FindClass` by name rather than answering a
 /// reference to nothing (docs/DECISIONS.md entry 379).
+/// What a heap answered when it was asked for a static method, or which of the ways the lookup failed. The four
+/// failures are kept apart because a native sees a different thing in each, and a heap that answered every failure the
+/// same way would be reporting a method missing that it never looked for (docs/DECISIONS.md entry 388).
+pub enum StaticMethod {
+    /// The class has this static method under this signature. `id` is the VM's own identifier for the method.
+    Found { id: u32 },
+    /// The class has no static method with this name: the specification answers `NoSuchMethodError`.
+    NoSuchName,
+    /// The class has a static method with this name but not under this signature: also `NoSuchMethodError`, and the
+    /// signature is what differs.
+    NoSuchSignature,
+    /// The handle does not name a class this heap made.
+    NotAClass,
+    /// This heap resolves no methods at all.
+    Unsupported,
+}
+
 pub trait Objects {
     /// A new String from UTF-16, answered as a handle the VM's heap owns. The default makes nothing.
     fn new_string(&mut self, _utf16: &[u16]) -> Option<u32> {
@@ -124,6 +163,13 @@ pub trait Objects {
     /// resolves nothing.
     fn find_class(&mut self, _name: &str) -> Option<u32> {
         None
+    }
+
+    /// The static method `name` with `signature` on the class `class`. The default resolves no methods at all, which is
+    /// a different answer from "this class has no such method" and is reported as its own
+    /// (docs/DECISIONS.md entry 388).
+    fn static_method(&mut self, _class: u32, _name: &str, _signature: &str) -> StaticMethod {
+        StaticMethod::Unsupported
     }
 }
 
@@ -194,6 +240,7 @@ impl Env {
             issued: Vec::new(),
             heap: None,
             pending: None,
+            methods: Vec::new(),
         }
     }
 
@@ -400,6 +447,71 @@ entry is not one of them"
         Ok(())
     }
 
+    /// `jmethodID GetStaticMethodID(JNIEnv *env, jclass clazz, const char *name, const char *sig)`: the method the class
+    /// has under that name and signature, answered as an identifier that is not a reference.
+    ///
+    /// What it does not do: the specification answers `NoSuchMethodError` for a name the class lacks and for a
+    /// signature that does not match, and this environment has no throwable to raise, so each of those stops with a
+    /// message naming which of the two it was rather than with a `NULL` that would be a claim about the class
+    /// (docs/DECISIONS.md entry 388).
+    pub fn static_method(
+        &mut self,
+        class: u64,
+        name: &str,
+        signature: &str,
+    ) -> Result<u64, String> {
+        let Some(handle) = self.handle(class)? else {
+            return Err("GetStaticMethodID: a null jclass".to_string());
+        };
+        let object = self.refs.object(handle).map_err(|e| unusable(class, e))?;
+        let Some(heap) = self.heap.as_mut() else {
+            return Err(
+                "GetStaticMethodID needs an object heap, and this environment has none: crates/native holds no heap, \
+so the VM that owns one hands it in through jnienv::Objects; a method id that names no method would be a plausible \
+wrong value"
+                    .to_string(),
+            );
+        };
+        match heap.static_method(object.get() as u32, name, signature) {
+            StaticMethod::Found { id } => {
+                let index = self.methods.len() as u64;
+                self.methods.push(Method {
+                    class: object.get() as u32,
+                    name: name.to_string(),
+                    signature: signature.to_string(),
+                    heap_id: id,
+                });
+                Ok(METHOD_ID_BASE + index)
+            }
+            StaticMethod::NoSuchName => Err(format!(
+                "GetStaticMethodID: the class has no static method {name}, which a VM answers with NoSuchMethodError"
+            )),
+            StaticMethod::NoSuchSignature => Err(format!(
+                "GetStaticMethodID: the class has a static method {name} but not under {signature}, which a VM answers \
+with NoSuchMethodError"
+            )),
+            StaticMethod::NotAClass => Err(format!(
+                "GetStaticMethodID: reference {class} does not name a class this heap made, and GetStaticMethodID takes a \
+jclass"
+            )),
+            StaticMethod::Unsupported => Err(format!(
+                "GetStaticMethodID: this heap resolves no static methods, so it did not look for {name}{signature}"
+            )),
+        }
+    }
+
+    /// The method an identifier this environment answered names, for the call entry that follows. An identifier it never
+    /// answered is `None`.
+    pub fn method(&self, id: u64) -> Option<&Method> {
+        let index = id.checked_sub(METHOD_ID_BASE)?;
+        self.methods.get(index as usize)
+    }
+
+    /// How many methods this environment has answered a lookup for.
+    pub fn methods(&self) -> usize {
+        self.methods.len()
+    }
+
     /// How many global references are live.
     pub fn globals(&self) -> usize {
         self.refs.globals()
@@ -559,6 +671,7 @@ fn table() -> &'static [usize] {
         t[24] = is_same_object as *const () as usize;
         t[25] = new_local_ref as *const () as usize;
         t[21] = new_global_ref as *const () as usize;
+        t[113] = get_static_method_id as *const () as usize;
         t[22] = delete_global_ref as *const () as usize;
         t
     })
@@ -801,6 +914,45 @@ unsafe extern "C" fn new_local_ref(env: *mut c_void, reference: *mut c_void) -> 
     }
 }
 
+/// `jmethodID GetStaticMethodID(JNIEnv *env, jclass clazz, const char *name, const char *sig)`.
+///
+/// # Safety
+/// `name` and `signature` must be NUL-terminated strings when they are not null.
+unsafe extern "C" fn get_static_method_id(
+    env: *mut c_void,
+    class: *mut c_void,
+    name: *const core::ffi::c_char,
+    signature: *const core::ffi::c_char,
+) -> *mut c_void {
+    note(113);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(113, "GetStaticMethodID") {
+        stop(&why);
+    }
+    let read = |at: *const core::ffi::c_char, what: &str| -> Result<String, String> {
+        if at.is_null() {
+            return Err(format!("GetStaticMethodID: a null {what}"));
+        }
+        unsafe { core::ffi::CStr::from_ptr(at) }
+            .to_str()
+            .map(str::to_string)
+            .map_err(|_| format!("GetStaticMethodID: the {what} is not UTF-8"))
+    };
+    let looked_up = read(name, "method name").and_then(|name| {
+        read(signature, "signature")
+            .and_then(|signature| e.static_method(class as u64, &name, &signature))
+    });
+    match looked_up {
+        Ok(id) => id as *mut c_void,
+        Err(why) => {
+            // The entry is answered in name and stops for a reason of its own, so the trace says which entry the guest
+            // reached before the stop, the same line a refusal prints (docs/DECISIONS.md entry 388).
+            print_trace("the guest stopped at entry 113 (GetStaticMethodID)");
+            stop(&why)
+        }
+    }
+}
+
 /// `jobject NewGlobalRef(JNIEnv *env, jobject obj)`.
 unsafe extern "C" fn new_global_ref(env: *mut c_void, reference: *mut c_void) -> *mut c_void {
     note(21);
@@ -911,6 +1063,110 @@ mod tests {
             "the object was released exactly once, by the delete"
         );
         assert_eq!(env.globals(), 0);
+    }
+
+    /// A heap that resolves one class and one table of static methods, and refuses the rest the way the four failures
+    /// are kept apart.
+    struct MethodHeap {
+        class: u32,
+        methods: Vec<(&'static str, &'static str)>,
+    }
+
+    impl Objects for MethodHeap {
+        fn find_class(&mut self, _name: &str) -> Option<u32> {
+            Some(self.class)
+        }
+
+        fn static_method(&mut self, class: u32, name: &str, signature: &str) -> StaticMethod {
+            if class != self.class {
+                return StaticMethod::NotAClass;
+            }
+            let named: Vec<&(&'static str, &'static str)> = self
+                .methods
+                .iter()
+                .filter(|(known, _)| *known == name)
+                .collect();
+            if named.is_empty() {
+                return StaticMethod::NoSuchName;
+            }
+            if !named.iter().any(|(_, known)| *known == signature) {
+                return StaticMethod::NoSuchSignature;
+            }
+            StaticMethod::Found { id: 7 }
+        }
+    }
+
+    fn method_env() -> Env {
+        Env::with_objects(Box::new(MethodHeap {
+            class: object(0x2000),
+            methods: vec![("decode", "(Ljava/lang/String;)I")],
+        }))
+    }
+
+    #[test]
+    fn a_method_id_is_not_a_reference_and_survives_a_frame_pop() {
+        let mut env = method_env();
+        env.push_local_frame(4);
+        let class = string_class(&mut env);
+        let id = env
+            .static_method(class, "decode", "(Ljava/lang/String;)I")
+            .expect("the class has that method");
+        assert_eq!(env.methods(), 1);
+        assert_eq!(
+            env.method(id).map(|method| method.signature.as_str()),
+            Some("(Ljava/lang/String;)I"),
+            "the method id carries the signature the call entry will decode arguments from"
+        );
+        env.pop_local_frame(0).expect("a pop");
+        assert!(
+            env.method(id).is_some(),
+            "a method id lives in no frame, so a pop cannot free it"
+        );
+        assert!(
+            env.object(id).is_err(),
+            "a method id is not a reference and is refused as one"
+        );
+    }
+
+    #[test]
+    fn a_missing_name_and_a_wrong_signature_are_two_different_refusals() {
+        let mut env = method_env();
+        let class = string_class(&mut env);
+        let missing = env
+            .static_method(class, "encode", "(Ljava/lang/String;)I")
+            .expect_err("the class has no such method");
+        let wrong = env
+            .static_method(class, "decode", "(I)V")
+            .expect_err("the signature does not match");
+        assert!(
+            missing.contains("has no static method encode")
+                && missing.contains("NoSuchMethodError"),
+            "a name the class lacks says so: {missing}"
+        );
+        assert!(
+            wrong.contains("but not under (I)V") && wrong.contains("NoSuchMethodError"),
+            "a signature that does not match says that instead: {wrong}"
+        );
+        assert_ne!(missing, wrong, "the two failures are not the same answer");
+        assert_eq!(env.methods(), 0, "a refused lookup answers no identifier");
+    }
+
+    #[test]
+    fn a_reference_that_is_not_a_class_is_refused_by_the_lookup() {
+        let mut env = method_env();
+        let class = string_class(&mut env);
+        let other = env
+            .reference(0x3000)
+            .expect("a reference to something else");
+        let why = env
+            .static_method(other, "decode", "(Ljava/lang/String;)I")
+            .expect_err("0x3000 is not a class this heap made");
+        assert!(
+            why.contains("does not name a class this heap made"),
+            "the refusal names what the reference is not: {why}"
+        );
+        assert_eq!(env.methods(), 0);
+        let _ = class;
     }
 
     #[test]
@@ -1034,10 +1290,10 @@ mod tests {
             .filter(|(index, entry)| **entry != jni_refusals::REFUSALS[*index] as usize)
             .count();
         assert_eq!(
-            answering, 13,
-            "GetVersion, FindClass, IsSameObject, the six reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck and NewString"
+            answering, 14,
+            "GetVersion, FindClass, IsSameObject, the six reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck, NewString and GetStaticMethodID"
         );
-        for index in [4usize, 6, 15, 17, 19, 20, 21, 22, 23, 24, 25, 163, 228] {
+        for index in [4usize, 6, 15, 17, 19, 20, 21, 22, 23, 24, 25, 113, 163, 228] {
             assert_ne!(
                 table[index],
                 jni_refusals::REFUSALS[index] as usize,

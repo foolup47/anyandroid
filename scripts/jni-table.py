@@ -28,6 +28,7 @@ ANSWERS = {
     "is_same_object": "IsSameObject",
     "new_local_ref": "NewLocalRef",
     "new_global_ref": "NewGlobalRef",
+    "get_static_method_id": "GetStaticMethodID",
     "delete_global_ref": "DeleteGlobalRef",
     "exception_occurred": "ExceptionOccurred",
     "exception_clear": "ExceptionClear",

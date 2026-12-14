@@ -49,6 +49,10 @@ if grep -q 'needs an object heap' <<<"$out"; then
   reason=no-heap
 elif grep -q 'resolved no class for' <<<"$out"; then
   reason=not-in-dex
+elif grep -q 'resolves no static methods' <<<"$out"; then
+  # The entry is answered and the heap did not look: that is not the same stop as an entry this environment refuses,
+  # and the file records which (docs/DECISIONS.md entry 388).
+  reason=no-methods
 else
   reason=not-implemented
 fi

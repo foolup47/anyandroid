@@ -22864,3 +22864,27 @@ The probe's line is `probe jni guest environment: the guest's first call through
 - That `references` is the right lifetime rule for every object. It counts references this environment issued; an object the heap hands back twice under two handles would be counted as two objects and released twice.
 - That the frontier's move is a completion. The object stops at `GetStaticMethodID`, which this environment refuses; the run is still a stop, not a loaded library.
 - That `NotGlobal` covers every way a delete can be wrong. A global whose slot was reused is refused by the generation check first; the order of those two refusals is not measured here.
+
+## 388. GetStaticMethodID answers with an identifier that is not a reference, and the heap is what has not looked
+
+**What the object asked for, measured.** With entries 21 and 22 answering, the pinned object's first unanswered call is `GetStaticMethodID`, and the name and signature it passes are `displayToastMsg(Ljava/lang/String;Z)V`: the run prints `jni: GetStaticMethodID: this heap resolves no static methods, so it did not look for displayToastMsg(Ljava/lang/String;Z)V`, and the probe records `113 GetStaticMethodID no-methods example-heap`. So the entry is answered and the stop has moved from the environment to the heap.
+
+**A method id is not a reference, and the two namespaces cannot meet.** A `jmethodID` is opaque to a native and stays valid until its class is unloaded, so it must not enter the reference table, must not be freed by a frame pop, and must not reach the object-release path. This environment keeps a `methods` list beside `issued`, and answers an identifier of the form `METHOD_ID_BASE + index`, where `METHOD_ID_BASE` is `0x6a6d_6574_0000_0000`. Reference names count from one, so no reference name can take that value and a method id passed where a reference belongs is refused as a reference this environment never issued, which is the same refusal any other unknown name gets. `a_method_id_is_not_a_reference_and_survives_a_frame_pop` measures all three: the identifier survives a pop of the frame the lookup was made in, `method(id)` still names its signature afterwards, and `object(id)` is an error.
+
+**The lookup carries the signature, for the call that comes next.** `Method` holds the class handle, the name, the signature and the heap's own identifier, so the `CallStatic*` entry that follows decodes its arguments from the signature the lookup was made under rather than from a dex parse. `Env::method(id)` is how that entry will reach it.
+
+**Four failures, kept apart.** `Objects::static_method` answers `Found { id }`, `NoSuchName`, `NoSuchSignature`, `NotAClass` or `Unsupported`, and the environment turns each into its own message rather than one "not found":
+
+- a name the class does not have: `the class has no static method <name>, which a VM answers with NoSuchMethodError`;
+- a name it has but not under this signature: `the class has a static method <name> but not under <signature>, which a VM answers with NoSuchMethodError`;
+- a handle that does not name a class this heap made: `reference <n> does not name a class this heap made, and GetStaticMethodID takes a jclass`;
+- a heap that resolves no methods at all: `this heap resolves no static methods, so it did not look for <name><signature>`, which is the state the probe is in and is deliberately not the same answer as "the class has no such method".
+
+What a native sees today in the two specification cases is a named refusal that ends the process, not a pending exception: this tree has a pending-exception slot but nothing that can make a throwable object to put in it, so raising `NoSuchMethodError` would mean inventing a reference. The three tests `a_missing_name_and_a_wrong_signature_are_two_different_refusals` and `a_reference_that_is_not_a_class_is_refused_by_the_lookup` measure the messages and that a refused lookup answers no identifier. The table now answers fourteen entries and `scripts/jni-table.py` knows the new name.
+
+### What this entry does not establish
+
+- That the object's `displayToastMsg(Ljava/lang/String;Z)V` is a method of the class it asked on. The heap did not look, so nothing here says the method exists.
+- That a method id stays valid across classes being unloaded. Nothing here unloads a class, and the list is never trimmed.
+- That `NoSuchMethodError` would be raised correctly. No throwable is made; the refusal is a different answer from the one the specification gives, and the entry says which one this is.
+- That a `CallStatic*` entry can decode from the signature. It has the signature in hand now; the decoding is the next entry's work.
