@@ -11,7 +11,7 @@
 
 use core::ffi::{c_int, c_void};
 
-use super::{Entry, BUFFERS, HANDLE, LOCALE, PHDR, SCALARS, STAMP, STRINGS, WIDE};
+use super::{Entry, BUFFERS, C23, HANDLE, LOCALE, PHDR, SCALARS, STAMP, STRINGS, WIDE};
 
 macro_rules! bind {
     ($name:ident ( $($a:ident : $t:ty),* $(,)? ) -> $r:ty) => {
@@ -50,6 +50,33 @@ bind!(dirname(path: *mut i8) -> *mut i8);
 // The `long` family: safe here because this host's `long` is 8 bytes, which is what Bionic's is.
 bind!(strtol(s: *const i8, end: *mut *mut i8, base: c_int) -> i64);
 bind!(strtoul(s: *const i8, end: *mut *mut i8, base: c_int) -> u64);
+
+/// The C23 forms of the `strto*` family, which glibc 2.38 and later export under their own names and which a guest
+/// built against those headers imports instead of the plain ones (docs/DECISIONS.md entry 408).
+///
+/// The family is six names and not a name per bundle: `__isoc23_strtol`, `__isoc23_strtoul`, `__isoc23_strtoll`,
+/// `__isoc23_strtoull`, `__isoc23_strtoimax` and `__isoc23_strtoumax`. Each is answered with the host's own plain
+/// function, which is the same call with the same arguments and the same answer except for one difference that is
+/// stated rather than hidden: the C23 form also accepts a `0b` binary prefix when the base is 0 or 2, and the plain
+/// host function does not. A guest that relies on that prefix gets a value it did not ask for, which is why this is
+/// recorded here and in the shape's own words.
+macro_rules! isoc23 {
+    ($name:ident -> $host:ident, $ret:ty) => {
+        #[allow(clippy::missing_safety_doc)]
+        pub unsafe extern "sysv64" fn $name(s: *const i8, end: *mut *mut i8, base: c_int) -> $ret {
+            extern "C" {
+                fn $host(s: *const i8, end: *mut *mut i8, base: c_int) -> $ret;
+            }
+            unsafe { $host(s, end, base) }
+        }
+    };
+}
+isoc23!(__isoc23_strtol -> strtol, i64);
+isoc23!(__isoc23_strtoul -> strtoul, u64);
+isoc23!(__isoc23_strtoll -> strtoll, i64);
+isoc23!(__isoc23_strtoull -> strtoull, u64);
+isoc23!(__isoc23_strtoimax -> strtoimax, i64);
+isoc23!(__isoc23_strtoumax -> strtoumax, u64);
 bind!(labs(x: i64) -> i64);
 bind!(lround(x: f64) -> i64);
 bind!(lroundf(x: f32) -> i64);
@@ -249,6 +276,12 @@ pub fn entries() -> Vec<Entry> {
         ("dlclose", dlclose, HANDLE),
         ("dlerror", dlerror, HANDLE),
         ("dl_iterate_phdr", dl_iterate_phdr, PHDR),
+        ("__isoc23_strtol", __isoc23_strtol, C23),
+        ("__isoc23_strtoul", __isoc23_strtoul, C23),
+        ("__isoc23_strtoll", __isoc23_strtoll, C23),
+        ("__isoc23_strtoull", __isoc23_strtoull, C23),
+        ("__isoc23_strtoimax", __isoc23_strtoimax, C23),
+        ("__isoc23_strtoumax", __isoc23_strtoumax, C23),
         ("fdopen", fdopen, HANDLE),
         ("fseeko", fseeko, HANDLE),
         ("ftello", ftello, HANDLE),

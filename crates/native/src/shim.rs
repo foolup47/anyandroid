@@ -129,6 +129,10 @@ pub const LOCALE: Shape = Shape {
     class: "opaque locale_t",
     why: "an opaque locale handle the caller gets from this family and hands back to it",
 };
+pub const C23: Shape = Shape {
+    class: "a C23 form of a C function",
+    why: "the same call with the same arguments and the same answer as the plain name, bound to the host's own plain function: the one difference is that the C23 form accepts a `0b` binary prefix when the base is 0 or 2 and the host's plain function does not, so a guest that relies on that prefix gets a value it did not ask for, which is stated rather than hidden (docs/DECISIONS.md entry 408)",
+};
 pub const PHDR: Shape = Shape {
     class: "a loaded-object walk",
     why: "the callback is the object's own code and this shim calls it with the object's convention, once per object this loader registered, handing it a struct in the layout glibc's header gives it: the load bias this loader wrote, the name, the program headers and their count, so an unwinder reads the same fields it reads on a Linux host; the walk stops when the callback returns non-zero and the callback's value is the return",
