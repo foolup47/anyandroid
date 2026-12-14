@@ -31,7 +31,10 @@ if [ -z "$first" ]; then
   # state, and the file records it - but only with the value JNI_OnLoad answered, because a VM reads a negative return
   # as a failed load and unloads the library, so a completion without a version is not a completion
   # (docs/DECISIONS.md entry 386).
-  onload=$(printf '%s\n' "$out" | sed -n 's/^JNI_OnLoad returned \(-\{0,1\}[0-9][0-9]*\)$/\1/p' | head -1)
+  # The probe prints the child's stdout with a `  | ` marker in front of each line, so the value is read past it: a
+  # pattern anchored at the start of the line found nothing and reported a missing version for a run that printed one
+  # (docs/DECISIONS.md entry 391).
+  onload=$(printf '%s\n' "$out" | sed -n 's/.*JNI_OnLoad returned \(-\{0,1\}[0-9][0-9]*\)$/\1/p' | head -1)
   if [ -z "$onload" ]; then
     echo "probe jni guest environment: the guest reached no unanswered entry but printed no JNI_OnLoad return, so there is no version to record against $heap"
     exit 1

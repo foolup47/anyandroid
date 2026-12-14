@@ -37,7 +37,7 @@ WORDS = {
 ANSWER = re.compile(r"^\s*t\[(\d+)\] = \w+ as \*const", re.M)
 
 PATTERNS = [
-    re.compile(r"(\w+) of them answer"),
+    re.compile(r"([\w-]+) of them answer"),
     re.compile(r"answers (\w+) entries"),
     re.compile(r"answers_(\w+)_entries"),
     re.compile(r"the (\w+) entries this environment answers"),
@@ -45,8 +45,16 @@ PATTERNS = [
 
 
 def number(word):
+    """A number written as digits, as one word, or hyphenated as English writes twenty-one.
+
+    The hyphen is why this is not a dictionary lookup: `twenty-one of them answer` matched as `one of them answer` and the
+    checker reported a disagreement with itself (docs/DECISIONS.md entry 391).
+    """
     if word.isdigit():
         return int(word)
+    if "-" in word:
+        parts = [number(part) for part in word.split("-")]
+        return None if any(part is None for part in parts) else sum(parts)
     return WORDS.get(word.lower())
 
 

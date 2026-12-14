@@ -22933,3 +22933,24 @@ The limit is stated rather than hidden: a primitive whose value happens to equal
 - That a field read will be correct. No `Get*Field` entry answers yet, so nothing reads one.
 - That the object's next call is the one after `GetMethodID`. It has stopped there; what follows is not known until it is answered.
 - That `GetFieldID` is reached again. This is the first run that answered it, and the object's path may differ on another object.
+
+## 391. The guest completes JNI_OnLoad and answers 0x10006, and the entries it took to get there
+
+**The line the whole hunt was for, measured.** The probe now records `none - completed example-heap-nosig JNI_OnLoad=0x10006`, and the value comes from the object: the run prints `JNI_OnLoad returned 65542`, which is `0x10006`, `JNI_VERSION_1_6`. That is the line entry 386 made impossible to write any other way: a completion has to carry the version, and a negative return is refused before the line exists. The path there was `GetStaticMethodID` -> `GetFieldID` -> `GetMethodID` -> `NewObject` -> the call, and this entry is the last three of those.
+
+**A constructor's answer is an object the environment has to make.** `Objects::instantiate(class, method, arguments)` answers the heap's handle for a new instance, or nothing. `NewObject` refuses a constructor the heap cannot build (`the heap made no object from constructor <id> on class <class>`), and an instance the heap does build enters the reference table like any other object, so frames, `DeleteLocalRef` and the object-release path work on it with no second lifetime rule.
+
+**A constructor whose argument count does not match is refused, not built.** `decode_words` checks the count before it decodes anything: `the signature declares 2 argument(s) and the entry reads 1`. The entry reads two argument words because a variadic C function cannot read its own arguments in Rust, so a signature declaring more than two is refused by the count rather than decoded from registers that were never passed. `a_constructor_with_the_wrong_argument_count_is_refused_rather_than_built` and `a_constructor_the_heap_cannot_build_is_refused_by_name` measure the two.
+
+**`GetMethodID` and `CallVoidMethod`.** `GetMethodID` answers with the same identifier namespace and the same four failures as `GetStaticMethodID`. `CallVoidMethod` resolves the object through the reference table, decodes the signature and hands the call to `Objects::call_void`, which in the example heap records it and runs nothing.
+
+**What "completed" means here, and what it does not.** The guest reached no entry this environment does not answer, and its `JNI_OnLoad` returned the version a VM accepts. It does not mean the library loaded or the property was read: the probe's own checks report `checks: 1 of 3 passed`, the property value is still `not obtained`, and both string paths print `the object returned a jstring this environment did not create`. Those are the probe's next subject, not this entry's claim.
+
+**A fault in the probe, found by the completion.** The completion branch read the version with a pattern anchored at the start of the line, and the probe prints the child's stdout with a `  | ` marker in front of each line, so the first run that completed reported `printed no JNI_OnLoad return`. It reads past the marker now. That is the third time this session that a fault was in the harness rather than in the environment, and it only surfaced when the guest finally got far enough to reach the branch.
+
+### What this entry does not establish
+
+- That the object's `JNI_OnLoad` did what its author meant. It returned the version; nothing here says the callbacks it registered are the ones it wanted.
+- That the call the object will make was made. It has not been reached: the recorded static calls are 0, and the string read-back is still unexercised.
+- That `NewObject` builds a real instance. The example heap records the constructor and its arguments and makes an identity; nothing runs.
+- That the two-word arity covers the object's constructors. A constructor with more than two arguments would be refused by the count, not decoded.

@@ -51,6 +51,8 @@ struct RecordedCall {
 struct ExampleHeap {
     strings: Vec<Vec<u16>>,
     classes: Vec<String>,
+    /// The instances a constructor made, as the class, the constructor and its arguments.
+    instances: Vec<(u32, u32, Vec<anyandroid_native::jnienv::Argument>)>,
     /// The instance fields this heap resolved, as the class handle, the name and the type.
     fields: Vec<(u32, String, String)>,
     /// The static methods this heap resolved, as the class handle, the name and the signature.
@@ -72,6 +74,7 @@ impl ExampleHeap {
             strings: Vec::new(),
             classes: Vec::new(),
             fields: Vec::new(),
+            instances: Vec::new(),
             methods: Vec::new(),
             calls,
             dexes,
@@ -153,6 +156,50 @@ impl anyandroid_native::jnienv::Objects for ExampleHeap {
             calls.push(RecordedCall {
                 name: name.clone(),
                 signature: signature.clone(),
+                arguments: arguments.to_vec(),
+            });
+        }
+        Ok(())
+    }
+
+    /// An instance method resolves by the same byte search a static one does, with the same limit: the name is in a dex,
+    /// and whether it defines a method is not something a byte search can say (docs/DECISIONS.md entry 391).
+    fn instance_method(
+        &mut self,
+        class: u32,
+        name: &str,
+        signature: &str,
+    ) -> anyandroid_native::jnienv::StaticMethod {
+        self.static_method(class, name, signature)
+    }
+
+    /// The object a constructor built. This heap builds an object by recording it: it is not a VM, so nothing is
+    /// constructed by running the constructor, and an object here is an identity the environment can hold a reference
+    /// to. The argument count was checked by the environment before this was called (docs/DECISIONS.md entry 391).
+    fn instantiate(
+        &mut self,
+        class: u32,
+        method: u32,
+        arguments: &[anyandroid_native::jnienv::Argument],
+    ) -> Option<u32> {
+        if !self.methods.iter().any(|(known, _, _)| *known == class) {
+            return None;
+        }
+        self.instances.push((class, method, arguments.to_vec()));
+        Some(self.strings.len() as u32 + self.instances.len() as u32 + 0x1000)
+    }
+
+    /// An instance call is recorded and nothing runs, for the reason a static one is not run.
+    fn call_void(
+        &mut self,
+        object: u32,
+        method: u32,
+        arguments: &[anyandroid_native::jnienv::Argument],
+    ) -> Result<(), String> {
+        if let Ok(mut calls) = self.calls.lock() {
+            calls.push(RecordedCall {
+                name: format!("instance {method} on object {object}"),
+                signature: String::new(),
                 arguments: arguments.to_vec(),
             });
         }

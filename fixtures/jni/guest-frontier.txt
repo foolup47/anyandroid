@@ -1,1 +1,1 @@
-33 GetMethodID not-implemented example-heap-nosig
+none - completed example-heap-nosig JNI_OnLoad=0x10006

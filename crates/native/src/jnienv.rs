@@ -20,10 +20,10 @@
 //!   `JNIEnv *`, and a table entry recovers the environment by casting its `env` argument back.
 //!
 //! What a native may call, and what it may not: the table is [`ENTRIES`] entries long, the length of
-//! the JNI 1.6 interface, and eighteen of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
+//! the JNI 1.6 interface, and twenty-one of them answer - `GetVersion`, `FindClass`, `IsSameObject`, `PushLocalFrame`,
 //! `PopLocalFrame`, `DeleteLocalRef`, `NewLocalRef`, `NewGlobalRef`, `DeleteGlobalRef`, `ExceptionOccurred`,
 //! `ExceptionClear`, `ExceptionCheck`, `NewString`, `GetStaticMethodID`, `CallStaticVoidMethod`, `GetStringLength`,
-//! `GetStringUTFChars` and `GetFieldID`. Every other entry is a refusal generated from the
+//! `GetStringUTFChars`, `GetFieldID`, `GetMethodID`, `NewObject` and `CallVoidMethod`. Every other entry is a refusal generated from the
 //! pinned header, which prints the index and the name of the call it was asked for and ends the process: a native that needs `FindClass` or `GetMethodID` is
 //! not answered with a plausible value, because a wrong answer there is a wrong program rather than a
 //! missing feature. The refusal is the same shape the shim's own refusals take (entry 93).
@@ -235,6 +235,29 @@ pub trait Objects {
     /// its own answer rather than as a field that is missing (docs/DECISIONS.md entry 390).
     fn field(&mut self, _class: u32, _name: &str, _type: &str) -> Field {
         Field::Unsupported
+    }
+
+    /// The instance method `name` with `signature` on the class `class`, answered the same way a static lookup is. The
+    /// default resolves no methods, which is reported as its own answer (docs/DECISIONS.md entry 391).
+    fn instance_method(&mut self, _class: u32, _name: &str, _signature: &str) -> StaticMethod {
+        StaticMethod::Unsupported
+    }
+
+    /// Build an instance from a constructor this heap resolved and the arguments the environment decoded. The default
+    /// makes nothing: an environment that answered a reference to an object no constructor built would be inventing
+    /// one (docs/DECISIONS.md entry 391).
+    fn instantiate(&mut self, _class: u32, _method: u32, _arguments: &[Argument]) -> Option<u32> {
+        None
+    }
+
+    /// Run an instance void method on an object this heap made. The default runs nothing and says so.
+    fn call_void(
+        &mut self,
+        _object: u32,
+        _method: u32,
+        _arguments: &[Argument],
+    ) -> Result<(), String> {
+        Err("this heap runs no instance methods".to_string())
     }
 
     /// The UTF-8 bytes of a string object, without a terminating NUL. The default holds no string.
@@ -657,44 +680,7 @@ jclass"
         let class = method.class;
         let heap_id = method.heap_id;
         let kinds = decode_arguments(&method.signature)?;
-        let mut arguments = Vec::with_capacity(kinds.len());
-        for (index, kind) in kinds.iter().enumerate() {
-            let Some(word) = words.get(index).copied() else {
-                return Err(format!(
-                    "CallStaticVoidMethod: the signature declares {} argument(s) and the entry reads {}",
-                    kinds.len(),
-                    words.len()
-                ));
-            };
-            arguments.push(match kind {
-                Kind::Object => match self.handle(word)? {
-                    None => Argument::Object(0),
-                    Some(handle) => {
-                        let object = self
-                            .refs
-                            .object(handle)
-                            .map_err(|e| unusable(word, e))?;
-                        Argument::Object(object.get() as u32)
-                    }
-                },
-                Kind::Boolean => {
-                    if word > 1 {
-                        return Err(format!(
-                            "CallStaticVoidMethod: argument {index} is {word}, and the signature says Z, so it is neither 0 nor 1"
-                        ));
-                    }
-                    Argument::Boolean(word as u8)
-                }
-                Kind::Int => {
-                    if word != 0 && self.handle(word).is_ok() {
-                        return Err(format!(
-                            "CallStaticVoidMethod: argument {index} is {word}, a name this environment issued, and the signature says I; an object was passed where the signature declares an int"
-                        ));
-                    }
-                    Argument::Int(word as i32)
-                }
-            });
-        }
+        let arguments = self.decode_words(&kinds, words)?;
         if tracing() {
             // The proof that the call carried what the object meant: each object argument is read back through this
             // environment's own GetStringLength and GetStringUTFChars before the call is delivered, so the text is
@@ -782,6 +768,155 @@ a plausible wrong value"
             .object(handle)
             .map_err(|e| unusable(reference, e))?;
         Ok(object.get() as u32)
+    }
+
+    /// The words a call carries, decoded against the kinds its signature declares, with each word checked before it
+    /// becomes an `Argument`. The count is checked first: a signature that declares more arguments than the entry reads
+    /// is refused rather than decoded from registers that were never passed (docs/DECISIONS.md entry 391).
+    fn decode_words(&mut self, kinds: &[Kind], words: &[u64]) -> Result<Vec<Argument>, String> {
+        if kinds.len() != words.len() {
+            return Err(format!(
+                "the signature declares {} argument(s) and the entry reads {}",
+                kinds.len(),
+                words.len()
+            ));
+        }
+        let mut arguments = Vec::with_capacity(kinds.len());
+        for (index, kind) in kinds.iter().enumerate() {
+            let word = words[index];
+            arguments.push(match kind {
+                Kind::Object => match self.handle(word)? {
+                    None => Argument::Object(0),
+                    Some(handle) => {
+                        let object = self
+                            .refs
+                            .object(handle)
+                            .map_err(|e| unusable(word, e))?;
+                        Argument::Object(object.get() as u32)
+                    }
+                },
+                Kind::Boolean => {
+                    if word > 1 {
+                        return Err(format!(
+                            "argument {index} is {word}, and the signature says Z, so it is neither 0 nor 1"
+                        ));
+                    }
+                    Argument::Boolean(word as u8)
+                }
+                Kind::Int => {
+                    if word != 0 && self.handle(word).is_ok() {
+                        return Err(format!(
+                            "argument {index} is {word}, a name this environment issued, and the signature says I; an object was passed where the signature declares an int"
+                        ));
+                    }
+                    Argument::Int(word as i32)
+                }
+            });
+        }
+        Ok(arguments)
+    }
+
+    /// `jmethodID GetMethodID(JNIEnv *env, jclass clazz, const char *name, const char *sig)`: an instance method, answered
+    /// with the same kind of identifier `GetStaticMethodID` answers and the same four failures kept apart
+    /// (docs/DECISIONS.md entry 391).
+    pub fn instance_method(
+        &mut self,
+        class: u64,
+        name: &str,
+        signature: &str,
+    ) -> Result<u64, String> {
+        let Some(handle) = self.handle(class)? else {
+            return Err("GetMethodID: a null jclass".to_string());
+        };
+        let object = self.refs.object(handle).map_err(|e| unusable(class, e))?;
+        let Some(heap) = self.heap.as_mut() else {
+            return Err(
+                "GetMethodID needs an object heap, and this environment has none: crates/native holds no heap, so the \
+VM that owns one hands it in through jnienv::Objects; a method id that names no method would be a plausible wrong \
+value"
+                    .to_string(),
+            );
+        };
+        match heap.instance_method(object.get() as u32, name, signature) {
+            StaticMethod::Found { id } => {
+                let index = self.methods.len() as u64;
+                self.methods.push(Method {
+                    class: object.get() as u32,
+                    name: name.to_string(),
+                    signature: signature.to_string(),
+                    heap_id: id,
+                });
+                Ok(METHOD_ID_BASE + index)
+            }
+            StaticMethod::NoSuchName => Err(format!(
+                "GetMethodID: the class has no method {name}, which a VM answers with NoSuchMethodError"
+            )),
+            StaticMethod::NoSuchSignature => Err(format!(
+                "GetMethodID: the class has a method {name} but not under {signature}, which a VM answers with \
+NoSuchMethodError"
+            )),
+            StaticMethod::NotAClass => Err(format!(
+                "GetMethodID: reference {class} does not name a class this heap made, and GetMethodID takes a jclass"
+            )),
+            StaticMethod::Unsupported => Err(format!(
+                "GetMethodID: this heap resolves no methods, so it did not look for {name}{signature}"
+            )),
+        }
+    }
+
+    /// `jobject NewObject(JNIEnv *env, jclass clazz, jmethodID methodID, ...)`: an instance the constructor built, as a
+    /// local reference in the innermost frame.
+    ///
+    /// The constructor's signature declares `V`, as a constructor's does, and its argument count has to match the words
+    /// the entry read: an object built from the wrong arguments is refused rather than made
+    /// (docs/DECISIONS.md entry 391).
+    pub fn new_object(&mut self, method_id: u64, words: &[u64]) -> Result<u64, String> {
+        let Some(method) = self.method(method_id) else {
+            return Err(format!(
+                "NewObject: {method_id:#x} is not a method this environment answered"
+            ));
+        };
+        let class = method.class;
+        let heap_id = method.heap_id;
+        let kinds = decode_arguments(&method.signature)?;
+        let arguments = self.decode_words(&kinds, words)?;
+        let Some(heap) = self.heap.as_mut() else {
+            return Err(
+                "NewObject needs an object heap, and this environment has none".to_string(),
+            );
+        };
+        let Some(object) = heap.instantiate(class, heap_id, &arguments) else {
+            return Err(format!(
+                "NewObject: the heap made no object from constructor {method_id:#x} on class {class}"
+            ));
+        };
+        let reference = self.reference(object).ok_or_else(|| {
+            "NewObject: the heap answered handle 0, which is no object".to_string()
+        })?;
+        Ok(reference)
+    }
+
+    /// `void CallVoidMethod(JNIEnv *env, jobject obj, jmethodID methodID, ...)`: an instance call, decoded from the
+    /// signature the lookup was made under and delivered to the heap that owns the object.
+    pub fn call_void(&mut self, object: u64, method_id: u64, words: &[u64]) -> Result<(), String> {
+        let Some(handle) = self.handle(object)? else {
+            return Err("CallVoidMethod: a null object".to_string());
+        };
+        let target = self.refs.object(handle).map_err(|e| unusable(object, e))?;
+        let Some(method) = self.method(method_id) else {
+            return Err(format!(
+                "CallVoidMethod: {method_id:#x} is not a method this environment answered"
+            ));
+        };
+        let heap_id = method.heap_id;
+        let kinds = decode_arguments(&method.signature)?;
+        let arguments = self.decode_words(&kinds, words)?;
+        let Some(heap) = self.heap.as_mut() else {
+            return Err(
+                "CallVoidMethod needs an object heap, and this environment has none".to_string(),
+            );
+        };
+        heap.call_void(target.get() as u32, heap_id, &arguments)
     }
 
     /// `jfieldID GetFieldID(JNIEnv *env, jclass clazz, const char *name, const char *sig)`: the instance field the class has
@@ -1012,6 +1147,9 @@ fn table() -> &'static [usize] {
         t[25] = new_local_ref as *const () as usize;
         t[21] = new_global_ref as *const () as usize;
         t[94] = get_field_id as *const () as usize;
+        t[33] = get_method_id as *const () as usize;
+        t[28] = new_object as *const () as usize;
+        t[61] = call_void as *const () as usize;
         t[113] = get_static_method_id as *const () as usize;
         t[141] = call_static_void as *const () as usize;
         t[164] = get_string_length as *const () as usize;
@@ -1297,6 +1435,87 @@ unsafe extern "C" fn get_static_method_id(
     }
 }
 
+/// `jmethodID GetMethodID(JNIEnv *env, jclass clazz, const char *name, const char *sig)`.
+///
+/// # Safety
+/// `name` and `signature` must be NUL-terminated strings when they are not null.
+unsafe extern "C" fn get_method_id(
+    env: *mut c_void,
+    class: *mut c_void,
+    name: *const core::ffi::c_char,
+    signature: *const core::ffi::c_char,
+) -> *mut c_void {
+    note(33);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(33, "GetMethodID") {
+        stop(&why);
+    }
+    let read = |at: *const core::ffi::c_char, what: &str| -> Result<String, String> {
+        if at.is_null() {
+            return Err(format!("GetMethodID: a null {what}"));
+        }
+        unsafe { core::ffi::CStr::from_ptr(at) }
+            .to_str()
+            .map(str::to_string)
+            .map_err(|_| format!("GetMethodID: the {what} is not UTF-8"))
+    };
+    let looked_up = read(name, "method name").and_then(|name| {
+        read(signature, "signature")
+            .and_then(|signature| e.instance_method(class as u64, &name, &signature))
+    });
+    match looked_up {
+        Ok(id) => id as *mut c_void,
+        Err(why) => {
+            print_trace("the guest stopped at JNI table slot 33 (GetMethodID)");
+            stop(&why)
+        }
+    }
+}
+
+/// `jobject NewObject(JNIEnv *env, jclass clazz, jmethodID methodID, ...)`.
+unsafe extern "C" fn new_object(
+    env: *mut c_void,
+    _class: *mut c_void,
+    method: *mut c_void,
+    first: usize,
+    second: usize,
+) -> *mut c_void {
+    note(28);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(28, "NewObject") {
+        stop(&why);
+    }
+    match e.new_object(method as u64, &[first as u64, second as u64]) {
+        Ok(reference) => reference as *mut c_void,
+        Err(why) => {
+            print_trace("the guest stopped at JNI table slot 28 (NewObject)");
+            stop(&why)
+        }
+    }
+}
+
+/// `void CallVoidMethod(JNIEnv *env, jobject obj, jmethodID methodID, ...)`.
+unsafe extern "C" fn call_void(
+    env: *mut c_void,
+    object: *mut c_void,
+    method: *mut c_void,
+    first: usize,
+    second: usize,
+) {
+    note(61);
+    let e = unsafe { self::env(env) };
+    if let Some(why) = e.pending_refusal(61, "CallVoidMethod") {
+        stop(&why);
+    }
+    match e.call_void(object as u64, method as u64, &[first as u64, second as u64]) {
+        Ok(()) => {}
+        Err(why) => {
+            print_trace("the guest stopped at JNI table slot 61 (CallVoidMethod)");
+            stop(&why)
+        }
+    }
+}
+
 /// `jfieldID GetFieldID(JNIEnv *env, jclass clazz, const char *name, const char *sig)`.
 ///
 /// # Safety
@@ -1327,7 +1546,7 @@ unsafe extern "C" fn get_field_id(
     match looked_up {
         Ok(id) => id as *mut c_void,
         Err(why) => {
-            print_trace("the guest stopped at entry 94 (GetFieldID)");
+            print_trace("the guest stopped at JNI table slot 94 (GetFieldID)");
             stop(&why)
         }
     }
@@ -1520,6 +1739,9 @@ mod tests {
         methods: Vec<(&'static str, &'static str)>,
         calls: Vec<(u32, u32, Vec<Argument>)>,
         strings: Vec<(u32, Vec<u16>)>,
+        /// A heap that answers a lookup and still makes no instance, which is what a class it does not know looks like
+        /// from the environment's side (docs/DECISIONS.md entry 391).
+        refuse_instantiation: bool,
     }
 
     impl Objects for MethodHeap {
@@ -1553,6 +1775,24 @@ mod tests {
         ) -> Result<(), String> {
             self.calls.push((class, method, arguments.to_vec()));
             Ok(())
+        }
+
+        fn instance_method(&mut self, class: u32, name: &str, _signature: &str) -> StaticMethod {
+            if class != self.class {
+                return StaticMethod::NotAClass;
+            }
+            if !self.methods.iter().any(|(known, _)| *known == name) {
+                return StaticMethod::NoSuchName;
+            }
+            StaticMethod::Found { id: 11 }
+        }
+
+        fn instantiate(&mut self, class: u32, method: u32, _arguments: &[Argument]) -> Option<u32> {
+            if class != self.class || self.refuse_instantiation {
+                return None;
+            }
+            let _ = method;
+            Some(0x4000)
         }
 
         fn field(&mut self, class: u32, name: &str, signature: &str) -> Field {
@@ -1589,9 +1829,12 @@ mod tests {
                 ("displayToastMsg", "(Ljava/lang/String;Z)V"),
                 ("count", "(I)V"),
                 ("count", "(J)V"),
+                ("<init>", "(Ljava/lang/String;Z)V"),
+                ("<init>", "()V"),
             ],
             calls: Vec::new(),
             strings: vec![(0x3000, "Dolphin".encode_utf16().collect())],
+            refuse_instantiation: false,
         }))
     }
 
@@ -1686,7 +1929,7 @@ mod tests {
             .expect("the class has that method");
         let text = env.reference(0x3000).expect("a reference to the string");
         let why = env
-            .call_static_void(id, &[text, 0])
+            .call_static_void(id, &[text])
             .expect_err("a reference is not an int");
         assert!(
             why.contains("an object was passed where the signature declares an int"),
@@ -1760,6 +2003,44 @@ mod tests {
             "{not_class}"
         );
         assert_eq!(env.fields(), 0, "a refused lookup answers no identifier");
+    }
+
+    #[test]
+    fn a_constructor_with_the_wrong_argument_count_is_refused_rather_than_built() {
+        let mut env = method_env();
+        let class = string_class(&mut env);
+        let id = env
+            .instance_method(class, "<init>", "(Ljava/lang/String;Z)V")
+            .expect("the class has that constructor");
+        let why = env
+            .new_object(id, &[0])
+            .expect_err("one word where the signature declares two");
+        assert!(
+            why.contains("declares 2 argument(s) and the entry reads 1"),
+            "the refusal names the count it saw and the count it read: {why}"
+        );
+    }
+
+    #[test]
+    fn a_constructor_the_heap_cannot_build_is_refused_by_name() {
+        let mut env = Env::with_objects(Box::new(MethodHeap {
+            class: object(0x2000),
+            methods: vec![("<init>", "()V")],
+            calls: Vec::new(),
+            strings: Vec::new(),
+            refuse_instantiation: true,
+        }));
+        let class = string_class(&mut env);
+        let id = env
+            .instance_method(class, "<init>", "()V")
+            .expect("the class has that constructor");
+        let why = env
+            .new_object(id, &[])
+            .expect_err("this heap makes no instance");
+        assert!(
+            why.contains("the heap made no object from constructor") && why.contains("on class"),
+            "the refusal names the constructor and the class: {why}"
+        );
     }
 
     #[test]
@@ -1895,7 +2176,7 @@ mod tests {
             .filter(|(index, entry)| **entry != jni_refusals::REFUSALS[*index] as usize)
             .count();
         assert_eq!(
-            answering, 18,
+            answering, 21,
             "GetVersion, FindClass, IsSameObject, the six reference calls, ExceptionOccurred, ExceptionClear, ExceptionCheck, NewString, GetStaticMethodID, CallStaticVoidMethod, GetStringLength and GetStringUTFChars"
         );
         for index in [
