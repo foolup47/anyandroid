@@ -23775,3 +23775,27 @@ Cold gate: /tmp/cold428.log line 5588, which holds `gate: all rows passed (129 r
 - That the thunk is the one the runtime will use. This is the compiler's adaptation between two conventions, not the runtime's thunk, which does not exist yet.
 - That more than six integers and two floats are carried. That is the arity the fixture exercises; item 4 (fixed-arity and variadic) and the higher arities are not covered.
 - That the shadow space is used correctly. The mapping printed says where it sits, and nothing here writes to it.
+
+## 429. One builder for ELF guests, a guard that shows its reason, floats compared, and a gate that runs every row
+
+Executable tree: `b207ca5c2ec8726b` over 410 files, by the recipe 426 prints.
+
+**The Windows red was a build failure, not a measurement.** 428's row never reached the guest it measures: its guard built a swapped guest with `-nostdlib -fPIC -c` and no `--target`, so on MINGW the object was PE and rust-lld could not link it. `scripts/row-windows-guest.sh` had already learned this and carried the fix in its own helper; copying that helper a second time was the mistake. The build now lives in one place, `scripts/build-elf-guest.sh`, which picks the compiler, asks it whether it takes `--target` and passes it only if it does, compiles, then links with rust-lld, then `-fuse-ld=lld`, then the default linker, printing which of them worked. Both rows call it, so a host that needs `--target` needs it in one place.
+
+**The guard no longer hides what it relied on.** The swapped build was run with its output discarded, and the red run could only say "did not build". Both builds in the row now capture the output and print it on failure, and the frontier line carries the builder's own message.
+
+**The float claim is now a comparison, not a rendering.** The probe kept the two floats only as bits inside a fingerprint it printed and never compared, so the sentence that they arrived as floats rested on a shell string match. `FLOATS` holds their bit patterns, and the probe compares them against `1.5f64.to_bits()` and `2.5f64.to_bits()` and fails on a mismatch.
+
+**One fold, named.** The old line printed the eight-value fingerprint beside the six-integer fold as if they should agree, which read as the host disagreeing with itself. It now says what each is: the eight-value fingerprint covers everything received including the floats, and the six-integer fold is what the return is compared against.
+
+**A failing row costs its own line, not the gate's evidence.** `step` returned the row's status, and the gate runs under `set -e`, so the first red row stopped the run: on the Windows job the thunk row's failure meant row parity, the fence checks and the tree-hash row never ran. `step` now records a failure and returns zero, and `gate_summary` prints `gate: <n> rows, <s> skipped, <f> failed: <names>` and exits non-zero. Tested in isolation: two steps, the first exiting 3, printed both rows and `gate: 2 rows, 0 skipped, 1 failed: bash -c echo row one; exit 3`, and the summary exited 1. On a green run the line is unchanged, which is what the cold-gate checker compares against.
+
+**The recipe that reproduces the record's tree numbers**, carried here because 427's finding left an open question that does not need to stay open: `git archive <commit> | tar -x -C <dir>`, then in that directory `find scripts fixtures .github crates -type f \( -name '*.sh' -o -name '*.py' -o -name '*.yml' -o -name '*.rs' -o -name '*.c' \) | LC_ALL=C sort > list`, then `xargs sha256sum < list > lines`, then `sha256sum lines`. That gives `d348a1ebc2363f8a` for `83a4ae9` and `cce260cfc6b7100c` for `cde80de`, and the same `lines` file with its trailing newline stripped gives `829aa93ed6b06ccf` and `d072b662e39ec701`, over 405 lines. The pair my own reconstruction produced reproduces from nothing, and is withdrawn; the open question 428 recorded closes here with the recipe rather than with a doubt.
+
+Cold gate: /tmp/cold429.log line 5590, which holds `gate: all rows passed (129 rows, 2 skipped: shim windows census, windows guest)`; the warm pass is /tmp/gate429b.log line 5578 with the same line.
+
+### What this entry does not establish
+
+- That the row now builds on MINGW. The builder is the one the sibling row uses there, and this row has not run on that host since the change.
+- That the gate summary change leaves every guard row working. The row that tests the skip counter passes and the gate was run in full, but a failure path inside a guard that itself exits the process is not covered.
+- That the floats are compared against the right bit patterns. They are compared against the patterns Rust computes for 1.5 and 2.5, which is the same source the guest's literals are compiled from only in value, not in bytes.

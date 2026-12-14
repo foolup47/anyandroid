@@ -7,6 +7,11 @@
 rows=0
 skipped=0
 skipped_names=""
+# A failing row is counted and recorded, not raised: with `set -e` in the gate, returning non-zero from here stopped the
+# run at the first red row, so one red row hid every row after it. The Windows job did exactly that on the thunk row and
+# the gate never reached row parity or the tree-hash row (docs/DECISIONS.md entry 429).
+failed=0
+failed_names=""
 
 step() {
   rows=$((rows + 1))
@@ -24,6 +29,8 @@ step() {
   if [ "$rc" != 0 ]; then
     echo "==== FAILED (exit $rc): $*" | tee -a "$GATE_LOG"
     tail -20 "$out" | tee -a "$GATE_LOG"
+    failed=$((failed + 1))
+    failed_names="${failed_names:+$failed_names; }$*"
   fi
   names=$(sed -n 's/^\([a-z0-9][a-z0-9 _-]*\): skipped,.*/\1/p' "$out" | sort -u | paste -sd', ' -)
   if [ -n "$names" ]; then
@@ -31,7 +38,8 @@ step() {
     skipped_names="${skipped_names:+$skipped_names, }$names"
   fi
   rm -f "$out"
-  return "$rc"
+  # Always zero: the row's exit status is recorded above and reported by gate_summary, so the next row still runs.
+  return 0
 }
 
 # A step that cannot run on the platform it is on says so and counts as skipped, the same way a row does. Without it a
@@ -66,9 +74,14 @@ step_linux() {
 
 # The gate's last line: what did run, and what did not measure.
 gate_summary() {
+  if [ "$failed" -ne 0 ]; then
+    echo "gate: $rows rows, $skipped skipped, $failed failed: $failed_names"
+    return 1
+  fi
   if [ "$skipped" -eq 0 ]; then
     echo "gate: all rows passed ($rows rows, 0 skipped)"
   else
     echo "gate: all rows passed ($rows rows, $skipped skipped: $skipped_names)"
   fi
+  return 0
 }

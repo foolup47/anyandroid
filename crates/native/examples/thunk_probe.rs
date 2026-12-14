@@ -13,6 +13,7 @@ use anyandroid_native::{register_host_module, shim, Image};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static CHECKSUM: AtomicU64 = AtomicU64::new(0);
+static FLOATS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static RECEIVED: [AtomicU64; 6] = [
     AtomicU64::new(0),
     AtomicU64::new(0),
@@ -48,6 +49,8 @@ unsafe extern "win64" fn host_target(
     for (position, value) in [a1, a2, a3, a4, a5, a6].iter().enumerate() {
         seen = mix(seen, *value, position as u64);
     }
+    FLOATS[0].store(f1.to_bits(), Ordering::SeqCst);
+    FLOATS[1].store(f2.to_bits(), Ordering::SeqCst);
     seen = mix(seen, f1.to_bits(), 6);
     seen = mix(seen, f2.to_bits(), 7);
     SEEN.store(seen, Ordering::SeqCst);
@@ -143,11 +146,25 @@ fn main() {
         acc.rotate_left(11) ^ v.wrapping_add(i as u64)
     });
     println!("thunk: the guest returned {returned:016x}, and the sentinels sum to {want:016x}");
+    // Two different folds, each named for what it folds: the eight-value one covers the floats as bit patterns and is a
+    // fingerprint of everything received, and the six-value one is what the return is compared against. Printing them
+    // as if they should agree read as the host disagreeing with itself (docs/DECISIONS.md entry 429).
     println!(
-        "thunk: the host function saw checksum {:016x} and computed {:016x}",
+        "thunk: the host function's eight-value fingerprint is {:016x}, and its six-integer fold, which the return is compared against, is {:016x}",
         SEEN.load(Ordering::SeqCst),
         CHECKSUM.load(Ordering::SeqCst)
     );
+    let floats = [1.5f64.to_bits(), 2.5f64.to_bits()];
+    for (position, want) in floats.iter().enumerate() {
+        let got = FLOATS[position].load(Ordering::SeqCst);
+        if got != *want {
+            println!(
+                "thunk: FAILED: f{} arrived with bits {got:016x} and the guest sent {want:016x}",
+                position + 1
+            );
+            std::process::exit(1);
+        }
+    }
     let mut misplaced = Vec::new();
     for (position, sentinel) in sentinels.iter().enumerate() {
         let got = RECEIVED[position].load(Ordering::SeqCst);

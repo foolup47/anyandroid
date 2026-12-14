@@ -34,31 +34,9 @@ print_frontier() {
 }
 trap print_frontier EXIT
 
-pick_compiler() {
-  if command -v clang >/dev/null 2>&1; then printf 'clang'; return 0; fi
-  if command -v cc >/dev/null 2>&1; then printf 'cc'; return 0; fi
-  return 1
-}
-
-find_rust_lld() {
-  local sysroot candidate
-  sysroot=$(rustc --print sysroot 2>/dev/null) || return 1
-  for candidate in "$sysroot"/lib/rustlib/*/bin/rust-lld "$sysroot"/lib/rustlib/*/bin/rust-lld.exe; do
-    if [ -x "$candidate" ]; then printf '%s' "$candidate"; return 0; fi
-  done
-  command -v rust-lld 2>/dev/null
-}
-
 build_guest() {
-  local src=$1 dest=$2 cc msg lld
-  cc=$(pick_compiler) || { echo "thunk: no compiler on this host"; return 1; }
-  "$cc" -nostdlib -fPIC -c -o "$obj" "$src" 2>&1 | sed 's/^/  /'
-  lld=$(find_rust_lld) || { echo "thunk: no linker that emits ELF on this host"; return 1; }
-  msg=$("$lld" -flavor gnu -m elf_x86_64 -shared -o "$dest" "$obj" 2>&1) || {
-    echo "thunk: rust-lld could not link the guest: $msg"
-    return 1
-  }
-  echo "thunk: built $dest on $host with $cc and rust-lld"
+  local src=$1 dest=$2
+  bash scripts/build-elf-guest.sh "$src" "$obj" "$dest"
 }
 
 # The guard, tested: a guest that swaps two sentinels has to make the probe fail, or the probe cannot see a swap.
@@ -69,7 +47,10 @@ selftest() {
     fail "the swap did not apply, so the guard was not tested"
     return 1
   fi
-  if ! build_guest "$swapped" "$out/thunk-guest-swapped.so" >/dev/null 2>&1; then
+  # The swapped build's own output is printed when it fails: a guard that hides what it relied on cannot be fixed from
+  # its own log (docs/DECISIONS.md entry 429).
+  if ! swapped_output=$(build_guest "$swapped" "$out/thunk-guest-swapped.so" 2>&1); then
+    printf '%s\n' "$swapped_output" | sed 's/^/  /'
     fail "the swapped guest did not build, so the guard was not tested"
     return 1
   fi
@@ -88,10 +69,12 @@ if ! selftest; then
 fi
 claim "the guard failed on a guest with two sentinels swapped, on $host"
 
-if ! build_guest "$guest_src" "$so"; then
-  claim "the guest could not be built on $host"
+if ! build_output=$(build_guest "$guest_src" "$so" 2>&1); then
+  printf '%s\n' "$build_output" | sed 's/^/  /'
+  claim "the guest could not be built on $host: $(printf '%s' "$build_output" | tr '\n' ' ' | cut -c1-300)"
   exit 1
 fi
+printf '%s\n' "$build_output" | sed 's/^/  /' 
 claim "the guest was built on $host"
 
 output=$(cargo run -q -p anyandroid-native --example thunk_probe -- "$so" 2>&1) && rc=0 || rc=$?

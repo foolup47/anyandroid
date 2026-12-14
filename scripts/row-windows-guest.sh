@@ -82,46 +82,15 @@ one_line() { printf '%s' "$1" | tr '\n' ' ' | cut -c1-400; }
 
 # Compile with the host's compiler, then link with the first linker that can emit an ELF object. Every attempt's own
 # message is kept, because the message is what tells a reader which linker refused and why.
-# A compiler that knows --target (clang) is told the target explicitly, so the object is ELF whatever the host is; one that
-# does not (gcc) builds for the host it runs on, which on a Linux host is the same ELF target and on Windows would not be,
-# and the claim says which of the two happened.
-target_flags() {
-  if "$1" --target=x86_64-unknown-linux-gnu -E -x c /dev/null >/dev/null 2>&1; then
-    printf '%s' "--target=x86_64-unknown-linux-gnu"
-  fi
-}
-
+# The guest is built by scripts/build-elf-guest.sh, the one place that knows a host may need --target and a linker that
+# can emit ELF (docs/DECISIONS.md entries 423 and 429).
 build_guest() {
-  local src=$1 dest=$2 cc msg lld errors="" tflags
-  if ! cc=$(pick_compiler); then
-    build_error="no compiler on this host: neither clang nor cc is on PATH"
-    return 1
-  fi
-  tflags=$(target_flags "$cc")
-  if ! msg=$("$cc" $tflags -nostdlib -fPIC -c -o "$obj" "$src" 2>&1); then
-    build_error="$cc could not compile the object: $(one_line "$msg")"
-    return 1
-  fi
-  if lld=$(find_rust_lld); then
-    if msg=$("$lld" -flavor gnu -m elf_x86_64 -shared -o "$dest" "$obj" 2>&1); then
-      built_with="$cc ${tflags:-(native target)} compiled it and rust-lld linked it ($lld)"
-      return 0
-    fi
-    errors="rust-lld: $(one_line "$msg")"
-  else
-    errors="rust-lld: not found in the Rust toolchain"
-  fi
-  if msg=$("$cc" $tflags -nostdlib -fuse-ld=lld -shared -o "$dest" "$obj" 2>&1); then
-    built_with="$cc ${tflags:-(native target)} compiled and linked it with -fuse-ld=lld"
+  local src=$1 dest=$2 message
+  if message=$(bash scripts/build-elf-guest.sh "$src" "$obj" "$dest" 2>&1); then
+    built_with=$message
     return 0
   fi
-  errors="$errors; $cc -fuse-ld=lld: $(one_line "$msg")"
-  if msg=$("$cc" $tflags -nostdlib -shared -o "$dest" "$obj" 2>&1); then
-    built_with="$cc ${tflags:-(native target)} compiled and linked it with its default linker"
-    return 0
-  fi
-  errors="$errors; $cc default linker: $(one_line "$msg")"
-  build_error="$errors"
+  build_error=$message
   return 1
 }
 
@@ -144,11 +113,11 @@ exit 1
 STUB
   chmod +x "$stub"
   : > "$claims"
-  if WINDOWS_GUEST_CC="$stub" build_guest "$guest_src" "$so"; then
+  if ELF_GUEST_CC="$stub" build_guest "$guest_src" "$so"; then
     echo "windows guest selftest: FAILED: a compiler that refuses the target was reported as a successful build"
     selftest_failures=$((selftest_failures + 1))
   else
-    claim "the guest could not be built on this host: $build_error"
+    claim "the guest could not be built on this host: $(printf '%s' "$build_error" | tr '\n' ' ' | cut -c1-300)"
     text=$(frontier_text "$claims")
     case "$text" in
       "the guest could not be built on this host: "*"i386pep"*)
