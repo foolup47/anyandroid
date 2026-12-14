@@ -23014,3 +23014,23 @@ So the object returns the reference `NewString` answered for it, and the probe r
 - That bundle 393's own tree passes a cold gate. It was never run on that commit.
 - That the two `GetVersionString` reads are the same object. They are two calls, and the references differ between them (1 before `JNI_OnLoad`, 61 after).
 - That the call has happened. The recorded static calls are still 0.
+
+## 395. No exported entry point reaches a static call, so the call back into Java has not been observed
+
+**The question.** The frontier says completed, every entry the guest asked for is answered, and the recorded static calls are still 0. That is not an environment gap: it is a choice of entry point, and the object is a file, so the question can be asked of its code. `scripts/jni-call-paths.py` reads the object's symbols and its disassembly and answers three things: which `Java_*` exports reach a `CallStatic*` call through the table (a `call *0x<index*8>(%r<base>)` with the index in the `CallStatic*` family, entries 114 to 143), where the family is reached anywhere in the object, and which entries one named function calls.
+
+**What it printed.**
+
+- `280 Java_* export(s)`, `0 of them reach a CallStatic* entry`;
+- `8 call site(s) reach the family anywhere in the object, in 1 function(s)`, and that function has no symbol: its sites name entries 115, 118, 120, 128, 130, 133, 136 and 142, which is the shape of dispatch thunks rather than of a caller;
+- `JNI_OnLoad at 0x4bafd0, 3777 byte(s): calls table entries 6, 21, 23, 33, 94, 113` - the six entries the run measured it calling, and no `CallStatic*` among them.
+
+**The sentence this entry exists for.** What our tables can prove today is that a guest's JNI call path completes and its strings round-trip through our own entries, by reference: `NewString` answered reference 1, the object returned reference 1, and the probe read reference 1 back as `Dolphin 2603a-dirty`. A call back into Java has not been observed, because no exported entry point of this object reaches a static call under the conditions the probe can create. That is a different sentence from "the guest calls back into Java", and the closeout has to carry whichever one is true - today it is this one.
+
+**What would change it.** Driving the thunk function that does reach the family, which is not exported and whose address nothing in this tree holds; or a real Android context, which the exported `Run` and the rest of the `NativeLibrary` surface need and the probe cannot make. Either is a new piece of work rather than a longer probe run.
+
+### What this entry does not establish
+
+- That the object never calls back into Java. It does reach the family from one function; nothing here drives that function.
+- That the eight sites are thunks. They are in one unnamed function and their entries are the `V` and `A` variants, which is consistent with dispatch and is not proof.
+- That a driven export would call `displayToastMsg`. No export reaches any static call, so no argument set would produce it on this path.
