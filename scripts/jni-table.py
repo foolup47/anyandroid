@@ -32,6 +32,8 @@ ANSWERS = {
     "exception_check": "ExceptionCheck",
     "new_string": "NewString",
     "find_class": "FindClass",
+    # The one hand-written entry: a trampoline that reads the return address and jumps to find_class.
+    "jni_find_class_entry": "FindClass",
 }
 
 

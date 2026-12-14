@@ -729,6 +729,8 @@ fn child(args: &[String]) -> ! {
     // the guest sees is the real environment's answers and refusals (docs/DECISIONS.md entry 375). Nothing here
     // changes the row's checks; a run with the variable set is expected to stop where the environment has a gap.
     let mut owned_env = None;
+    let mut owned_vm = None;
+    let mut vm_arg: *const *const usize = env;
     if std::env::var_os("AA_JNI_ENV_TABLE").is_some() {
         // The heap behind the environment's seam, where a VM would put one: a table of the strings the guest makes,
         // and class names resolved only when this APK's dex files contain them.
@@ -741,7 +743,14 @@ fn child(args: &[String]) -> ! {
         let jni_env = owned.as_jni_env();
         owned_env = Some(owned);
         env = jni_env as *const *const usize;
+        // `JNI_OnLoad`'s first argument is a `JavaVM *`, not a `JNIEnv *`. Handing it the environment made its first
+        // call - `(*vm)->GetEnv(vm, &env, 0x10006)`, entry 6 of the JavaVM table - land on entry 6 of the environment
+        // table, which is FindClass, and that is where the "class name" came from (docs/DECISIONS.md entry 384).
+        let mut vm = anyandroid_native::javavm::JavaVm::new();
+        vm_arg = vm.as_java_vm() as *const *const usize;
+        owned_vm = Some(vm);
     }
+    let _keep_vm_alive = &mut owned_vm;
     let _keep_env_alive = &mut owned_env;
 
     // The property value, GetVersionString: it must occur in the object and in neither dex. Called directly first,
@@ -767,7 +776,7 @@ fn child(args: &[String]) -> ! {
             fault_handler::fs_base()
         );
         let got = with_guest_fs(guest_block, "the JNI_OnLoad call", || unsafe {
-            on_load(env as i64, 0, 0)
+            on_load(vm_arg as i64, 0, 0)
         });
         println!("JNI_OnLoad returned {got}");
         #[cfg(windows)]

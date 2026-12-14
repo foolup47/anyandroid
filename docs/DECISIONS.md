@@ -22748,12 +22748,14 @@ Nothing was changed in the environment for this entry beyond the two prints, whi
 
 The static enumeration main asked for, done before any return-address instrument.
 
-**Every call site that loads table entry 6.** `objdump -d --no-show-raw-insn` over the pinned object gives 679 instructions of the form `call *0x30(%rXX)` - offset `0x30` is entry 6 through the table pointer - and for each one the instruction that last writes `%rsi` within the eight instructions before the call:
+**Every call site that loads table entry 6.** `scripts/jni-call-sites.py` reads the object's disassembly (`objdump -d --no-show-raw-insn`) and prints every number below, so they are a tool's output rather than a one-off run. It finds 679 instructions of the form `call *0x30(%rXX)` - offset `0x30` is entry 6 through the table pointer - and for each, the last instruction within eight before the call that writes `%rsi`, classified by the rule the script implements and states:
 
-- 56 set `%rsi` from a `lea` of a fixed address, which is `.rodata`;
-- 101 set it from a stack slot (`lea -0x38(%rbp),%rsi` and similar);
-- 202 set it from another register (`mov %r14,%rsi` and similar);
-- 320 have no write to `%rsi` inside that window, so the classification does not reach them. The window is a heuristic and this entry says so rather than presenting 679 as fully classified.
+- a `lea` whose base is `%rsp` or `%rbp` is a stack slot: **93** sites;
+- a `lea` with a rip-relative displacement and a target comment is `.rodata`: **56** sites, and the script prints each site and the address it passes;
+- any other write to `%rsi` - a `mov` from a register, a `mov` from a stack slot, an arithmetic instruction - is a register: **210** sites;
+- no write to `%rsi` inside the window: **320** sites, which the classification does not reach.
+
+The earlier version of this paragraph said 101 stack and 202 register against the same 303. That was the same rule applied by hand and it counted a `mov` from a stack slot as a stack slot and a non-`mov` write as a register; the script's numbers are the ones this entry stands on, and the difference is recorded here rather than smoothed away.
 
 **The `.rodata` sites name real classes.** Reading the bytes at those addresses through the object's `PT_LOAD` mapping: `0x1c1af7` is `java/lang/String`, `0x1fad63` is `java/lang/Long`, `0x1ccc01` is `org/dolphinemu/dolphinemu/NativeLibrary`. So the fixed-address sites are ordinary `FindClass` calls with literal names.
 
@@ -22767,3 +22769,31 @@ The static enumeration main asked for, done before any return-address instrument
 - That the site that reached us is one of the 101 stack-buffer sites. It is a shape the object has; which site called us is exactly what the return address will say.
 - That a stack-buffer site builds a valid name. Nothing here reads the buffer at run time; the bytes we saw were `ЯK`, which is not a class name, and whether that is the object's own buffer or a clobbered register is still open.
 - That entry 6 is the only route to `FindClass`. A call through a different base register or a forwarded table would not appear in this enumeration's pattern.
+
+## 384. The "class name" was the environment out-parameter: JNI_OnLoad was handed a JNIEnv where a JavaVM belongs
+
+The hunt from entries 380 to 383 ended at a call site, and the call site says the fault is ours and much earlier than any class name.
+
+**The cheap window, done first.** The trace now dumps 64 bytes from the name pointer and the same as printable text: `d0 af 4b 00 00 00 00 00 52 e6 fd 1c 53 f1 c7 33 ...`, printable `..K.....R...S..3......... .......0......................P.q.....`. Nothing to one side of the pointer looks like a class name, so a wrong offset was ruled out.
+
+**The return address, from a naked trampoline.** Entry 6's table slot now points at a five-instruction assembly stub - the one hand-written entry in the table, and the only one - which reads `[rsp]` before any prologue and jumps to the Rust side, so the guest's own return address is still on the stack to return to. Every other entry stays generated, and the stub is `cfg`'d to x86-64 Linux because the Windows assembler rejects its `.hidden` directive; elsewhere entry 6 is the plain function and the return-address trace is simply not available, which the code says in a comment. Measured: `FindClass called from 0x7faf88418004`, and with the object's load base `0x7faf87f5d000` that is `0x4bb004` in the file.
+
+**What is at `0x4bb004`.** It is the instruction after a call inside `JNI_OnLoad`, and the three instructions before the call are, quoted in prose rather than fenced because no gate log reproduces an objdump run:
+
+  4baff5: mov (%rdi),%rax        - rdi is the first argument, and (%rdi) is its function table
+  4baff8: lea -0x38(%rbp),%rsi   - the second argument is the address of a local
+  4baffc: mov $0x10006,%edx      - the third argument is 0x10006, JNI_VERSION_1_6
+  4bb001: call *0x30(%rax)       - slot 6 of that table
+
+That is `(*vm)->GetEnv(vm, &env, JNI_VERSION_1_6)` - slot 6 of the **JavaVM** table. Our environment's slot 6 is `FindClass`, and the reason the call landed there is that the example handed `JNI_OnLoad` the `JNIEnv *` as its first argument. `JNI_OnLoad`'s first argument is a `JavaVM *`; given an environment it read the environment's table and called entry 6, and the "class name" was the address of the local `JNIEnv *` it had asked `GetEnv` to fill in. That is why the name pointer was a stack address at a fixed distance from the environment pointer: it is in the same frame.
+
+**The fix.** The probe now builds a real `JavaVm` and passes it to `JNI_OnLoad`. Measured after: `JNI_OnLoad returned 4294967295` (`-1`, because `GetEnv` answers `JNI_EDETACHED` for a thread that has not attached, and the object takes that as failure), then `NewString` is called with the correct text twice and the call path runs to completion. The frontier is `none - completed example-heap` again - and this time the completion is not an artifact of a heap that answers everything: the object's calls now go to the table they were meant for.
+
+**What this says about the last four entries.** 381 was right that the pointer was not the environment and not inside it; 382 was right that NewString was intact; 383 was right that the object has stack-buffer call sites. All three were true and the fault was none of them: it was the argument the example passed to `JNI_OnLoad`, one layer above the table. The lesson is in the shape of the hunt - every measurement narrowed it correctly and none of them could see the caller's caller.
+
+### What this entry does not establish
+
+- That `JNI_OnLoad` returning `-1` is acceptable to the object. It is what our `GetEnv` answers for an unattached thread, and the object continued; nothing here says it is the right answer for a VM.
+- That the completion means the call path is correct. The example's reader still says `the object returned a jstring this environment did not create`, because it decodes with its own stub conventions.
+- That `GetEnv`'s `JNI_EDETACHED` is what a device would answer to a thread calling `JNI_OnLoad`. On a device the loading thread is attached; here nothing attaches it before `JNI_OnLoad`.
+- That no other entry of the environment is reached through the wrong table. This fixed the one call site the return address named.

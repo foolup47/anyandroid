@@ -485,7 +485,16 @@ fn table() -> &'static [usize] {
             *entry = jni_refusals::REFUSALS[index] as usize;
         }
         t[4] = get_version as *const () as usize;
-        t[6] = find_class as *const () as usize;
+        // The trampoline that reads the return address is x86-64 Linux's; elsewhere entry 6 is the plain function, and
+        // the return-address trace is simply not available (docs/DECISIONS.md entry 384).
+        #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+        {
+            t[6] = jni_find_class_entry as *const () as usize;
+        }
+        #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+        {
+            t[6] = find_class as *const () as usize;
+        }
         t[15] = exception_occurred as *const () as usize;
         t[163] = new_string as *const () as usize;
         t[17] = exception_clear as *const () as usize;
@@ -517,6 +526,38 @@ unsafe extern "C" fn get_version(env: *mut c_void) -> i32 {
     JNI_VERSION_1_6
 }
 
+// The one hand-written entry in the table, and only to read the return address: the guest's call lands here, this
+// reads [rsp] before any prologue has touched it, and jumps to the Rust side so the guest's own return address is still
+// on the stack for it to return to (docs/DECISIONS.md entry 384). Every other entry stays generated.
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+core::arch::global_asm!(
+    ".globl jni_find_class_entry",
+    ".hidden jni_find_class_entry",
+    "jni_find_class_entry:",
+    "mov rdx, [rsp]",
+    "jmp {target}",
+    target = sym find_class_with_return_address,
+);
+
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+extern "C" {
+    fn jni_find_class_entry();
+}
+
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+unsafe extern "C" fn find_class_with_return_address(
+    env: *mut c_void,
+    name: *const core::ffi::c_char,
+    return_address: usize,
+) -> *mut c_void {
+    if tracing() {
+        eprintln!(
+            "jni trace: FindClass called from {return_address:#x} (raw; subtract the object's load base to read it)"
+        );
+    }
+    unsafe { find_class(env, name) }
+}
+
 unsafe extern "C" fn find_class(env: *mut c_void, name: *const core::ffi::c_char) -> *mut c_void {
     note(6);
     // What we were handed, printed before anything is read from it: a name pointer that is the environment pointer, or
@@ -534,13 +575,15 @@ unsafe extern "C" fn find_class(env: *mut c_void, name: *const core::ffi::c_char
                 "away from the environment"
             }
         );
-        let bytes: [u8; 16] = if name_at == 0 {
-            [0; 16]
+        // A wider window than the name itself: a class name a few bytes to one side of the pointer shows up here, and
+        // that is cheaper than any instrument (docs/DECISIONS.md entry 384).
+        let bytes: [u8; 64] = if name_at == 0 {
+            [0; 64]
         } else {
-            unsafe { std::ptr::read_unaligned(name as *const [u8; 16]) }
+            unsafe { std::ptr::read_unaligned(name as *const [u8; 64]) }
         };
         eprintln!(
-            "jni trace: FindClass first 16 bytes at name = {}",
+            "jni trace: FindClass 64 bytes from the name = {}",
             bytes
                 .iter()
                 .map(|b| format!("{b:02x}"))
@@ -548,8 +591,15 @@ unsafe extern "C" fn find_class(env: *mut c_void, name: *const core::ffi::c_char
                 .join(" ")
         );
         eprintln!(
-            "jni trace: FindClass those bytes as ASCII = {:?}",
-            String::from_utf8_lossy(&bytes)
+            "jni trace: FindClass those bytes printable = {:?}",
+            bytes
+                .iter()
+                .map(|b| if (0x20..0x7f).contains(b) {
+                    *b as char
+                } else {
+                    '.'
+                })
+                .collect::<String>()
         );
         // The bytes around the pointer: a name that starts before the pointer would say the guest passed an address
         // into the middle of a string rather than the string (docs/DECISIONS.md entry 381).

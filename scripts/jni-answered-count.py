@@ -33,7 +33,7 @@ WORDS = {
 }
 
 # `t[4] = get_version as ...` is an entry this environment answers; everything else in the table is a generated refusal.
-ANSWER = re.compile(r"^\s*t\[\d+\] = \w+ as \*const", re.M)
+ANSWER = re.compile(r"^\s*t\[(\d+)\] = \w+ as \*const", re.M)
 
 PATTERNS = [
     re.compile(r"(\w+) of them answer"),
@@ -50,7 +50,8 @@ def number(word):
 
 
 def main():
-    answered = len(ANSWER.findall(open(ENV).read()))
+    # Distinct indices, not assignments: one entry can be assigned under two cfg blocks, and that is still one entry.
+    answered = len(set(ANSWER.findall(open(ENV).read())))
     problems = []
     for path in FILES:
         try:
