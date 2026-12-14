@@ -22692,3 +22692,26 @@ The expected next entry is not `GetStringUTFChars` yet: with the class name unre
 - That the dex byte search is a class table. It finds the name as bytes; it does not say the name is a defined class.
 - That the frontier is now stable. It moved twice in two entries, and the reason field is what makes those moves legible.
 - That `ExampleHeap`'s string table is honest. It stores UTF-16 and answers handles; nothing reads a value back yet, and `GetStringUTFChars` is not answered by the environment.
+
+## 381. The name the guest passes at FindClass is measured: it is not our argument error, and it is not a class name
+
+Entry 380 recorded that the class name decoded as `ЯK` and left open whether that was our reading of the argument or the object's encoding. Main's suspicion was ours, and the honest answer after measuring is: neither. The argument is read correctly and the object passes a string that is not a class name.
+
+**What was measured.** With `AA_JNI_TRACE` set, the `FindClass` entry prints, before reading anything through the pointer:
+
+- `FindClass env = 0x7ffda7b9a800, name = 0x7ffda7b986a8, name - env = -8536 (away from the environment)`. So the name pointer is not the environment pointer and is not inside it; the first thing a wrong argument slot reads - the environment itself - is not what this reads. The pointer is a plausible stack address in the shared address space, 8536 bytes below the environment.
+- `FindClass first 16 bytes at name = d0 af 4b 00 00 00 00 00 9d b0 2f 9a 61 a2 7c 82`, which is `ЯK\0` followed by pointer-shaped bytes. The string is NUL-terminated after three bytes.
+- `FindClass the 32 bytes before the name` are pointer-shaped bytes, not text. So the name starts at the pointer: the object did not hand us an address into the middle of a longer string.
+
+**What that means.** Our signature and argument order are right - the header's `jclass FindClass(JNIEnv*, const char*)`, two pointers, the second is the name - and the bytes are a well-formed C string. The object genuinely asks for a class whose name is `ЯK`. That is not a class, and it is not an encoding question: three bytes, valid UTF-8, NUL-terminated, at a stack address with pointers around it.
+
+**The next question, as a hypothesis and not a conclusion.** Something the object read to build that name was not what it expects, and the candidates are the ones this tree already knows about: the loader leaves weak imports at zero (`ZSTD_trace_compress_begin`, `ZSTD_trace_compress_end`, `ZSTD_trace_decompress_begin`, `ZSTD_trace_decompress_end` were printed at zero in the same run), and a name built through a symbol that answered zero is exactly this shape. The next measurement is what the object reads before the call - which is a question about the object's own path, not about the environment, and it needs the same kind of instrument the frontier got: the entries the object calls are known, and what it read before them is not.
+
+This entry does not move the frontier. It stays `6 FindClass not-in-dex example-heap`, and the reason field still says the class did not resolve; what changed is that the reason is now known to be the object's argument and not our table.
+
+### What this entry does not establish
+
+- That the object's call is the object's own `FindClass`. It reaches table slot 6 from the object's code, and nothing here proves the call site is the object's own rather than a stub it was handed.
+- That the weak-symbol hypothesis is right. It is the first candidate because this tree has measured those zeros, not because anything connects them to this string.
+- That no other entry is misread. Only `FindClass`'s two pointers are printed; the other ten entries have no such instrumentation.
+- That `ЯK` is stable across runs. It was the same bytes in two runs; nothing says it is deterministic, and a name built from uninitialised memory would not be.

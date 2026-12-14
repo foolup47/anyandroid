@@ -519,6 +519,49 @@ unsafe extern "C" fn get_version(env: *mut c_void) -> i32 {
 
 unsafe extern "C" fn find_class(env: *mut c_void, name: *const core::ffi::c_char) -> *mut c_void {
     note(6);
+    // What we were handed, printed before anything is read from it: a name pointer that is the environment pointer, or
+    // inside it, is our own argument-order or signature error and not the guest's encoding
+    // (docs/DECISIONS.md entry 381).
+    if tracing() {
+        let env_at = env as usize;
+        let name_at = name as usize;
+        let distance = name_at as i128 - env_at as i128;
+        eprintln!(
+            "jni trace: FindClass env = {env_at:#x}, name = {name_at:#x}, name - env = {distance} ({})",
+            if distance.abs() <= 64 {
+                "inside or beside the environment"
+            } else {
+                "away from the environment"
+            }
+        );
+        let bytes: [u8; 16] = if name_at == 0 {
+            [0; 16]
+        } else {
+            unsafe { std::ptr::read_unaligned(name as *const [u8; 16]) }
+        };
+        eprintln!(
+            "jni trace: FindClass first 16 bytes at name = {}",
+            bytes
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        eprintln!(
+            "jni trace: FindClass those bytes as ASCII = {:?}",
+            String::from_utf8_lossy(&bytes)
+        );
+        // The bytes around the pointer: a name that starts before the pointer would say the guest passed an address
+        // into the middle of a string rather than the string (docs/DECISIONS.md entry 381).
+        if name_at > 32 {
+            let before: [u8; 32] =
+                unsafe { std::ptr::read_unaligned((name_at - 32) as *const [u8; 32]) };
+            eprintln!(
+                "jni trace: FindClass the 32 bytes before the name = {:?}",
+                String::from_utf8_lossy(&before)
+            );
+        }
+    }
     let e = unsafe { self::env(env) };
     if let Some(why) = e.pending_refusal(6, "FindClass") {
         stop(&why);
