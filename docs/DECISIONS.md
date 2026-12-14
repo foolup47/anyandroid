@@ -22743,3 +22743,27 @@ Nothing was changed in the environment for this entry beyond the two prints, whi
 - That the site at `0x4aef13` is on the `GetVersionString` path. It is one of the object's `call *0x30(%rax)` sites and it is quoted as the shape of the call, not as the caller.
 - That the backtrace attempt is impossible in this harness. It produced nothing this run; the reason is not established, and a return-address read by other means is still open.
 - That `NewString`'s correctness says anything about later calls. It says the object's arguments arrive intact at the first call that reads them; a register clobbered later would not show here.
+
+## 383. The object has both shapes of FindClass call site, so the stack pointer we saw is a shape it produces and not by itself evidence of corruption
+
+The static enumeration main asked for, done before any return-address instrument.
+
+**Every call site that loads table entry 6.** `objdump -d --no-show-raw-insn` over the pinned object gives 679 instructions of the form `call *0x30(%rXX)` - offset `0x30` is entry 6 through the table pointer - and for each one the instruction that last writes `%rsi` within the eight instructions before the call:
+
+- 56 set `%rsi` from a `lea` of a fixed address, which is `.rodata`;
+- 101 set it from a stack slot (`lea -0x38(%rbp),%rsi` and similar);
+- 202 set it from another register (`mov %r14,%rsi` and similar);
+- 320 have no write to `%rsi` inside that window, so the classification does not reach them. The window is a heuristic and this entry says so rather than presenting 679 as fully classified.
+
+**The `.rodata` sites name real classes.** Reading the bytes at those addresses through the object's `PT_LOAD` mapping: `0x1c1af7` is `java/lang/String`, `0x1fad63` is `java/lang/Long`, `0x1ccc01` is `org/dolphinemu/dolphinemu/NativeLibrary`. So the fixed-address sites are ordinary `FindClass` calls with literal names.
+
+**What that changes.** Entry 382 said the name pointer we received was a stack address while the one site it quoted passed `.rodata`. The enumeration shows the object also has 101 sites that pass a stack buffer, so a stack pointer arriving at this entry is a shape the object produces on its own. That does not clear the corruption question - it removes the inference that a stack pointer must be a clobbered register, which was the reading entry 382 leaned toward.
+
+**What is still needed.** The return address of the call that actually reached us. A backtrace cannot supply it - the object carries no unwind tables this tree has registered, which is why `force_capture` produced nothing - so the way to get it is a naked trampoline for entry 6 that reads `[rsp]` before any prologue and hands the return address to the Rust side. That is the next change, and until it lands no conclusion about the object's path is written here.
+
+### What this entry does not establish
+
+- That the 320 unclassified sites write `%rsi` from `.rodata`, a stack slot or a register. The window is eight instructions and the classification is by pattern.
+- That the site that reached us is one of the 101 stack-buffer sites. It is a shape the object has; which site called us is exactly what the return address will say.
+- That a stack-buffer site builds a valid name. Nothing here reads the buffer at run time; the bytes we saw were `ЯK`, which is not a class name, and whether that is the object's own buffer or a clobbered register is still open.
+- That entry 6 is the only route to `FindClass`. A call through a different base register or a forwarded table would not appear in this enumeration's pattern.
