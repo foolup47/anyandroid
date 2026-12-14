@@ -32,6 +32,8 @@ impl Objects for FakeHeap {
 
 type NewString = unsafe extern "C" fn(*mut c_void, *const u16, i32) -> *mut c_void;
 type Delete = unsafe extern "C" fn(*mut c_void, *mut c_void);
+type Push = unsafe extern "C" fn(*mut c_void, i32) -> i32;
+type Pop = unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void;
 
 fn entry<T: Copy>(env: *mut c_void, index: usize) -> T {
     let table = unsafe { *(env as *const usize) as *const usize };
@@ -49,6 +51,39 @@ fn an_environment_with_no_heap_refuses_new_string_rather_than_inventing_a_refere
     assert!(
         why.contains("NewString needs an object heap"),
         "the refusal has to say what is missing: {why}"
+    );
+}
+
+#[test]
+fn a_frame_pop_releases_every_object_the_frame_made() {
+    let made = Rc::new(RefCell::new(Vec::new()));
+    let released = Rc::new(RefCell::new(Vec::new()));
+    let heap = FakeHeap {
+        made: Rc::clone(&made),
+        released: Rc::clone(&released),
+        next: 0,
+    };
+    let mut env = Env::with_objects(Box::new(heap));
+    let jni = env.as_jni_env();
+    let text: Vec<u16> = "frame".encode_utf16().collect();
+    unsafe {
+        let push: Push = entry(jni, 19);
+        let new_string: NewString = entry(jni, 163);
+        let pop: Pop = entry(jni, 20);
+        assert_eq!(push(jni, 4), 0, "the frame opened");
+        assert!(!new_string(jni, text.as_ptr(), text.len() as i32).is_null());
+        assert!(!new_string(jni, text.as_ptr(), text.len() as i32).is_null());
+        assert!(
+            pop(jni, std::ptr::null_mut()).is_null(),
+            "the pop carried nothing out"
+        );
+    }
+    assert_eq!(made.borrow().len(), 2, "the frame made two strings");
+    let released = released.borrow().clone();
+    assert_eq!(
+        released.len(),
+        2,
+        "the pop released both objects the frame made, and it released {released:?}"
     );
 }
 

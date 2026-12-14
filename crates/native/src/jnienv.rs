@@ -350,9 +350,17 @@ entry is not one of them"
     /// named, or `NULL` when `result` was `NULL`.
     pub fn pop_local_frame(&mut self, reference: u64) -> Result<Option<u64>, String> {
         let handle = self.handle(reference)?;
-        match self.refs.pop_local_frame(handle) {
-            Ok(Some(handle)) => Ok(Some(self.name(handle))),
-            Ok(None) => Ok(None),
+        match self.refs.pop_local_frame_returning_objects(handle) {
+            Ok((carried, freed)) => {
+                // Every reference the frame freed takes its object back to the heap, when one is reachable: a pop that
+                // only freed references would leak every object the frame made (docs/DECISIONS.md entry 378).
+                if let Some(heap) = self.heap.as_mut() {
+                    for object in freed {
+                        heap.release(object.get() as u32);
+                    }
+                }
+                Ok(carried.map(|handle| self.name(handle)))
+            }
             Err(e) => Err(format!("PopLocalFrame cannot pop: {e}")),
         }
     }

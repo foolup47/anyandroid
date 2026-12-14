@@ -22635,3 +22635,22 @@ Shown failing before believed: with the release call removed from `delete_local_
 - That the VM implements the trait. Nothing here does; the fake heap is a test double, and `crates/vm` does not yet hand one in.
 - That `NewString`'s object is a `java.lang.String`. The trait says "a String from UTF-16" and the heap decides what that means; nothing here reads a class.
 - That the frontier's format is adequate. It names an entry, not a reason, and the reason changed in this entry without the file changing.
+
+## 378. A frame pop releases its objects, the frontier records why it stops, and the frontier moved from 163 to 6
+
+Three changes, all forced by entry 377's two gaps and by main's instruction to fix the frontier's format while it is young.
+
+**A pop releases what the frame made.** `PopLocalFrame` frees a whole frame's references at once, and the reference table only handed back the carried reference: the objects behind the freed references were never released, so every guest frame that popped leaked its objects. `Refs::pop_local_frame_returning_objects` now answers the carried handle and the objects the frame freed, reading each slot's object before releasing it; `Env::pop_local_frame` passes those to the heap's `release` when a heap is reachable. The old `pop_local_frame` remains for the table's own tests, `#[cfg(test)]`, because the environment no longer uses it.
+
+Measured in `crates/native/tests/jni_objects.rs`: with the fake heap, a frame that makes two strings and pops releases both, and the test prints what it released. Shown failing before believed - with the release loop removed, the test fails on `the pop released both objects the frame made, and it released []`, `FAILED. 2 passed; 1 failed`; restored, `3 passed`.
+
+**The frontier records why.** `fixtures/jni/guest-frontier.txt` now has three fields: index, name, reason. The reason is `not-implemented` for an entry this environment does not answer, and `no-heap` for an entry it answers that cannot run without an object heap. The probe decides which from the stop message, and the row compares all three, so a change in why the guest stops is a deliberate diff and not a silent one. Shown failing before believed: with the file saying `6 FindClass no-heap`, the row exits 1 with `the guest now stops at '6 FindClass not-implemented' and fixtures/jni/guest-frontier.txt records '6 FindClass no-heap'`; restored, exit 0.
+
+**The frontier moved.** `--example jni` now hands the object an environment with a heap behind the seam when `AA_JNI_ENV_TABLE` is set - `ExampleHeap`, a table of the strings the guest makes, which is where a VM would put one. With that, the guest runs past `NewString` and stops at its next request: `jni trace: the guest stopped at entry 6 (FindClass)`, with the trace showing `entry 163 was called 1 time(s)` and `entry 6 was called 1 time(s)`. So the recorded frontier is now `6 FindClass not-implemented`, and the diff from `163 NewString` to `6 FindClass` is the record of the progress this change made. The milestone's expectation holds: after a string, the object asks for a class.
+
+### What this entry does not establish
+
+- That `ExampleHeap` is a heap a VM would recognise. It stores the UTF-16 it is handed and answers distinct handles; nothing reads a string's value, and nothing here is a `java.lang.String`.
+- That the frontier is 6 on every path. It is where the `GetVersionString` path stops with a heap behind it.
+- That releasing on pop covers every path a reference dies by. A reference freed by a stale-handle refusal, or one whose environment is dropped by `DetachCurrentThread`, does not go through this path.
+- That the third field's vocabulary is complete. `not-implemented` and `no-heap` are the two reasons seen so far; a third will need a third word.

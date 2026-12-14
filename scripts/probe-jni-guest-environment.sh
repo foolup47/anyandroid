@@ -18,4 +18,11 @@ if [ -z "$first" ]; then
   echo "probe jni guest environment: the guest did not stop at a refusal this run, so nothing was measured"
   exit 1
 fi
-echo "probe jni guest environment: the guest's first call through this environment is entry $first, which it refuses"
+# The reason, as a third field: a stop can be a refusal for an entry this environment does not answer, or an entry it
+# answers that cannot run without a heap. The file records which, so a change of cause is a diff too.
+if grep -q 'needs an object heap' <<<"$out"; then
+  reason=no-heap
+else
+  reason=not-implemented
+fi
+echo "probe jni guest environment: the guest's first call through this environment is entry $first, stopped because $reason"

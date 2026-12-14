@@ -242,7 +242,19 @@ impl Refs {
     /// The result is resolved before the frame frees anything, because the handle it names is normally one
     /// this frame issued and is gone once the pop has run. A handle that is not live is refused and the
     /// frame stays open. The base frame is not poppable.
+    #[cfg(test)]
     pub fn pop_local_frame(&mut self, result: Option<Handle>) -> Result<Option<Handle>, Error> {
+        self.pop_local_frame_returning_objects(result)
+            .map(|(carried, _)| carried)
+    }
+
+    /// The same pop, and the objects its references named, so a caller with a heap behind it can release them. A pop
+    /// frees a whole frame's references at once; without this the objects behind them are never released
+    /// (docs/DECISIONS.md entry 378).
+    pub fn pop_local_frame_returning_objects(
+        &mut self,
+        result: Option<Handle>,
+    ) -> Result<(Option<Handle>, Vec<NonZeroUsize>), Error> {
         if self.frames.len() == 1 {
             return Err(Error::NoFrame);
         }
@@ -251,10 +263,18 @@ impl Refs {
             None => None,
         };
         let frame = self.frames.pop().expect("a pushed frame");
+        let mut freed = Vec::new();
         for (slot, generation) in frame.issued.into_iter().rev() {
+            let object = match self.slots.get(slot as usize) {
+                Some(held) if held.live && held.generation == generation => Some(held.object),
+                _ => None,
+            };
             self.release(slot, generation);
+            if let Some(object) = object {
+                freed.push(object);
+            }
         }
-        Ok(carried.map(|object| self.issue(object)))
+        Ok((carried.map(|object| self.issue(object)), freed))
     }
 
     /// How many local references are live.

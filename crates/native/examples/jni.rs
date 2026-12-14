@@ -38,6 +38,21 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 const GET_GIT_REVISION: &str = "Java_org_dolphinemu_dolphinemu_NativeLibrary_GetGitRevision";
 const GET_VERSION_STRING: &str = "Java_org_dolphinemu_dolphinemu_NativeLibrary_GetVersionString";
 
+/// The heap behind `jnienv::Objects` for the probe: strings the guest makes, kept so their handles stay distinct.
+#[derive(Default)]
+struct ExampleHeap {
+    strings: Vec<Vec<u16>>,
+}
+
+impl anyandroid_native::jnienv::Objects for ExampleHeap {
+    fn new_string(&mut self, utf16: &[u16]) -> Option<u32> {
+        self.strings.push(utf16.to_vec());
+        Some(self.strings.len() as u32)
+    }
+
+    fn release(&mut self, _object: u32) {}
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--child") {
@@ -684,7 +699,10 @@ fn child(args: &[String]) -> ! {
     // changes the row's checks; a run with the variable set is expected to stop where the environment has a gap.
     let mut owned_env = None;
     if std::env::var_os("AA_JNI_ENV_TABLE").is_some() {
-        let mut owned = anyandroid_native::jnienv::Env::new();
+        // The heap behind the environment's seam, where a VM would put one: a table of the strings the guest makes.
+        // Nothing here interprets them - this probe is about which entries the guest reaches, not about string values.
+        let mut owned =
+            anyandroid_native::jnienv::Env::with_objects(Box::new(ExampleHeap::default()));
         let jni_env = owned.as_jni_env();
         owned_env = Some(owned);
         env = jni_env as *const *const usize;

@@ -7,7 +7,7 @@
 set -u
 out=$(bash scripts/probe-jni-guest-environment.sh 2>&1)
 printf '%s\n' "$out" | grep -E 'jni trace|probe jni guest environment' || true
-reached=$(printf '%s\n' "$out" | sed -n 's/.*first call through this environment is entry \([0-9]*\) \(.*\), which it refuses.*/\1 \2/p' | head -1)
+reached=$(printf '%s\n' "$out" | sed -n 's/.*first call through this environment is entry \([0-9]*\) \(.*\), stopped because \(.*\)$/\1 \2 \3/p' | head -1)
 if [ -z "$reached" ]; then
   echo "shim jni guest frontier: the probe did not report a frontier, so nothing was compared"
   exit 1
