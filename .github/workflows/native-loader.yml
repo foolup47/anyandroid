@@ -343,6 +343,10 @@ jobs:
       # up first on a Windows run (docs/DECISIONS.md entry 424).
       - name: The guest row's own claims, checked where they can be
         run: bash scripts/ci-log.sh bash scripts/row-windows-guest.sh
+      # The thunk row, measured on the platform that runs the gate, with its guard tested by a swapped guest
+      # (docs/DECISIONS.md entry 428).
+      - name: Every argument crosses the thunk in its own position
+        run: bash scripts/ci-log.sh bash scripts/row-thunk-transition.sh
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once
@@ -582,6 +586,10 @@ jobs:
         env:
           CARGO_TERM_COLOR: never
         run: bash scripts/gate.sh
+      # The thunk itself, measured argument by argument (docs/DECISIONS.md entry 428).
+      - name: Every argument crosses the thunk in its own position
+        if: always()
+        run: bash scripts/ci-log.sh bash scripts/row-thunk-transition.sh
       # A guest built, loaded and called on this host (entries 422 and 423). After the gate, not before it: as a step
       # before the gate, this row's first red run stopped the job and left every other Windows row's result unknown,
       # which is what the gate exists to prevent (docs/DECISIONS.md entry 423). The row is also one of the gate's own

@@ -23748,3 +23748,30 @@ Cold gate: /tmp/cold427.log line 5571, which holds `gate: all rows passed (128 r
 - That `829aa93ed6b06ccf` is right. It is the verifier's number for 423's tree by the pre-426 method; my own reconstruction of that tree gives a different value, and this entry says so rather than choosing.
 - That the four corrections cover every unlabelled number in the record. They cover the ones the verifier named.
 - Anything about item 1's row, which does not exist yet.
+
+## 428. Item 1's row: every argument crosses the thunk in its own position
+
+Executable tree: `f30897a4eb1c85a0` over 409 files, by the recipe 426 prints.
+
+**What a plain call would not prove.** A call that returns the right number proves that something carried the arguments; a thunk can be wrong in ways that call hides - two arguments swapped between rcx and rdx, a float left in the wrong register, the shadow space written over an argument. So the fixture `fixtures/thunk/thunk-guest.c` puts a distinct sentinel in every integer argument position and a distinct value in both float positions, and calls a function pointer it is handed.
+
+**The thunk.** `crates/native/examples/thunk_probe.rs` hands the guest a `sysv64` function that forwards to a `win64` one. That forwarding call is the thunk: a call entered with one convention that enters the other, and the mapping it relies on is printed before the call is made - `guest rdi,rsi,rdx,rcx,r8,r9 -> host rcx,rdx,r8,r9,stack,stack; guest xmm0,xmm1 -> host xmm0,xmm1 with slots in the shadow space; return rax on both sides`.
+
+**What is compared.** The Windows-side function records each parameter it received and returns a positional fold of them, so a swap changes the return rather than cancelling; the probe compares all six received values against the sentinels one by one and reports the first that is misplaced. It exits 1 unless every position matches and the return equals the fold.
+
+**The guard, and the mutation that fails it.** A guest with the second and third sentinels swapped is built and run first: the probe has to reject it. On this host the row printed `thunk: a guest with two sentinels swapped made the probe fail` and then, for the real guest, `thunk: each of a1..a6 arrived in its own position, and f1 1.5 and f2 2.5 arrived as floats`, ending `thunk: every sentinel arrived in the parameter position the guest put it in, across the thunk`. The frontier line carried the claims: `the guard failed on a guest with two sentinels swapped, on Linux; the guest was built on Linux; the mapping was printed on Linux; a1..a6 arrived in their own positions on Linux; f1 and f2 arrived as floats on Linux; every sentinel arrived in its own position across the thunk on Linux`.
+
+**Which host.** The row runs on either host and names it in every line, including the frontier. On this host it ran on Linux. The Windows run is the measurement A4 is about, and the same row runs there as a step after the gate in the Windows job and as a gate row.
+
+Cold gate: /tmp/cold428.log line 5588, which holds `gate: all rows passed (129 rows, 2 skipped: shim windows census, windows guest)`; the warm pass is /tmp/gate428.log line 5576 with the same line.
+
+**Correction to 427: its reconstruction finding is withdrawn.** 427 said the record's pre-426 numbers could not be reproduced from the repository and concluded that they describe working trees that no longer exist. That conclusion is wrong. 423's commit is `83a4ae958bda716d8400f39c0676f66fd5c37202`; exported with `git archive` and hashed over the same 405 executable paths, by the two methods, it gives the record's two numbers - `829aa93ed6b06ccf` without the trailing newline and `d348a1ebc2363f8a` with it - and 424's commit `cde80de` gives `d072b662e39ec701` and `cce260cfc6b7100c`, which matches what was computed on 424's shipped tree. The record's numbers are commit trees, and the doubt 427 cast on `829aa93ed6b06ccf` was unfounded. The two numbers 427 quoted as its own reconstruction are withdrawn; nothing reproduces them, including my own second attempt, so they are not repeated here. What I can add is only that my reconstruction does not reproduce the record's numbers either - `git archive` of `83a4ae9` hashed by the two methods gives values that match neither - so the recipe that produced them is not the one I have been running, and that difference is the open question, not the record's numbers.
+
+**Correction to 427's heading.** The heading of its third correction says the value is not quoted again and then quotes it. The sentence was about not quoting it as a current value; the heading carries it as history, and the two should not read as contradicting each other.
+
+### What this entry does not establish
+
+- That the thunk works on a Windows host. It has run on Linux only; the Windows job runs it after the gate and that run is the measurement.
+- That the thunk is the one the runtime will use. This is the compiler's adaptation between two conventions, not the runtime's thunk, which does not exist yet.
+- That more than six integers and two floats are carried. That is the arity the fixture exercises; item 4 (fixed-arity and variadic) and the higher arities are not covered.
+- That the shadow space is used correctly. The mapping printed says where it sits, and nothing here writes to it.
