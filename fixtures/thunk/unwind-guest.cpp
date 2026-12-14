@@ -33,6 +33,9 @@ static _Unwind_Reason_Code each_frame(struct _Unwind_Context *ctx, void *arg) {
   struct walk *w = (struct walk *)arg;
   void *ip = (void *)_Unwind_GetIP(ctx);
   printf("unwind-guest: frame %d ip %p\n", w->seen, ip);
+  // Flushed here, because the stream is block-buffered when the probe's output is a pipe and a death inside the walk
+  // would otherwise drop the lines that say how far it got (docs/DECISIONS.md entry 410).
+  fflush(stdout);
   w->seen++;
   return w->seen >= 16 ? _URC_END_OF_STACK : _URC_NO_REASON;
 }
@@ -62,5 +65,6 @@ static int raise_and_catch(int depth) {
 extern "C" int guest_throws_caught(int depth) {
   int caught = raise_and_catch(depth);
   printf("unwind-guest: caught %d inside the guest after walking %d frame(s) of its own\n", caught, depth + 1);
+  fflush(stdout);
   return caught;
 }

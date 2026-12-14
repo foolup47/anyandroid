@@ -28,15 +28,36 @@ fixed=(
   "__sprintf_chk@GLIBC_2.3.4"
   "__isoc23_strtoul@GLIBC_2.38"
 )
-# The frontier line is printed on every run, pass or fail, and it is assembled from the branches the run took. A run that
-# dies early prints "not measured" for the half it did not reach rather than a sentence written in advance (entry 409).
-dynamic_words="not measured"
-static_words="not measured"
+# The frontier line is built as the run advances, not assigned at the end of a block the run can leave early. Each step
+# that completes appends what it established to a file, and the trap prints whatever is in that file when it fires: a step
+# that did not happen leaves no claim, and a step that happened keeps its claim even if the run dies three steps later.
+# Assigning the halves at the end was wrong in both directions within one afternoon - 408 claimed a load that had not
+# happened, 409 disclaimed one that had (docs/DECISIONS.md entry 410).
+claims="$out/frontier-claims.txt"
+: > "$claims"
+claim() {
+  printf '%s\n' "$1" >> "$claims"
+}
 frontier_printed=0
 print_frontier() {
   [ "$frontier_printed" = 1 ] && return
   frontier_printed=1
-  echo "thunk unwind: frontier on glibc $glibc, measured here - the dynamically linked guest $dynamic_words; the statically linked guest $static_words"
+  local text
+  text=$(awk 'NR > 1 { printf "; " } { printf "%s", $0 }' "$claims" 2>/dev/null)
+  [ -n "$text" ] || text="nothing was measured"
+  echo "thunk unwind: frontier on glibc $glibc, measured here - $text"
+}
+# What a probe run ended with, printed on every path: a process killed by a signal says which one, because a run that dies
+# inside a call cannot print anything else (entry 410).
+report_status() {
+  local label=$1 rc=$2
+  if [ "$rc" -eq 0 ]; then
+    echo "thunk unwind: the $label probe exited with status 0"
+  elif [ "$rc" -gt 128 ]; then
+    echo "thunk unwind: the $label probe died on signal $((rc - 128)) (status $rc)"
+  else
+    echo "thunk unwind: the $label probe exited with status $rc"
+  fi
 }
 trap print_frontier EXIT
 if ! command -v g++ >/dev/null 2>&1; then
@@ -102,14 +123,17 @@ if [ -z "$dynamic_count" ]; then
   echo "thunk unwind: the census of the dynamically linked guest printed no count, so nothing was measured about it"
   exit 1
 fi
+claim "the dynamically linked guest census: $dynamic_count name(s) unanswered"
 dynamic=$(cargo run -q -p anyandroid-native --example unwind_probe -- "$out/unwind-guest.so" 2>&1)
+dynamic_rc=$?
 printf '%s\n' "$dynamic" | sed 's/^/  /'
+report_status "dynamically linked" "$dynamic_rc"
 if grep -qF 'the guest did not load' <<<"$dynamic"; then
   dynamic_short=$(frontier_of "$dynamic" "dynamically linked") || exit 1
-  dynamic_words="does not load: $dynamic_count name(s) unanswered, and the load stops at $dynamic_short"
+  claim "the dynamically linked guest does not load and stops at $dynamic_short"
 else
-  dynamic_short=$(sed -n 's/.*the guest.s walk reported \([0-9]*\) frame(s).*/\1/p' <<<"$dynamic" | head -1)
-  dynamic_words="loads and its walk reports ${dynamic_short:-no} frame(s)"
+  dynamic_frames=$(sed -n 's/.*the guest.s walk reported \([0-9]*\) frame(s).*/\1/p' <<<"$dynamic" | head -1)
+  claim "the dynamically linked guest loads and its walk reports ${dynamic_frames:-no} frame(s)"
 fi
 
 # The statically linked guest: the same, and this is the one that measures the boundary.
@@ -120,31 +144,40 @@ if [ -z "$static_count" ]; then
   echo "thunk unwind: the census of the statically linked guest printed no count, so nothing was measured about it"
   exit 1
 fi
+claim "the statically linked guest census: $static_count name(s) unanswered"
 static_out=$(cargo run -q -p anyandroid-native --example unwind_probe -- "$out/unwind-guest-static.so" 2>&1)
 static_rc=$?
 printf '%s\n' "$static_out" | sed 's/^/  /'
+report_status "statically linked" "$static_rc"
 if grep -qF 'the guest did not load' <<<"$static_out"; then
   static_short=$(frontier_of "$static_out" "statically linked") || exit 1
-  static_words="does not load: $static_count name(s) unanswered, and the load stops at $static_short"
+  claim "the statically linked guest does not load and stops at $static_short"
 else
+  loaded=$(sed -n 's/.*loaded, \([0-9]*\) bytes, \([0-9]*\) symbols resolved.*/\1 bytes, \2 symbols resolved/p' <<<"$static_out" | head -1)
+  [ -n "$loaded" ] && claim "the statically linked guest loaded: $loaded"
+  mapping=$(sed -n 's/.*the guest is mapped at \(0x[0-9a-f]*\) for \([0-9]*\) bytes.*/\1 for \2 bytes/p' <<<"$static_out" | head -1)
+  [ -n "$mapping" ] && claim "mapped at $mapping"
+  static_frames=$(sed -n 's/.*the guest.s walk reported \([0-9]*\) frame(s).*/\1/p' <<<"$static_out" | head -1)
+  [ -n "$static_frames" ] && claim "its walk reported $static_frames frame(s)"
   # The unwinder has to be shown healthy on its own side: a throw and a catch entirely inside the guest.
   if ! grep -qE 'unwind-guest: caught 42 inside the guest after walking [0-9]+ frame\(s\) of its own' <<<"$static_out"; then
-    echo "thunk unwind: a throw caught inside the guest did not return 42, so the unwinder is not healthy and nothing about the boundary is measured"
+    echo "thunk unwind: the run reached the probe and died or stopped before the guest's own catch printed: status $static_rc, and its last lines are above"
     exit 1
   fi
+  claim "a throw caught inside the guest returned 42"
   # The walk: at least two frames, and the first inside the guest's own mapping. A property, not a number (entry 408).
-  walk_frames=$(sed -n 's/.*the guest.s walk reported \([0-9]*\) frame(s).*/\1/p' <<<"$static_out" | head -1)
+  walk_frames=$static_frames
   if [ -z "$walk_frames" ]; then
-    echo "thunk unwind: the probe did not say how many frames the guest's walk reported, so the boundary is not measured"
+    echo "thunk unwind: the probe ran with status $static_rc and never printed a frame count, so the walk did not finish"
     exit 1
   fi
   if [ "$walk_frames" -lt 2 ]; then
     echo "thunk unwind: the guest's walk reported $walk_frames frame(s), fewer than the guest's own frame and its caller"
     exit 1
   fi
-  mapping=$(sed -n 's/.*the guest is mapped at 0x\([0-9a-f]*\) for \([0-9]*\) bytes.*/\1 \2/p' <<<"$static_out" | head -1)
-  if [ -z "$mapping" ]; then
-    echo "thunk unwind: the probe did not print where the guest is mapped, so the first frame cannot be checked against it"
+  range=$(sed -n 's/.*the guest is mapped at 0x\([0-9a-f]*\) for \([0-9]*\) bytes.*/\1 \2/p' <<<"$static_out" | head -1)
+  if [ -z "$range" ]; then
+    echo "thunk unwind: the probe printed $walk_frames frame(s) and no mapping line, so the first frame cannot be checked against it"
     exit 1
   fi
   first=$(sed -n 's/.*unwind-guest: frame 0 ip 0x\([0-9a-f]*\).*/\1/p' <<<"$static_out" | head -1)
@@ -152,19 +185,19 @@ else
     echo "thunk unwind: the walk's first frame is not frame 0 with an address, so nothing was compared"
     exit 1
   fi
-  if ! awk -v ip="0x$first" -v b="0x${mapping%% *}" -v n="${mapping##* }" 'BEGIN { exit !(strtonum(ip) >= strtonum(b) && strtonum(ip) < strtonum(b) + n) }'; then
+  if ! awk -v ip="0x$first" -v b="0x${range%% *}" -v n="${range##* }" 'BEGIN { exit !(strtonum(ip) >= strtonum(b) && strtonum(ip) < strtonum(b) + n) }'; then
     echo "thunk unwind: the walk's first frame is outside the guest's own mapping, so the bias it walked with is not this object's"
     exit 1
   fi
   if ! grep -qF "terminate called after throwing an instance of 'int'" <<<"$static_out"; then
-    echo "thunk unwind: the throw from the statically linked guest neither terminated nor was reported"
+    echo "thunk unwind: the run reached the catch and then ended with status $static_rc without the terminate line, so what the throw did is not recorded"
     exit 1
   fi
+  claim "a throw across the boundary terminated with status $static_rc"
   if [ "$static_rc" -ne 134 ]; then
     echo "thunk unwind: the throw ended the process with status $static_rc, not the abort (134) the terminate path gives"
     exit 1
   fi
-  static_words="($static_count name(s) unanswered) loads and its walk reports $walk_frames frame(s) with frame 0 inside its own mapping, a throw caught inside the guest returns 42, and a throw across the boundary terminates with status 134"
 fi
 
 # A versioned import of a name this tree's table carries: the loader binds it and records that the version was not
@@ -179,4 +212,4 @@ if ! grep -qF 'memcpy@GLIBC_2.2.5 <- the host table, version not honoured' <<<"$
   echo "thunk unwind: the versioned import was not bound with the version recorded as not honoured"
   exit 1
 fi
-echo "thunk unwind: frontier on glibc $glibc, measured here - the dynamically linked guest $dynamic_words; the statically linked guest $static_words"
+print_frontier

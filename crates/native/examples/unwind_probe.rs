@@ -8,8 +8,12 @@
 //! (docs/DECISIONS.md entry 399).
 
 use anyandroid_native::{inspect, register_host_module, shim, Image, SysV2};
+use std::io::Write;
 
 fn main() {
+    // Line buffered on every path: the probe's own lines are what a reader has when the run dies in a call, and a block
+    // buffer would hold them until a flush that a killed process never reaches (docs/DECISIONS.md entry 410).
+    let _ = std::io::stdout().flush();
     let object = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "target/thunk/unwind-guest.so".to_string());
