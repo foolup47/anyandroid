@@ -22797,3 +22797,22 @@ That is `(*vm)->GetEnv(vm, &env, JNI_VERSION_1_6)` - slot 6 of the **JavaVM** ta
 - That the completion means the call path is correct. The example's reader still says `the object returned a jstring this environment did not create`, because it decodes with its own stub conventions.
 - That `GetEnv`'s `JNI_EDETACHED` is what a device would answer to a thread calling `JNI_OnLoad`. On a device the loading thread is attached; here nothing attaches it before `JNI_OnLoad`.
 - That no other entry of the environment is reached through the wrong table. This fixed the one call site the return address named.
+
+## 385. The loading thread is attached before JNI_OnLoad, and a negative return is not a completion
+
+Main refused the reading of entry 384: `JNI_OnLoad returned 4294967295` is `-1`, a VM reads that as a failed load and unloads the library, so a completion in which the object declined to initialise is the same misleading green as the heap that resolved every name.
+
+**The loading thread is attached.** On a device the thread that loads a library and enters `JNI_OnLoad` is attached, which is why `GetEnv` answers its environment instead of `JNI_EDETACHED`. `threads::attach_with(heap)` now attaches the calling thread with an environment that has a heap behind it - the same environment the object will make its calls through - and the probe calls it before `JNI_OnLoad`. Measured: `probe: the loading thread is attached, environment 0x556adc70fa40`, and the object's `GetEnv` no longer answers `JNI_EDETACHED`.
+
+**A negative return is a failure.** The probe prints `JNI_OnLoad answered {got}, which a VM reads as a failed load` and exits 2 when the value is negative, so a run in which the object refused to initialise cannot be recorded as a completion. The frontier's completed state is to carry the value it returned; the target line is `none - completed example-heap JNI_OnLoad=0x10006`, which is the number the earlier TLS spike got from this same object.
+
+**The frontier moved forward, and this time for a reason that survives the check.** With the thread attached and a real `JavaVm`, the object's `FindClass` is handed `java/lang/String` - the bytes are `6a 61 76 61 2f 6c 61 6e 67 2f 53 74 72 69 6e 67 00`, and the thirty-two bytes before it read ` not supported\0getSavedRegister\0`, which is the object's own string table - and the guest stops at its next request: `the guest stopped at entry 21 (NewGlobalRef)`. So the recorded frontier is `21 NewGlobalRef not-implemented example-heap`, and `NewGlobalRef` is a name this environment has never answered.
+
+**What the last five entries were chasing.** 381 measured the pointer, 382 the string, 383 the call sites, 384 the site that called us, and this entry the thread state. Each was necessary and none was the fault: the fault was that the loader entered `JNI_OnLoad` with the wrong first argument and an unattached thread, which are two mistakes in the harness above the environment, not in the environment. The lesson for the next hunt is that the probe itself is a subject of measurement, not only the code under it.
+
+### What this entry does not establish
+
+- That the object's initialisation would succeed with `NewGlobalRef` answered. It stops there; nothing here says what comes next.
+- That `0x10006` is what this object returns on a correct path in this harness. It is what the TLS spike got; the probe has not yet reached the end of `JNI_OnLoad` with the environment's table.
+- That attaching the loading thread is right for every host. It is right for the thread that loads a library; a thread that arrives later still has to call `AttachCurrentThread`.
+- That the bytes before the name being the object's string table is meaningful. They are `.rodata` neighbours, which is what a `.rodata` pointer looks like.

@@ -41,6 +41,18 @@ pub fn attach() -> *mut c_void {
     })
 }
 
+/// Attach the calling thread with an object heap behind its environment. This is how a loader attaches the thread that
+/// is about to enter `JNI_OnLoad`: the environment that thread's `GetEnv` answers has to be the same one the object
+/// will make its calls through, heap included (docs/DECISIONS.md entry 385).
+pub fn attach_with(heap: Box<dyn crate::jnienv::Objects>) -> *mut c_void {
+    ENV.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        *slot = Some(Box::new(Env::with_objects(heap)));
+        let env = slot.as_mut().expect("just attached");
+        env.as_jni_env()
+    })
+}
+
 /// Whether the calling thread is attached.
 pub fn attached() -> bool {
     ENV.with(|slot| slot.borrow().is_some())

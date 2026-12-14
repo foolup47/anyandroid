@@ -739,7 +739,7 @@ fn child(args: &[String]) -> ! {
             .map(|p| std::fs::read(p).unwrap_or_default())
             .collect();
         let mut owned =
-            anyandroid_native::jnienv::Env::with_objects(Box::new(ExampleHeap::new(dexes)));
+            anyandroid_native::jnienv::Env::with_objects(Box::new(ExampleHeap::new(dexes.clone())));
         let jni_env = owned.as_jni_env();
         owned_env = Some(owned);
         env = jni_env as *const *const usize;
@@ -749,6 +749,10 @@ fn child(args: &[String]) -> ! {
         let mut vm = anyandroid_native::javavm::JavaVm::new();
         vm_arg = vm.as_java_vm() as *const *const usize;
         owned_vm = Some(vm);
+        // The thread that enters `JNI_OnLoad` is attached on a device, and the environment its `GetEnv` answers has to
+        // be the one the object will make its calls through - heap included (docs/DECISIONS.md entry 385).
+        let attached = anyandroid_native::threads::attach_with(Box::new(ExampleHeap::new(dexes)));
+        eprintln!("probe: the loading thread is attached, environment {attached:p}");
     }
     let _keep_vm_alive = &mut owned_vm;
     let _keep_env_alive = &mut owned_env;
@@ -779,6 +783,13 @@ fn child(args: &[String]) -> ! {
             on_load(vm_arg as i64, 0, 0)
         });
         println!("JNI_OnLoad returned {got}");
+        if std::env::var_os("AA_JNI_ENV_TABLE").is_some() && got < 0 {
+            // A VM treats a negative return from JNI_OnLoad as a failed load and unloads the library, so a completion
+            // where the object refused to initialise is not a completion (docs/DECISIONS.md entry 385).
+            println!("probe: JNI_OnLoad answered {got}, which a VM reads as a failed load");
+            let _ = std::io::stdout().flush();
+            std::process::exit(2);
+        }
         #[cfg(windows)]
         println!(
             "%fs base immediately before the entry-point call that follows JNI_OnLoad: 0x{:x}",
