@@ -43,3 +43,24 @@ extern "C" int guest_backtrace(void) {
   _Unwind_Backtrace(each_frame, &w);
   return w.seen;
 }
+
+// A throw and a catch entirely inside this guest.
+//
+// Why it exists: before measuring a throw that has to cross a boundary we inserted, the unwinder has to be shown to be
+// healthy on its own side. This is that measurement: the throw, the frames it walks and the catch are all the guest's
+// own code, and nothing about this tree's loader is in the path except the memory it mapped (docs/DECISIONS.md entry
+// 407).
+static int raise_and_catch(int depth) {
+  try {
+    if (depth > 0) return raise_and_catch(depth - 1);
+    throw 42;
+  } catch (int value) {
+    return value + depth;
+  }
+}
+
+extern "C" int guest_throws_caught(int depth) {
+  int caught = raise_and_catch(depth);
+  printf("unwind-guest: caught %d inside the guest after walking %d frame(s) of its own\n", caught, depth + 1);
+  return caught;
+}

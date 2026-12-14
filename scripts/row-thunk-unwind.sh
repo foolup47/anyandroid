@@ -107,6 +107,24 @@ if ! grep -qF 'the guest did not load' <<<"$static_out"; then
   fi
   # The throw reaches the boundary and the C++ runtime's answer is measured rather than assumed: no handler across a
   # frame we inserted, so it terminates. A throw that starts unwinding past this line is a different measurement.
+  # The guest's unwinder has to be shown healthy on its own side before a boundary measurement means anything: a throw
+  # and a catch entirely inside the guest walks four of its own frames and returns the value (docs/DECISIONS.md entry 407).
+  if ! grep -qF 'unwind-guest: caught 42 inside the guest after walking 4 frame(s) of its own' <<<"$static_out"; then
+    echo "thunk unwind: a throw caught inside the guest did not walk four frames and return 42, so the unwinder is not healthy and nothing about the boundary is measured"
+    exit 1
+  fi
+  # What the guest's unwinder can see of our stack, measured rather than assumed: the probe calls it through five of its
+  # own frames (main, level_one, level_two, level_three and the call into the guest), and the walk reports two - its own
+  # frame and one host frame - and stops there (docs/DECISIONS.md entry 407).
+  walk_frames=$(sed -n 's/.*the guest.s walk reported \([0-9]*\) frame(s).*/\1/p' <<<"$static_out" | head -1)
+  if [ -z "$walk_frames" ]; then
+    echo "thunk unwind: the probe did not say how many frames the guest's walk reported, so the boundary is not measured"
+    exit 1
+  fi
+  if [ "$walk_frames" -ne 2 ]; then
+    echo "thunk unwind: the guest's walk reported $walk_frames frames on a five-deep stack of ours; this row records two, so either the stack or the unwinder changed"
+    exit 1
+  fi
   if ! grep -qF "terminate called after throwing an instance of 'int'" <<<"$static_out"; then
     echo "thunk unwind: the throw from the statically linked guest neither terminated nor was reported"
     exit 1
@@ -115,7 +133,7 @@ if ! grep -qF 'the guest did not load' <<<"$static_out"; then
     echo "thunk unwind: the throw ended the process with status $static_rc, not the abort (134) the terminate path gives"
     exit 1
   fi
-  static_short="terminate on a throw across the boundary, after a walk of $(grep -cE 'unwind-guest: frame [0-9]+ ip 0x' <<<"$static_out") frame(s)"
+  static_short="a throw caught inside the guest after 4 of its own frames, a walk that sees 2 frames of a stack five of ours deep, and a throw across the boundary that terminates"
 else
   static_stop=$(stop_line "$static_out")
   echo "thunk unwind: the statically linked guest stopped at: $static_stop"

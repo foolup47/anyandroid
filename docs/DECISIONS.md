@@ -23254,3 +23254,28 @@ Cold gate: `/tmp/cold406.log` line 4361 reads `gate: all rows passed (125 rows, 
 - That the two frames the walk reports are all the frames that exist. The walk stopped at two because the probe's frame is the outermost one it can see; a deeper stack is not measured.
 - That `__sprintf_chk` reached the shim's own stub. The resolution line reads `__sprintf_chk@GLIBC_2.3.4 <- the host table, version not honoured`, so this host's own function answered it and the stub is not yet the path taken.
 - That the dynamically linked guest is close. It still stops at `_ZTIi@CXXABI_1.3`, a typeinfo object in libstdc++, which is a data symbol this loader would have to stand in for.
+
+## 407. The guest's unwinder is healthy on its own side and sees one of our frames, not five
+
+**The two shapes, measured.** A throw with its handler inside the guest works: `guest_throws_caught(3)` recurses three frames, throws, and the catch is found, printing `caught 42 inside the guest after walking 4 frame(s) of its own` and returning 42 to the probe. So the unwinder the guest carries is healthy, its frame tables are the ones it can find for its own code, and a failure across the boundary is not a broken unwinder.
+
+A throw with the handler on our side does not get that far. There is no C++ handler in this tree's frames, so the outcome is the one 406 measured - `terminate called after throwing an instance of 'int'`, status 134 - and that outcome says nothing about whether our frames are visible. So the walk itself was measured: the probe calls the guest through five of its own frames (`main`, `level_one`, `level_two`, `level_three`, and the call into the guest), printing each function's address, and the guest's own `_Unwind_Backtrace` reports two frames and stops: one inside the guest's mapping and one host frame. Two frames on a stack that is five of ours deep.
+
+**What that means, in the terms the stage needs.** The guest's unwinder can step out of its own code once and no further. Past the first host frame it has no FDE for the return address it holds, so it stops, and any handler further up the stack is unreachable whether or not one exists. The gap is not "a handler is missing"; it is that our frames are not described in a form this unwinder can find.
+
+**What describing them would take, named and not designed.**
+
+- On this host, our frames do have CFI: the probe is a normal Linux binary and Rust emits `.eh_frame` for it. What the guest's unwinder lacks is a way to find those FDEs, because the walk it uses is ours and our walk covers only the objects this loader mapped - by decision, entry 404 has no entry for the host's own program. Adding the host program's own program headers to the walk (taken from the host's own `dl_iterate_phdr`) is the cheapest thing to try next, and it changes what the walk covers, not any thunk.
+- A thunk's own frames are a different problem: a thunk is code this tree inserts, so its CFI has to be written by hand and registered with the guest's unwinder through `__register_frame_info`, which lives in the guest's own statically linked libgcc and is therefore reachable only through the guest's symbols.
+- On a Windows host neither of those is available: our frames there are described in `.pdata` and `UNWIND_INFO`, which a System V unwinder cannot read at all, so the CFI would have to be emitted and registered rather than looked up. That is a larger piece than the Linux one and it is why the two hosts are not one problem.
+
+**The rows.** `scripts/row-thunk-unwind.sh` now requires the guest's own catch (`caught 42 inside the guest after walking 4 frame(s) of its own`), requires that the walk reports exactly two frames on the five-deep stack and fails if it reports another number, and still requires the terminate line and status 134. The probe prints every frame's instruction pointer and every level's address, so the comparison is between numbers in the log rather than between a claim and a log.
+
+Cold gate: `/tmp/cold407.log` line 4368 reads `gate: all rows passed (125 rows, 1 skipped: shim windows census)`; the warm pass is `/tmp/gate407.log` line 4359 with the same line. The cold run deleted every fetched input and refetched it, and this declaration is the only line in the tree that differs from the tree the cold pass ran on.
+
+### What this entry does not establish
+
+- That the terminate is caused by the truncated walk. A Rust frame would not catch a C++ exception in any case, so the throw would end in terminate even with every frame visible; what is measured is the walk's depth, not a handler's reach.
+- That two frames is what a deeper stack gives. Five of our frames were measured; the walk stopping at two is what that stack produced.
+- That adding the host program to the walk would let the guest read our FDEs. It is the next experiment, and it has not been run.
+- That the guest's `.eh_frame` lookup would accept the FDEs it found. Nothing has read a host FDE through the guest's unwinder.

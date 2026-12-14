@@ -60,8 +60,46 @@ fn main() {
     );
     let marker = caller_marker();
     println!("unwind-probe: the caller's frame is in the function at {marker:#x}");
-    let frames = unsafe { walk() };
+    // A stack deeper than two, because two frames agree by luck (docs/DECISIONS.md entry 407). Each level prints its
+    // own address so the walk's frames can be compared with frames whose address is known.
+    #[inline(never)]
+    fn level_three(walk: unsafe extern "sysv64" fn() -> i64) -> i64 {
+        println!(
+            "unwind-probe: level_three is at {:#x}",
+            level_three as *const () as usize
+        );
+        unsafe { walk() }
+    }
+    #[inline(never)]
+    fn level_two(walk: unsafe extern "sysv64" fn() -> i64) -> i64 {
+        println!(
+            "unwind-probe: level_two is at {:#x}",
+            level_two as *const () as usize
+        );
+        level_three(walk)
+    }
+    #[inline(never)]
+    fn level_one(walk: unsafe extern "sysv64" fn() -> i64) -> i64 {
+        println!(
+            "unwind-probe: level_one is at {:#x}",
+            level_one as *const () as usize
+        );
+        level_two(walk)
+    }
+    let frames = level_one(walk);
     println!("unwind-probe: the guest's walk reported {frames} frame(s)");
+    // The guest's own catch, which needs nothing from this tree's frames: if this fails, the unwinder is not healthy and
+    // the boundary measurement below says nothing (docs/DECISIONS.md entry 407).
+    let caught: unsafe extern "sysv64" fn(i64) -> i64 = unsafe {
+        std::mem::transmute::<usize, unsafe extern "sysv64" fn(i64) -> i64>(
+            image
+                .symbol("guest_throws_caught")
+                .expect("guest_throws_caught")
+                .0,
+        )
+    };
+    let value = unsafe { caught(3) };
+    println!("unwind-probe: a throw caught inside the guest returned {value}");
     let throwing: SysV2 = unsafe {
         std::mem::transmute::<usize, SysV2>(image.symbol("guest_throws").expect("guest_throws").0)
     };
