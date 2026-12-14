@@ -22972,3 +22972,23 @@ The limit is stated rather than hidden: a primitive whose value happens to equal
 - That the object's returned value is wrong. It may be a reference the attached environment issued for something that is not a string, which would be our `NewString` or `FindClass` answering with the wrong object rather than the object returning the wrong thing.
 - That reading through the attached environment is enough. The two refusals differ between the first and second read, and nothing here explains why.
 - That the property value can be obtained. It is still not, and the entry that says it is obtained will have to carry the text.
+
+## 393. One environment per run, and the property value arrives
+
+**The finding, and it was the reviewer's reading.** The probe held two environments: one it built for its own table, which it handed to the object and read through, and one the loading thread attached with, which the object's `GetEnv` answered. A reference name means something only inside the environment that issued it, so the probe was asking environment A about references environment B had issued. Collapsing the run to one environment - the object is handed the attached environment's table, and every read goes through that same one - makes the value readable:
+
+In prose rather than in a fenced block, because these lines come from a run with `AA_JNI_ENV_TABLE` set and the gate's row for this example runs without it, so no gate log can print them: the run prints `returned jstring read through GetStringLength and GetStringUTFChars: 19 UTF-16 unit(s), "Dolphin 2603a-dirty"`, then `property value: obtained`, then `GetVersionString: "Dolphin 2603a-dirty" (19 bytes) via the exported entry point, after JNI_OnLoad`, then `checks: 5 of 5 passed`.
+
+The probe's own checks now pass 5 of 5, where they had been 1 of 3. The value is 19 UTF-16 units and occurs once in the object and zero times in either dex, which is the reading this row was built for.
+
+**A probe that reads through an environment the object never used would have produced a plausible wrong string on any day the two agreed.** That is the sentence worth keeping: nothing in the harness would have said which environment answered, and a string read from the wrong one is a value of the right shape.
+
+**A VM enters `JNI_OnLoad`, so this does too.** The probe used to skip `JNI_OnLoad` when the direct call to the exported entry point already answered, which meant a run could record no `JNI_OnLoad` value at all and the frontier line lost its measurement. It now enters it whenever the symbol exists, and the frontier line is back to `none - completed example-heap-nosig JNI_OnLoad=0x10006` with the property value obtained after it.
+
+**A panic in our own trace code ended the run first.** With one environment the object's `NewString` arrived with 40 UTF-16 units, the trace read them into a fixed 32-unit array and sliced to the length, and the panic could not unwind out of an `extern "C"` function, so the process aborted inside `jnienv::new_string`. The trace now reads the units the caller says are there, up to 4096, and prints the first 32. That is the fourth fault this session that was in the harness rather than in the environment, and the first one that killed the run outright.
+
+### What this entry does not establish
+
+- That one environment is right for every mode. The stub path with `AA_JNI_ENV_TABLE` unset still uses the probe's own table, and that is a separate run rather than a second environment inside one.
+- That the object's property value is its only string. This is the one it returned from `GetVersionString`.
+- That the call has happened. The recorded static calls are still 0: `displayToastMsg` has not been reached.

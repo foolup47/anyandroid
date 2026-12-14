@@ -1284,13 +1284,17 @@ unsafe extern "C" fn new_string(env: *mut c_void, utf16: *const u16, len: i32) -
     if tracing() {
         let at = utf16 as usize;
         eprintln!("jni trace: NewString utf16 = {at:#x}, len = {len}");
-        if at != 0 && (0..64).contains(&len) {
-            let units: [u16; 32] = unsafe { std::ptr::read_unaligned(utf16 as *const [u16; 32]) };
-            let text: String = units[..len.max(0) as usize]
+        // Read the units the caller says are there, not a fixed 32 of them: a 40-unit string read into a 32-unit array
+        // and then sliced to its length panicked inside this `extern "C"` function, and a panic that cannot unwind
+        // aborts the process - the object's own call ended the run (docs/DECISIONS.md entry 393).
+        if at != 0 && (0..4096).contains(&len) {
+            let units = unsafe { std::slice::from_raw_parts(utf16, len as usize) };
+            let text: String = units
                 .iter()
                 .map(|u| char::from_u32(*u as u32).unwrap_or('?'))
                 .collect();
-            eprintln!("jni trace: NewString units = {units:?}");
+            let shown = &units[..units.len().min(32)];
+            eprintln!("jni trace: NewString units = {shown:?}");
             eprintln!("jni trace: NewString text = {text:?}");
         }
     }

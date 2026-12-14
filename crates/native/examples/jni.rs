@@ -891,7 +891,9 @@ fn child(args: &[String]) -> ! {
     // (docs/DECISIONS.md entry 389).
     let call_log: std::sync::Arc<std::sync::Mutex<Vec<RecordedCall>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut owned_env = None;
+    // No second environment: the probe reads through the one the loading thread attached with
+    // (docs/DECISIONS.md entry 393).
+    let owned_env: Option<anyandroid_native::jnienv::Env> = None;
     let mut owned_vm = None;
     let mut vm_arg: *const *const usize = env;
     if std::env::var_os("AA_JNI_ENV_TABLE").is_some() {
@@ -901,28 +903,25 @@ fn child(args: &[String]) -> ! {
             .iter()
             .map(|p| std::fs::read(p).unwrap_or_default())
             .collect();
-        let mut owned = anyandroid_native::jnienv::Env::with_objects(Box::new(
-            ExampleHeap::with_log(dexes.clone(), std::sync::Arc::clone(&call_log)),
-        ));
-        let jni_env = owned.as_jni_env();
-        owned_env = Some(owned);
-        env = jni_env as *const *const usize;
+        // One environment per run. The object is handed the environment the loading thread attached with, and every
+        // read the probe makes goes through that same environment: a reference name means something only inside the
+        // environment that issued it, and a probe reading through a second one asked about references it had never
+        // issued (docs/DECISIONS.md entry 393).
+        let attached = anyandroid_native::threads::attach_with(Box::new(ExampleHeap::with_log(
+            dexes.clone(),
+            std::sync::Arc::clone(&call_log),
+        )));
+        env = attached as *const *const usize;
+        eprintln!("probe: the loading thread is attached, environment {attached:p}");
         // `JNI_OnLoad`'s first argument is a `JavaVM *`, not a `JNIEnv *`. Handing it the environment made its first
         // call - `(*vm)->GetEnv(vm, &env, 0x10006)`, entry 6 of the JavaVM table - land on entry 6 of the environment
         // table, which is FindClass, and that is where the "class name" came from (docs/DECISIONS.md entry 384).
         let mut vm = anyandroid_native::javavm::JavaVm::new();
         vm_arg = vm.as_java_vm() as *const *const usize;
         owned_vm = Some(vm);
-        // The thread that enters `JNI_OnLoad` is attached on a device, and the environment its `GetEnv` answers has to
-        // be the one the object will make its calls through - heap included (docs/DECISIONS.md entry 385).
-        let attached = anyandroid_native::threads::attach_with(Box::new(ExampleHeap::with_log(
-            dexes,
-            std::sync::Arc::clone(&call_log),
-        )));
-        eprintln!("probe: the loading thread is attached, environment {attached:p}");
     }
     let _keep_vm_alive = &mut owned_vm;
-    let _keep_env_alive = &mut owned_env;
+    let _keep_env_alive = &owned_env;
 
     // The property value, GetVersionString: it must occur in the object and in neither dex. Called directly first,
     // and through JNI_OnLoad only if the direct call gives nothing.
@@ -937,7 +936,15 @@ fn child(args: &[String]) -> ! {
         call_string(&image, env, GET_VERSION_STRING)
     });
     let mut via = "the exported entry point, called directly";
-    if value.as_deref().map(str::is_empty).unwrap_or(true) && image.symbol("JNI_OnLoad").is_ok() {
+    // A VM enters `JNI_OnLoad` before it calls anything else in the library, so a run against this tree's environment
+    // does too, whether or not the direct call already answered: skipping it when the shortcut worked meant the run
+    // recorded no `JNI_OnLoad` value at all, and the frontier line is the measurement. The probe's own stub table cannot
+    // carry it - it refuses the class `JNI_OnLoad` asks for - so a run without `AA_JNI_ENV_TABLE` enters it only when
+    // the direct call gave nothing, which is what that row measured before (docs/DECISIONS.md entry 393).
+    if image.symbol("JNI_OnLoad").is_ok()
+        && (std::env::var_os("AA_JNI_ENV_TABLE").is_some()
+            || value.as_deref().map(str::is_empty).unwrap_or(true))
+    {
         let on_load: SysV3 = unsafe {
             std::mem::transmute::<usize, SysV3>(image.symbol("JNI_OnLoad").expect("JNI_OnLoad").0)
         };
@@ -990,9 +997,12 @@ fn child(args: &[String]) -> ! {
             let anyandroid_native::jnienv::Argument::Object(object) = argument else {
                 continue;
             };
-            let Some(env_owned) = owned_env.as_mut() else {
+            let Some(env_owned) = anyandroid_native::threads::with_env(|env| {
+                env as *mut anyandroid_native::jnienv::Env
+            }) else {
                 continue;
             };
+            let env_owned = unsafe { &mut *env_owned };
             let Some(reference) = env_owned.reference(*object) else {
                 continue;
             };
