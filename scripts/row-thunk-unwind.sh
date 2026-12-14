@@ -206,6 +206,37 @@ else
     echo "thunk unwind: the walk's first frame is outside the guest's own mapping, so the bias it walked with is not this object's"
     exit 1
   fi
+  # The stack words the abort left, symbolized in the row rather than in the handler: a word with a mapping becomes a
+  # function name through addr2line or llvm-symbolizer against that mapping's file at that offset, and a word in the
+  # guest's own anonymous mapping is symbolized against the guest .so with the bias subtracted
+  # (docs/DECISIONS.md entry 415).
+  symbolize() {
+    local path=$1 offset=$2
+    if command -v addr2line >/dev/null 2>&1; then
+      addr2line -f -C -e "$path" "$offset" 2>/dev/null | head -1
+    elif command -v llvm-symbolizer >/dev/null 2>&1; then
+      llvm-symbolizer --obj="$path" --functions --demangle "$offset" 2>/dev/null | head -1
+    fi
+  }
+  guest_base=$(sed -n 's/.*the guest is mapped at 0x\([0-9a-f]*\) for \([0-9]*\) bytes.*/\1/p' <<<"$static_out" | head -1)
+  named=0
+  while read -r addr offset path; do
+    case "$addr" in 0x*) ;; *) continue;; esac
+    file=${offset#file+}
+    if [ "$path" = "[anonymous]" ] && [ -n "$guest_base" ]; then
+      # The guest is mapped anonymously by this loader, so the mapping has no name to symbolize against: subtract the
+      # bias this loader recorded and use the guest's own file.
+      inner=$(awk -v a="$addr" -v b="0x$guest_base" 'BEGIN { printf "0x%x", strtonum(a) - strtonum(b) }')
+      name=$(symbolize "$out/unwind-guest-static.so" "$inner")
+      echo "thunk unwind: stack word $addr in the guest at +$inner: ${name:-no name}"
+    elif [ "$path" != "[anonymous]" ]; then
+      name=$(symbolize "$path" "$file")
+      echo "thunk unwind: stack word $addr in $path at $file: ${name:-no name}"
+    fi
+    [ -n "${name:-}" ] && named=$((named + 1))
+  done < <(sed -n 's/.*unwind-probe: stack code word [0-9]* at \(0x[0-9a-f]*\) \(file+0x[0-9a-f]*\) \(.*\)$/\1 \2 \3/p' <<<"$static_out")
+  grep 'stack words outside any mapping' <<<"$static_out" | sed 's/^/  /'
+  claim "the abort left $named named stack word(s)"
   if ! grep -qF "terminate called after throwing an instance of 'int'" <<<"$static_out"; then
     echo "thunk unwind: the run reached the catch and then ended with status $static_rc without the terminate line, so what the throw did is not recorded"
     exit 1

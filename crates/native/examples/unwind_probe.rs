@@ -84,12 +84,13 @@ mod crash {
                     }
                 }
             }
-            // The return address on the stack when the signal arrived: one of these words is the caller of whatever
-            // aborted, which is the difference between "libgcc aborts somewhere" and a named function in a named
-            // library (docs/DECISIONS.md entry 414). Each word is printed with the mapping that contains it, and a word
-            // that is in no mapping is printed as a value rather than dropped.
+            // The return address on the stack when the signal arrived. abort's frame is deeper than a few words, so
+            // the scan is 128 words and only the ones that fall in an executable mapping are printed, each with the
+            // mapping's path and the file offset a symbolizer wants: the address minus the mapping's base plus that
+            // mapping's own file offset. The unmapped count is one line rather than one line each
+            // (docs/DECISIONS.md entry 415).
             let rsp = *(ctx.add(40 + 15 * 8) as *const u64);
-            let mut maps = [0u8; 16384];
+            let mut maps = [0u8; 32768];
             let maps_fd = raw_syscall3(2, MAPS_PATH.as_ptr() as i64, 0, 0);
             let maps_len = if maps_fd >= 0 {
                 let n = raw_syscall3(0, maps_fd, maps.as_mut_ptr() as i64, maps.len() as i64);
@@ -102,35 +103,60 @@ mod crash {
             } else {
                 0
             };
-            for index in 0..8u64 {
+            let mut skipped = 0u64;
+            for index in 0..128u64 {
                 let word = *(rsp as *const u64).add(index as usize);
-                raw_write(2, b"unwind-probe: stack word ");
-                raw_write_number(2, index);
-                raw_write(2, b": 0x");
-                raw_write_hex(2, word);
-                let mut named = false;
+                let mut found = false;
                 for line in maps[..maps_len].split(|b| *b == b'\n') {
-                    let Some(space) = line.iter().position(|b| *b == b' ') else {
-                        continue;
-                    };
-                    let range = &line[..space];
+                    let mut fields = line.split(|b| *b == b' ');
+                    let Some(range) = fields.next() else { continue };
                     let Some(dash) = range.iter().position(|b| *b == b'-') else {
                         continue;
                     };
                     let lo = parse_hex(&range[..dash]);
                     let hi = parse_hex(&range[dash + 1..]);
-                    if word >= lo && word < hi {
-                        raw_write(2, b" in ");
-                        raw_write(2, line);
-                        named = true;
+                    if word < lo || word >= hi {
+                        continue;
+                    }
+                    found = true;
+                    let perms = fields.next().unwrap_or(b"----");
+                    if perms.first() != Some(&b'r') || perms.get(2) != Some(&b'x') {
                         break;
                     }
+                    let file_offset = parse_hex(fields.next().unwrap_or(b"0"));
+                    let mut rest = fields;
+                    let mut path: &[u8] = b"";
+                    for field in rest.by_ref() {
+                        if field.first() == Some(&b'/') {
+                            path = field;
+                            break;
+                        }
+                    }
+                    raw_write(2, b"unwind-probe: stack code word ");
+                    raw_write_number(2, index);
+                    raw_write(2, b" at 0x");
+                    raw_write_hex(2, word);
+                    raw_write(2, b" file+0x");
+                    raw_write_hex(2, word - lo + file_offset);
+                    raw_write(2, b" ");
+                    raw_write(
+                        2,
+                        if path.is_empty() {
+                            b"[anonymous]"
+                        } else {
+                            path
+                        },
+                    );
+                    raw_write(2, b"\n");
+                    break;
                 }
-                if !named {
-                    raw_write(2, b" (not in a mapping)");
+                if !found {
+                    skipped += 1;
                 }
-                raw_write(2, b"\n");
             }
+            raw_write(2, b"unwind-probe: stack words outside any mapping: ");
+            raw_write_number(2, skipped);
+            raw_write(2, b"\n");
             signal(sig, 0);
             raise(sig);
         }
