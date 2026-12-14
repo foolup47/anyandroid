@@ -66,8 +66,40 @@ pub fn detach() {
     });
 }
 
+/// Run `f` with the environment this thread attached with, for a caller that has to read through it the way a native
+/// does. `None` when the thread is not attached, and nothing runs then (docs/DECISIONS.md entry 392).
+pub fn with_env<R>(f: impl FnOnce(&mut Env) -> R) -> Option<R> {
+    ENV.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        slot.as_mut().map(|env| f(env))
+    })
+}
+
 /// The address of the environment this thread attached with, without attaching it. For a test or a diagnostic that
 /// wants to compare two threads' environments.
 pub fn current() -> Option<*mut c_void> {
     ENV.with(|slot| slot.borrow_mut().as_mut().map(|env| env.as_jni_env()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_env_runs_with_this_threads_environment_and_nothing_when_it_has_none() {
+        detach();
+        assert!(
+            with_env(|_| ()).is_none(),
+            "a thread that is not attached has no environment"
+        );
+        let pointer = attach();
+        assert!(!pointer.is_null());
+        let address = with_env(|env| env.as_jni_env()).expect("an environment");
+        assert_eq!(
+            address, pointer,
+            "the environment with_env hands out is the one this thread attached with"
+        );
+        detach();
+        assert!(with_env(|_| ()).is_none());
+    }
 }

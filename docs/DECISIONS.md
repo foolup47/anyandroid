@@ -22954,3 +22954,21 @@ The limit is stated rather than hidden: a primitive whose value happens to equal
 - That the call the object will make was made. It has not been reached: the recorded static calls are 0, and the string read-back is still unexercised.
 - That `NewObject` builds a real instance. The example heap records the constructor and its arguments and makes an identity; nothing runs.
 - That the two-word arity covers the object's constructors. A constructor with more than two arguments would be refused by the count, not decoded.
+
+## 392. The probe reads a returned jstring through the environment's own entries, and what it found is two environments
+
+**What changed.** The probe used to decode a returned `jstring` with its own bookkeeping: a list of the pointers its fallback table had handed out, and a pointer cast to its own `JString`. Under the environment table that list is never filled, so every value the object returned was reported as `the object returned a jstring this environment did not create`. It now reads the value the way a native does - `GetStringLength` and `GetStringUTFChars` - and the read is made through the environment the thread attached with, which is the one `JNI_OnLoad` ran on. `threads::with_env` is that accessor, and `with_env_runs_with_this_threads_environment_and_nothing_when_it_has_none` measures that it hands out that environment and nothing when the thread is not attached.
+
+**What the read found, measured.** Both string paths now stop being silent, and what they say is not one thing:
+
+- `GetVersionString`'s first read: `jni: the returned jstring was refused by GetStringLength: reference 1 was never issued by this environment, which has issued 0`;
+- the second read: `jni: the returned jstring was refused by GetStringLength: GetStringLength: the heap holds no string for object 2`;
+- the property value is still `not obtained`, and the probe's checks are still `checks: 1 of 3 passed`.
+
+**The finding.** The first message says the environment `JNI_OnLoad` ran on had issued no reference when the object returned one, and the second says the reference it did resolve names an object its heap holds no string for. So the value the object returns is not a reference this environment issued for a string. Two environments are in play - the one the probe built for its own table and the one the loading thread attached with - and the object's references are named by whichever issued them, which is the attached one. Nothing here says which of the two produced reference 1, and that is the next measurement: the entry records what each environment issued and in what order, rather than guessing.
+
+**What this does not establish.**
+
+- That the object's returned value is wrong. It may be a reference the attached environment issued for something that is not a string, which would be our `NewString` or `FindClass` answering with the wrong object rather than the object returning the wrong thing.
+- That reading through the attached environment is enough. The two refusals differ between the first and second read, and nothing here explains why.
+- That the property value can be obtained. It is still not, and the entry that says it is obtained will have to carry the text.

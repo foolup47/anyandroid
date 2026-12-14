@@ -1138,6 +1138,34 @@ fn call_string(image: &Image, env: *const *const usize, name: &str) -> Option<St
     read_string(returned as usize)
 }
 
+/// The text of a jstring, read through the environment's own GetStringLength and GetStringUTFChars, or the reason the
+/// environment refused it. This is the read a native makes, and it is the only read that knows the references the object
+/// is holding (docs/DECISIONS.md entry 392).
+fn read_through(env: &mut anyandroid_native::jnienv::Env, handle: usize) -> Option<String> {
+    let units = match env.string_length(handle as u64) {
+        Ok(units) => units,
+        Err(why) => {
+            eprintln!("jni: the returned jstring was refused by GetStringLength: {why}");
+            return None;
+        }
+    };
+    match env.get_string_utf_chars(handle as u64) {
+        Ok(pointer) => {
+            let text = unsafe { std::ffi::CStr::from_ptr(pointer) }
+                .to_string_lossy()
+                .into_owned();
+            println!(
+                "returned jstring read through GetStringLength and GetStringUTFChars: {units} UTF-16 unit(s), {text:?}"
+            );
+            Some(text)
+        }
+        Err(why) => {
+            eprintln!("jni: the returned jstring was refused by GetStringUTFChars: {why}");
+            None
+        }
+    }
+}
+
 /// The JNI functions the object called, in order, so a value that comes back empty says what the object asked
 /// the environment for on the way.
 static JNI_CALLS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
@@ -1156,6 +1184,15 @@ fn read_string(handle: usize) -> Option<String> {
     if handle == 0 {
         return None;
     }
+    // Read the returned jstring the way a native reads one, through the environment this thread attached with: that is
+    // the environment `JNI_OnLoad` ran on, and the only one that issued the references the object is holding. Reading
+    // through a second environment answered "reference 1 was never issued by this environment, which has issued 0"
+    // (docs/DECISIONS.md entry 392).
+    let through_attached = anyandroid_native::threads::with_env(|env| read_through(env, handle));
+    if let Some(Some(text)) = through_attached {
+        return Some(text);
+    }
+
     let known = HANDED_OUT
         .lock()
         .map(|h| h.contains(&handle))
