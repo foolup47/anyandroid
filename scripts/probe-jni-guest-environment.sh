@@ -16,12 +16,31 @@ done
 out=$(AA_JNI_ENV_TABLE=1 AA_JNI_TRACE=1 cargo run -q -p anyandroid-native --example jni -- \
   "$object" target/android-object/classes.dex target/android-object/classes2.dex 2>&1)
 printf '%s\n' "$out" | grep -E 'jni trace|jni: a native' || true
+# A run that printed neither a trace line nor a JNI_OnLoad return did not measure anything - a missing cargo, a build
+# error, a missing object - and the stop below must not report that as "the guest reached no unanswered entry"
+# (docs/DECISIONS.md entry 386).
+if ! grep -qE 'jni trace|JNI_OnLoad returned' <<<"$out"; then
+  echo "probe jni guest environment: the run printed no jni trace line and no JNI_OnLoad return, so nothing was measured; its last line is: $(printf '%s\n' "$out" | tail -1)"
+  exit 1
+fi
 first=$(printf '%s\n' "$out" | sed -n 's/.*jni trace: the guest stopped at entry \([0-9]*\) (\(.*\)).*/\1 \2/p' | head -1)
 if [ -z "$first" ]; then
   # No refusal: the guest got through the call with a heap behind the environment. That is the frontier's fourth
-  # state and the file records it, so a later stop is a diff rather than a silence.
-  echo "probe jni guest environment: the guest reached no unanswered entry; the call completed against $heap"
-  echo "none - completed $heap"
+  # state, and the file records it - but only with the value JNI_OnLoad answered, because a VM reads a negative return
+  # as a failed load and unloads the library, so a completion without a version is not a completion
+  # (docs/DECISIONS.md entry 386).
+  onload=$(printf '%s\n' "$out" | sed -n 's/^JNI_OnLoad returned \(-\{0,1\}[0-9][0-9]*\)$/\1/p' | head -1)
+  if [ -z "$onload" ]; then
+    echo "probe jni guest environment: the guest reached no unanswered entry but printed no JNI_OnLoad return, so there is no version to record against $heap"
+    exit 1
+  fi
+  if [ "$onload" -lt 0 ]; then
+    echo "probe jni guest environment: the guest reached no unanswered entry but JNI_OnLoad answered $onload, which a VM reads as a failed load; that is not a completion against $heap"
+    exit 1
+  fi
+  version=$(printf '0x%x' "$onload")
+  echo "probe jni guest environment: the guest reached no unanswered entry; the call completed against $heap with JNI_OnLoad=$version"
+  echo "none - completed $heap JNI_OnLoad=$version"
   exit 0
 fi
 # The reason, as a third field: a stop can be a refusal for an entry this environment does not answer, or an entry it

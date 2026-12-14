@@ -22816,3 +22816,32 @@ Main refused the reading of entry 384: `JNI_OnLoad returned 4294967295` is `-1`,
 - That `0x10006` is what this object returns on a correct path in this harness. It is what the TLS spike got; the probe has not yet reached the end of `JNI_OnLoad` with the environment's table.
 - That attaching the loading thread is right for every host. It is right for the thread that loads a library; a thread that arrives later still has to call `AttachCurrentThread`.
 - That the bytes before the name being the object's string table is meaningful. They are `.rodata` neighbours, which is what a `.rodata` pointer looks like.
+
+## 386. A write is decided by the destination operand, and a completion carries the version JNI_OnLoad answered
+
+Two corrections to the harness, both to things the harness said about itself.
+
+**The write test.** Entry 384's classification asked whether `%rsi` appeared in an instruction's operands, and the pattern that did the asking matched `test %rax,%rsi`, which reads `%rsi` and writes nothing. `scripts/jni-call-sites.py` now decides a write by the destination operand: the address and its colon come off the line first, the mnemonic must be one that writes its destination (`mov`, `movz`, `movs`, `lea`, the arithmetic and shift group, `cmov`, `set`, `xchg`, `bswap`), and `%rsi` must be the last operand. `test` and `cmp` are reads and are not a write. The docstring states that rule in these words. The script's output on the pinned object's disassembly (`objdump -d --no-show-raw-insn`, `scripts/android-object.sh`):
+
+In prose rather than in a fenced block, because the script needs the object's disassembly and the object is fetched rather than committed, so no gate row can produce this block: the script prints `jni-call-sites: 14861 calls through a table, 679 of them through offset 0x30, window 8 instructions`, then `jni-call-sites: rodata: 56`, `jni-call-sites: stack-slot: 93`, `jni-call-sites: register: 206`, `jni-call-sites: no-write-in-window: 324`, and `jni-call-sites: rodata site 4aef13 passes 0x1c1af7`.
+
+So the numbers entry 384 stood on - register 210, no write 320 - are superseded by register 206 and no write 324, and the sentences in entry 383 that name 101 stack-buffer sites read 93. The `.rodata` count, 56, is unchanged, and `0x1c1af7` is still `java/lang/String`.
+
+**Where this does not agree with the review.** The review's split was register 178 and no write 352, twenty-eight sites away from what the script prints. I could not reproduce 178/352 from this disassembly: the number of sites whose last window instruction is `test` or `cmp` is 0, the number whose write is an arithmetic rather than a `mov` or `lea` is 6, and the number whose window contains another `call` or `jmp` is 345. None of those is 28, and I have no rule that yields 178. This entry records what the script prints, the rule in the script's own words, and the disagreement, rather than adopting a number I cannot derive from the tool.
+
+**The frontier line.** `JNI_OnLoad`'s return value now travels with the frontier. `scripts/probe-jni-guest-environment.sh` reads the value from the probe's `JNI_OnLoad returned <n>` line and the completed state it prints is `none - completed <heap> JNI_OnLoad=0x<hex>`; a negative value is refused before that line exists, and so is a run that printed no value at all. `scripts/row-jni-guest-frontier.sh` matches only the full form, `none - completed <heap> JNI_OnLoad=0x<hex>`, so a completion without a version cannot satisfy the row. The probe also refuses a run that printed neither a `jni trace` line nor a `JNI_OnLoad returned` line: the first run of this change was made in a shell without `cargo` on `PATH` and reported "the guest reached no unanswered entry", which is a failure other than the one it hit; that guard reads the run's output with a here-string rather than a pipeline into `grep -q`, because a reader that exits early can kill the writer with `SIGPIPE` and `scripts/gate.sh` has a row that refuses that shape.
+
+The three outcomes of the completion branch, with the run's output substituted (**synthetic**: the branch's own logic run against a substituted line, not a guest capture):
+
+In prose, for the same reason: substituting `JNI_OnLoad returned 65542` prints `none - completed example-heap JNI_OnLoad=0x10006` and exits 0; substituting `JNI_OnLoad returned -1` prints `... answered -1, which a VM reads as a failed load; that is not a completion against example-heap` and exits 1; substituting a run with no `JNI_OnLoad` line prints `... printed no JNI_OnLoad return, so there is no version to record against example-heap` and exits 1.
+
+**What the probe still measures (measured).** The pinned object is unchanged by this entry: it stops at entry 21 and the recorded frontier file is unchanged.
+
+The probe's line is `probe jni guest environment: the guest's first call through this environment is entry 21 NewGlobalRef, stopped because not-implemented against example-heap`.
+
+### What this entry does not establish
+
+- That the destination-operand rule classifies every site correctly. It reads mnemonics from one objdump syntax; an instruction whose destination is not its last operand in this syntax, or a write this list of mnemonics omits, would be misclassified.
+- That 206 and 324 are the review's intended numbers. They are what the named script prints under the rule the docstring states, and the review's 178/352 is unreconciled here.
+- That a completion under `example-heap` is reachable. No run has completed; the version-carrying line has only been exercised by substituting a value into the branch.
+- That the probe's refusal of a missing `JNI_OnLoad` line covers every way a run can fail to measure. It covers the case that happened - no `cargo` on `PATH` - and a run that prints a trace line and then dies is still classified by its trace.

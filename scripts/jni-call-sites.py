@@ -11,7 +11,9 @@ The classification rule, in the words this script implements:
 * a `lea` whose base is `%rsp` or `%rbp` is a **stack slot**;
 * a `lea` with a rip-relative displacement and a `#` comment naming a target is **rodata**, and the target is printed;
 * any other write to `%rsi` - a `mov` from a register, a `mov` from a stack slot, an arithmetic instruction - is
-  **register**, because the value came through a register even when the register was loaded from the stack;
+  **register**, because the value came through a register even when the register was loaded from the stack. A write is
+  decided by the destination operand: in this syntax the destination is the last operand, and only a mnemonic that
+  writes its destination counts, so `test %rax,%rsi` and `cmp` are reads and are not a write;
 * a site with no write to `%rsi` in the window is **no-write-in-window**.
 
 The window is eight instructions before the call, which is a heuristic: a site that loads `%rsi` earlier than that is
@@ -22,7 +24,29 @@ import sys
 
 WINDOW = 8
 CALL = re.compile(r"call\s+\*0x([0-9a-f]+)\(%r\w+\)")
-WRITE_RSI = re.compile(r",\s*%rsi\s*(#.*)?$")
+# A write is decided by the destination operand, not by where `%rsi` appears: in this syntax the destination is the last
+# operand, and only a mnemonic that writes its destination counts. `test %rax,%rsi` reads `%rsi` and writes nothing, and
+# a pattern that matched the operand anywhere counted it as a write (docs/DECISIONS.md entry 386).
+WRITES_DESTINATION = re.compile(
+    r"^(mov|movz|movs|lea|add|sub|xor|and|or|adc|sbb|imul|mul|shl|shr|sar|sal|rol|ror|not|neg|inc|dec|"
+    r"cmov\w*|set\w*|xchg|bswap|movabs)\w*\b"
+)
+
+
+def writes_rsi(instruction):
+    # The line is `  4baff8:\tlea -0x38(%rbp),%rsi`, so the address and its colon come off before the mnemonic is read.
+    code = instruction.split("#", 1)[0]
+    if ":" in code:
+        code = code.split(":", 1)[1]
+    code = code.strip()
+    m = re.match(r"^([a-z][a-z0-9]*)\s+(.*)$", code)
+    if m is None:
+        return False
+    mnemonic, operands = m.group(1), m.group(2)
+    if not WRITES_DESTINATION.match(mnemonic):
+        return False
+    parts = [part.strip() for part in operands.split(",")]
+    return bool(parts) and parts[-1] == "%rsi"
 
 
 def classify(instruction):
@@ -57,7 +81,7 @@ def main():
         window = lines[max(0, index - WINDOW):index]
         write = None
         for earlier in reversed(window):
-            if WRITE_RSI.search(earlier):
+            if writes_rsi(earlier):
                 write = earlier
                 break
         if write is None:
