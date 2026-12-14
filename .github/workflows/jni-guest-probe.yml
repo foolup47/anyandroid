@@ -10,6 +10,12 @@
 name: jni-guest-probe
 
 on:
+  # A push to a branch of this experiment's own runs it, because a workflow that exists only on a branch has no
+  # "Run workflow" button: GitHub's dispatch UI offers the workflows on the default branch. Nothing on main carries
+  # this file, so no push to main can run it.
+  push:
+    branches:
+      - 'experiment/**'
   workflow_dispatch:
 
 env:
