@@ -23034,3 +23034,21 @@ So the object returns the reference `NewString` answered for it, and the probe r
 - That the object never calls back into Java. It does reach the family from one function; nothing here drives that function.
 - That the eight sites are thunks. They are in one unnamed function and their entries are the `V` and `A` variants, which is consistent with dispatch and is not proof.
 - That a driven export would call `displayToastMsg`. No export reaches any static call, so no argument set would produce it on this path.
+
+## 396. A guest of our own calls back into Java, and it is a fixture rather than evidence about a released app
+
+**Why a guest of our own.** Entry 395 measured that no exported entry point of the released object reaches a static call, so a call back into Java could not be observed through it. This entry builds the guest that does reach one: `fixtures/jni-guest/guest.c`, a shared object this tree owns, compiled by the row from source so a reader can see what it does, and linked against nothing - no libc, no imports - so the loader has nothing to bind and the only thing under test is the call path.
+
+**What it does.** Its `JNI_OnLoad` asks the VM for the environment, then calls back into Java through it: `FindClass("anyandroid/Fixture")`, `GetStaticMethodID(..., "displayToastMsg", "(Ljava/lang/String;Z)V")`, `NewString` of six UTF-16 units, and `CallStaticVoidMethod` with the string and a boolean. Its exported `Java_anyandroid_fixture_Guest_call` does the same from an ordinary native method's shape.
+
+**What the row measures, all of it printed by the run.** `JNI_OnLoad returned 65542`, `the exported call answered 0`, `the guest made 2 static call(s)`, `displayToastMsg with 2 argument(s) [Object(1), Boolean(1)]`, and `argument read back through GetStringLength and GetStringUTFChars: 6 UTF-16 unit(s), "called"` - the string the guest made, read back through the same environment that delivered the call. So a guest library is entered, it calls back through our tables, its arguments decode from the signature, and the value it passed is the value the environment reads.
+
+**The failure side, both paths.** `--mismatch` calls a method whose signature declares `(Ljava/lang/String;I)V` and hands it two strings, and the environment refuses: `argument 1 is 4, a name this environment issued, and the signature says I; an object was passed where the signature declares an int`. `--pending` raises an exception reference first, and the next call is refused before it runs: `JNI entry 6 (FindClass) was called with exception reference 1 pending; ... and this entry is not one of them`. Both are refusals that end the process, which is why each runs in its own process.
+
+**A fixture is not a released application, and this entry does not let one stand for the other.** The Dolphin row remains the evidence that a real released `.so` is loaded, relocated and driven, and its property value is the evidence that its own code ran. This fixture is the evidence that a guest can call back through our tables with references and exceptions behaving. A3's definition asks for both, and at A5 a real application proves the call-back without the fixture - the fixture is what makes the call-back provable now, and the sentence for the closeout has to name which of the two it is resting on.
+
+### What this entry does not establish
+
+- That any released application calls back into Java. None observed does.
+- That the guest's call reaches real Java code. The heap records the call and runs nothing: the seam is ours, and the method does not execute.
+- That the two refusal paths cover every wrong call. They cover a type that does not match and an exception pending; a signature this environment cannot decode is measured in entry 389's tests rather than here.
