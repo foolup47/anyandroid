@@ -45,6 +45,59 @@ def members(text):
     return out
 
 
+def vm_members(text):
+    body = re.search(r"struct JNIInvokeInterface \{.*?\n\};", text, re.S)
+    if body is None:
+        sys.exit("jni-table: %s has no struct JNIInvokeInterface" % HEADER)
+    out = []
+    for m in re.finditer(
+        r"void\s*\*\s*(reserved\d+)\s*;|\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", body.group(0)
+    ):
+        out.append(m.group(1) or m.group(2))
+    return out
+
+
+def emit_vm(names, path):
+    """Write the JavaVM table's refusals, one per index, from the header's JNIInvokeInterface."""
+    lines = [
+        "// Generated from %s by `python3 scripts/jni-table.py --emit-vm`; do not edit by hand." % HEADER,
+        "//",
+        "// The JavaVM interface table's entries, one refusal per index, so a native that calls an entry this tree does",
+        "// not answer is told which one it called (docs/DECISIONS.md entry 371).",
+        "",
+        "use core::ffi::c_void;",
+        "",
+        "/// The number of entries in the JavaVM interface table: indices 0 to %d." % (len(names) - 1),
+        "pub const ENTRIES: usize = %d;" % len(names),
+        "",
+        "/// Print the entry a native called and end the process.",
+        "pub(crate) fn refuse_named(index: usize, name: &str) -> ! {",
+        "    eprintln!(",
+        "        \"jni: a native called JavaVM entry {index} ({name}), which this tree does not answer; nothing here \\",
+        "attaches a thread or answers an environment through the JavaVM table yet, and a guessed answer would be a \\",
+        "plausible wrong one\"",
+        "    );",
+        "    std::process::abort()",
+        "}",
+        "",
+    ]
+    for index, name in enumerate(names):
+        lines.append("unsafe extern \"C\" fn refuse_%d(_vm: *mut c_void) -> ! {" % index)
+        lines.append("    refuse_named(%d, \"%s\")" % (index, name))
+        lines.append("}")
+        lines.append("")
+    lines.append("/// The refusal for every index, in the header's order.")
+    lines.append(
+        "pub(crate) static REFUSALS: [unsafe extern \"C\" fn(*mut c_void) -> !; %d] = [" % len(names)
+    )
+    for index in range(len(names)):
+        lines.append("    refuse_%d," % index)
+    lines.append("];")
+    lines.append("")
+    open(path, "w").write("\n".join(lines))
+    print("jni-table: wrote %s with %d JavaVM refusals, last %s at %d" % (path, len(names), names[-1], len(names) - 1))
+
+
 def emit(names, path):
     """Write the refusal table: one function per index, each naming the index and the header's name for it."""
     lines = [
@@ -85,6 +138,9 @@ def emit(names, path):
 
 def main():
     names = members(open(HEADER).read())
+    if len(sys.argv) == 3 and sys.argv[1] == "--emit-vm":
+        emit_vm(vm_members(open(HEADER).read()), sys.argv[2])
+        return 0
     if len(sys.argv) == 3 and sys.argv[1] == "--emit":
         emit(names, sys.argv[2])
         return 0
@@ -116,14 +172,24 @@ def main():
             "%s: JNI_ENV_ENTRIES is a literal; it has to come from %s" % (RUNNER, ENTRIES)
         )
 
+    vm_names = vm_members(open(HEADER).read())
+    vm_declared = re.search(r"pub const ENTRIES: usize = (\d+);", open("crates/native/src/jnivm_refusals.rs").read())
+    if vm_declared is None:
+        problems.append("crates/native/src/jnivm_refusals.rs: no `pub const ENTRIES: usize = N;`")
+    elif int(vm_declared.group(1)) != len(vm_names):
+        problems.append(
+            "crates/native/src/jnivm_refusals.rs: ENTRIES is %s and the header's JavaVM table has %d members"
+            % (vm_declared.group(1), len(vm_names))
+        )
+
     if problems:
         for p in problems:
             print("jni-table: %s" % p)
         print("jni-table: %d disagreement(s) with %s" % (len(problems), HEADER))
         return 1
     print(
-        "jni-table: %d entries (0 to %d, last %s) agree with %s, and both tables read the length from %s"
-        % (len(names), len(names) - 1, names[-1], HEADER, ENTRIES)
+        "jni-table: %d environment entries (0 to %d, last %s) and %d JavaVM entries (0 to %d, last %s) agree with %s, and both environment tables read the length from %s"
+        % (len(names), len(names) - 1, names[-1], len(vm_names), len(vm_names) - 1, vm_names[-1], HEADER, ENTRIES)
     )
     return 0
 
