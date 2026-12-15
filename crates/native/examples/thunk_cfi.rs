@@ -16,6 +16,8 @@ use anyandroid_native::{register_host_module, shim, Image};
 #[cfg(unix)]
 mod frame_info {
     extern "C" {
+        /// Removes a frame table again, so a run can show the walk falling back to what it was before registration.
+        pub fn __deregister_frame_info(begin: *const u8) -> *mut u8;
         /// Registers a frame table with libgcc. `begin` is the table, and `object` is libgcc's own bookkeeping for it,
         /// five pointers of storage the caller owns; libgcc keeps the address, so both outlive the call.
         pub fn __register_frame_info(begin: *const u8, object: *mut u8);
@@ -25,6 +27,7 @@ mod frame_info {
 }
 
 /// Find `.eh_frame` in the file's section headers and return its address in the loaded image and its length.
+#[cfg(unix)]
 fn eh_frame_range(data: &[u8], base: usize) -> Option<(usize, usize)> {
     let shoff = u64::from_le_bytes(data.get(0x28..0x30)?.try_into().ok()?) as usize;
     let shentsize = u16::from_le_bytes(data.get(0x3a..0x3c)?.try_into().ok()?) as usize;
@@ -153,12 +156,19 @@ fn main() {
         THUNK_PC = thunk as *const () as usize;
         WALK_PC = host_walk as *const () as usize;
     }
-    // Register the guest's own frame information before the walk, and print what was registered.
+    // The control, in one process and one run: walk before registering, register the guest's own table, walk again,
+    // deregister, walk a third time. Three counts in order are what separates "the walk used this table" from "any
+    // registration changes the walk" (docs/DECISIONS.md entry 435).
+    let first = unsafe { guest_walk(thunk as *const () as usize) };
+    println!("thunk-cfi: walk 1, nothing registered: {first} frame(s)");
+    #[cfg(unix)]
+    let mut registered: Option<usize> = None;
     #[cfg(unix)]
     unsafe {
         match eh_frame_range(&std::fs::read(&object).unwrap_or_default(), image.base) {
             Some((start, length)) => {
                 frame_info::__register_frame_info(start as *const u8, std::ptr::addr_of_mut!(frame_info::OBJECT) as *mut u8);
+                registered = Some(start);
                 println!(
                     "thunk-cfi: registered the guest's own .eh_frame at {start:#x}, {length} byte(s), which describes the guest's code including guest_walk's {guest_size} bytes at {guest_pc:#x}"
                 );
@@ -166,8 +176,41 @@ fn main() {
             None => println!("thunk-cfi: the guest carries no .eh_frame section this probe could find, so nothing was registered"),
         }
     }
+    // The tolerance is exercised by this flag: the expected addresses are moved by the amount given, so a shift larger
+    // than the tolerance has to fail the row rather than being a number no run can violate
+    // (docs/DECISIONS.md entry 435).
+    let shift: isize = std::env::var("THUNK_CFI_SHIFT_EXPECTED")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    if shift != 0 {
+        unsafe {
+            THUNK_PC = (THUNK_PC as isize + shift) as usize;
+            WALK_PC = (WALK_PC as isize + shift) as usize;
+        }
+        println!("thunk-cfi: the expected addresses are shifted by {shift} bytes, which the tolerance must reject");
+    }
     let seen = unsafe { guest_walk(thunk as *const () as usize) };
-    println!("thunk-cfi: the walk reported {seen} frame(s) from inside the guest's call back through the thunk");
+    println!("thunk-cfi: walk 2, the guest's table registered: {seen} frame(s)");
+    #[cfg(unix)]
+    if let Some(start) = registered {
+        unsafe { frame_info::__deregister_frame_info(start as *const u8) };
+        let third = unsafe { guest_walk(thunk as *const () as usize) };
+        println!("thunk-cfi: walk 3, after deregistering the guest's table: {third} frame(s)");
+        if third != first {
+            println!(
+                "thunk-cfi: FAILED: the walk after deregistration reported {third} frames and before registration {first}, so the registration is not what moved the count"
+            );
+            std::process::exit(1);
+        }
+        if seen <= first {
+            println!(
+                "thunk-cfi: FAILED: registering the guest's table did not lengthen the walk ({first} before, {seen} after), so it is not the table the unwinder used"
+            );
+            std::process::exit(1);
+        }
+        println!("thunk-cfi: the three counts are {first}, {seen}, {third}: the guest's table is what the walk used");
+    }
     let mut named_guest = false;
     let mut named_thunk = false;
     let mut named_walk = false;

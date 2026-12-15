@@ -40,6 +40,19 @@ if ! build_output=$(bash scripts/build-elf-guest.sh "$guest_src" "$obj" "$so" 2>
 fi
 printf '%s\n' "$build_output" | sed 's/^/  /'
 claim "the guest was built on $host"
+# The tolerance is exercised: a run whose expected addresses are moved past it has to fail.
+if shifted=$(THUNK_CFI_SHIFT_EXPECTED=5000 cargo run -q -p anyandroid-native --example thunk_cfi -- "$so" 2>&1); then
+  printf '%s\n' "$shifted" | sed 's/^/  /'
+  fail "the probe accepted a frame outside its tolerance, so the tolerance cannot fail"
+  claim "the tolerance did not reject a frame past it on $host"
+  exit 1
+fi
+case "$shifted" in
+  *"outside the 4096 byte tolerance"*) echo "thunk-cfi: a frame outside the tolerance was rejected on $host" ;;
+  *) fail "the shifted run failed for a reason other than the tolerance on $host" ;;
+esac
+claim "the tolerance rejected a frame past it, on $host"
+
 output=$(cargo run -q -p anyandroid-native --example thunk_cfi -- "$so" 2>&1) && rc=0 || rc=$?
 printf '%s\n' "$output" | sed 's/^/  /'
 if [ "$rc" -ne 0 ]; then
@@ -47,6 +60,10 @@ if [ "$rc" -ne 0 ]; then
   fail "the probe exited $rc on $host"
   exit 1
 fi
+case "$output" in
+  *"the three counts are"*) claim "three walk counts in one run showed the registered table is what the walk used, on $host" ;;
+  *) fail "the probe did not report three walk counts on $host" ;;
+esac
 case "$output" in
   *"registered the guest's own .eh_frame"*) claim "the guest's own .eh_frame was registered with the host's libgcc on $host" ;;
   *) fail "the probe registered no frame information on $host" ;;

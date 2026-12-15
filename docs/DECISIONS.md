@@ -23911,3 +23911,23 @@ Cold gate: /tmp/cold434.log line 5654, which holds `gate: all rows passed (132 r
 - That the frames the walk reports are the ones the registered table describes, beyond the guest frame being inside the range the table's section covers. The probe prints the registration and the frames; it does not parse the FDEs to prove a frame-by-frame correspondence.
 - That a throw crosses the thunk.
 - That the registration is what a real guest would get. The row registers the guest's own section by hand, which is the act a loader would perform, and it is not the loader performing it.
+
+## 435. Three walk counts in one run, a tolerance that can fail, and the Windows lint
+
+Executable tree: `2731bd8b49fde932` over 414 files, by the recipe 426 prints.
+
+**The Windows lint, and the class it belongs to.** `eh_frame_range` was compiled on every host and used only inside a `cfg(unix)` block, so the Windows build saw an unused function and `-D warnings` made that an error. It is `#[cfg(unix)]` now. The class: this is the second Windows-only failure from something unix-only in a new row, so a row that adds a `cfg`-gated block carries a Windows build of its probe in the same bundle - `cargo check --target x86_64-pc-windows-msvc` on the example - rather than finding it in CI.
+
+**The control, in one process and one run.** The probe now walks three times: before registering anything, after registering the guest's own `.eh_frame`, and after deregistering it through `__deregister_frame_info`, which is added beside the register call. On this host the three counts are `3`, `14`, `3`, printed in that order with the registration line between the second and the first, and the row fails if the third differs from the first or if registering did not lengthen the walk. Three counts from one process is what separates "the walk used this table" from "any registration changes the walk", which two builds could not.
+
+**The tolerance can fail.** The row runs the probe once with `THUNK_CFI_SHIFT_EXPECTED=5000`, which moves the expected addresses past the 4096-byte tolerance, and requires it to fail; it printed `frame 1 at 0x5604e5c14c49 is -4991 from the thunk, outside the 4096 byte tolerance` and exited 1. The tolerance is no longer a number no run can violate.
+
+**What is still owed: the throw.** A guest that raises through `_Unwind_RaiseException` with the catch on the far side of the thunk is not in this bundle. The walk now crosses with the guest's registered table and the control shows the table is what carried it; the throw needs a catch frame that can receive a foreign exception, which Rust cannot do on stable, so it needs either a small C++ catch object built on the host and linked against its libstdc++ or a personality routine written for the row. That is the next bundle, and the entry names it as owed rather than describing it as done.
+
+Cold gate: /tmp/cold435.log line 5650, which holds `gate: all rows passed (132 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass is /tmp/gate435.log line 5639 with the same line.
+
+### What this entry does not establish
+
+- That a throw crosses the thunk, or that a catch on the far side receives it.
+- That the three counts are stable across toolchains. They are this host's numbers; the runner's guest and probe differ.
+- That the Windows build of the probe passes. It is the reason the lint fix exists and it has not been run here.
