@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Build a minimal PE image with a .pdata exception directory, so the decoder has a positive path on a host with no MSVC.
+
+Two images are written: one whose entries are valid, and one whose prologue is longer than the function it belongs to, so
+the validator has something to reject (docs/DECISIONS.md entry 438).
+"""
+import struct
+import sys
+
+OPTIONAL = 240
+DOS = 0x40
+SECTION_TABLE = DOS + 4 + 20 + OPTIONAL
+SECTION_DATA = 0x200
+UNWIND = 0x300
+
+
+def build(path, entries):
+    data = bytearray(0x400)
+    data[0:2] = b"MZ"
+    struct.pack_into("<I", data, 0x3C, DOS)
+    data[DOS:DOS + 4] = b"PE\0\0"
+    coff = DOS + 4
+    struct.pack_into("<HHIIIHH", data, coff, 0x8664, 1, 0, 0, 0, OPTIONAL, 0x22)
+    optional = coff + 20
+    struct.pack_into("<H", data, optional, 0x20B)
+    struct.pack_into("<I", data, optional + 108, 16)  # NumberOfRvaAndSizes
+    struct.pack_into("<II", data, optional + 112 + 3 * 8, 0x1000, len(entries) * 12)
+    section = SECTION_TABLE
+    data[section:section + 8] = b".rdata\0\0"
+    struct.pack_into("<IIII", data, section + 8, 0x400, 0x1000, 0x400, SECTION_DATA)
+    for index, (begin, end, unwind, header) in enumerate(entries):
+        struct.pack_into("<III", data, SECTION_DATA + index * 12, begin, end, unwind)
+        at = UNWIND + (unwind - 0x1100)
+        data[at] = header[0]
+        data[at + 1] = header[1]
+        data[at + 2] = header[2]
+        data[at + 3] = header[3]
+        for code_index, code in enumerate(header[4]):
+            struct.pack_into("<H", data, at + 4 + code_index * 2, code)
+    open(path, "wb").write(bytes(data))
+
+
+good = [
+    (0x2000, 0x2030, 0x1100, (0x01, 0x20, 2, 0x00, [0x0402, 0x0A03])),
+    (0x2100, 0x2140, 0x1110, (0x01, 0x10, 1, 0x05, [0x0202])),
+]
+bad = [(0x2000, 0x200A, 0x1100, (0x01, 200, 1, 0x00, [0x0202]))]
+build(sys.argv[1] + "/synthetic-pdata.exe", good)
+build(sys.argv[1] + "/synthetic-pdata-bad.exe", bad)
+print("wrote synthetic-pdata.exe and synthetic-pdata-bad.exe")

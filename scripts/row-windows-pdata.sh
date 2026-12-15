@@ -42,29 +42,51 @@ case "$platform" in
       *) fail "the probe's own image reported no .pdata table on $host" ;;
     esac
     case "$output" in
+      *"backtrace captured"*) claim "the host reported its own frame count on $host" ;;
+      *) fail "the host reported no frame count on $host" ;;
+    esac
+    case "$output" in
       *"described by .pdata and UNWIND_INFO, which a System V unwinder does not read"*)
         claim "the probe named the description a System V unwinder cannot read, on $host" ;;
       *) fail "the probe did not name the frame description on $host" ;;
     esac
     ;;
   *)
-    echo "windows pdata: this row is running on $host, which has no .pdata, so it exercises the negative path"
-    image=target/windows-pe/image.exe
-    if [ ! -f "$image" ]; then
-      claim "no PE image on this host to run the negative path against"
-      echo "windows pdata: skipped, needs a PE image and a Windows host to read a real .pdata table"
-      exit 0
-    fi
-    output=$(cargo run -q -p anyandroid-native --example windows_pdata -- "$image" 2>&1) && rc=0 || rc=$?
-    printf '%s\n' "$output" | sed 's/^/  /'
-    if [ "$rc" -eq 0 ]; then
-      fail "an image with no exception directory was reported as carrying one"
-      claim "the negative path did not fail on $host"
+    echo "windows pdata: this row is running on $host, which has no .pdata, so it exercises both synthetic paths"
+    # A synthetic PE with an exception directory, so the decoder's positive path and its validator both run on a host
+    # with no MSVC (docs/DECISIONS.md entry 438).
+    if ! generator=$(python3 scripts/make-pdata-image.py "$out" 2>&1); then
+      printf '%s\n' "$generator" | sed 's/^/  /'
+      fail "the synthetic image could not be built on $host"
+      claim "no synthetic image on $host, so nothing was decoded"
       exit 1
     fi
-    case "$output" in
-      *"carries no exception directory"*) claim "an image with no exception directory was reported as having none, on $host" ;;
-      *) fail "the negative path failed for another reason on $host" ;;
+    if good=$(cargo run -q -p anyandroid-native --example windows_pdata -- "$out/synthetic-pdata.exe" 2>&1); then
+      printf '%s\n' "$good" | sed 's/^/  /'
+      case "$good" in
+        *"decoded and validated 2 of 2"*) claim "two synthetic .pdata entries decoded and validated, on $host" ;;
+        *) fail "the synthetic image did not decode both entries on $host" ;;
+      esac
+      case "$good" in
+        *"2 distinct prologue size(s)"*) claim "the decoder reported distinct prologue sizes rather than one, on $host" ;;
+        *) fail "the decoder reported no prologue distribution on $host" ;;
+      esac
+    else
+      printf '%s\n' "$good" | sed 's/^/  /'
+      fail "the decoder rejected a valid synthetic image on $host"
+      claim "the decoder rejected a valid synthetic image on $host"
+      exit 1
+    fi
+    if bad=$(cargo run -q -p anyandroid-native --example windows_pdata -- "$out/synthetic-pdata-bad.exe" 2>&1); then
+      printf '%s\n' "$bad" | sed 's/^/  /'
+      fail "a prologue longer than its function was accepted on $host"
+      claim "the validator did not reject an impossible prologue on $host"
+      exit 1
+    fi
+    printf '%s\n' "$bad" | sed 's/^/  /'
+    case "$bad" in
+      *"is longer than the function's"*) claim "a prologue longer than its function was rejected, on $host" ;;
+      *) fail "the validator rejected the bad image for another reason on $host" ;;
     esac
     ;;
 esac

@@ -23979,3 +23979,45 @@ Cold gate: /tmp/cold437.log line 5679, which holds `gate: all rows passed (135 r
 - That the reader parses a real MSVC image correctly. Its positive path has run on no host.
 - That either route to teaching the unwinder is feasible in the time left; that is the decision this entry asks for.
 - That the mingw route is wrong as an experiment. It is wrong as the stage's evidence, and it would still be useful as a second data point.
+
+## 438. Item 10's one-frame question: what this bundle adds, and why it is not answered yet
+
+Executable tree: `5e62f955e7d6d807` over 419 files, by the recipe 426 prints.
+
+**The answer is not one of the three, and the reason is a fact about this host.** I cannot say whether one frame can be described out of `.pdata` and accepted by the DWARF walker, because nothing in this bundle has run against a real `.pdata` image. Three attempts to make one locally, all recorded here so the next bundle does not repeat them: the synthetic PE fixture in the tree (`target/windows-pe/image.exe`, 1536 bytes) carries no exception directory; a PE built here with `rust-lld -flavor link` from a `no_std` Rust object (1024 bytes) also carries none, because a leaf function with `panic=abort` emits no unwind data; and this host has no MSVC linker, so a real MSVC-built binary cannot be produced here at all. The reader's positive path has therefore run nowhere, and the question the parent asked needs the Windows host.
+
+**What this bundle adds toward the answer.** `windows_pdata` now also asks the host for its own backtrace through `RtlCaptureStackBackTrace` and prints the frame count beside the `.pdata` entry count, so the first Windows run prints both halves of the question in one place: the frames the host can see, and the table that would have to describe them. The row requires that line on a Windows host. On this host it prints `this host has no RtlCaptureStackBackTrace, so the frame count the table would describe was not measured here`.
+
+**The estimate, with what it rests on.** The translation itself is the part I can size from the reader that exists: `UNWIND_INFO` carries a prolog size, an unwind-code array of up to 255 entries, an optional exception handler, and either a frame register or a chained entry; each code describes one effect on the frame (push a nonvolatile register, allocate stack, set a frame pointer). Turning one of those into a DWARF CFI row is mechanical, and the DWARF side needs a CIE and an FDE with a small program: a handful of `DW_CFA_def_cfa` and `DW_CFA_offset` rows per frame. What is not mechanical is everything around it: the code that walks a `.pdata` table to find the entry covering a pc, the registration of a synthesized table with libgcc, the removal of the frames' own CFI where it conflicts, and a control that fails without the shim. My estimate, on the same scale as the bundles since 428, is two bundles for one frame end to end on Windows (one for the translator plus its unit test against a hand-built `UNWIND_INFO`, one for the registration and the control), and three to five more for the opcodes and the exception-handler cases that a real Rust binary uses. That is a forecast and I am labelling it one; it is not measured, and the parent asked for a measurement.
+
+**What would make it measured.** The next bundle after this one: run `windows_pdata` on the Windows host, which prints the entry count and the backtrace count; build the translator against one entry from that table; register the synthesized CIE/FDE and have the DWARF walk report the frame. If that walk reports a frame whose pc is inside the probe and whose name comes from the synthesized table, the route is sound and the rest is volume. If it does not, the route is wrong and the honest move is to say so and take the parent's second option.
+
+Cold gate: owed - the cold pass for this bundle had not finished when the entry was written; the line and the quote go in when it does.
+
+### What this entry does not establish
+
+- That one frame can be described out of `.pdata` and accepted by the DWARF walker. Nothing has run against a real `.pdata` image.
+- That the estimate above is right. It is a forecast from the size of the reader, not a measurement.
+- That `RtlCaptureStackBackTrace` reports what the unwinder would see. It is the host's own backtrace, which is a different walk.
+
+## 438. The .pdata decode done properly, with the check that catches a wrong one
+
+Executable tree: `27965ac06b224f79` over 420 files, by the recipe 426 prints.
+
+**The decode was arithmetic on the pointer, and the check that would have caught it is one line.** 437's reader printed 554 entries and a prologue of 129 bytes for a function 61 bytes long; the prologue was the low byte of the UnwindInfoAddress RVA, and `version`, `flags` and `count` were the RVA's other bytes, which is why three functions printed the same sizes. A prologue cannot be longer than the function it belongs to, and that rule now fails the row.
+
+**What the reader does now.** It maps `UnwindInfoAddress` through the section table to a file offset and reads the header's own bytes: version, flags, prologue size, count of unwind codes, frame register and frame offset, then each code's offset, operation and info. Every entry is validated - version is 1 or 2, the prologue is not longer than the function, the header and its code array lie inside the image - and the run fails on the first entry that breaks a rule, naming the rule.
+
+**The distribution, not three samples.** The row prints how many entries decoded, how many distinct prologue sizes, how many distinct code counts, and how many entries carry a frame register, with the sizes and counts listed. A degenerate decode shows up as one distinct value across hundreds of functions, which is exactly what 437's output looked like and what a reader can now see at a glance.
+
+**The positive path, on a host with no MSVC.** `scripts/make-pdata-image.py` builds a minimal PE with an exception directory: two valid entries with different prologue sizes and code counts, one of them carrying a frame register, and a second image whose prologue is longer than its function. On this host the decoder printed `decoded and validated 2 of 2 entr(ies)`, `2 distinct prologue size(s), 2 distinct code count(s), 1 with a frame register`, and rejected the bad image with `entry 0: prologue of 200 byte(s) is longer than the function's 10 byte(s)`. So the decoder and its validator are exercised here, not only on Windows, and the same row still reads the probe's own image on a Windows host.
+
+**What is not here: the one-frame answer.** The translation of a real `.pdata` entry into what the DWARF walk needs, and a walk that steps over the probe's own frame, are not in this bundle. The date question therefore still has no answer from me, and I am not going to dress the decoder up as one: what this bundle establishes is that the table can be read and checked, which is the input to the translation, not the translation.
+
+Cold gate: /tmp/cold438.log line 5694, which holds `gate: all rows passed (135 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass is /tmp/gate438b.log line 5684 with the same line.
+
+### What this entry does not establish
+
+- That one frame can be described out of `.pdata` and accepted by the DWARF walker. That is the next bundle's question and it is unanswered.
+- That the decoder handles version 2 entries with chained info and exception handlers. The validator accepts version 2; the codes it reads are the same shape, and the chained case is not exercised by the synthetic image.
+- That the Windows image's 554 entries decode without a violation. The row will fail on the first one that does, and it has not run since the fix.

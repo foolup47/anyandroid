@@ -9,6 +9,8 @@
 //! usage: windows_pdata [image]
 
 use std::env;
+#[cfg(windows)]
+use std::ffi::c_void;
 
 fn u16_at(data: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(data.get(at..at + 2)?.try_into().ok()?))
@@ -114,9 +116,18 @@ fn main() {
             std::process::exit(2);
         }
     };
-    for index in 0..entries.min(3) {
+    // Every entry is decoded and validated, and the run fails on the first one that breaks a rule rather than printing
+    // numbers nobody can check. A prologue longer than the function it belongs to is the check that would have caught the
+    // previous decode, which read the UnwindInfoAddress RVA as if it were the header
+    // (docs/DECISIONS.md entries 437 and 438).
+    let mut prologs: std::collections::BTreeMap<u8, usize> = std::collections::BTreeMap::new();
+    let mut code_counts: std::collections::BTreeMap<u8, usize> = std::collections::BTreeMap::new();
+    let mut with_frame_register = 0usize;
+    let mut decoded = 0usize;
+    let mut invalid: Vec<String> = Vec::new();
+    for index in 0..entries {
         let at = base + index * 12;
-        let (begin, end, unwind) = match (
+        let (begin, end, unwind_rva) = match (
             u32_at(&data, at),
             u32_at(&data, at + 4),
             u32_at(&data, at + 8),
@@ -124,15 +135,127 @@ fn main() {
             (Some(begin), Some(end), Some(unwind)) => (begin, end, unwind),
             _ => continue,
         };
-        let version = unwind & 0x7;
-        let flags = (unwind >> 3) & 0x1f;
-        let prolog = (unwind >> 8) & 0xff;
-        let count = (unwind >> 16) & 0xff;
-        let frame_register = (unwind >> 24) & 0xf;
-        println!(
-            "windows-pdata: entry {index}: {begin:#x}..{end:#x}, unwind info at rva {unwind:#x}, version {version}, flags {flags:#x}, prolog {prolog} byte(s), {count} unwind code(s), frame register {frame_register}"
-        );
+        let header = match rva_to_offset(&sections, unwind_rva) {
+            Some(offset) => offset,
+            None => {
+                invalid.push(format!(
+                    "entry {index}: unwind rva {unwind_rva:#x} is in no section"
+                ));
+                continue;
+            }
+        };
+        let (version, flags, prolog, count, frame_register, frame_offset) = match (
+            data.get(header),
+            data.get(header + 1),
+            data.get(header + 2),
+            data.get(header + 3),
+        ) {
+            (Some(byte0), Some(byte1), Some(byte2), Some(byte3)) => (
+                byte0 & 0x7,
+                byte0 >> 3,
+                *byte1,
+                *byte2,
+                byte3 & 0xf,
+                byte3 >> 4,
+            ),
+            _ => {
+                invalid.push(format!(
+                    "entry {index}: the unwind header at {header:#x} is outside the image"
+                ));
+                continue;
+            }
+        };
+        if version != 1 && version != 2 {
+            invalid.push(format!(
+                "entry {index}: unwind version {version} is not 1 or 2"
+            ));
+            continue;
+        }
+        let length = end.saturating_sub(begin);
+        if u32::from(prolog) > length {
+            invalid.push(format!(
+                "entry {index}: prologue of {prolog} byte(s) is longer than the function's {length} byte(s)"
+            ));
+            continue;
+        }
+        let codes_at = header + 4;
+        if data.len() < codes_at + usize::from(count) * 2 {
+            invalid.push(format!(
+                "entry {index}: {count} unwind code(s) run past the end of the image"
+            ));
+            continue;
+        }
+        let mut codes = Vec::new();
+        for code in 0..usize::from(count) {
+            let raw = u16_at(&data, codes_at + code * 2).unwrap_or(0);
+            codes.push(format!(
+                "offset {} op {:#x} info {:#x}",
+                raw & 0xff,
+                (raw >> 8) & 0xf,
+                (raw >> 12) & 0xf
+            ));
+        }
+        decoded += 1;
+        *prologs.entry(prolog).or_insert(0) += 1;
+        *code_counts.entry(count).or_insert(0) += 1;
+        if frame_register != 0 {
+            with_frame_register += 1;
+        }
+        if index < 3 || !invalid.is_empty() {
+            println!(
+                "windows-pdata: entry {index}: {begin:#x}..{end:#x} ({length} byte(s)), version {version}, flags {flags:#x}, prolog {prolog} byte(s), {count} code(s), frame register {frame_register} offset {frame_offset}, codes [{}]",
+                codes.join("; ")
+            );
+        }
     }
+    if !invalid.is_empty() {
+        for line in &invalid {
+            println!("windows-pdata: FAILED: {line}");
+        }
+        std::process::exit(1);
+    }
+    println!("windows-pdata: decoded and validated {decoded} of {entries} entr(ies)");
+    println!(
+        "windows-pdata: {} distinct prologue size(s), {} distinct code count(s), {with_frame_register} with a frame register",
+        prologs.len(),
+        code_counts.len()
+    );
+    let prolog_list: Vec<String> = prologs
+        .iter()
+        .map(|(size, count)| format!("{size}:{count}"))
+        .collect();
+    let code_list: Vec<String> = code_counts
+        .iter()
+        .map(|(size, count)| format!("{size}:{count}"))
+        .collect();
+    println!(
+        "windows-pdata: prologue sizes (size:count) {}",
+        prolog_list.join(" ")
+    );
+    println!(
+        "windows-pdata: code counts (count:entries) {}",
+        code_list.join(" ")
+    );
+    // What the host itself can see of its own stack, which is the frame count the .pdata table would have to describe.
+    // `RtlCaptureStackBackTrace` is the Windows API for it; on another host this line says what is missing rather than
+    // failing to link (docs/DECISIONS.md entry 438).
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn RtlCaptureStackBackTrace(
+                frames_to_skip: u32,
+                frames_to_capture: u32,
+                back_trace: *mut *mut c_void,
+                back_trace_hash: *mut u32,
+            ) -> u16;
+        }
+        let mut frames: [*mut std::ffi::c_void; 16] = [std::ptr::null_mut(); 16];
+        let captured =
+            unsafe { RtlCaptureStackBackTrace(0, 16, frames.as_mut_ptr(), std::ptr::null_mut()) };
+        println!("windows-pdata: this host's own backtrace captured {captured} frame(s), which is what .pdata would have to describe");
+    }
+    #[cfg(not(windows))]
+    println!("windows-pdata: this host has no RtlCaptureStackBackTrace, so the frame count the table would describe was not measured here");
     println!(
         "windows-pdata: this image's frames are described by .pdata and UNWIND_INFO, which a System V unwinder does not read"
     );
