@@ -157,6 +157,29 @@ if ! g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$out/unwind-guest-st
   fail "the statically linked fixture did not compile"
 fi
 echo "thunk unwind: built $out/unwind-guest-static.so ($(stat -c %s "$out/unwind-guest-static.so") bytes), statically linked against libstdc++ and libgcc"
+# The guest's own unwinder is reachable only through the named wrapper, because a statically linked guest keeps its
+# _Unwind* definitions local. The wrapper must be exported, and the three symbols the throw needs must be defined inside
+# the guest rather than imported from the host (docs/DECISIONS.md entry 456).
+if nm -D --defined-only "$out/unwind-guest-static.so" > "$out/static-defined.txt" 2>&1; then
+  if grep -q ' guest_register_frame$' "$out/static-defined.txt"; then
+    claim "the statically linked guest exports guest_register_frame, so its own __register_frame_info is reachable"
+  else
+    fail "the statically linked guest does not export guest_register_frame"
+  fi
+else
+  fail "nm could not read the statically linked guest's dynamic symbols"
+fi
+if nm "$out/unwind-guest-static.so" > "$out/static-all.txt" 2>&1; then
+  for symbol in _Unwind_RaiseException __register_frame_info _Unwind_Find_FDE; do
+    if grep -q " $symbol$" "$out/static-all.txt"; then
+      claim "the statically linked guest defines $symbol itself"
+    else
+      fail "the statically linked guest does not define $symbol"
+    fi
+  done
+else
+  fail "nm could not read the statically linked guest's symbols"
+fi
 
 # The dynamically linked guest: its whole unanswered set, which is a frontier and not a gate. This row's measurement is
 # the statically linked guest, so a list here is printed and carried into the frontier line rather than stopping the row

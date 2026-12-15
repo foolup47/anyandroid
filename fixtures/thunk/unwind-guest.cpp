@@ -98,3 +98,16 @@ extern "C" int guest_throws_caught(int depth) {
   fflush(stdout);
   return caught;
 }
+
+// The two entry points the host may call, so the guest's own unwinder is reachable across the thunk without exporting
+// everything the guest happens to define. A statically linked guest keeps its 37 _Unwind* definitions local, so a named
+// wrapper is the only way to reach them; --export-dynamic would expose the whole surface instead of a readable two
+// (docs/DECISIONS.md entry 456).
+extern "C" void __register_frame_info(const void *begin, void *object);
+
+extern "C" int guest_register_frame(void *begin, void *object) {
+  __register_frame_info(begin, object);
+  printf("unwind-guest: registered a frame table through the guest's own __register_frame_info\n");
+  fflush(stdout);
+  return 1;
+}

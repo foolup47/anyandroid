@@ -24376,3 +24376,43 @@ Cold gate: /tmp/cold454.log line 5893, which holds `gate: all rows passed (138 r
 - That a real Android library would also import nothing. This guest is built `-nostdlib` by this tree; a MINGW-built Android `.so` would import `_Unwind_RaiseException` and friends from `libgcc_s`, and that case is not measured here.
 - That a DWARF walker in this binary is the right product answer. It is one of two routes and the choice is the parent's.
 - That the three throw facts can be printed without new C++ fixtures. They cannot.
+
+## 455. The guest carries its own unwinder: the decision, the licence, and the source this host has
+
+Executable tree: `9293a3e8407f96ad` over 426 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**The decision is the parent's and it is recorded here with the two alternatives that lost.** A real Android native library does not import its unwinder: the NDK links LLVM libunwind statically into every `.so`, so `_Unwind_RaiseException`, `_Unwind_Find_FDE` and `__register_frame_info` are defined by the guest itself. The fixture this tree builds is not shaped that way - `scripts/build-elf-guest.sh` links it `-nostdlib` and `fixtures/thunk/throw-guest.c` takes the raise address from the host - which is why the Windows question looked like a choice between a walker of our own and a `libgcc_s` DLL. Neither is taken: a walker of ours duplicates something every real guest already carries, and `libgcc_s` is the wrong licence family for this project. The throw row is built against a guest shaped like an APK's native library, and the thunk's FDE is registered through that guest's own `__register_frame_info`.
+
+**The unwinder, where it comes from and under which licence.** LLVM libunwind, Apache License v2.0 with LLVM Exceptions. This host has the source at `/tmp/zig-x86_64-linux-0.17.1/lib/libunwind/src`, and its `LICENSE.TXT` begins `The LLVM Project is under the Apache License v2.0 with LLVM Exceptions`. It is the LLVM implementation, not the nongnu `libunwind.so.8` this host also carries, and its `src` directory includes `Unwind-seh.cpp` - the Windows SEH personality a MINGW-built Android library carries - which is the file that makes the Windows side of this row possible at all. That path is a build-host artifact inside a toolchain, not part of this repository: vendoring it means copying the sources with `LICENSE.TXT` and adding a NOTICE entry, and that is a change to what ships, so it is not done in this bundle.
+
+**Measured, from the tree.** The guest this tree builds today defines none of the three symbols and imports none: `readelf -d target/thunk/throw-guest.so | grep -c NEEDED` prints `0` and `nm -D --undefined-only target/thunk/throw-guest.so` prints nothing, which entry 454 records.
+
+**What is next, in order.** Build the guest against LLVM libunwind so it defines the three symbols itself; measure that with `nm` on the built object and require it in a row; then wire the Windows throw through those guest symbols and print the three facts. None of that is in this bundle, and the row stays red until the Windows run prints the three facts.
+
+Cold gate: owed - no pass has run over this tree since these changes.
+
+### What this entry does not establish
+
+- That LLVM libunwind builds for this guest in this tree. Its sources are present on the host; nothing has been compiled from them.
+- That vendoring it is acceptable to the user. It is an Apache-2.0-with-LLVM-exception dependency that would ship, and the licence decision belongs to him.
+- That the three throw facts are printed anywhere. They are not.
+
+## 456. The guest surface existed in the tree, and the wrapper that reaches it
+
+Executable tree: `0e7f2188d33d577a` over 426 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints. That recipe's extension list does not include `.cpp`, and this bundle changes `fixtures/thunk/unwind-guest.cpp`: the count above is 426 while the same find with `.cpp` added matches 430 files, and the guest source that changed is one of the four the recipe does not see. The hash therefore did not move for the change this bundle is about, which is a gap in the recipe and not in the hash.
+
+**Entry 455 said the surface does not exist, and that was wrong.** What it measured was `fixtures/thunk/throw-guest.c`, which is built `-nostdlib` and takes the raise address from the host. The tree also carries `fixtures/thunk/unwind-guest.cpp`, built by `scripts/row-thunk-unwind.sh` twice: `unwind-guest.so`, which imports `_Unwind_Backtrace`, `_Unwind_GetIP`, `_Unwind_Resume` and `__gxx_personality_v0`, and `unwind-guest-static.so`, built with `-static-libstdc++ -static-libgcc`, which carries the unwinder inside itself. The static guest keeps those definitions local, which is why the host could not reach them and why the surface looked absent: it was present and unexported.
+
+**The wrapper, and what it measures.** `fixtures/thunk/unwind-guest.cpp` now ends with `guest_register_frame`, one named entry point that calls the guest's own `__register_frame_info`. One wrapper rather than `--export-dynamic` over the whole surface, so what the host may call is a deliberate two-symbol list instead of everything the guest happens to define. Measured on this host: `nm -D --defined-only target/thunk/unwind-guest-static.so` lists `guest_register_frame` as `T`, and `nm target/thunk/unwind-guest-static.so` finds `_Unwind_RaiseException`, `__register_frame_info` and `_Unwind_Find_FDE` defined inside the guest. `scripts/row-thunk-unwind.sh` requires all four now, and its frontier reads `the statically linked guest exports guest_register_frame, so its own __register_frame_info is reachable; the statically linked guest defines _Unwind_RaiseException itself; ... defines __register_frame_info itself; ... defines _Unwind_Find_FDE itself`.
+
+**Licence, on the record.** The static fixture links libgcc's unwinder. That fixture ships nowhere and stands in for the shape a real guest has; a real Android library carries LLVM libunwind, Apache-2.0 with the LLVM exception, as entry 455 records. No GPL-only code enters the runtime, and the fixture's own licence does not travel.
+
+**Still owed, named.** Raising through the guest's own `_Unwind_RaiseException`, registering our emitted thunk FDE through the guest's `guest_register_frame`, the three facts printed on Windows - catch entered, value preserved, a destructor ran during the unwind - and the control that would pass if no unwinding happened. The row is red for those and the Linux run of the same shape is its companion, not its substitute.
+
+Cold gate: /tmp/cold456.log line 5901, which holds `gate: all rows passed (138 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate460.log line 5889 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- That raising through the guest's wrapper works. Only the registration wrapper exists; the raise wrapper is next.
+- That the emitted FDE, registered through the guest's `__register_frame_info`, is found by the guest's walker. That lookup has not been run.
+- That the static fixture's 37 local `_Unwind*` definitions behave like LLVM libunwind's. They are libgcc's, standing in for the shape.
