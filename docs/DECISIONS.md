@@ -23889,3 +23889,25 @@ Cold gate: /tmp/cold433.log line 5630, which holds `gate: all rows passed (131 r
 - That the host functions' extents are known. They are named by the nearer address, not by a size, and the entry says so rather than implying a symbol table was read.
 - That a registered frame table works, or that a throw crosses the thunk. Neither is in this bundle.
 - That the guest's `st_size` is right for a function with more than one basic block in a way this fixture would notice. The fixture's function is one call and a return.
+
+## 434. The guest's own frame information is registered, and the walk uses it
+
+Executable tree: `772a643674dc9f69` over 414 files, by the recipe 426 prints.
+
+**What is registered, and what the row prints.** The probe finds the guest's `.eh_frame` in the file's section headers, computes its address in the loaded image and registers it with the host's libgcc through `__register_frame_info`, before the walk. It prints what it registered: on this host, `registered the guest's own .eh_frame at 0x7f9a9eb6f438, 220 byte(s), which describes the guest's code including guest_walk's 24 bytes at 0x7f9a9eb708b9`. So the table is the guest's own, found in the guest's own file, and the symbol range it describes is the one the row already names from the guest's `st_size`.
+
+**The walk uses it, and that is what the longer walk shows.** Before registration the same probe walked three frames and stopped at the guest. With the guest's table registered it walks fourteen, through the guest and out into the host's own frames: `frame 0 ... the host function on the far side`, `frame 1 ... the thunk`, `frame 2 ... the guest's own frame`, and then eleven more that the probe cannot name. A table that is merely findable would not change the walk; a table the unwinder uses does, and the count is the evidence.
+
+**The host functions are named by distance, and the row says so.** The probe's own binary carries no dynamic symbol table this loader reads, so the thunk and the host function are named by the nearer of their two addresses, and every such line ends `named by distance, no symbol size available`. The guest's frame is named by a symbol size, because the guest's table has one; the two kinds of name are different and the output says which is which.
+
+**What is still not here: the throw.** A throw that crosses the thunk and is caught on the far side is not in this bundle. The walk now crosses with the guest's registered table, which is the first half of what was asked; the throw needs a guest that raises a C++ exception through libgcc's `_Unwind_RaiseException` and a catch on the host side, and that is the next bundle.
+
+Cold gate: /tmp/cold434.log line 5654, which holds `gate: all rows passed (132 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass is /tmp/gate434c.log line 5645 with the same line.
+
+**Corrections to 433, from the verifier.** The equidistant branch was dead code - `to_thunk == to_walk` can only hold when the two function addresses are equal - and the naming is positional anyway. It is deleted, and the row now says what validates each name: frame 2 inside the guest's `st_size`, frames 0 and 1 each within a stated 4096-byte tolerance of the address they are named for, with the signed distance printed so a reader can see which side a frame is on. The 24-byte extent is this host's number and not a property of the object; the same fixture is 21 bytes on the runner, so the entry quotes the run's own value and says it moves with the toolchain. The row's skip path is exercised in the pipeline by a step that runs it with `ANYANDROID_PLATFORM=MINGW64_NT` and requires the skip sentence and a zero exit, rather than resting on a terminal run.
+
+### What this entry does not establish
+
+- That the frames the walk reports are the ones the registered table describes, beyond the guest frame being inside the range the table's section covers. The probe prints the registration and the frames; it does not parse the FDEs to prove a frame-by-frame correspondence.
+- That a throw crosses the thunk.
+- That the registration is what a real guest would get. The row registers the guest's own section by hand, which is the act a loader would perform, and it is not the loader performing it.

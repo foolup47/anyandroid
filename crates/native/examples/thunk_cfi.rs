@@ -10,6 +10,52 @@
 
 use anyandroid_native::{register_host_module, shim, Image};
 
+/// The frame information the guest carries, and its registration with the host's libgcc. Registering it is a loader act:
+/// what a real guest would get is its own table made visible to the unwinder, so the row prints the address, the length
+/// and the symbol range it describes before it walks (docs/DECISIONS.md entry 434).
+#[cfg(unix)]
+mod frame_info {
+    extern "C" {
+        /// Registers a frame table with libgcc. `begin` is the table, and `object` is libgcc's own bookkeeping for it,
+        /// five pointers of storage the caller owns; libgcc keeps the address, so both outlive the call.
+        pub fn __register_frame_info(begin: *const u8, object: *mut u8);
+    }
+    /// The object libgcc keeps for a registered table: five pointers on this ABI. Zeroed, which is what a fresh one is.
+    pub static mut OBJECT: [usize; 5] = [0; 5];
+}
+
+/// Find `.eh_frame` in the file's section headers and return its address in the loaded image and its length.
+fn eh_frame_range(data: &[u8], base: usize) -> Option<(usize, usize)> {
+    let shoff = u64::from_le_bytes(data.get(0x28..0x30)?.try_into().ok()?) as usize;
+    let shentsize = u16::from_le_bytes(data.get(0x3a..0x3c)?.try_into().ok()?) as usize;
+    let shnum = u16::from_le_bytes(data.get(0x3c..0x3e)?.try_into().ok()?) as usize;
+    let shstrndx = u16::from_le_bytes(data.get(0x3e..0x40)?.try_into().ok()?) as usize;
+    let strtab_at = shoff + shstrndx * shentsize;
+    let strtab = u64::from_le_bytes(
+        data.get(strtab_at + 0x18..strtab_at + 0x20)?
+            .try_into()
+            .ok()?,
+    ) as usize;
+    for index in 0..shnum {
+        let at = shoff + index * shentsize;
+        let name_at = u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize;
+        let mut end = strtab + name_at;
+        let mut name = String::new();
+        while *data.get(end)? != 0 {
+            name.push(*data.get(end)? as char);
+            end += 1;
+        }
+        if name == ".eh_frame" {
+            let addr =
+                u64::from_le_bytes(data.get(at + 0x10..at + 0x18)?.try_into().ok()?) as usize;
+            let size =
+                u64::from_le_bytes(data.get(at + 0x20..at + 0x28)?.try_into().ok()?) as usize;
+            return Some((base + addr, size));
+        }
+    }
+    None
+}
+
 #[cfg(unix)]
 mod walk {
     extern "C" {
@@ -107,6 +153,19 @@ fn main() {
         THUNK_PC = thunk as *const () as usize;
         WALK_PC = host_walk as *const () as usize;
     }
+    // Register the guest's own frame information before the walk, and print what was registered.
+    #[cfg(unix)]
+    unsafe {
+        match eh_frame_range(&std::fs::read(&object).unwrap_or_default(), image.base) {
+            Some((start, length)) => {
+                frame_info::__register_frame_info(start as *const u8, std::ptr::addr_of_mut!(frame_info::OBJECT) as *mut u8);
+                println!(
+                    "thunk-cfi: registered the guest's own .eh_frame at {start:#x}, {length} byte(s), which describes the guest's code including guest_walk's {guest_size} bytes at {guest_pc:#x}"
+                );
+            }
+            None => println!("thunk-cfi: the guest carries no .eh_frame section this probe could find, so nothing was registered"),
+        }
+    }
     let seen = unsafe { guest_walk(thunk as *const () as usize) };
     println!("thunk-cfi: the walk reported {seen} frame(s) from inside the guest's call back through the thunk");
     let mut named_guest = false;
@@ -126,23 +185,34 @@ fn main() {
             let to_walk = ip.wrapping_sub(WALK_PC);
             if ip >= guest_lo && ip < guest_hi {
                 named_guest = true;
-                let size = GUEST_SIZE;
+                let size = guest_size;
                 println!("thunk-cfi: frame {index}: ip {ip:#x} is the guest's own frame, inside guest_walk's {size} bytes");
                 continue;
             }
-            if to_thunk == to_walk {
-                println!("thunk-cfi: FAILED: frame {index} at {ip:#x} is the same distance from the thunk and the host function");
-                std::process::exit(1);
-            }
-            let nearer_thunk = to_thunk < to_walk;
+            // The probe's own binary carries no dynamic symbol table this loader reads, so the two host functions have no
+            // extent to test against. The names are positional - frame 0 is the walk itself and frame 1 is its caller -
+            // and what validates them is that each is the nearer of the two addresses and within the tolerance printed
+            // (docs/DECISIONS.md entry 434).
+            let nearer_thunk = (to_thunk as isize).abs() < (to_walk as isize).abs();
+            let signed_thunk = ip as isize - THUNK_PC as isize;
+            let signed_walk = ip as isize - WALK_PC as isize;
+            let tolerance = 4096isize;
             if index == 0 && !nearer_thunk {
                 named_walk = true;
-                println!("thunk-cfi: frame {index}: ip {ip:#x} is the host function on the far side (+{to_walk} from it, +{to_thunk} from the thunk)");
+                if signed_walk.abs() > tolerance {
+                    println!("thunk-cfi: FAILED: frame {index} at {ip:#x} is {signed_walk} from the host function, outside the {tolerance} byte tolerance");
+                    std::process::exit(1);
+                }
+                println!("thunk-cfi: frame {index}: ip {ip:#x} is the host function on the far side ({signed_walk} from it, {signed_thunk} from the thunk; named by position, validated by distance, no symbol size available)");
             } else if index == 1 && nearer_thunk {
                 named_thunk = true;
-                println!("thunk-cfi: frame {index}: ip {ip:#x} is the thunk (+{to_thunk} from it, +{to_walk} from the host function)");
+                if signed_thunk.abs() > tolerance {
+                    println!("thunk-cfi: FAILED: frame {index} at {ip:#x} is {signed_thunk} from the thunk, outside the {tolerance} byte tolerance");
+                    std::process::exit(1);
+                }
+                println!("thunk-cfi: frame {index}: ip {ip:#x} is the thunk ({signed_thunk} from it, {signed_walk} from the host function; named by position, validated by distance, no symbol size available)");
             } else {
-                println!("thunk-cfi: frame {index}: ip {ip:#x} is a frame this probe cannot name (+{to_thunk} from the thunk, +{to_walk} from the host function)");
+                println!("thunk-cfi: frame {index}: ip {ip:#x} is a frame this probe cannot name ({signed_thunk} from the thunk, {signed_walk} from the host function)");
             }
         }
     }

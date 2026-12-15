@@ -353,6 +353,10 @@ jobs:
       # The walk across the thunk, which is item 8's subject (docs/DECISIONS.md entry 432).
       - name: A stack walk crosses the thunk
         run: bash scripts/ci-log.sh bash scripts/row-thunk-cfi.sh
+      # The walk row's own skip path, which the gate's step_linux would otherwise hide from the pipeline
+      # (docs/DECISIONS.md entry 434).
+      - name: The walk row skips on a Windows platform with its reason
+        run: bash scripts/ci-log.sh bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > target/thunk-cfi-skip.log 2>&1; cat target/thunk-cfi-skip.log; grep -q "this row needs Linux" target/thunk-cfi-skip.log'
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once

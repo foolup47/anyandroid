@@ -329,6 +329,7 @@ step bash scripts/row-windows-guest.sh
 step bash scripts/row-thunk-transition.sh
 step bash scripts/row-thunk-reverse.sh
 step_linux "walks the stack across the thunk with _Unwind_Backtrace from the host side" bash scripts/row-thunk-cfi.sh
+step bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > target/thunk-cfi-skip.log 2>&1; cat target/thunk-cfi-skip.log; grep -q "this row needs Linux" target/thunk-cfi-skip.log'
 step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name

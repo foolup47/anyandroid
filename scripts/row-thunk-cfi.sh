@@ -48,6 +48,10 @@ if [ "$rc" -ne 0 ]; then
   exit 1
 fi
 case "$output" in
+  *"registered the guest's own .eh_frame"*) claim "the guest's own .eh_frame was registered with the host's libgcc on $host" ;;
+  *) fail "the probe registered no frame information on $host" ;;
+esac
+case "$output" in
   *"the walk crossed the thunk and named the guest frame, the thunk and the host function on the far side"*)
     claim "the walk crossed the thunk and named the frames on both sides on $host" ;;
   *) fail "the probe did not confirm the walk on $host" ;;
