@@ -37,19 +37,28 @@ case "$platform" in
       fail "the probe exited $rc on $host"
       exit 1
     fi
-    case "$output" in
-      *"RUNTIME_FUNCTION entr"*) claim "the probe's own image carries a .pdata table on $host" ;;
-      *) fail "the probe's own image reported no .pdata table on $host" ;;
-    esac
-    case "$output" in
-      *"backtrace captured"*) claim "the host reported its own frame count on $host" ;;
-      *) fail "the host reported no frame count on $host" ;;
-    esac
-    case "$output" in
-      *"described by .pdata and UNWIND_INFO, which a System V unwinder does not read"*)
-        claim "the probe named the description a System V unwinder cannot read, on $host" ;;
-      *) fail "the probe did not name the frame description on $host" ;;
-    esac
+    # The numbers, not a claim's wording: a row that requires prose breaks when the prose improves, which is what cost
+    # the Windows run at 907caea (docs/DECISIONS.md entry 452).
+    printf '%s' "$output" > "$out/own.txt"
+    entry_count=$(sed -n 's/^windows-pdata: the exception directory is at rva 0x[0-9a-f]*, [0-9]* byte(s), \([0-9][0-9]*\) RUNTIME_FUNCTION entr(ies)$/\1/p' "$out/own.txt" | head -1)
+    if [ -n "$entry_count" ] && [ "$entry_count" -gt 0 ]; then
+      claim "the probe's own image carries a .pdata table of $entry_count RUNTIME_FUNCTION entr(ies), on $host"
+    else
+      fail "the probe reported no .pdata entry count on $host"
+    fi
+    frames=$(sed -n 's/^windows-pdata: this host.s own backtrace captured \([0-9][0-9]*\) frame(s).*/\1/p' "$out/own.txt" | head -1)
+    if [ -n "$frames" ] && [ "$frames" -gt 0 ]; then
+      claim "the host's own backtrace captured $frames frame(s), on $host"
+    else
+      fail "the host reported no frame count on $host"
+    fi
+    # A data line, not a claim: the probe states what a System V unwinder cannot read, and this checks that the line is
+    # there without depending on its wording beyond the fixed string it prints.
+    if grep -qF 'a System V unwinder does not read' "$out/own.txt"; then
+      claim "the probe named what a System V unwinder cannot read, on $host"
+    else
+      fail "the probe did not name the frame description on $host"
+    fi
     # The semantic rule over the real table: every allocation has to fit inside the prologue it belongs to, and the
     # codes have to descend. If this fires on the real image the decode is wrong somewhere the other rules cannot reach,
     # so it is a failure of this row and not a line in a report (docs/DECISIONS.md entry 440).

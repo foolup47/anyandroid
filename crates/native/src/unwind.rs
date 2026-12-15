@@ -460,3 +460,63 @@ fn read_uleb(bytes: &[u8], at: &mut usize) -> Result<u64, String> {
         }
     }
 }
+
+/// Registering an emitted table with the DWARF unwinder, so the frames this module describes are found by the walker
+/// that actually unwinds rather than by this module's own reader (docs/DECISIONS.md entry 452).
+#[cfg(unix)]
+pub mod register {
+    use super::Encoded;
+
+    #[repr(C)]
+    pub struct FrameInfo {
+        object: [u8; 64],
+    }
+
+    static mut OBJECT: FrameInfo = FrameInfo { object: [0; 64] };
+
+    extern "C" {
+        fn __register_frame_info(begin: *const u8, object: *mut FrameInfo);
+        fn _Unwind_Find_FDE(pc: *const u8, bases: *mut Bases) -> *const u8;
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    pub struct Bases {
+        pub tbase: *const u8,
+        pub tsize: usize,
+        pub dbase: *const u8,
+        pub dsize: usize,
+        pub func: *const u8,
+    }
+
+    /// Lay an emitted CIE and FDE out as a `.eh_frame` and register it.
+    ///
+    /// The FDE's CIE pointer is the distance back to the CIE, which `encode` leaves zero because it does not know where
+    /// the two will be placed; it is written here. The buffer is leaked on purpose: the unwinder keeps the pointer, and a
+    /// freed table is a walk that reads whatever took its place.
+    pub fn install(encoded: &Encoded) -> Result<&'static [u8], String> {
+        let mut bytes = Vec::with_capacity(encoded.cie.len() + encoded.fde.len());
+        bytes.extend_from_slice(&encoded.cie);
+        let fde_start = bytes.len();
+        bytes.extend_from_slice(&encoded.fde);
+        // The CIE pointer is measured from the field itself, so from fde_start + 4 back to the CIE's start.
+        let pointer = (fde_start + 4) as u32;
+        bytes[fde_start + 4..fde_start + 8].copy_from_slice(&pointer.to_le_bytes());
+        let table: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+        unsafe {
+            __register_frame_info(table.as_ptr(), std::ptr::addr_of_mut!(OBJECT));
+        }
+        Ok(table)
+    }
+
+    /// The FDE the unwinder finds for this address, or `None`.
+    pub fn find(pc: usize) -> Option<usize> {
+        let mut bases = Bases::default();
+        let found = unsafe { _Unwind_Find_FDE(pc as *const u8, &mut bases) };
+        if found.is_null() {
+            None
+        } else {
+            Some(found as usize)
+        }
+    }
+}

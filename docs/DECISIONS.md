@@ -24312,3 +24312,25 @@ Cold gate: /tmp/cold451.log line 5883, which holds `gate: all rows passed (138 r
 - That the emitted CIE and FDE are accepted by a real DWARF walker. Nothing has been registered; `parse_back` is this module's reader.
 - That the depth limit of 8 is the right number. It is a bound that refuses rather than loops, and the two images show it is enforced; whether a real chain can exceed it is unknown, and the parent's run reports a deepest chain of 1 link.
 - That the chained count on the Windows row agrees with the reconciliation on every run. The check is written and runs on the Windows host; the run that would show it green has not happened yet.
+
+## 452. The unwinder finds the emitted frame, and the throw row is named as still owed
+
+Executable tree: `136d4444d3c064d2` over 426 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**The emitted table is registered with the real unwinder, and the lookup is measured.** `unwind::register::install` lays an emitted CIE and FDE out as a `.eh_frame` - writing the FDE's CIE pointer, which `encode` leaves zero because it cannot know where the two will be placed - and hands it to libgcc's `__register_frame_info`. `register::find` is `_Unwind_Find_FDE`, the lookup the unwinder itself performs while unwinding. The test puts a frame at `0x7f0000001000` over `0x40` bytes and asserts two things: the lookup finds an FDE for `AT+0x10`, and it finds none for `AT+0x1000`. The second is the control - without it, a lookup that returned the same answer for every address would pass the first. Measured here: `cargo test -q -p anyandroid-native --test unwind_register` prints `test result: ok. 1 passed`.
+
+**So the frames this module describes are now found by the walker that unwinds**, not only by this module's own `parse_back`. That is the registration half of what A4 owes.
+
+**What is still owed, named rather than implied.** The row itself - a guest C++ throw crossing a thunk on Windows, caught on the other side, printing three facts: the catch was entered, the value that crossed is the value thrown, and at least one destructor ran during the unwind - is not in this bundle. `crates/native/examples/thunk_throw.rs` already throws across the guest's frames and prints whether the C++ frame caught it, with `THUNK_THROW_NO_REGISTER` as a control, but it prints neither the value that crossed nor a destructor count, and it registers the guest's own `.eh_frame` rather than a table this module emitted. Those three gaps are the next bundle, and the row is red until they close rather than green on a catch alone.
+
+**The row's prose dependency is gone from three more places.** `scripts/row-windows-pdata.sh` required the whole claim sentence about `.pdata` and `UNW_INFO`, matched `RUNTIME_FUNCTION entr`, and matched `backtrace captured`. The first now parses the entry count and requires it above zero; the second parses the frame count and requires it above zero; the third checks a fixed string on a data line. The class of defect that cost the Windows run at 907caea is the one where a row holds a claim's wording instead of its number.
+
+**The parent's run, recorded as it reported it:** 1007 entries, operation 0 1593 slots, 1 190, 2 805, 3 305, 4 5, 8 24; 14 tests pass on msvc.
+
+Cold gate: /tmp/cold452.log line 5891, which holds `gate: all rows passed (138 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate454.log line 5883 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- That a frame described by this module's table unwinds correctly when a C++ throw crosses it. The lookup is measured; the unwinding is not.
+- That the three facts the row must print are printed anywhere today. They are not: the existing throw example prints the catch result and nothing else.
+- That the Windows host finds the emitted frame. The registration test runs on this host; `__register_frame_info` and `_Unwind_Find_FDE` exist on Windows through the same libgcc, and that has not been run there.
