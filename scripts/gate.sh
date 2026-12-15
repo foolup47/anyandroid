@@ -338,6 +338,11 @@ step_linux "raises through libgcc's unwinder and catches in a C++ frame compiled
 # printed and the control that withholds the registration. Red on Windows until the Linux job's guest is handed to
 # that job as an artifact (docs/DECISIONS.md entry 460).
 step bash scripts/row-thunk-raise.sh
+# The guest the Windows job measures, built here and described by its sha256, and the hand-off taken on the other side:
+# the same two scripts the workflow runs, so the transfer path is exercised where it can be run and not only on the
+# Windows job (docs/DECISIONS.md entry 461).
+step_linux "builds the guest the Windows job measures and records its sha256" bash scripts/thunk-guest-artifact.sh
+step_linux "takes the handed-over guest and prints the sha256 recorded for it" bash scripts/thunk-guest-receive.sh
 step bash scripts/row-windows-pdata.sh
 step bash scripts/row-pdata-evidence.sh
 step python3 scripts/row-parity.py

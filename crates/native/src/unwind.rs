@@ -514,24 +514,29 @@ fn read_uleb(bytes: &[u8], at: &mut usize) -> Result<u64, String> {
     }
 }
 
-/// Registering an emitted table with the DWARF unwinder, so the frames this module describes are found by the walker
-/// that actually unwinds rather than by this module's own reader (docs/DECISIONS.md entry 452).
-#[cfg(unix)]
+/// Laying an emitted table out, and registering it with the host's DWARF unwinder so the frames this module describes are
+/// found by the walker that actually unwinds rather than by this module's own reader (docs/DECISIONS.md entries 452 and
+/// 461). `table` is the half that needs no host unwinder, so a Windows build can hand its bytes to a guest's own
+/// `__register_frame_info`; `install` and `find` call the host's libgcc and stay on the platforms that have one.
 pub mod register {
     use super::Encoded;
 
+    #[cfg(unix)]
     #[repr(C)]
     pub struct FrameInfo {
         object: [u8; 64],
     }
 
+    #[cfg(unix)]
     static mut OBJECT: FrameInfo = FrameInfo { object: [0; 64] };
 
+    #[cfg(unix)]
     extern "C" {
         fn __register_frame_info(begin: *const u8, object: *mut FrameInfo);
         fn _Unwind_Find_FDE(pc: *const u8, bases: *mut Bases) -> *const u8;
     }
 
+    #[cfg(unix)]
     #[repr(C)]
     #[derive(Default)]
     pub struct Bases {
@@ -547,6 +552,7 @@ pub mod register {
     /// The FDE's CIE pointer is the distance back to the CIE, which `encode` leaves zero because it does not know where
     /// the two will be placed; it is written here. The buffer is leaked on purpose: the unwinder keeps the pointer, and a
     /// freed table is a walk that reads whatever took its place.
+    #[cfg(unix)]
     pub fn install(encoded: &Encoded) -> Result<(&'static [u8], usize), String> {
         let (table, fde) = table(encoded);
         unsafe {
@@ -575,6 +581,7 @@ pub mod register {
     }
 
     /// The FDE the unwinder finds for this address, or `None`.
+    #[cfg(unix)]
     pub fn find(pc: usize) -> Option<usize> {
         let mut bases = Bases::default();
         let found = unsafe { _Unwind_Find_FDE(pc as *const u8, &mut bases) };

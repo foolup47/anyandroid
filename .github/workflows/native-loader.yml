@@ -368,6 +368,17 @@ jobs:
       # (docs/DECISIONS.md entry 460).
       - name: The guest's own unwinder crosses the thunk and prints the three facts
         run: bash scripts/ci-log.sh bash scripts/row-thunk-raise.sh
+      # The guest the Windows job measures: built here, where a C++ compiler for the ELF target exists, and handed over
+      # with the sha256 of the exact bytes, so the Windows run can show it measured the same guest
+      # (docs/DECISIONS.md entry 461).
+      - name: Build the guest the throw row measures, and record its sha256
+        run: bash scripts/ci-log.sh bash scripts/thunk-guest-artifact.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thunk-guest
+          path: |
+            target/handed-over/thunk-guest.so
+            target/handed-over/thunk-guest.sha256
       # What a Windows host's own frames are described by (docs/DECISIONS.md entry 437).
       - name: The probe's own image carries a .pdata table
         run: bash scripts/ci-log.sh bash scripts/row-windows-pdata.sh
@@ -609,6 +620,15 @@ jobs:
       # reader looking for the number does not have to find it inside a 98-row run (docs/DECISIONS.md entry 323).
       - name: What the Windows platform provides, measured from the image and System32
         run: bash scripts/ci-log.sh bash scripts/row-shim-windows-census.sh
+      # The guest, built by the fixture job and handed over with the sha256 of the bytes it built. The row compares the
+      # sha256 of the file it was given with the one recorded here, so a transfer that changed the bytes is a failure and
+      # not a quiet second measurement (docs/DECISIONS.md entry 461).
+      - uses: actions/download-artifact@v4
+        with:
+          name: thunk-guest
+          path: target/handed-over
+      - name: The guest's sha256, as the job that built it recorded it
+        run: bash scripts/ci-log.sh bash scripts/thunk-guest-receive.sh
       - name: The gate
         env:
           CARGO_TERM_COLOR: never

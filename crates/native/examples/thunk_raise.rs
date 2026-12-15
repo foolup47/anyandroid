@@ -7,9 +7,6 @@
 //! is the guest's own (docs/DECISIONS.md entry 459).
 //!
 //! usage: thunk_raise <guest.so>
-#![cfg_attr(not(unix), allow(dead_code, unused_imports, unused_variables))]
-
-#[cfg(unix)]
 mod raise {
     use anyandroid_native::unwind::{register, translate};
     use anyandroid_native::{register_host_module, shim, Image};
@@ -263,15 +260,6 @@ mod raise {
     }
 }
 
-#[cfg(unix)]
 fn main() {
     std::process::exit(raise::run());
-}
-
-/// A Windows build is a stub: the guest this probe measures is built by a C++ compiler for an ELF target, which this
-/// host's toolchain does not carry, so the row that runs it is red there with that reason rather than measuring
-/// something else (docs/DECISIONS.md entry 459).
-#[cfg(not(unix))]
-fn main() {
-    println!("thunk-raise: this host has no C++ compiler for the guest's ELF target, so nothing was measured");
 }

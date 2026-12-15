@@ -8,9 +8,8 @@
 #
 # Linux is the companion here and not the substitute: the frame our FDE describes is in the host's text on both platforms
 # and the lookup that reaches it is the guest's registered list on both, but only a Windows run measures the platform the
-# hazard belongs to. That run needs a guest it did not build - a Linux-built guest handed over as an artifact - so this
-# row declares a skip on Windows with that reason, counted with the gate's other skips, and the artifact hand-off turns it
-# into a real Windows check.
+# hazard belongs to, and it runs against a guest it did not build: the fixture job builds the guest and uploads it, this
+# job downloads it, and both print its sha256 so the two runs are shown to measure the same bytes.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
 cd "$(dirname "$0")/.."
@@ -19,30 +18,51 @@ out=target/thunk
 mkdir -p "$out"
 failures=0
 fail() { echo "thunk raise: FAILED: $1"; failures=$((failures + 1)); }
+# Where the guest comes from: built here on a host with a C++ compiler for the ELF target, or handed over by the job that
+# built it. Either way its sha256 is printed here, and when the hand-off states the sha256 it built, a guest whose bytes
+# differ is a failure - the two runs have to be shown to measure the same guest and not a guest of the same name
+# (docs/DECISIONS.md entry 461).
+guest=${THUNK_RAISE_GUEST:-$out/unwind-guest-static.so}
 case "$platform" in
   Windows|MINGW*|MSYS*|CYGWIN*)
-    # A declared skip, not a failure: a Windows host has no C++ compiler for the guest's ELF target and no libstdc++ or
-    # libgcc for it, so the guest carrying its own unwinder cannot be built here at all. The Windows check becomes real
-    # when the Linux job's guest arrives as an artifact, and until then a red row would redden gate-windows for every
-    # bundle over a hand-off that is not in this one (docs/DECISIONS.md entry 460).
-    echo "thunk raise: skipped, this host has no C++ compiler for the guest's ELF target and no libstdc++ or libgcc for it, so the guest that carries its own unwinder cannot be built here; it arrives as an artifact from the Linux job - this row needs Linux"
-    exit 0
+    # A Windows host has no C++ compiler for the guest's ELF target and no libstdc++ or libgcc for it, so the guest that
+    # carries its own unwinder is built by the fixture job and handed over as an artifact. A run that finds none says so
+    # rather than measuring something else.
+    if [ ! -f "$guest" ]; then
+      fail "there is no guest at $guest and this host cannot build one, so nothing was measured; the fixture job hands it over and this run found none"
+      echo "thunk raise: verdict - 0 check(s) ran, ${failures} failed"
+      exit 1
+    fi
+    echo "thunk raise: this host cannot build the guest, so the one it measures is the artifact at $guest"
+    ;;
+  *)
+    if ! command -v g++ >/dev/null 2>&1; then
+      fail "no g++ on this host, so the guest that carries its own unwinder cannot be built and nothing is measured"
+      echo "thunk raise: verdict - 0 check(s) ran, ${failures} failed"
+      exit 1
+    fi
+    if ! build=$(g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$guest" fixtures/thunk/unwind-guest.cpp 2>&1); then
+      printf '%s\n' "$build" | sed 's/^/  /'
+      fail "the guest did not build"
+      echo "thunk raise: verdict - 0 check(s) ran, ${failures} failed"
+      exit 1
+    fi
+    echo "thunk raise: built $guest with $(g++ --version | head -1), statically linked against libstdc++ and libgcc"
     ;;
 esac
-if ! command -v g++ >/dev/null 2>&1; then
-  fail "no g++ on this host, so the guest that carries its own unwinder cannot be built and nothing is measured"
-  echo "thunk raise: verdict - 0 check(s) ran, ${failures} failed"
-  exit 1
+guest_sha=$(sha256sum "$guest" | cut -d' ' -f1)
+echo "thunk raise: the guest is $guest, $(stat -c %s "$guest") bytes, sha256 $guest_sha"
+if [ -n "${THUNK_RAISE_GUEST_SHA256:-}" ]; then
+  if [ "$guest_sha" = "$THUNK_RAISE_GUEST_SHA256" ]; then
+    echo "thunk raise: the guest's sha256 is the one the job that built it recorded, so both runs measured the same bytes"
+  else
+    fail "the guest here has sha256 $guest_sha and the job that built it recorded $THUNK_RAISE_GUEST_SHA256, so these two runs did not measure the same bytes"
+  fi
+else
+  echo "thunk raise: no sha256 was handed over, so this run states its guest's bytes without comparing them to another run's"
 fi
-if ! build=$(g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$out/unwind-guest-static.so" fixtures/thunk/unwind-guest.cpp 2>&1); then
-  printf '%s\n' "$build" | sed 's/^/  /'
-  fail "the guest did not build"
-  echo "thunk raise: verdict - 0 check(s) ran, ${failures} failed"
-  exit 1
-fi
-echo "thunk raise: built $out/unwind-guest-static.so ($(stat -c %s "$out/unwind-guest-static.so") bytes) with $(g++ --version | head -1), statically linked against libstdc++ and libgcc"
 # The throw, with the thunk's FDE registered through the guest's own __register_frame_info.
-run=$(cargo run -q -p anyandroid-native --example thunk_raise -- "$out/unwind-guest-static.so" 2>&1) && rc=0 || rc=$?
+run=$(cargo run -q -p anyandroid-native --example thunk_raise -- "$guest" 2>&1) && rc=0 || rc=$?
 printf '%s\n' "$run" | sed 's/^/  /'
 ran=1
 if [ "$rc" -ne 0 ]; then
@@ -74,7 +94,7 @@ else
   fail "the guest's own lookup did not answer both ways, so the FDE it walked with is not this row's"
 fi
 # The control: the same run with the registration withheld must not catch anything.
-control=$(THUNK_RAISE_NO_REGISTER=1 cargo run -q -p anyandroid-native --example thunk_raise -- "$out/unwind-guest-static.so" 2>&1) && control_rc=0 || control_rc=$?
+control=$(THUNK_RAISE_NO_REGISTER=1 cargo run -q -p anyandroid-native --example thunk_raise -- "$guest" 2>&1) && control_rc=0 || control_rc=$?
 printf '%s\n' "$control" | sed 's/^/  control: /'
 ran=$((ran + 1))
 if [ "$control_rc" -eq 0 ]; then

@@ -306,3 +306,24 @@ fn a_signed_data_alignment_keeps_a_save_offset_a_small_positive_number() {
         "the save came back as {parsed:?}"
     );
 }
+
+#[test]
+fn the_cie_states_where_the_return_address_is_kept() {
+    // The CIE's initial instructions as bytes: the CFA the frame starts from, and then the rule that says where the
+    // return address was saved. Without the second one a walker leaves the return address in the register, so every
+    // frame it unwinds reports the same pc while the CFA marches up the stack - which is what the throw row measured
+    // before this rule existed, as a walk whose ip never advanced (docs/DECISIONS.md entry 461).
+    let translated = translate(&header(0x20, &[code(4, 0x2, 2)])).expect("it translates");
+    let encoded = translated.encode(0x1000, 0x20).expect("it encodes");
+    // The CIE is the length, the CIE id, the version, the augmentation string, the code alignment, the data alignment
+    // and the return register, and then the initial instructions.
+    let instructions = &encoded.cie[13..];
+    // DW_CFA_def_cfa rsp (7), 8; then DW_CFA_offset for the return register 16, factored one slot by the -8 data
+    // alignment.
+    let expected = [0x0c, 0x07, 0x08, 0x90, 0x01];
+    assert_eq!(
+        &instructions[..expected.len()],
+        &expected[..],
+        "the CIE's initial instructions are {instructions:02x?}, and a CIE without the return address rule describes a frame whose pc never advances"
+    );
+}
