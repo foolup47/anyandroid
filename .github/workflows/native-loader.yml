@@ -363,6 +363,11 @@ jobs:
       # The throw across the thunk (docs/DECISIONS.md entry 436).
       - name: A throw crosses the thunk and a C++ frame catches it
         run: bash scripts/ci-log.sh bash scripts/row-thunk-throw.sh
+      # The row A4 owes: the guest's own unwinder crossing a thunk whose frame only the FDE we emit and register
+      # describes, with the three facts printed and the control that withholds the registration
+      # (docs/DECISIONS.md entry 460).
+      - name: The guest's own unwinder crosses the thunk and prints the three facts
+        run: bash scripts/ci-log.sh bash scripts/row-thunk-raise.sh
       # What a Windows host's own frames are described by (docs/DECISIONS.md entry 437).
       - name: The probe's own image carries a .pdata table
         run: bash scripts/ci-log.sh bash scripts/row-windows-pdata.sh

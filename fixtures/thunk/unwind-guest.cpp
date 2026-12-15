@@ -61,6 +61,12 @@ static _Unwind_Reason_Code each_frame(struct _Unwind_Context *ctx, void *arg) {
   int h = 0;
   do { hex[h++] = "0123456789abcdef"[value & 0xf]; value >>= 4; } while (value);
   while (h > 0) line[n++] = hex[--h];
+  const char *tail = " cfa 0x";
+  for (int i = 0; tail[i]; i++) line[n++] = tail[i];
+  unsigned long cfa = (unsigned long)_Unwind_GetCFA(ctx);
+  h = 0;
+  do { hex[h++] = "0123456789abcdef"[cfa & 0xf]; cfa >>= 4; } while (cfa);
+  while (h > 0) line[n++] = hex[--h];
   line[n++] = '\n';
   line[n] = '\0';
   crumb(line);
@@ -137,7 +143,35 @@ extern "C" int guest_raise(int value) {
 
 // Entered with the Windows convention, from the thunk: a Windows frame inside a System V guest, which is the shape a
 // native library's thunk produces when it calls back into code the loader handed it.
+// The walk from below the thunk, when the host asks for it: the guest's own unwinder is asked to report every frame it
+// can see from here, which is the same frame chain the throw has to cross. Bounded by guest_backtrace's own sixteen
+// frames, and printed as raw writes, so a walk that never returns is visible as a trail that stops rather than as a
+// process that vanished (docs/DECISIONS.md entry 460).
+static int walk_below = 0;
+
+extern "C" void guest_walk_here(int on) { walk_below = on; }
+
+// What the guest's own _Unwind_Find_FDE answers for one address, so a walk that does not advance can be told apart from a
+// frame the unwinder never found: a null answer is a lookup that missed, and an address is the FDE the walker was handed
+// (docs/DECISIONS.md entry 460).
+extern "C" const void *_Unwind_Find_FDE(void *pc, void *bases);
+
+extern "C" void *guest_find_fde(void *pc) {
+  struct dwarf_eh_bases {
+    void *tbase;
+    unsigned long tsize;
+    void *dbase;
+    unsigned long dsize;
+    void *func;
+  } bases = {0, 0, 0, 0, 0};
+  return (void *)_Unwind_Find_FDE(pc, &bases);
+}
+
 extern "C" __attribute__((ms_abi)) void guest_far(void) {
+  if (walk_below) {
+    crumb("unwind-guest: walking from guest_far, below the thunk\n");
+    guest_backtrace();
+  }
   guest_raise(4242);
 }
 

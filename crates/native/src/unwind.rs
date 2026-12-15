@@ -80,7 +80,19 @@ pub fn translate(bytes: &[u8]) -> Result<Translated, String> {
             "{count} unwind code(s) run past the end of the header"
         ));
     }
-    let mut rules = Vec::new();
+    // The codes are stored in descending offset order. The rows a walker reads are in ascending order, because a row
+    // applies from its own location onward: emitted in the header's order, the earliest rule came last and the state at
+    // the end of the prologue was the state at its start. The first form of this loop also stated no CFA for a frame
+    // that allocates, so a walker read the return address at rsp rather than above the allocation
+    // (docs/DECISIONS.md entry 460).
+    enum Step {
+        Push(u8),
+        Alloc(u32),
+        SetFrame,
+        Save { register: u8, saved_at: u32 },
+        Nothing,
+    }
+    let mut steps: Vec<(u8, Step)> = Vec::new();
     let mut untranslated = Vec::new();
     let mut previous: Option<u8> = None;
     let mut code = 0usize;
@@ -102,87 +114,109 @@ pub fn translate(bytes: &[u8]) -> Result<Translated, String> {
                 "the code at offset {offset} lies past the prologue's {prolog} byte(s)"
             ));
         }
-        rules.push(Rule::AdvanceLoc { delta: offset });
-        match operation {
+        let step = match operation {
             // UWOP_PUSH_NONVOL: the register is pushed, so the CFA is one more slot above rsp.
-            0x0 => {
-                let pushed = rules
-                    .iter()
-                    .filter(|rule| matches!(rule, Rule::Offset { .. }))
-                    .count() as u32;
-                rules.push(Rule::Offset {
-                    register: dwarf_register(info),
-                    saved_at: 8 + pushed * 8,
-                });
-            }
-            // The position rule, for every code and not only the allocating ones: a code's offset is a position inside
-            // the prologue, so it cannot be past the prologue's length (docs/DECISIONS.md entry 444). The first form of
-            // this rule added the allocation to the offset, which refuses ordinary frames such as `sub rsp,0x18` at
-            // offset 4 in a 4-byte prologue.
-            // UWOP_ALLOC_LARGE: the stack pointer moves, and the CFA does not, so no rule is emitted; the slot count is
-            // consumed here so the next code is read from the right place.
+            0x0 => Step::Push(dwarf_register(info)),
+            // UWOP_ALLOC_LARGE: the stack pointer moves by a size the header states in the next slot, and the CFA moves
+            // with it.
             0x1 => {
-                let extra = if info == 0 {
+                if info == 0 {
                     let near = u16_at(bytes, 4 + (code + 1) * 2)
                         .ok_or("an allocation runs past the end of the header")?;
                     code += 1;
-                    u32::from(near) * 8
+                    Step::Alloc(u32::from(near) * 8)
                 } else if info == 1 {
                     let far = u32_at(bytes, 4 + (code + 1) * 2)
                         .ok_or("an allocation runs past the end of the header")?;
                     code += 2;
-                    far
+                    Step::Alloc(far)
                 } else {
                     untranslated.push((operation, info));
+                    steps.push((offset, Step::Nothing));
                     code += 1;
                     continue;
-                };
-                let _ = extra;
+                }
             }
             // UWOP_ALLOC_SMALL: the same, with the size in the info nibble.
-            0x2 => {
-                let _ = info;
-            }
+            0x2 => Step::Alloc((u32::from(info) + 1) * 8),
             // UWOP_SET_FPREG: from here the CFA is the frame register plus the header's frame offset, scaled by 16.
-            0x3 => rules.push(Rule::DefCfa {
-                register: dwarf_register(frame_register),
-                offset: u32::from(frame_offset) * 16,
-            }),
+            0x3 => Step::SetFrame,
             // UWOP_SAVE_NONVOL: the register is saved at the stack slot the next code names.
             0x4 => {
                 let slot = u16_at(bytes, 4 + (code + 1) * 2)
                     .ok_or("a saved register runs past the header")?;
-                rules.push(Rule::Offset {
+                code += 1;
+                Step::Save {
                     register: dwarf_register(info),
                     saved_at: u32::from(slot) * 8,
-                });
-                code += 1;
+                }
             }
             // UWOP_SAVE_XMM128: the next slot is the offset in 16-byte units, and the register is an XMM register, which
-            // DWARF numbers from 17 on x86_64. This is the one refused operation the probe's own table uses - 16 slots
-            // (docs/DECISIONS.md entry 444).
+            // DWARF numbers from 17 on x86_64.
             0x8 => {
                 let slot = u16_at(bytes, 4 + (code + 1) * 2)
                     .ok_or("a saved XMM register runs past the header")?;
-                rules.push(Rule::Offset {
+                code += 1;
+                Step::Save {
                     register: 17 + info,
                     saved_at: u32::from(slot) * 16,
-                });
-                code += 1;
+                }
             }
             // Everything else - far saves, epilogs, machine frames, chained entries - is named, not guessed.
             _ => {
                 untranslated.push((operation, info));
-                // Its slots are still consumed, because the array's count covers every slot and reading a data slot as
-                // a code would invent rules no prologue contains.
+                // Its slots are still consumed, because the array's count covers every slot and reading a data slot as a
+                // code would invent rules no prologue contains.
                 code += match operation {
                     0x5 | 0x9 => 2,
                     0x6 => 1,
                     _ => 0,
                 };
+                Step::Nothing
             }
-        }
+        };
+        steps.push((offset, step));
         code += 1;
+    }
+    // The rows, in the order a walker applies them, with the CFA stated at every point it moves.
+    steps.sort_by_key(|(offset, _)| *offset);
+    let mut rules = Vec::new();
+    let mut allocated: u32 = 0;
+    let mut framed = false;
+    for (offset, step) in steps {
+        rules.push(Rule::AdvanceLoc { delta: offset });
+        match step {
+            Step::Push(register) => {
+                let pushed = rules
+                    .iter()
+                    .filter(|rule| matches!(rule, Rule::Offset { .. }))
+                    .count() as u32;
+                rules.push(Rule::Offset {
+                    register,
+                    saved_at: 8 + pushed * 8,
+                });
+            }
+            Step::Alloc(size) => {
+                allocated += size;
+                // An allocation moves the CFA only while the CFA is expressed as rsp plus a constant: once a frame
+                // register holds it, the allocation is below the frame register and the CFA does not move.
+                if !framed {
+                    rules.push(Rule::DefCfa {
+                        register: RSP,
+                        offset: 8 + allocated,
+                    });
+                }
+            }
+            Step::SetFrame => {
+                framed = true;
+                rules.push(Rule::DefCfa {
+                    register: dwarf_register(frame_register),
+                    offset: u32::from(frame_offset) * 16,
+                });
+            }
+            Step::Save { register, saved_at } => rules.push(Rule::Offset { register, saved_at }),
+            Step::Nothing => {}
+        }
     }
     // The CFA before any code runs: rsp plus 8, which is the return address a call pushed.
     rules.insert(
@@ -282,6 +316,12 @@ impl Translated {
                 break;
             }
         }
+        // And where the return address is kept, which is a rule a CIE has to state: a walker that is told nothing about
+        // the return address column leaves it in the register, so every frame it unwinds reports the same pc while the
+        // CFA marches up the stack. gcc's own x86_64 CIE carries `DW_CFA_offset rip at cfa-8` for this reason, and the
+        // first form of this emitter did not (docs/DECISIONS.md entry 460).
+        cie.push(CFA_OFFSET | (self.return_register & 0x3f));
+        uleb(&mut cie, 8 / u64::from(self.data_align.unsigned_abs()));
         pad(&mut cie);
         let cie_length = (cie.len() - 4) as u32;
         cie[0..4].copy_from_slice(&cie_length.to_le_bytes());
@@ -377,6 +417,19 @@ pub fn parse_back(encoded: &Encoded) -> Result<Vec<Rule>, String> {
             let offset = read_uleb(cie, &mut at)? as u32;
             rules.push(Rule::DefCfa { register, offset });
             defined_cfa = true;
+            continue;
+        }
+        // The return address rule a CIE states: `DW_CFA_offset` for the return register, factored like any other save.
+        // It is a constant of the frame rather than a row the FDE carries, so it is checked here and not returned with the
+        // rows the FDE states (docs/DECISIONS.md entry 460).
+        if instruction == (CFA_OFFSET | (return_register & 0x3f)) {
+            let factored = read_uleb(cie, &mut at)?;
+            let expected = 8 / u64::from(data_align.unsigned_abs());
+            if factored != expected {
+                return Err(format!(
+                    "the CIE saves the return address {factored} slots above the CFA, not {expected}"
+                ));
+            }
             continue;
         }
         return Err(format!(

@@ -334,6 +334,10 @@ step bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > tar
 # unix-only helper made the Windows tip red (docs/DECISIONS.md entry 436).
 step cargo clippy -q -p anyandroid-native --examples --target x86_64-pc-windows-msvc -- -D warnings
 step_linux "raises through libgcc's unwinder and catches in a C++ frame compiled with exceptions" bash scripts/row-thunk-throw.sh
+# The row A4 owes: the guest's own unwinder crossing a thunk whose frame only our FDE describes, with the three facts
+# printed and the control that withholds the registration. Red on Windows until the Linux job's guest is handed to
+# that job as an artifact (docs/DECISIONS.md entry 460).
+step bash scripts/row-thunk-raise.sh
 step bash scripts/row-windows-pdata.sh
 step bash scripts/row-pdata-evidence.sh
 step python3 scripts/row-parity.py

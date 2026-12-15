@@ -44,8 +44,11 @@ fn a_push_is_a_save_of_that_register_one_slot_above_the_cfa() {
 }
 
 #[test]
-fn alloc_small_states_no_rule_and_its_position_must_lie_inside_the_prologue() {
-    // sub rsp, 0x28 at offset 4: info 4 is 4*8+8 = 40 bytes, which fits a 0x30-byte prologue and states no rule.
+fn alloc_small_moves_the_cfa_by_the_bytes_it_allocates_and_its_position_must_lie_inside_the_prologue(
+) {
+    // sub rsp, 0x28 at offset 4: info 4 is 4*8+8 = 40 bytes, which fits a 0x30-byte prologue, so the CFA is rsp+0x30
+    // from that point on. A frame that allocates and states no CFA is a frame whose return address a walker reads at
+    // rsp, which is the allocation's own first byte (docs/DECISIONS.md entry 460).
     let translated =
         translate(&header(0x30, &[code(4, 0x2, 4)])).expect("an allocation translates");
     assert_eq!(
@@ -56,6 +59,10 @@ fn alloc_small_states_no_rule_and_its_position_must_lie_inside_the_prologue() {
                 offset: 8
             },
             Rule::AdvanceLoc { delta: 4 },
+            Rule::DefCfa {
+                register: 7,
+                offset: 0x30
+            },
         ]
     );
     // Entry 0's own shape from the probe's table: `sub rsp,0x18` is offset 4, op 2, info 0xc in a 4-byte prologue, and
@@ -70,6 +77,10 @@ fn alloc_small_states_no_rule_and_its_position_must_lie_inside_the_prologue() {
                 offset: 8
             },
             Rule::AdvanceLoc { delta: 4 },
+            Rule::DefCfa {
+                register: 7,
+                offset: 0x70
+            },
         ]
     );
     // A code whose position is past the prologue is refused, and the refusal names both numbers.
@@ -94,11 +105,15 @@ fn alloc_large_reads_its_size_from_the_next_slot_and_consumes_it() {
                 offset: 8
             },
             Rule::AdvanceLoc { delta: 5 },
+            Rule::DefCfa {
+                register: 7,
+                offset: 0x28
+            },
         ]
     );
     // The slot is consumed, not read as a code: if it were read as one it would be a code at offset 64 in a 64-byte
-    // prologue, and the run would report two codes rather than one.
-    assert_eq!(translated.rules.len(), 2);
+    // prologue, and the run would report three rules for one allocation rather than two.
+    assert_eq!(translated.rules.len(), 3);
 }
 
 #[test]

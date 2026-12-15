@@ -11,6 +11,10 @@ directories and five extensions, which certified 426 of the tree's 797 files and
 everything outside those four directories: a bundle that changed only assembly or a Java fixture moved nothing, and the
 number still read like the whole tree (docs/DECISIONS.md entry 457). The hash is the sha256 of the sorted `sha256sum` lines, first 16 hex characters, which is the shape the entries
 quote. A tree that differs from the entry's number is red, and the line names both values so a reader sees which changed.
+
+A file that is not staged is not in `git ls-files` and so is not in the hash: a new file is invisible until `git add`. That
+is the behaviour to want - the number refuses to certify a tree it cannot see - and it is why a bundle's new files are
+added before the entry that states the hash is written (docs/DECISIONS.md entry 460).
 """
 import hashlib
 import os

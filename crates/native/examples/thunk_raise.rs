@@ -151,6 +151,14 @@ mod raise {
                     return 2;
                 }
             };
+        let guest_walk_here: unsafe extern "sysv64" fn(i32) =
+            match symbol(&image, "guest_walk_here") {
+                Ok(value) => value,
+                Err(e) => {
+                    println!("thunk-raise: {e}");
+                    return 2;
+                }
+            };
         let guest_far: usize = match symbol(&image, "guest_far") {
             Ok(value) => value,
             Err(e) => {
@@ -219,6 +227,30 @@ mod raise {
                 "thunk-raise: registered the thunk's FDE at {fde:#x}, {table_len} byte(s) of table, through the guest's own __register_frame_info ({registered})",
                 table_len = table.len()
             );
+        }
+        // The rows the walker will read for the thunk's frame, printed before the throw so a walk that goes wrong can
+        // be compared with what it was told (docs/DECISIONS.md entry 460).
+        println!(
+            "thunk-raise: the thunk's frame is {:#x}..{:#x} and its rows are {:?}",
+            thunk,
+            thunk + 0x20,
+            translated.rules
+        );
+        // What the guest's own lookup answers for the thunk's frame and for a byte past it: the bounded instrument that
+        // says whether the walker was ever handed our FDE (docs/DECISIONS.md entry 460).
+        if let Ok(guest_find_fde) =
+            symbol::<unsafe extern "sysv64" fn(usize) -> usize>(&image, "guest_find_fde")
+        {
+            for at in [thunk + 0x0d, thunk, thunk + 0x20] {
+                let found = unsafe { guest_find_fde(at) };
+                println!(
+                    "thunk-raise: the guest's own _Unwind_Find_FDE for {at:#x} answered {found:#x}"
+                );
+            }
+        }
+        if std::env::var("THUNK_RAISE_WALK_BELOW").is_ok() {
+            unsafe { guest_walk_here(1) };
+            println!("thunk-raise: the guest will walk its own frames from below the thunk before it raises");
         }
         println!("thunk-raise: raising through the guest's own unwinder, across the thunk");
         let caught = unsafe { guest_throw_across(thunk) };
