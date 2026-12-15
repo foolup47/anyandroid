@@ -50,8 +50,12 @@ case "$platform" in
       fail "the guest did not build"
       echo "thunk raise: verdict - 0 check(s) ran, ${failures} failed"
       exit 1
+    else
+      # Only the branch that built says it built: the line used to sit after the whole if/elif chain and print "built
+      # ... with g++" on a run that was handed a guest and compiled nothing, which is a line that reads like a
+      # measurement and is not one (docs/DECISIONS.md entry 463).
+      echo "thunk raise: built $guest with $(g++ --version | head -1), statically linked against libstdc++ and libgcc"
     fi
-    echo "thunk raise: built $guest with $(g++ --version | head -1), statically linked against libstdc++ and libgcc"
     ;;
 esac
 guest_sha=$(sha256sum "$guest" | cut -d' ' -f1)

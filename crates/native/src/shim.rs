@@ -247,6 +247,14 @@ pub fn table() -> Host {
     for e in entries() {
         host.add(e.name, e.addr)
             .add_version(e.name, BIONIC_VERSION, e.addr);
+        // glibc 2.38's headers bind the strto* family to the __isoc23_* names, so a guest built against them imports
+        // `__isoc23_strtoul@GLIBC_2.38` and the like. Answering those names unversioned only was enough on a Linux host,
+        // where the process's own libc answered the reference first, and it failed the moment the same guest was loaded
+        // on a host with no libc to fall back on: "symbol: __isoc23_strtoul@GLIBC_2.38 is undefined in the object and
+        // neither libc.so.6, ld-linux-x86-64.so.2 nor the host's table provides it" (docs/DECISIONS.md entry 463).
+        if e.name.starts_with("__isoc23_strto") {
+            host.add_version(e.name, "GLIBC_2.38", e.addr);
+        }
     }
     host
 }

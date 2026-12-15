@@ -168,7 +168,10 @@ impl Host {
         self
     }
 
-    fn lookup(&self, name: &str, version: Option<&str>) -> Option<usize> {
+    /// The address this table answers for a name at a version, or `None`. Public so a test can ask the table the same
+    /// question the loader asks, which is the only way a version gap can be seen without a guest that needs it
+    /// (docs/DECISIONS.md entry 463).
+    pub fn lookup(&self, name: &str, version: Option<&str>) -> Option<usize> {
         self.entries
             .iter()
             .find(|e| e.name == name && e.version.as_deref() == version)
