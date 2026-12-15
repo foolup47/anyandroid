@@ -253,3 +253,41 @@ fn a_reader_that_meets_an_instruction_it_does_not_know_says_so() {
     encoded.fde.push(0x2f); // DW_CFA_expression, which this reader does not implement
     assert!(anyandroid_native::unwind::parse_back(&encoded).is_err());
 }
+
+#[test]
+fn the_cie_keeps_its_code_alignment_data_alignment_and_return_register() {
+    // The three CIE constants a walker reads before any row: if the emitter wrote a wrong code alignment, a wrong
+    // signed data alignment or a wrong return register, the rows would still round-trip and the frame would still be
+    // wrong (docs/DECISIONS.md entry 451).
+    let translated = translate(&header(0x20, &[code(4, 0x2, 2)])).expect("it translates");
+    let encoded = translated.encode(0x1000, 0x20).expect("it encodes");
+    let (code_align, data_align, return_register) =
+        anyandroid_native::unwind::parse_back_header(&encoded).expect("the header parses");
+    assert_eq!((code_align, data_align, return_register), (1, -8, 16));
+}
+
+#[test]
+fn the_fde_header_is_read_at_its_own_length_so_the_first_advance_is_the_first_code() {
+    // The FDE header is 24 bytes. A reader that skips 16 reads the address range as instructions, and the first row it
+    // reports is not the first code's offset (docs/DECISIONS.md entry 451).
+    let translated = translate(&header(0x20, &[code(6, 0x2, 2)])).expect("it translates");
+    let encoded = translated.encode(0x1000, 0x20).expect("it encodes");
+    let parsed = anyandroid_native::unwind::parse_back(&encoded).expect("it parses back");
+    assert_eq!(parsed[1], Rule::AdvanceLoc { delta: 6 });
+}
+
+#[test]
+fn a_signed_data_alignment_keeps_a_save_offset_a_small_positive_number() {
+    // With the data alignment read as an unsigned byte, -8 becomes 120 and every save offset comes back as a large
+    // unsigned number rather than the bytes it was saved at (docs/DECISIONS.md entry 451).
+    let translated = translate(&header(0x30, &[code(7, 0x4, 4), 0x0003])).expect("it translates");
+    let encoded = translated.encode(0x1000, 0x30).expect("it encodes");
+    let parsed = anyandroid_native::unwind::parse_back(&encoded).expect("it parses back");
+    assert!(
+        parsed.contains(&Rule::Offset {
+            register: 4,
+            saved_at: 24
+        }),
+        "the save came back as {parsed:?}"
+    );
+}

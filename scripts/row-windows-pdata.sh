@@ -72,11 +72,28 @@ case "$platform" in
         claim "the probe counted the unwind operations its own table uses on $host" ;;
       *) fail "the probe printed no unwind operation histogram on $host" ;;
     esac
-    case "$output" in
-      *"chain to another RUNTIME_FUNCTION (UNW_FLAG_CHAININFO) and were not followed"*)
-        claim "the probe said how many entries it did not follow because they chain, on $host" ;;
-      *) fail "the probe did not report chained entries on $host" ;;
-    esac
+    # The numbers, not the prose: a row that requires a sentence breaks whenever the sentence improves, and it cost a red
+    # Windows run when "and were not followed" stopped being true (docs/DECISIONS.md entry 451).
+    printf '%s' "$output" > "$out/probe.txt"
+    chained_numbers=$(sed -n 's/^\(windows-pdata: \)\{0,1\}\([0-9][0-9]*\) entr(ies) chain to another RUNTIME_FUNCTION (UNW_FLAG_CHAININFO); the deepest chain took \([0-9][0-9]*\) link(s)$/\2 \3/p' "$out/probe.txt" | head -1)
+    chained_count=${chained_numbers%% *}
+    deepest_links=${chained_numbers##* }
+    if [ -n "$chained_count" ] && [ -n "$deepest_links" ]; then
+      if [ "$deepest_links" -le 8 ]; then
+        claim "the probe reported $chained_count chained entr(ies) and a deepest chain of $deepest_links link(s) within its limit, on $host"
+      else
+        fail "the probe reported a chain of $deepest_links links, past its own limit of 8, on $host"
+      fi
+      case "$output" in
+        *"table of "*": "*" chained, "*)
+          table_chained=$(printf '%s' "$output" | sed -n 's/^windows-pdata: table of .*: .* decoded, \([0-9][0-9]*\) chained,.*/\1/p' | head -1)
+          if [ -n "$table_chained" ] && [ "$table_chained" != "$chained_count" ]; then
+            fail "the chain line says $chained_count chained and the reconciliation says $table_chained on $host"
+          fi ;;
+      esac
+    else
+      fail "the probe did not report the chained count and the deepest chain on $host"
+    fi
     # The counts have to add up to the table. Without this an entry can vanish between them and the row still goes
     # green, which is what 17 entries did (docs/DECISIONS.md entry 444).
     case "$output" in
@@ -167,6 +184,31 @@ case "$platform" in
       printf '%s\n' "$chained_out" | sed 's/^/  /'
       fail "the chained image did not read on $host"
     fi
+    # The depth limit from both sides: a chain of exactly eight links must be followed to its end, and nine must be
+    # refused by the limit's own sentence. Without these, MAX_CHAIN could be 1 and every row would stay green
+    # (docs/DECISIONS.md entry 451).
+    for depth in 8 9; do
+      if depth_out=$(cargo run -q -p anyandroid-native --example windows_pdata -- "$out/synthetic-pdata-chain$depth.exe" 2>&1); then
+        printf '%s\n' "$depth_out" | sed 's/^/  /'
+        printf '%s' "$depth_out" > "$out/depth$depth.txt"
+        if [ "$depth" -eq 8 ]; then
+          if grep -qF 'the deepest chain took 8 link(s)' "$out/depth8.txt"; then
+            claim "a chain of eight links was followed to its end, on $host"
+          else
+            fail "a chain of eight links was not followed to its end on $host"
+          fi
+        else
+          if grep -qF 'is deeper than 8 link(s), so it was not followed further' "$out/depth9.txt"; then
+            claim "a chain of nine links was refused by the depth limit, on $host"
+          else
+            fail "a chain of nine links was not refused by the depth limit on $host"
+          fi
+        fi
+      else
+        printf '%s\n' "$depth_out" | sed 's/^/  /'
+        fail "the $depth-link image did not read on $host"
+      fi
+    done
     if cycle_out=$(cargo run -q -p anyandroid-native --example windows_pdata -- "$out/synthetic-pdata-cycle.exe" 2>&1); then
       printf '%s\n' "$cycle_out" | sed 's/^/  /'
       printf '%s' "$cycle_out" > "$out/cycle.txt"

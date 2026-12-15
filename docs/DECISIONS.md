@@ -24286,3 +24286,29 @@ Cold gate: /tmp/cold450.log line 5854, which holds `gate: all rows passed (138 r
 - That the emitted CIE and FDE are accepted by a real DWARF walker. Nothing has been registered with the unwinder; `parse_back` is this module's own reader, which is why it refuses instructions it does not know rather than being lenient.
 - That every operation the table uses is emitted. Operations 0, 1, 2, 3, 4 and 8 are; 5, 6, 9 and 10 are refused at encode, and the histogram over the parent's run says they do not appear in the table - that is a claim about one run, not a proof about every run.
 - That following a chain is enough for a frame to unwind. The reader now finds the header that describes a chained frame; the emitter consumes one header, so a chained frame still needs the chain applied before it is emitted.
+
+## 451. The row holds numbers now, the depth limit is exercised from both sides, and the CIE's constants are checked
+
+Executable tree: `84fb822e121b8bd2` over 425 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**A row that requires prose breaks when the prose improves.** Bundle 447 went red on Windows because the row still required `and were not followed`, which the probe correctly stopped printing when it began following chains. The row parses the numbers out of the line instead - the chained count and the deepest link count - requires both to be present, requires the deepest to be within the limit of 8, and requires the chained count to agree with the reconciliation line's chained count. It still requires the line to exist; what it no longer requires is the sentence around it.
+
+**The depth limit is now exercised from both sides.** Before this bundle nothing reached it: the chain image is one link and the cycle image is zero, so `MAX_CHAIN` could have been 1 and every row would have stayed green. `synthetic-pdata-chain8.exe` is eight chained entries ending at a normal one and prints `the deepest chain took 8 link(s)`; `synthetic-pdata-chain9.exe` is nine and prints `entry 0 is deeper than 8 link(s), so it was not followed further`. Both are required by the row.
+
+**The CIE's constants are read back.** `parse_back_header` returns the code alignment, the data alignment and the return register, and a test asserts `(1, -8, 16)`. Before this they were discarded by `parse_back`, so an error in any of the three would have round-tripped green: the rows would match and the frame would still be wrong.
+
+**Two tests that name the defects they protect.** `the_fde_header_is_read_at_its_own_length_so_the_first_advance_is_the_first_code` fails if the reader skips 16 bytes instead of 24; `a_signed_data_alignment_keeps_a_save_offset_a_small_positive_number` fails if the alignment is read unsigned and every save offset becomes a large number. Both were only caught indirectly before, as a diff in the row list.
+
+**A defect this bundle introduced and the row caught.** Enlarging the image buffer to hold the chain fixtures made `synthetic-pdata-bad-codes.exe` stop failing - 200 codes need 400 bytes, which fit a 0x800-byte image. The generator now builds that image at 0x400 on purpose, and the row went red before it went green again.
+
+**The histogram, from the parent's run:** 1010 entries, operation 0 1593 slots, 1 191, 2 807, 3 305, 4 5, 8 24; 33 distinct prologue sizes, 15 distinct code counts, 305 entries with a frame register. All six operations the emitter implements still cover it.
+
+**What is still owed.** Registration of the emitted table with the real unwinder, and the row A4 owes - a guest C++ throw crossing a thunk on Windows, caught on the other side, with a control that would pass if no unwinding happened. Neither is in this bundle.
+
+Cold gate: /tmp/cold451.log line 5883, which holds `gate: all rows passed (138 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate453.log line 5875 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- That the emitted CIE and FDE are accepted by a real DWARF walker. Nothing has been registered; `parse_back` is this module's reader.
+- That the depth limit of 8 is the right number. It is a bound that refuses rather than loops, and the two images show it is enforced; whether a real chain can exceed it is unknown, and the parent's run reports a deepest chain of 1 link.
+- That the chained count on the Windows row agrees with the reconciliation on every run. The check is written and runs on the Windows host; the run that would show it green has not happened yet.

@@ -202,14 +202,10 @@ fn main() {
             let mut seen = std::collections::BTreeSet::new();
             seen.insert(unwind_rva);
             let mut links = 0usize;
-            // The triple is (begin, end, unwind); the third word is the header that describes the frame
-            // (docs/DECISIONS.md entry 450).
-            let mut next = u32_at(&data, header + 4 + usize::from(count) * 2 + 8);
-            loop {
-                let Some(rva) = next else {
-                    println!("windows-pdata: chain: entry {index} ends at a link that is not inside the image");
-                    break;
-                };
+            // The header whose codes describe this frame: the triple's third word, then that header's own triple if it
+            // chains too, until a header that does not chain or a limit is reached (docs/DECISIONS.md entry 450).
+            let mut current = u32_at(&data, header + 4 + usize::from(count) * 2 + 8);
+            while let Some(rva) = current {
                 if !seen.insert(rva) {
                     println!("windows-pdata: chain: entry {index} cycles back to rva {rva:#x} after {links} link(s), so it was not followed further");
                     break;
@@ -222,30 +218,25 @@ fn main() {
                     println!("windows-pdata: chain: entry {index} points at rva {rva:#x}, which is not inside the image");
                     break;
                 };
-                let Some((_, _, further)) = (|| {
-                    Some((
-                        u32_at(&data, at)?,
-                        u32_at(&data, at + 4)?,
-                        u32_at(&data, at + 8)?,
-                    ))
-                })() else {
+                let (Some(_begin), Some(_end), Some(further)) = (
+                    u32_at(&data, at),
+                    u32_at(&data, at + 4),
+                    u32_at(&data, at + 8),
+                ) else {
                     println!("windows-pdata: chain: entry {index} has a link at rva {rva:#x} whose triple is not inside the image");
                     break;
                 };
+                let Some(link_count) = data.get(at + 2).copied() else {
+                    break;
+                };
+                let Some(link_flags) = data.get(at).map(|byte| byte >> 3) else {
+                    break;
+                };
                 links += 1;
-                let Some(link_header) = rva_to_offset(&sections, further) else {
-                    break;
-                };
-                let Some(link_flags) = data.get(link_header).map(|byte| byte >> 3) else {
-                    break;
-                };
                 if link_flags & 0x4 == 0 {
                     break;
                 }
-                let Some(link_count) = data.get(link_header + 2).copied() else {
-                    break;
-                };
-                next = u32_at(&data, link_header + 4 + usize::from(link_count) * 2 + 8);
+                current = u32_at(&data, at + 4 + usize::from(link_count) * 2 + 8).or(Some(further));
             }
             deepest = deepest.max(links);
             continue;

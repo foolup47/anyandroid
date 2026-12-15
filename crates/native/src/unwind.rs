@@ -332,6 +332,24 @@ impl Translated {
 /// This is a reader for the bytes this module writes and no more: it understands the four instructions `encode` emits
 /// and refuses anything else by name, so a change to the encoder that the reader does not follow fails the test instead
 /// of passing quietly.
+pub fn parse_back_header(encoded: &Encoded) -> Result<(u8, i8, u8), String> {
+    let cie = &encoded.cie;
+    if cie.len() < 9 {
+        return Err("the CIE is shorter than its own header".into());
+    }
+    let version = cie[8];
+    if version != CIE_VERSION {
+        return Err(format!("the CIE version is {version}, not {CIE_VERSION}"));
+    }
+    let mut at = 10usize;
+    let code_align = read_uleb(cie, &mut at)? as u8;
+    let data_align = read_sleb(cie, &mut at)? as i8;
+    let return_register = *cie
+        .get(at)
+        .ok_or("the CIE ends before its return register")?;
+    Ok((code_align, data_align, return_register))
+}
+
 pub fn parse_back(encoded: &Encoded) -> Result<Vec<Rule>, String> {
     let cie = &encoded.cie;
     if cie.len() < 9 {
