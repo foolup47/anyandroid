@@ -23931,3 +23931,25 @@ Cold gate: /tmp/cold435.log line 5650, which holds `gate: all rows passed (132 r
 - That a throw crosses the thunk, or that a catch on the far side receives it.
 - That the three counts are stable across toolchains. They are this host's numbers; the runner's guest and probe differ.
 - That the Windows build of the probe passes. It is the reason the lint fix exists and it has not been run here.
+
+## 436. The throw crosses the thunk and a C++ frame catches it
+
+Executable tree: `e4733c65a076ea9a` over 417 files, by the recipe 426 prints.
+
+**The shape, as the verifier settled it.** A real catch frame is a function whose FDE carries a personality pointer and a landing pad, which only a C++ function compiled with exceptions emits; a hand-written personality routine would prove that the unwinder called it, not that a frame caught anything. So: the host calls `catch_around` in `fixtures/thunk/catch.cpp`, which calls back into the guest; the guest raises through libgcc's `_Unwind_RaiseException` with the `GNUCC++` exception class; the unwinder walks the guest's frame using the table the row registers, then the frames between, until `__gxx_personality_v0` accepts and the landing pad runs. On this host `catch_around returned 1` and the row printed `the exception crossed the guest's frame and the frames between, and the C++ frame caught it`. The frame that caught it is named in the output, with its address, as `catch_around`.
+
+**The negative control.** The same run with `THUNK_THROW_NO_REGISTER=1` deliberately leaves the guest's frame table unregistered, and the catch must not happen: it printed `catch_around returned 0` and `the exception did not reach the C++ catch frame, so it did not cross the thunk`, and the row requires that run to fail. So the registration 435 measured is the thing that makes the throw cross, not a coincidence of two runs.
+
+**Which compiler built the catch object, and which unwinder walked.** On this host the catch object is built by `g++ (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0`, and the row prints that line and carries it in its frontier. On Windows the choice matters and the entry names it before the row exists there: mingw-w64's `g++` uses the Itanium ABI with DWARF FDEs and `__gxx_personality_v0`, so a catch object built with it can consume the guest's `.eh_frame` and the throw can cross; MSVC's `cl` uses SEH with `__CxxFrameHandler3` and no DWARF, so a `cl`-built catch object could not, and the throw would not cross at all. The walk probe is `cfg(unix)` today, so on Windows it needs mingw's libgcc rather than MSVC's unwinder, and the row is `require_linux` until that is done.
+
+**The two classes are rows now.** A Windows build of the probes with warnings as errors is a gate row and a workflow step (`cargo clippy -p anyandroid-native --examples --target x86_64-pc-windows-msvc -- -D warnings`), because `cargo check` exits 0 with a dead-code warning, which is how the unix-only helper made the Windows tip red. The throw row is a gate row and a workflow step beside it.
+
+**Corrections to 435.** The shifted-run line 435 quotes was printed only when the shifted probe unexpectedly passed - the same shape as 430's dropped reject line - so the row now prints the control's output on the failure path as well, and the line quoted here is the row's own `a frame outside the tolerance was rejected on <host>`. And the registration line sits between walk 1 and walk 2, not "between the second and the first".
+
+Cold gate: /tmp/cold436.log line 5665, which holds `gate: all rows passed (134 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass is /tmp/gate436b.log line 5655 with the same line.
+
+### What this entry does not establish
+
+- That the throw crosses on a Windows host. The row is Linux-only; the compiler and unwinder question above is stated and not measured there.
+- That the catch frame is the only frame that could have accepted. It is the only C++ frame in the chain, which the row prints, and nothing here tests a second one.
+- That the guest's own libgcc was involved. The raise function is handed in by the host, so the unwinder that walks is the host's.

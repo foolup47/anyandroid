@@ -1,0 +1,81 @@
+#!/bin/bash
+# Does a throw cross the thunk, and which frame catches it?
+#
+# Item 8's hazard: a guest that unwinds across a thunk. The host calls a C++ function compiled with exceptions, which calls
+# the guest; the guest raises through libgcc; the unwinder walks the guest's frame with the table this row registers, then
+# the frames between, until the C++ personality accepts and its landing pad runs. The negative control is the same run with
+# the table deliberately not registered: the catch must not happen (docs/DECISIONS.md entry 436).
+set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+out=target/thunk
+mkdir -p "$out"
+host=$(uname -s 2>/dev/null || echo "unknown")
+claims="$out/thunk-throw-claims.txt"
+failures=0
+: > "$claims"
+claim() { printf '%s\n' "$1" >> "$claims"; }
+fail() { echo "thunk-throw: FAILED: $1"; failures=$((failures + 1)); }
+frontier_text() {
+  local text
+  text=$(awk 'NR > 1 { printf "; " } { printf "%s", $0 }' "$1" 2>/dev/null)
+  [ -n "$text" ] || text="nothing was measured"
+  printf '%s' "$text"
+}
+print_frontier() { echo "thunk-throw: frontier on $platform - $(frontier_text "$claims")"; }
+trap print_frontier EXIT
+
+require_linux "thunk throw" "raises through libgcc's unwinder and catches in a C++ frame compiled with exceptions"
+echo "thunk-throw: this row is running on $host"
+if ! command -v g++ >/dev/null 2>&1; then
+  fail "no C++ compiler on this host, so no catch frame can be built"
+  claim "no C++ compiler on $host, so nothing was measured"
+  exit 1
+fi
+cxx_version=$(g++ --version | head -1)
+echo "thunk-throw: the catch object is built by $cxx_version"
+claim "the catch object was built on $host by $cxx_version"
+if ! build_output=$(bash scripts/build-elf-guest.sh fixtures/thunk/throw-guest.c "$out/throw-guest.o" "$out/throw-guest.so" 2>&1); then
+  printf '%s\n' "$build_output" | sed 's/^/  /'
+  claim "the guest could not be built on $host"
+  exit 1
+fi
+printf '%s\n' "$build_output" | sed 's/^/  /'
+if ! catch_output=$(g++ -std=c++17 -O0 -fPIC -shared -o "$out/catch.so" fixtures/thunk/catch.cpp 2>&1); then
+  printf '%s\n' "$catch_output" | sed 's/^/  /'
+  fail "the catch object did not build on $host"
+  claim "the catch object did not build on $host"
+  exit 1
+fi
+claim "the catch object was built on $host"
+
+# The negative control: without the guest's frame table the catch must not happen.
+if control=$(THUNK_THROW_NO_REGISTER=1 cargo run -q -p anyandroid-native --example thunk_throw -- "$out/throw-guest.so" "$out/catch.so" 2>&1); then
+  printf '%s\n' "$control" | sed 's/^/  /'
+  fail "the exception was caught with the guest's frame table not registered, so the registration is not what made it cross"
+  claim "the negative control did not fail on $host"
+  exit 1
+fi
+case "$control" in
+  *"did not reach the C++ catch frame"*) echo "thunk-throw: without the guest's frame table the catch did not happen on $host" ;;
+  *) fail "the negative control failed for a reason other than the missing catch on $host" ;;
+esac
+claim "without the guest's frame table the catch did not happen, on $host"
+
+output=$(cargo run -q -p anyandroid-native --example thunk_throw -- "$out/throw-guest.so" "$out/catch.so" 2>&1) && rc=0 || rc=$?
+printf '%s\n' "$output" | sed 's/^/  /'
+if [ "$rc" -ne 0 ]; then
+  fail "the probe exited $rc on $host"
+  claim "the throw did not cross on $host"
+  exit 1
+fi
+case "$output" in
+  *"the exception crossed the guest's frame and the frames between, and the C++ frame caught it"*)
+    claim "the throw crossed the guest's frame and the C++ frame caught it, on $host" ;;
+  *) fail "the probe did not confirm the catch on $host" ;;
+esac
+if [ "$failures" -ne 0 ]; then
+  exit 1
+fi
+echo "thunk-throw: the throw crossed the thunk and the C++ frame caught it on $host"

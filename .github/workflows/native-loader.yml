@@ -357,6 +357,12 @@ jobs:
       # (docs/DECISIONS.md entry 434).
       - name: The walk row skips on a Windows platform with its reason
         run: bash scripts/ci-log.sh bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > target/thunk-cfi-skip.log 2>&1; cat target/thunk-cfi-skip.log; grep -q "this row needs Linux" target/thunk-cfi-skip.log'
+      # A Windows build of the probes with warnings as errors (docs/DECISIONS.md entry 436).
+      - name: The probes build for Windows with no warnings
+        run: bash scripts/ci-log.sh cargo clippy -q -p anyandroid-native --examples --target x86_64-pc-windows-msvc -- -D warnings
+      # The throw across the thunk (docs/DECISIONS.md entry 436).
+      - name: A throw crosses the thunk and a C++ frame catches it
+        run: bash scripts/ci-log.sh bash scripts/row-thunk-throw.sh
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once

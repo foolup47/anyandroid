@@ -330,6 +330,10 @@ step bash scripts/row-thunk-transition.sh
 step bash scripts/row-thunk-reverse.sh
 step_linux "walks the stack across the thunk with _Unwind_Backtrace from the host side" bash scripts/row-thunk-cfi.sh
 step bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > target/thunk-cfi-skip.log 2>&1; cat target/thunk-cfi-skip.log; grep -q "this row needs Linux" target/thunk-cfi-skip.log'
+# A Windows build of the probes with warnings as errors: `cargo check` exits 0 with a dead-code warning, which is how the
+# unix-only helper made the Windows tip red (docs/DECISIONS.md entry 436).
+step cargo clippy -q -p anyandroid-native --examples --target x86_64-pc-windows-msvc -- -D warnings
+step_linux "raises through libgcc's unwinder and catches in a C++ frame compiled with exceptions" bash scripts/row-thunk-throw.sh
 step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name
