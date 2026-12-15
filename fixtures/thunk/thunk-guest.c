@@ -74,3 +74,12 @@ __attribute__((visibility("default"))) u64 guest_vsum(unsigned count, ...) {
     va_end(ap);
     return sum;
 }
+
+/* A guest frame that asks the host to walk the stack while it is on it: the walk starts in a host function called
+ * through the thunk, so a walk that crosses the thunk has to name the thunk and this frame (docs/DECISIONS.md entry
+ * 432). */
+typedef u64 (*walk_fn)(void);
+
+__attribute__((visibility("default"))) u64 guest_walk(walk_fn walk) {
+    return walk();
+}

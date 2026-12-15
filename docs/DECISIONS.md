@@ -23847,3 +23847,25 @@ Cold gate: /tmp/cold431.log line 5614, which holds `gate: all rows passed (130 r
 - That the variadic path works on a Windows host. It has run on Linux only; the Windows job runs the same row after the gate.
 - That a Windows-side variadic callee works. Rust cannot define one on stable, so that half is named in the mapping and not measured.
 - That the split covers more than one double in the varargs. The call passes one; two would test `al` more sharply.
+
+## 432. Item 8: a stack walk that crosses the thunk and names the frames on both sides
+
+Executable tree: `7aa5846c5dc8c299` over 414 files, by the recipe 426 prints.
+
+**What the row shows.** The host calls the guest, the guest calls back through the thunk, and the walk runs in the host function on the far side, so the frames below it are the thunk and the guest's own frame. The walk resolves every address it reports and the row fails unless both are named. On this host it printed three frames: `frame 0: ip 0x5570cf48171b is the host function on the far side`, `frame 1: ip 0x5570cf481509 is the thunk`, `frame 2: ip 0x7fb7a2c758cf is the guest's own frame`, and then `the walk crossed the thunk and named the guest frame, the thunk and the host function on the far side`. The frame the walk reports past the thunk is the guest's, not the thunk's own, which is the distinction the item asks for.
+
+**What the CFI is, and what it is not.** Nothing in this row registers frame information. The thunk's CFI is the compiler's own for the forwarding function, and the guest's is in its `.eh_frame`, which the unwinder finds through the loader's `dl_iterate_phdr` answer. Registering a frame table with `__register_frame_info` - the loader act the item names - is not in this row, so the claim here is narrower than item 8's: the walk crosses the thunk with the frame information both sides already carry. What a registration would add is frame information a guest brings with it rather than one the unwinder finds by searching the loaded objects, and that difference is the next step, not this one.
+
+**Correction to 431: the split line claimed something the row does not measure.** It said "and on the Windows side fills the register save area", but nothing in that row fills a Windows save area: the variadic call is host to guest through a `sysv64` variadic pointer, so `al` is the System V rule in play and the register save area is the Windows rule that is not. The same correction applies to "the fixed-arity call needed neither al nor a register save area": that is the ABI's rule, and what the row measured is that the call's arguments arrived, which is consistent with the rule and not evidence for it. The row's line now says which rule belongs to which side and which one the call exercises, and the entry marks the rest as the ABI's rule rather than the row's finding.
+
+**Correction to 431: the pointer was to the wrong line.** "That is what the row's mapping line names" pointed at the mapping line, which describes rcx/rdx/r8/r9 and the xmm slots only; the `al` and save-area wording is in the `thunk-variadic` line, and that is what it should have named.
+
+**Correction to 431: the setup mechanism named the wrong two.** `gate_setup` is used for `create target` and for `fetch the fonts back`; `linklibs` records its failure inline; the three `rm` lines use `|| setup_failed`. The parenthetical in 431 is corrected here.
+
+Cold gate: /tmp/cold432.log line 5627, which holds `gate: all rows passed (131 rows, 2 skipped: shim windows census, windows guest)`; the warm pass is /tmp/gate432b.log line 5617 with the same line.
+
+### What this entry does not establish
+
+- That frame information registered through `__register_frame_info` works. Nothing here registers any; the walk uses what both sides already carry.
+- That a throw, as opposed to a walk, crosses the thunk. This row walks; the throw is what the existing unwind row measures, and it does not go through this thunk.
+- That the walk is correct on a Windows host. It has run on Linux only, and it is a Linux-only row.
