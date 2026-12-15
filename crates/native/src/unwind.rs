@@ -97,6 +97,11 @@ pub fn translate(bytes: &[u8]) -> Result<Translated, String> {
             }
         }
         previous = Some(offset);
+        if offset > prolog {
+            return Err(format!(
+                "the code at offset {offset} lies past the prologue's {prolog} byte(s)"
+            ));
+        }
         rules.push(Rule::AdvanceLoc { delta: offset });
         match operation {
             // UWOP_PUSH_NONVOL: the register is pushed, so the CFA is one more slot above rsp.
@@ -110,6 +115,10 @@ pub fn translate(bytes: &[u8]) -> Result<Translated, String> {
                     saved_at: 8 + pushed * 8,
                 });
             }
+            // The position rule, for every code and not only the allocating ones: a code's offset is a position inside
+            // the prologue, so it cannot be past the prologue's length (docs/DECISIONS.md entry 444). The first form of
+            // this rule added the allocation to the offset, which refuses ordinary frames such as `sub rsp,0x18` at
+            // offset 4 in a 4-byte prologue.
             // UWOP_ALLOC_LARGE: the stack pointer moves, and the CFA does not, so no rule is emitted; the slot count is
             // consumed here so the next code is read from the right place.
             0x1 => {
@@ -128,20 +137,11 @@ pub fn translate(bytes: &[u8]) -> Result<Translated, String> {
                     code += 1;
                     continue;
                 };
-                if u32::from(offset) + extra > u32::from(prolog) {
-                    return Err(format!(
-                        "the allocation at offset {offset} ({extra} byte(s)) runs past the prologue's {prolog} byte(s)"
-                    ));
-                }
+                let _ = extra;
             }
             // UWOP_ALLOC_SMALL: the same, with the size in the info nibble.
             0x2 => {
-                let size = u32::from(info) * 8 + 8;
-                if u32::from(offset) + size > u32::from(prolog) {
-                    return Err(format!(
-                        "the allocation at offset {offset} ({size} byte(s)) runs past the prologue's {prolog} byte(s)"
-                    ));
-                }
+                let _ = info;
             }
             // UWOP_SET_FPREG: from here the CFA is the frame register plus the header's frame offset, scaled by 16.
             0x3 => rules.push(Rule::DefCfa {
@@ -158,14 +158,26 @@ pub fn translate(bytes: &[u8]) -> Result<Translated, String> {
                 });
                 code += 1;
             }
-            // Everything else - far saves, XMM saves, epilogs, machine frames, chained entries - is named, not guessed.
+            // UWOP_SAVE_XMM128: the next slot is the offset in 16-byte units, and the register is an XMM register, which
+            // DWARF numbers from 17 on x86_64. This is the one refused operation the probe's own table uses - 16 slots
+            // (docs/DECISIONS.md entry 444).
+            0x8 => {
+                let slot = u16_at(bytes, 4 + (code + 1) * 2)
+                    .ok_or("a saved XMM register runs past the header")?;
+                rules.push(Rule::Offset {
+                    register: 17 + info,
+                    saved_at: u32::from(slot) * 16,
+                });
+                code += 1;
+            }
+            // Everything else - far saves, epilogs, machine frames, chained entries - is named, not guessed.
             _ => {
                 untranslated.push((operation, info));
                 // Its slots are still consumed, because the array's count covers every slot and reading a data slot as
                 // a code would invent rules no prologue contains.
                 code += match operation {
                     0x5 | 0x9 => 2,
-                    0x6 | 0x8 => 1,
+                    0x6 => 1,
                     _ => 0,
                 };
             }

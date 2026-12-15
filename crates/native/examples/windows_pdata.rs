@@ -132,6 +132,7 @@ fn main() {
     // Entries that chain to another function are counted and reported, not failed: refusing to follow one is a gap in
     // this reader, not a defect in the image (docs/DECISIONS.md entry 443).
     let mut chained = 0usize;
+    let mut dropped = 0usize;
     for index in 0..entries {
         // Per entry, so one rejected entry does not stop every later one counting as decoded
         // (docs/DECISIONS.md entry 443).
@@ -143,7 +144,15 @@ fn main() {
             u32_at(&data, at + 8),
         ) {
             (Some(begin), Some(end), Some(unwind)) => (begin, end, unwind),
-            _ => continue,
+            _ => {
+                // The only exit that used to leave no line: an entry whose RUNTIME_FUNCTION triple is not inside the
+                // image vanished from the counts and the row still went green (docs/DECISIONS.md entry 444).
+                dropped += 1;
+                println!(
+                    "windows-pdata: entry {index}: its RUNTIME_FUNCTION triple at {at:#x} is not inside the image, so it was not read"
+                );
+                continue;
+            }
         };
         let header = match rva_to_offset(&sections, unwind_rva) {
             Some(offset) => offset,
@@ -225,6 +234,14 @@ fn main() {
                 }
             }
             previous_offset = Some(offset as u8);
+            // The position rule covers every code, not only the allocating ones: a code's offset is a position inside
+            // the prologue, whatever the operation (docs/DECISIONS.md entry 444).
+            if offset > usize::from(prolog) {
+                semantic.push(format!(
+                    "entry {index}: the code at offset {offset} lies past the prologue's {prolog} byte(s)"
+                ));
+                break;
+            }
             let allocation = match (operation, info) {
                 (0x2, info) => Some(usize::from(info) * 8 + 8),
                 (0x1, 0) => {
@@ -235,12 +252,6 @@ fn main() {
             };
             if let Some(allocation) = allocation {
                 let _ = allocation;
-                if offset > usize::from(prolog) {
-                    semantic.push(format!(
-                        "entry {index}: the code at offset {offset} lies past the prologue's {prolog} byte(s)"
-                    ));
-                    break;
-                }
                 code += match (operation, info) {
                     (0x1, 0) => 1,
                     (0x1, 1) => 2,
@@ -276,6 +287,18 @@ fn main() {
     }
     println!("windows-pdata: decoded and validated {decoded} of {entries} entr(ies)");
     println!("windows-pdata: {chained} entr(ies) chain to another RUNTIME_FUNCTION (UNW_FLAG_CHAININFO) and were not followed");
+    // The three counts have to add up to the table, so an entry cannot disappear between them
+    // (docs/DECISIONS.md entry 444).
+    println!(
+        "windows-pdata: table of {entries}: {decoded} decoded, {chained} chained, {dropped} dropped, {} not read as codes",
+        invalid.len()
+    );
+    if decoded + chained + dropped + invalid.len() != entries {
+        println!(
+            "windows-pdata: FAILED: the counts do not reconcile: {decoded} decoded + {chained} chained + {dropped} dropped + {} rejected is not {entries}",
+            invalid.len()
+        );
+    }
     println!(
         "windows-pdata: {} distinct prologue size(s), {} distinct code count(s), {with_frame_register} with a frame register",
         prologs.len(),

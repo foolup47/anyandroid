@@ -68,6 +68,13 @@ case "$platform" in
         claim "the probe said how many entries it did not follow because they chain, on $host" ;;
       *) fail "the probe did not report chained entries on $host" ;;
     esac
+    # The counts have to add up to the table. Without this an entry can vanish between them and the row still goes
+    # green, which is what 17 entries did (docs/DECISIONS.md entry 444).
+    case "$output" in
+      *"table of "*": "*" decoded, "*" chained, "*" dropped, "*)
+        claim "the probe reconciled its decoded, chained, dropped and rejected counts against the table, on $host" ;;
+      *) fail "the probe did not reconcile its counts against the table on $host" ;;
+    esac
     ;;
   *)
     echo "windows pdata: this row is running on $host, which has no .pdata, so it exercises both synthetic paths"

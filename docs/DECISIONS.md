@@ -24128,3 +24128,25 @@ Cold gate: /tmp/cold443.log line 5777, which holds `gate: all rows passed (137 r
 - That the corrected rule passes on the probe's real 824 entries. It has run only on synthetic images here; the Windows row is where it runs on the real table, and its histogram is the number that decides whether the translator's untranslated list matters.
 - That chained entries are rare in a real Rust binary. The count is printed by the Windows run and has not been read yet.
 - That the counts 814 and 824 are right. They are the parent's report of the Windows run, not a measurement made here.
+
+## 444. The translator gets the rule the reader got, the counts reconcile, and SAVE_XMM128 translates
+
+Executable tree: `5f461a034dc7a426` over 424 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**The rule reached the reader and not the translator.** `crates/native/src/unwind.rs` still refused with `offset + size > prolog`, and its test passed only because it handed the header a 0x30-byte prologue. The parent's Windows run shows why that matters: the probe's entry 0 is offset 4, operation 2, info 0xc, prologue 4 - `sub rsp,0x18` in a 4-byte prologue - so the translator would have refused an ordinary frame, and most of the table with it. The translator now applies the position rule to every code: a code's offset lies inside the prologue. The test proves both halves with entry 0's own shape accepted and a code at offset 5 in a 4-byte prologue refused with `the code at offset 5 lies past the prologue's 4 byte(s)`, so the test cannot pass by choosing a generous prologue. Entry 442's phrase "refused when its size does not fit the prologue" documented that defect as a feature; this entry corrects it forward, and entry 442 stands as written.
+
+**The reader's position rule covered only the allocating operations.** It sat inside `if let Some(allocation)`, so it applied to ALLOC_SMALL and ALLOC_LARGE and to nothing else, while entry 443 described it as covering every code. It now runs for every code, before the operation is examined.
+
+**Seventeen entries vanished without a line.** The parent's run reports 826 entries, 807 decoded, 2 chained, and 17 that nothing accounts for. The only exit that printed nothing was the RUNTIME_FUNCTION triple read failing, so an entry whose triple lay outside the image disappeared and the row stayed green. That exit now prints `windows-pdata: entry {i}: its RUNTIME_FUNCTION triple at {at:#x} is not inside the image, so it was not read` and counts the entry as dropped, and the run ends with `windows-pdata: table of {n}: {d} decoded, {c} chained, {x} dropped, {r} not read as codes`, with a `FAILED:` line if those do not add up to the table. The row requires that line on a Windows host, so an entry can no longer disappear between the counts.
+
+**SAVE_XMM128 translates.** Operation 8 reads the next slot as an offset in 16-byte units and emits a row for the XMM register, which DWARF numbers from 17, so `xmm3` at slot 2 is register 20 saved at CFA-32. The parent's histogram over the real table - operation 0 1468 slots, 1 134, 2 676, 3 290, 4 5, 8 16 - makes this the only refused operation that appears there; the other four refusals do not occur in the probe's own image.
+
+**The generator said it wrote two files and wrote six.** It now names all six: the valid image, the prologue-longer-than-its-function image, the version-3 image, the code-array-past-the-end image, the offset-past-the-prologue image and the ascending-offset image.
+
+Cold gate: /tmp/cold444.log line 5785, which holds `gate: all rows passed (137 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate445.log line 5777 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- That the 17 dropped entries were dropped for the reason printed. The line now says what happened to them; the next Windows run is where that is read.
+- That the translator now handles every operation the real table uses. Operations 0, 1, 2, 3, 4 and 8 are translated; 5, 6, 9 and 10 are still named and not translated, and the histogram says they do not appear.
+- That the histogram's slot counts are right. They are the parent's report of the Windows run, not a measurement made here.

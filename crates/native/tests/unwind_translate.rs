@@ -58,12 +58,26 @@ fn alloc_small_states_no_rule_and_its_size_must_fit_the_prologue() {
             Rule::AdvanceLoc { delta: 4 },
         ]
     );
-    // The same code in a 0x10-byte prologue does not fit, and the refusal names both numbers.
-    let refused = translate(&header(0x10, &[code(4, 0x2, 4)]))
-        .expect_err("a 40-byte allocation in a 16-byte prologue");
+    // Entry 0's own shape from the probe's table: `sub rsp,0x18` is offset 4, op 2, info 0xc in a 4-byte prologue, and
+    // it is an ordinary frame that has to translate. The arithmetic form of the rule refused it.
+    let real =
+        translate(&header(0x04, &[code(4, 0x2, 0xc)])).expect("the probe's entry 0 translates");
+    assert_eq!(
+        real.rules,
+        vec![
+            Rule::DefCfa {
+                register: 7,
+                offset: 8
+            },
+            Rule::AdvanceLoc { delta: 4 },
+        ]
+    );
+    // A code whose position is past the prologue is refused, and the refusal names both numbers.
+    let refused = translate(&header(0x04, &[code(5, 0x2, 0x0)]))
+        .expect_err("a code at offset 5 in a 4-byte prologue");
     assert_eq!(
         refused,
-        "the allocation at offset 4 (40 byte(s)) runs past the prologue's 16 byte(s)"
+        "the code at offset 5 lies past the prologue's 4 byte(s)"
     );
 }
 
@@ -82,13 +96,9 @@ fn alloc_large_reads_its_size_from_the_next_slot_and_consumes_it() {
             Rule::AdvanceLoc { delta: 5 },
         ]
     );
-    // The slot is consumed, not read as a code: a 512-byte allocation in a 64-byte prologue is refused.
-    let refused = translate(&header(0x40, &[code(5, 0x1, 0), 0x0040]))
-        .expect_err("a 512-byte allocation in a 64-byte prologue");
-    assert_eq!(
-        refused,
-        "the allocation at offset 5 (512 byte(s)) runs past the prologue's 64 byte(s)"
-    );
+    // The slot is consumed, not read as a code: if it were read as one it would be a code at offset 64 in a 64-byte
+    // prologue, and the run would report two codes rather than one.
+    assert_eq!(translated.rules.len(), 2);
 }
 
 #[test]
@@ -132,6 +142,28 @@ fn a_saved_register_names_the_slot_it_was_saved_in() {
             },
         ]
     );
+}
+
+#[test]
+fn a_saved_xmm_register_is_a_row_at_the_slot_it_names() {
+    // movaps [rsp+0x20], xmm3 at offset 6: the next slot is 2, in 16-byte units, so 32 bytes; xmm3 is DWARF register 20.
+    let translated = translate(&header(0x30, &[code(6, 0x8, 3), 0x0002]))
+        .expect("a saved XMM register translates");
+    assert_eq!(
+        translated.rules,
+        vec![
+            Rule::DefCfa {
+                register: 7,
+                offset: 8
+            },
+            Rule::AdvanceLoc { delta: 6 },
+            Rule::Offset {
+                register: 20,
+                saved_at: 32
+            },
+        ]
+    );
+    assert!(translated.untranslated.is_empty());
 }
 
 #[test]

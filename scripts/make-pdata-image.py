@@ -61,4 +61,7 @@ build(sys.argv[1] + "/synthetic-pdata-bad-version.exe", bad_version)
 build(sys.argv[1] + "/synthetic-pdata-bad-codes.exe", bad_codes)
 build(sys.argv[1] + "/synthetic-pdata-bad-offset.exe", bad_offset)
 build(sys.argv[1] + "/synthetic-pdata-bad-order.exe", bad_order)
-print("wrote synthetic-pdata.exe and synthetic-pdata-bad.exe")
+print(
+    "wrote synthetic-pdata.exe, synthetic-pdata-bad.exe, synthetic-pdata-bad-version.exe, "
+    "synthetic-pdata-bad-codes.exe, synthetic-pdata-bad-offset.exe and synthetic-pdata-bad-order.exe"
+)
