@@ -24354,3 +24354,25 @@ Cold gate: /tmp/cold453.log line 5892, which holds `gate: all rows passed (138 r
 - That a frame described by this module's table unwinds correctly when a C++ throw crosses it. The lookup is measured on Linux; no throw has been run over an emitted table.
 - That the Windows path can register anything. There is no `register` module on Windows; the guest's unwinder route is named and not built.
 - That the three throw facts can be printed without changing the C++ fixtures. They cannot; that is why they are named rather than assumed.
+
+## 454. The guest carries no unwinder at all, which settles the Windows throw the other way
+
+Executable tree: `9293a3e8407f96ad` over 426 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**Two sentences in 453 were looser than the fact.** "Halving the range deliberately makes it print ..." is true of halving the range in the emitter, not of changing the test's constant: the assertion compares the lookup against the range the emitter was given, so it is the emitted range that moves the boundary. And "the only walker that can read a DWARF frame there is the guest's own libgcc" is a bound on what is possible when the fact is narrower: the msvc host binary links no libgcc, so the only walker available to that binary is none, and a Windows build could carry a DWARF walker if one were written.
+
+**Does the guest carry its own unwinder? Measured, and the answer is no.** On the guest the throw row builds, `readelf -d target/thunk/throw-guest.so | grep -c NEEDED` prints `0` - no shared library is needed - and `nm -D --undefined-only target/thunk/throw-guest.so` prints nothing at all, so the guest imports no dynamic symbol. The source says the same in words: `fixtures/thunk/throw-guest.c` line 3, "the raise function is handed in by the host rather than imported", and `guest_raise(u64 raise_address)` at line 25 takes the raise function as an argument. The guest is built by `scripts/build-elf-guest.sh` with `-nostdlib` and linked by lld, which is why it needs nothing.
+
+**What that settles.** The walker for a guest frame is the host's libgcc on every platform where the host has one, and the guest cannot supply one: it defines no unwinder and asks for no unwinder. So there is no guest symbol surface to route a Windows registration through, and the plan of raising through the guest's `_Unwind_RaiseException` cannot be built - there is no such symbol in the guest.
+
+**What the Windows throw needs instead, named as the next step.** Either a DWARF walker inside this binary - the emitter and the reader exist, the walker does not - or a `libgcc_s` DLL shipped beside it, which is the shape a real MINGW-built Android library would expect when it imports `_Unwind_*`. Which of the two belongs in the product is a decision for the parent, not one I make in a bundle.
+
+**The row stays red, and the entry says which part is missing.** The three facts - the catch was entered, the value that crossed is the value thrown, at least one destructor ran during the unwind - are still not printed by any fixture, and the Windows throw has no walker to run over the emitted table. The Linux throw has been green since entry 436 and is not this hazard.
+
+Cold gate: /tmp/cold454.log line 5893, which holds `gate: all rows passed (138 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate456.log line 5881 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- That a real Android library would also import nothing. This guest is built `-nostdlib` by this tree; a MINGW-built Android `.so` would import `_Unwind_RaiseException` and friends from `libgcc_s`, and that case is not measured here.
+- That a DWARF walker in this binary is the right product answer. It is one of two routes and the choice is the parent's.
+- That the three throw facts can be printed without new C++ fixtures. They cannot.
