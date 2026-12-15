@@ -23799,3 +23799,27 @@ Cold gate: /tmp/cold429.log line 5590, which holds `gate: all rows passed (129 r
 - That the row now builds on MINGW. The builder is the one the sibling row uses there, and this row has not run on that host since the change.
 - That the gate summary change leaves every guard row working. The row that tests the skip counter passes and the gate was run in full, but a failure path inside a guard that itself exits the process is not covered.
 - That the floats are compared against the right bit patterns. They are compared against the patterns Rust computes for 1.5 and 2.5, which is the same source the guest's literals are compiled from only in value, not in bytes.
+
+## 430. Item 3's row: the host calls the guest, and the mapping is printed from the host's side
+
+Executable tree: `ee88cc9e261cbfc9` over 412 files, by the recipe 426 prints.
+
+**The direction is the reverse of 429's, and the owner of the transition changes with it.** In 429 the guest called a pointer the host handed it, so the guest owned the call and the thunk sat between the guest's System V frame and the host's Windows function. Here the host takes the pointer the loader gives it, casts it to a `sysv64` function and calls it: the host owns the transition, and what has to hold is the host's placement of each argument against the guest's own frame. The row says that in its own line rather than leaving a reader to infer it.
+
+**What is measured.** `fixtures/thunk/thunk-guest.c` gained `guest_measure`, which records every argument it received - six integers and two floats - into a static array, and `guest_seen`, which returns one of them. `crates/native/examples/thunk_reverse.rs` calls `guest_measure` with the same six sentinels and the same 1.5 and 2.5, then compares all eight positions one by one against what it placed there, and fails on the first that differs. The mapping is printed from the host's side: `the host places a1..a4 in rcx,rdx,r8,r9 and a5,a6 on the stack, f1 and f2 in xmm0 and xmm1 with their slots in the shadow space, and the guest reads them from rdi,rsi,rdx,rcx,r8,r9 and xmm0,xmm1; the host owns this transition and the guest does nothing to meet it`.
+
+**The guard, and why its first version was wrong.** The first swap test sent a1 and a2 swapped and compared against what it had sent, so it passed: a host that sends a different call and compares against its own send cannot see a misplacement. The guard now sends the two arguments the wrong way round and compares against the order it meant to send, which is what a thunk that misplaced two arguments would look like from this side; the probe then reports `a1 held 2222222222222222 and the host meant to send 1111111111111111` and exits 1. The row runs that case first and fails if the probe accepts it. On this host it printed `a call with a1 and a2 swapped was rejected on Linux`, and the frontier carried `the guest was built on Linux; the guard rejected a call with two arguments swapped, on Linux; the mapping was printed from the host's side on Linux; every argument arrived in the guest's own frame on Linux`.
+
+**Correction to 429: the Windows run closed its doubt.** 429's block said it did not establish that the row builds on MINGW. It does: on `MINGW64_NT-10.0-26100` clang compiled the guest with `--target`, rust-lld from that host's toolchain linked it, the loader mapped it at 12288 bytes, and all six sentinels and both floats arrived in their own positions, with the swapped-guest guard building and rejecting there too. Item 1 is measured on the host it exists for.
+
+**Correction to 429: the sentence about the summary being proved in anger.** 429 said the gate summary change was proved by a windows-guest red. That was my own local run and nobody can see it; the shipped runs exercise only the green form. The sentence stands only as: on my local run of this bundle's predecessor the windows-guest row failed and the gate continued to its summary, which is how the failure was found.
+
+**The gate's remaining single-exit hole.** `gate.sh` runs under `set -euo pipefail`, so a bare `mkdir`, `rm` or fetch between steps ended the run before `gate_summary` printed anything. Those commands are now `gate_setup` calls that record a failure and let the run continue, and the setup failures appear in the summary beside the rows: `setup: create target`, `setup: linklibs`, `setup: delete the fetched inputs`, `setup: delete the pinned apk`, `setup: delete the fetched fonts`, `setup: fetch the fonts back`. The only way the gate now ends early is a signal.
+
+Cold gate: /tmp/cold430.log line 5603, which holds `gate: all rows passed (130 rows, 2 skipped: shim windows census, windows guest)`; the warm pass is /tmp/gate430b.log line 5591 with the same line.
+
+### What this entry does not establish
+
+- That the reverse direction works on a Windows host. It has run on Linux only; the Windows job runs it after the gate.
+- That the guest's frame is read correctly beyond eight positions. That is the arity the fixture records.
+- That `gate_setup` covers every bare command in the gate. It covers the ones that existed when this was written; a command added outside a step is still a way for the run to end early.

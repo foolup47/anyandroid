@@ -22,19 +22,20 @@ export GATE_LOG
 # .so for the linker to find. scripts/linklibs.sh makes them linkable; it runs here, before the rows, so a
 # first-time reader meets a gate that works rather than a stop they have to read the README to explain
 # (docs/DECISIONS.md entry 269).
-mkdir -p target
+. scripts/gate-step.sh
+gate_setup "create target" mkdir -p target
 if [ "${ANYANDROID_PLATFORM:-$(uname -s)}" = "Linux" ]; then
   if ! bash scripts/linklibs.sh > target/linklibs.log 2>&1; then
     echo "gate: scripts/linklibs.sh could not make libfreetype and libfontconfig linkable; the cargo test row will fail:" >&2
     tail -3 target/linklibs.log >&2
+    failed=$((failed + 1))
+    failed_names="${failed_names:+$failed_names; }setup: linklibs"
   fi
 else
   # linklibs makes Linux system libraries linkable; on another platform it has nothing to do, and a warning about it
   # reads as a defect rather than as a platform difference (docs/DECISIONS.md entry 296).
   echo "gate: linklibs skipped, it makes Linux system libraries linkable - this is not Linux"
 fi
-. scripts/gate-step.sh
-
 # Every row script parses, first, because a script that does not parse kills the row it is in and every row
 # after it (docs/DECISIONS.md entry 99: an apostrophe in ci-log.sh's message stopped the CI job before a single
 # row ran).
@@ -48,14 +49,14 @@ fi
 # run deciding what the run says. The list below is every directory or file a row downloads rather than builds,
 # and it is a property of this script so that nobody has to remember it.
 if [ "${1:-}" = "--cold" ]; then
-  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b5i target/arm64-b5j target/arm64-b5k target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi target/native-dispatch-row
-  rm -f target/editor-198.apk
-  rm -f assets/fonts/Roboto.ttf assets/fonts/NotoSansArabic.ttf assets/fonts/NotoEmoji.ttf assets/fonts/RobotoMono.ttf
+  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b5i target/arm64-b5j target/arm64-b5k target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi target/native-dispatch-row || setup_failed "delete the fetched inputs"
+  rm -f target/editor-198.apk || setup_failed "delete the pinned apk"
+  rm -f assets/fonts/Roboto.ttf assets/fonts/NotoSansArabic.ttf assets/fonts/NotoEmoji.ttf assets/fonts/RobotoMono.ttf || setup_failed "delete the fetched fonts"
   echo "gate: cold run, fetched inputs deleted"
   # The fonts are the one fetched input no row fetches: the UI tests fail without them and nothing in this
   # script downloads them, so a cold run fetches them back here rather than leaving the tests to fail on a clean
   # tree. Everything else on the list is fetched by the row that reads it.
-  bash scripts/fetch-fonts.sh
+  gate_setup "fetch the fonts back" bash scripts/fetch-fonts.sh
 fi
 step bash scripts/syntax-check.sh
 step cargo fmt --all -- --check
@@ -326,6 +327,7 @@ step bash scripts/row-windows-pe-reader.sh
 step bash scripts/row-shim-windows-census.sh
 step bash scripts/row-windows-guest.sh
 step bash scripts/row-thunk-transition.sh
+step bash scripts/row-thunk-reverse.sh
 step python3 scripts/row-parity.py
 # The quoted blocks of entries 105, 107, 110, 111, 112 and 113, against the log this run produced. A block that is not in
 # the log fails here with its line number, rather than being read as verbatim and being short, and the step's name

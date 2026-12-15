@@ -347,6 +347,9 @@ jobs:
       # (docs/DECISIONS.md entry 428).
       - name: Every argument crosses the thunk in its own position
         run: bash scripts/ci-log.sh bash scripts/row-thunk-transition.sh
+      # The reverse direction, on the platform that runs this job (docs/DECISIONS.md entry 430).
+      - name: Every argument crosses into the guest's frame
+        run: bash scripts/ci-log.sh bash scripts/row-thunk-reverse.sh
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once
@@ -590,6 +593,10 @@ jobs:
       - name: Every argument crosses the thunk in its own position
         if: always()
         run: bash scripts/ci-log.sh bash scripts/row-thunk-transition.sh
+      # The other direction: our code calls the guest (docs/DECISIONS.md entry 430).
+      - name: Every argument crosses into the guest's frame
+        if: always()
+        run: bash scripts/ci-log.sh bash scripts/row-thunk-reverse.sh
       # A guest built, loaded and called on this host (entries 422 and 423). After the gate, not before it: as a step
       # before the gate, this row's first red run stopped the job and left every other Windows row's result unknown,
       # which is what the gate exists to prevent (docs/DECISIONS.md entry 423). The row is also one of the gate's own

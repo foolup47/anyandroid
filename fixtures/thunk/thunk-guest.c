@@ -30,3 +30,29 @@ __attribute__((visibility("default"))) u64 guest_sentinel(unsigned which) {
         default: return 0;
     }
 }
+
+/* The other direction: our code calls this, with the Windows convention on the host side and this System V side as the
+ * callee. It records every argument it received, so the host can compare what it placed in each position with what the
+ * guest's own frame held (docs/DECISIONS.md entry 430). */
+static u64 seen[8];
+
+__attribute__((visibility("default"))) u64 guest_measure(u64 a1, u64 a2, u64 a3, u64 a4, u64 a5, u64 a6, f64 f1,
+                                                        f64 f2) {
+    u64 fold = 0;
+    seen[0] = a1;
+    seen[1] = a2;
+    seen[2] = a3;
+    seen[3] = a4;
+    seen[4] = a5;
+    seen[5] = a6;
+    seen[6] = *(u64 *)&f1;
+    seen[7] = *(u64 *)&f2;
+    for (unsigned i = 0; i < 6; i++) {
+        fold = (fold << 11 | fold >> 53) ^ (seen[i] + i);
+    }
+    return fold;
+}
+
+__attribute__((visibility("default"))) u64 guest_seen(unsigned which) {
+    return which < 8 ? seen[which] : 0;
+}

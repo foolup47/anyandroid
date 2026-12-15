@@ -13,6 +13,27 @@ skipped_names=""
 failed=0
 failed_names=""
 
+# A setup command that fails must not end the run: the gate runs under `set -euo pipefail`, so a bare mkdir or rm that
+# failed stopped the script before gate_summary printed anything, which is the same single-exit defect as a failing row
+# (docs/DECISIONS.md entries 429 and 430). It is recorded and reported by the summary like a row.
+gate_setup() {
+  local description=$1
+  shift
+  if ! "$@"; then
+    failed=$((failed + 1))
+    failed_names="${failed_names:+$failed_names; }setup: $description"
+    echo "==== FAILED (setup): $description" | tee -a "${GATE_LOG:-/dev/stdout}"
+  fi
+}
+
+# A setup command that fails is recorded and the run continues; the line itself keeps its own shape (a removal still
+# begins with `rm `) because scripts/row-fetch-inputs.sh reads those lines and treats a removal as not a read.
+setup_failed() {
+  failed=$((failed + 1))
+  failed_names="${failed_names:+$failed_names; }setup: $1"
+  echo "==== FAILED (setup): $1" | tee -a "${GATE_LOG:-/dev/stdout}"
+}
+
 step() {
   rows=$((rows + 1))
   echo "==== $*" | tee -a "$GATE_LOG"
