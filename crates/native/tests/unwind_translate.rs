@@ -1,0 +1,176 @@
+//! The translator, against hand-built `UNWIND_INFO` headers: one test per operation it claims to translate, and one per
+//! refusal it claims to make (docs/DECISIONS.md entry 442).
+//!
+//! A header here is built by hand rather than taken from an image, so the test runs on a host with no MSVC and no
+//! `.pdata`, and so the expected rows are the header's own arithmetic rather than a recording of what the code did.
+
+use anyandroid_native::unwind::{translate, Rule};
+
+/// A header: version 1, `prolog` bytes of prologue, `count` codes, no frame register, then the codes.
+fn header(prolog: u8, codes: &[u16]) -> Vec<u8> {
+    let mut bytes = vec![0x01, prolog, codes.len() as u8, 0x00];
+    for code in codes {
+        bytes.extend_from_slice(&code.to_le_bytes());
+    }
+    bytes
+}
+
+/// A code word: offset, operation, info.
+fn code(offset: u8, operation: u8, info: u8) -> u16 {
+    u16::from(offset) | (u16::from(operation) << 8) | (u16::from(info) << 12)
+}
+
+#[test]
+fn a_push_is_a_save_of_that_register_one_slot_above_the_cfa() {
+    // push rbx at prologue offset 1: rbx lands one slot above rsp, which is CFA-8.
+    let translated = translate(&header(0x10, &[code(1, 0x0, 3)])).expect("a push translates");
+    assert_eq!(
+        translated.rules,
+        vec![
+            Rule::DefCfa {
+                register: 7,
+                offset: 8
+            },
+            Rule::AdvanceLoc { delta: 1 },
+            Rule::Offset {
+                register: 3,
+                saved_at: 8
+            },
+        ]
+    );
+    assert!(translated.untranslated.is_empty());
+    assert_eq!(translated.data_align, -8);
+    assert_eq!(translated.return_register, 16);
+}
+
+#[test]
+fn alloc_small_states_no_rule_and_its_size_must_fit_the_prologue() {
+    // sub rsp, 0x28 at offset 4: info 4 is 4*8+8 = 40 bytes, which fits a 0x30-byte prologue and states no rule.
+    let translated =
+        translate(&header(0x30, &[code(4, 0x2, 4)])).expect("an allocation translates");
+    assert_eq!(
+        translated.rules,
+        vec![
+            Rule::DefCfa {
+                register: 7,
+                offset: 8
+            },
+            Rule::AdvanceLoc { delta: 4 },
+        ]
+    );
+    // The same code in a 0x10-byte prologue does not fit, and the refusal names both numbers.
+    let refused = translate(&header(0x10, &[code(4, 0x2, 4)]))
+        .expect_err("a 40-byte allocation in a 16-byte prologue");
+    assert_eq!(
+        refused,
+        "the allocation at offset 4 (40 byte(s)) runs past the prologue's 16 byte(s)"
+    );
+}
+
+#[test]
+fn alloc_large_reads_its_size_from_the_next_slot_and_consumes_it() {
+    // sub rsp, 0x20 at offset 5: info 0 means the next slot holds the size in 8-byte units, so 4 units = 32 bytes.
+    let translated = translate(&header(0x40, &[code(5, 0x1, 0), 0x0004]))
+        .expect("a large allocation translates");
+    assert_eq!(
+        translated.rules,
+        vec![
+            Rule::DefCfa {
+                register: 7,
+                offset: 8
+            },
+            Rule::AdvanceLoc { delta: 5 },
+        ]
+    );
+    // The slot is consumed, not read as a code: a 512-byte allocation in a 64-byte prologue is refused.
+    let refused = translate(&header(0x40, &[code(5, 0x1, 0), 0x0040]))
+        .expect_err("a 512-byte allocation in a 64-byte prologue");
+    assert_eq!(
+        refused,
+        "the allocation at offset 5 (512 byte(s)) runs past the prologue's 64 byte(s)"
+    );
+}
+
+#[test]
+fn a_frame_pointer_redefines_the_cfa() {
+    // lea rbp, [rsp+0x20] at offset 8 with frame register rbp and frame offset 2: the CFA becomes rbp+32.
+    let mut bytes = header(0x20, &[code(8, 0x3, 0)]);
+    bytes[3] = 0x26; // frame register 6 (rbp), frame offset 2
+    let translated = translate(&bytes).expect("a frame pointer translates");
+    assert_eq!(
+        translated.rules,
+        vec![
+            Rule::DefCfa {
+                register: 7,
+                offset: 8
+            },
+            Rule::AdvanceLoc { delta: 8 },
+            Rule::DefCfa {
+                register: 6,
+                offset: 32
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_saved_register_names_the_slot_it_was_saved_in() {
+    // mov [rsp+0x18], rsi at offset 7: the next slot is 3, so the register is saved at CFA-24.
+    let translated =
+        translate(&header(0x30, &[code(7, 0x4, 4), 0x0003])).expect("a save translates");
+    assert_eq!(
+        translated.rules,
+        vec![
+            Rule::DefCfa {
+                register: 7,
+                offset: 8
+            },
+            Rule::AdvanceLoc { delta: 7 },
+            Rule::Offset {
+                register: 4,
+                saved_at: 24
+            },
+        ]
+    );
+}
+
+#[test]
+fn an_operation_this_module_does_not_translate_is_named_and_not_guessed() {
+    // Operation 9 is UWOP_SAVE_XMM128_FAR, which is not translated: it appears in the list and states no rule.
+    let translated = translate(&header(0x30, &[code(6, 0x9, 1), 0x0002, 0x0000]))
+        .expect("an unknown operation is not a refusal");
+    assert_eq!(translated.untranslated, vec![(0x9, 1)]);
+    assert_eq!(
+        translated.rules,
+        vec![
+            Rule::DefCfa {
+                register: 7,
+                offset: 8
+            },
+            Rule::AdvanceLoc { delta: 6 },
+        ]
+    );
+}
+
+#[test]
+fn the_refusals_are_the_readers_refusals() {
+    let mut version_three = header(0x10, &[code(1, 0x0, 3)]);
+    version_three[0] = 0x03;
+    assert_eq!(
+        translate(&version_three).expect_err("version 3"),
+        "unwind version 3 is not 1 or 2"
+    );
+    // Two codes announced, one present.
+    let mut short = header(0x10, &[code(1, 0x0, 3)]);
+    short[2] = 2;
+    assert_eq!(
+        translate(&short).expect_err("a code array past the end"),
+        "2 unwind code(s) run past the end of the header"
+    );
+    // Ascending offsets.
+    assert_eq!(
+        translate(&header(0x30, &[code(2, 0x2, 0), code(3, 0x2, 0)]))
+            .expect_err("ascending offsets"),
+        "unwind code offsets are not in descending order (offset 3 after 2)"
+    );
+}

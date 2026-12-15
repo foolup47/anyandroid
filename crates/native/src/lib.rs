@@ -24,6 +24,7 @@ pub mod syms;
 pub mod sys;
 pub mod tcb;
 pub mod threads;
+pub mod unwind;
 
 use std::fmt;
 use std::sync::Mutex;

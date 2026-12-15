@@ -33,7 +33,7 @@ case "$platform" in
     output=$(cargo run -q -p anyandroid-native --example windows_pdata 2>&1) && rc=0 || rc=$?
     printf '%s\n' "$output" | sed 's/^/  /'
     if [ "$rc" -ne 0 ]; then
-      claim "the probe could not read its own image's exception directory on $host"
+      claim "the probe read its own image's exception directory on $host and rejected entries in it"
       fail "the probe exited $rc on $host"
       exit 1
     fi
@@ -62,6 +62,11 @@ case "$platform" in
       *"distinct unwind operation(s) across the table"*)
         claim "the probe counted the unwind operations its own table uses on $host" ;;
       *) fail "the probe printed no unwind operation histogram on $host" ;;
+    esac
+    case "$output" in
+      *"chain to another RUNTIME_FUNCTION (UNW_FLAG_CHAININFO) and were not followed"*)
+        claim "the probe said how many entries it did not follow because they chain, on $host" ;;
+      *) fail "the probe did not report chained entries on $host" ;;
     esac
     ;;
   *)
@@ -130,8 +135,8 @@ case "$platform" in
       "an unwind version the reader has never seen was rejected"
     require_reject synthetic-pdata-bad-codes.exe "unwind code(s) run past the end of the image" \
       "a code array that runs past the image was rejected"
-    require_reject synthetic-pdata-bad-alloc.exe "runs past the prologue's" \
-      "an allocation that does not fit inside its prologue was rejected"
+    require_reject synthetic-pdata-bad-offset.exe "lies past the prologue's" \
+      "a code whose offset lies past its prologue was rejected"
     require_reject synthetic-pdata-bad-order.exe "not in descending order" \
       "an ascending code array was rejected"
     ;;

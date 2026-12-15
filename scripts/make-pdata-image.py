@@ -49,15 +49,16 @@ bad = [(0x2000, 0x200A, 0x1100, (0x01, 200, 1, 0x00, [0x0202]))]
 # states has an image that fails it (docs/DECISIONS.md entry 440).
 bad_version = [(0x2000, 0x2030, 0x1100, (0x03, 0x10, 1, 0x00, [0x0202]))]
 bad_codes = [(0x2000, 0x2030, 0x1100, (0x01, 0x10, 200, 0x00, [0x0202]))]
-# A code whose allocation does not fit inside the prologue it claims to be part of, and a code array whose offsets
-# ascend rather than descend: the semantic rule, which is the one that would have caught entry 437's decode
-# (docs/DECISIONS.md entry 440).
-bad_alloc = [(0x2000, 0x2030, 0x1100, (0x01, 0x10, 1, 0x00, [0xA204]))]
+# A code whose offset lies past the prologue it claims to be part of, and a code array whose offsets ascend rather than
+# descend: the semantic rule, which is the one that would have caught entry 437's decode (docs/DECISIONS.md entries 440
+# and 443). The offset rule is `offset <= prolog`; adding the allocation's size to its offset, which was the first form,
+# rejects ordinary code such as `sub rsp,0x18` at offset 4 in a 4-byte prologue.
+bad_offset = [(0x2000, 0x2030, 0x1100, (0x01, 0x10, 1, 0x00, [0x0230]))]
 bad_order = [(0x2000, 0x2030, 0x1100, (0x01, 0x20, 2, 0x00, [0x0202, 0x0203]))]
 build(sys.argv[1] + "/synthetic-pdata.exe", good)
 build(sys.argv[1] + "/synthetic-pdata-bad.exe", bad)
 build(sys.argv[1] + "/synthetic-pdata-bad-version.exe", bad_version)
 build(sys.argv[1] + "/synthetic-pdata-bad-codes.exe", bad_codes)
-build(sys.argv[1] + "/synthetic-pdata-bad-alloc.exe", bad_alloc)
+build(sys.argv[1] + "/synthetic-pdata-bad-offset.exe", bad_offset)
 build(sys.argv[1] + "/synthetic-pdata-bad-order.exe", bad_order)
 print("wrote synthetic-pdata.exe and synthetic-pdata-bad.exe")

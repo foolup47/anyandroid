@@ -129,7 +129,13 @@ fn main() {
     let mut decoded = 0usize;
     let mut invalid: Vec<String> = Vec::new();
     let mut semantic: Vec<String> = Vec::new();
+    // Entries that chain to another function are counted and reported, not failed: refusing to follow one is a gap in
+    // this reader, not a defect in the image (docs/DECISIONS.md entry 443).
+    let mut chained = 0usize;
     for index in 0..entries {
+        // Per entry, so one rejected entry does not stop every later one counting as decoded
+        // (docs/DECISIONS.md entry 443).
+        semantic.clear();
         let at = base + index * 12;
         let (begin, end, unwind_rva) = match (
             u32_at(&data, at),
@@ -169,6 +175,13 @@ fn main() {
                 continue;
             }
         };
+        if flags & 0x4 != 0 {
+            // UNW_FLAG_CHAININFO: the header's last slots are a RUNTIME_FUNCTION triple, not codes. Reading them as
+            // codes invents operations and offsets, so a chained entry is refused by name rather than misread
+            // (docs/DECISIONS.md entry 443).
+            chained += 1;
+            continue;
+        }
         if version != 1 && version != 2 {
             invalid.push(format!(
                 "entry {index}: unwind version {version} is not 1 or 2"
@@ -189,10 +202,11 @@ fn main() {
             ));
             continue;
         }
-        // The semantic rule: an allocation code says where the prologue's `sub rsp, N` sits and how much it takes, so the
-        // two together have to fit inside the prologue, and the codes have to run from the end of the prologue back
-        // towards its start (docs/DECISIONS.md entry 440). This is the rule that would have caught 437's decode on the
-        // real image, where the prologue and the code array were read from different places.
+        // The semantic rule: a code's offset is a position inside the prologue, so it cannot be past the prologue's
+        // length, and the codes run from the end of the prologue back towards its start (docs/DECISIONS.md entries 440
+        // and 443). The first form of this rule added the allocation's size to its offset and compared that sum to the
+        // prologue length, which fails on ordinary code - `sub rsp,0x18` at offset 4 is a 24-byte allocation inside a
+        // 4-byte prologue and is correct.
         let mut codes = Vec::new();
         let mut previous_offset: Option<u8> = None;
         let mut code = 0usize;
@@ -220,9 +234,10 @@ fn main() {
                 _ => None,
             };
             if let Some(allocation) = allocation {
-                if offset + allocation > usize::from(prolog) {
+                let _ = allocation;
+                if offset > usize::from(prolog) {
                     semantic.push(format!(
-                        "entry {index}: the allocation at offset {offset} ({allocation} byte(s)) runs past the prologue's {prolog} byte(s)"
+                        "entry {index}: the code at offset {offset} lies past the prologue's {prolog} byte(s)"
                     ));
                     break;
                 }
@@ -252,13 +267,15 @@ fn main() {
         }
     }
     invalid.append(&mut semantic);
+    // The readings print before any failure exit: a red row that has read the table should still say what the table
+    // contains, and the histogram is the number the translator needs (docs/DECISIONS.md entry 443).
     if !invalid.is_empty() {
         for line in &invalid {
             println!("windows-pdata: FAILED: {line}");
         }
-        std::process::exit(1);
     }
     println!("windows-pdata: decoded and validated {decoded} of {entries} entr(ies)");
+    println!("windows-pdata: {chained} entr(ies) chain to another RUNTIME_FUNCTION (UNW_FLAG_CHAININFO) and were not followed");
     println!(
         "windows-pdata: {} distinct prologue size(s), {} distinct code count(s), {with_frame_register} with a frame register",
         prologs.len(),
@@ -312,4 +329,9 @@ fn main() {
     println!(
         "windows-pdata: this image's frames are described by .pdata and UNWIND_INFO, which a System V unwinder does not read"
     );
+    // The exit is last, after every reading has printed: the row is still red, and the numbers a reader needs are
+    // above it rather than missing (docs/DECISIONS.md entry 443).
+    if !invalid.is_empty() {
+        std::process::exit(1);
+    }
 }
