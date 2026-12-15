@@ -24419,7 +24419,7 @@ Cold gate: /tmp/cold456.log line 5901, which holds `gate: all rows passed (138 r
 
 ## 457. The hash certified 426 of 797 files, and a check that could not fail
 
-Executable tree: `7d3e895ab07dcc10` over 796 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+Executable tree: `7c475a467f02026c` over 796 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 **The hash certified a subset and read like the whole tree.** The recipe was a hand-written `find` over `scripts/`, `fixtures/`, `.github/` and `crates/` with five extensions - `.sh`, `.py`, `.yml`, `.rs`, `.c` - which is 426 of the tree's 797 tracked files. It missed `.cpp`, `.s`, `.h`, `.java` and every tracked file outside those four directories, including the root `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml` and the workflows' own fixtures. A bundle that changed only assembly or a Java fixture moved nothing, and the number still read like the whole tree. It is the exact set a bundle carries now: `git ls-files`, every tracked file, nothing to keep in step by hand.
 
@@ -24438,3 +24438,25 @@ Cold gate: /tmp/cold457.log line 5902, which holds `gate: all rows passed (138 r
 - That every tracked file is present in every bundle. The hash covers what `git ls-files` reports in this worktree; a bundle cut from a different tree would have to be checked against its own list.
 - That the importing-object proof covers the other two symbols. It builds one object for `__register_frame_info`; the same `nm --defined-only` flag is used for all three, and only one is exercised.
 - That nothing else in the tree certifies a subset. This entry fixes the one instrument that did; it did not audit every row's file list.
+
+## 458. The proof passed for a reason of its own, and one function now carries both
+
+Executable tree: `7c475a467f02026c` over 796 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+**The proof in 457 was vacuous, and the reason is the version suffix.** `imports-unwind.so` was a shared library, so its reference is versioned - `                 U __register_frame_info@GCC_3.0` - and the row's `$`-anchored pattern does not match that line with or without `--defined-only`. The proof therefore passed because of the suffix and not because of the flag, and reverting the flag in the three real checks would have left the row green. A proof that passes for a reason other than the one it claims is the defect it was written to catch.
+
+**The object instead of the library.** `cc -c -fPIC` produces an unlinked object whose reference stays unversioned - `                 U __register_frame_info` - which the anchored pattern does match and `--defined-only` does not. The proof builds that object.
+
+**The premise, asserted.** The row now requires that plain `nm` on that object matches the symbol exactly once and that `--defined-only` matches it zero times. If a future change versions the import again, the premise line fails and says which count moved, instead of the proof quietly passing.
+
+**One function, so the proof exercises the code path it is about.** `defines_symbol` holds the `nm --defined-only ... | grep` the three real checks use, and the proof calls the same function on the importing object. Dropping the flag from that function - the mutation - turns the row red with `an object that only imports __register_frame_info was read as defining it`, and restoring it returns the row to green. Measured on this host, three runs: clean `rc=0`, mutated `rc=1`, restored `rc=0`.
+
+**Two smaller corrections.** `scripts/entry-tree-hash.py` said "Nothing is excluded today: the set is the whole tracked tree" directly above the dict that excludes `docs/DECISIONS.md`; the comment now says one file is excluded and why. And the proof's build no longer discards the compiler's output: a failure prints `the importing object did not build: <compiler message>`.
+
+Cold gate: /tmp/cold458.log line 5903, which holds `gate: all rows passed (138 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate464.log line 5891 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- That `defines_symbol` is the only place a symbol is checked. It is the only place in this row; other rows have their own.
+- That the premise line will catch every way the proof could go vacuous. It catches a versioned import; a proof that went vacuous some other way would need its own premise.
+- That the mutation run is repeatable on another host. It was measured here; the same edit on another toolchain may produce a different `nm` shape.

@@ -172,9 +172,18 @@ fi
 # --defined-only, because plain nm prints an import as "                 U symbol" and the pattern matched that too: on a
 # guest importing these unversioned, the row would have claimed the guest defines them. A check that cannot fail is the
 # defect this row has caught three times now (docs/DECISIONS.md entry 457).
+# One function, used by the real checks and by the proof below, so the proof exercises the code path it is about: a flag
+# dropped here turns the proof red rather than leaving it green for a reason of its own
+# (docs/DECISIONS.md entry 458).
+defines_symbol() {
+  # To a file rather than into `grep -q`: a reader that exits early leaves the writer to die of SIGPIPE, which the
+  # pipe-closure row refuses (docs/DECISIONS.md entry 458).
+  nm --defined-only "$1" > "$out/defines.txt" 2>/dev/null
+  grep -q " $2$" "$out/defines.txt"
+}
 if nm --defined-only "$out/unwind-guest-static.so" > "$out/static-all.txt" 2>&1; then
   for symbol in _Unwind_RaiseException __register_frame_info _Unwind_Find_FDE; do
-    if grep -q " $symbol$" "$out/static-all.txt"; then
+    if defines_symbol "$out/unwind-guest-static.so" "$symbol"; then
       claim "the statically linked guest defines $symbol itself"
     else
       fail "the statically linked guest does not define $symbol"
@@ -183,21 +192,36 @@ if nm --defined-only "$out/unwind-guest-static.so" > "$out/static-all.txt" 2>&1;
 else
   fail "nm could not read the statically linked guest's symbols"
 fi
-# The proof that the check above can fail: an object that imports __register_frame_info and does not define it must not be
-# read as defining it. Built here, so the proof runs on every gate rather than being a paragraph in an entry.
+# The proof that the check above can fail, and the premise that keeps the proof honest. An object built with -c is not
+# linked, so its reference stays unversioned - "                 U __register_frame_info" - which plain nm's anchored
+# pattern matches and --defined-only does not. A shared library would carry a versioned import (@GCC_3.0) that the
+# anchored pattern does not match either way, so the proof would pass for the wrong reason
+# (docs/DECISIONS.md entry 458).
 printf 'extern void __register_frame_info(const void *, void *);\nvoid imports_it(void *a, void *b) { __register_frame_info(a, b); }\n' > "$out/imports-unwind.c"
-if cc -shared -fPIC -o "$out/imports-unwind.so" "$out/imports-unwind.c" 2>/dev/null; then
-  if nm --defined-only "$out/imports-unwind.so" > "$out/imports-defined.txt" 2>&1; then
-    if grep -q " __register_frame_info$" "$out/imports-defined.txt"; then
-      fail "an object that only imports __register_frame_info was read as defining it"
-    else
-      claim "an object that only imports __register_frame_info is not read as defining it"
-    fi
+if build_message=$(cc -c -fPIC -o "$out/imports-unwind.o" "$out/imports-unwind.c" 2>&1); then
+  nm "$out/imports-unwind.o" > "$out/imports-plain.txt" 2>&1
+  nm --defined-only "$out/imports-unwind.o" > "$out/imports-defined.txt" 2>&1
+  # The premise: the import is there and unversioned, so the plain-nm pattern matches it exactly once. If a future change
+  # versions that import, this line fails instead of the proof quietly passing.
+  plain_hits=$(grep -c ' __register_frame_info$' "$out/imports-plain.txt" || true)
+  defined_hits=$(grep -c ' __register_frame_info$' "$out/imports-defined.txt" || true)
+  if defines_symbol "$out/imports-unwind.o" __register_frame_info; then
+    proof_reads_it_as_defined=1
   else
-    fail "nm could not read the importing object"
+    proof_reads_it_as_defined=0
+  fi
+  if [ "$plain_hits" -eq 1 ] && [ "$defined_hits" -eq 0 ]; then
+    claim "plain nm matches the unversioned import once and --defined-only matches it zero times, so the check's premise holds"
+  else
+    fail "the proof's premise does not hold: plain nm matched $plain_hits time(s) and --defined-only $defined_hits"
+  fi
+  if [ "$proof_reads_it_as_defined" -eq 0 ]; then
+    claim "an object that only imports __register_frame_info is not read as defining it"
+  else
+    fail "an object that only imports __register_frame_info was read as defining it"
   fi
 else
-  fail "the importing object did not build, so the check that it is not read as defining the symbol did not run"
+  fail "the importing object did not build: $build_message"
 fi
 
 # The dynamically linked guest: its whole unanswered set, which is a frontier and not a gate. This row's measurement is

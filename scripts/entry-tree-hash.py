@@ -20,8 +20,8 @@ import sys
 
 FIRST_CHECKED = 424
 DOC = "docs/DECISIONS.md"
-# Files git tracks and this check does not hash, each named here with why. Nothing is excluded today: the set is the whole
-# tracked tree, which is the only list that cannot drift from the bundle.
+# Files git tracks and this check does not hash, each named here with why. One file is excluded: the record itself, because
+# it holds the entry that states the hash (docs/DECISIONS.md entry 458). Everything else in `git ls-files` is hashed.
 EXCLUDED = {
     # The file that carries the entry states the hash of the tree it was cut from, so it cannot be part of what that hash
     # certifies: writing the entry would change the number the entry states, and no value could ever be right.
