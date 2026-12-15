@@ -24334,3 +24334,23 @@ Cold gate: /tmp/cold452.log line 5891, which holds `gate: all rows passed (138 r
 - That a frame described by this module's table unwinds correctly when a C++ throw crosses it. The lookup is measured; the unwinding is not.
 - That the three facts the row must print are printed anywhere today. They are not: the existing throw example prints the catch result and nothing else.
 - That the Windows host finds the emitted frame. The registration test runs on this host; `__register_frame_info` and `_Unwind_Find_FDE` exist on Windows through the same libgcc, and that has not been run there.
+
+## 453. The Windows sentence in 452 was false, the registration control is a boundary, and the walker is settled
+
+Executable tree: `9293a3e8407f96ad` over 426 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**Entry 452 said something false and this corrects it forward.** It said `__register_frame_info` and `_Unwind_Find_FDE` "exist on Windows through the same libgcc, and that has not been run there". They do not: the msvc target links no libgcc, the `register` module is `#[cfg(unix)]`, and the Windows unwinder is SEH over `.pdata`. The msvc test binary prints `running 0 tests` and `test result: ok. 0 passed`, which is a green line that measures nothing at all. What is true: the registration is real on Linux and was measured there, and the Windows path does not exist yet.
+
+**The control was too far away to hold the range.** It looked up `AT+0x1000` against a 0x40-byte frame, so a range of 0x20, 0x10 or 0x4 would all have passed, and it asserted only that some FDE was found rather than that the one installed was found. It is a boundary pair now: `find(AT+0x3f)` must equal the address `install` returned for this FDE, and `find(AT+0x40)` must find nothing. A wrong range fails at the boundary with the addresses in the message - halving the range deliberately makes it print `the unwinder found None for the last byte of the range instead of the FDE at 0x...` and the test goes red.
+
+**Which unwinder walks the frame, settled from the code.** In `crates/native/examples/thunk_throw.rs` the raise goes through `RAISE_ADDRESS`, which line 144 sets to this binary's own `_Unwind_RaiseException`, and the guest's `.eh_frame` is registered by calling this binary's own `__register_frame_info`. So on Linux the host's libgcc is the walker, and registering an emitted table with the host's `__register_frame_info` - which is what `unwind::register::install` does - is the right place for it. On Windows the msvc host links no libgcc, so the only walker that can read a DWARF frame there is the guest's own libgcc reached through the guest's symbol surface, and that is not wired. The other direction, SEH reading `.pdata` for guest frames, would need DWARF translated to xdata; it is not needed while the guest's own DWARF unwinder is the walker, and it stays out of this row.
+
+**Still owed, named.** The three facts the row must print - the catch was entered, the value that crossed is the value thrown, at least one destructor ran during the unwind - are not printed anywhere today: `thunk_throw` prints the catch result and nothing else. The control prints that the table is withheld, but not what the withheld run then did. Those are the next bundle's work, and the row is red for them rather than green on a catch.
+
+Cold gate: /tmp/cold453.log line 5892, which holds `gate: all rows passed (138 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate455.log line 5885 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- That a frame described by this module's table unwinds correctly when a C++ throw crosses it. The lookup is measured on Linux; no throw has been run over an emitted table.
+- That the Windows path can register anything. There is no `register` module on Windows; the guest's unwinder route is named and not built.
+- That the three throw facts can be printed without changing the C++ fixtures. They cannot; that is why they are named rather than assumed.

@@ -494,7 +494,7 @@ pub mod register {
     /// The FDE's CIE pointer is the distance back to the CIE, which `encode` leaves zero because it does not know where
     /// the two will be placed; it is written here. The buffer is leaked on purpose: the unwinder keeps the pointer, and a
     /// freed table is a walk that reads whatever took its place.
-    pub fn install(encoded: &Encoded) -> Result<&'static [u8], String> {
+    pub fn install(encoded: &Encoded) -> Result<(&'static [u8], usize), String> {
         let mut bytes = Vec::with_capacity(encoded.cie.len() + encoded.fde.len());
         bytes.extend_from_slice(&encoded.cie);
         let fde_start = bytes.len();
@@ -506,7 +506,7 @@ pub mod register {
         unsafe {
             __register_frame_info(table.as_ptr(), std::ptr::addr_of_mut!(OBJECT));
         }
-        Ok(table)
+        Ok((table, table.as_ptr() as usize + fde_start))
     }
 
     /// The FDE the unwinder finds for this address, or `None`.

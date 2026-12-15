@@ -26,18 +26,20 @@ fn the_unwinder_finds_the_frame_the_emitter_wrote_and_not_one_outside_it() {
     const RANGE: u64 = 0x40;
     let translated = translate(&header(0x20, &[code(4, 0x2, 2)])).expect("it translates");
     let encoded = translated.encode(AT, RANGE).expect("it encodes");
-    let table = register::install(&encoded).expect("it installs");
+    let (table, installed_fde) = register::install(&encoded).expect("it installs");
     assert!(!table.is_empty());
-    let inside = register::find((AT + 0x10) as usize);
-    assert!(
-        inside.is_some(),
-        "the unwinder found no FDE for an address inside the frame it was given"
+    // The last byte of the range must find this FDE - the one we installed, not merely some FDE.
+    let last = register::find((AT + RANGE - 1) as usize);
+    assert_eq!(
+        last,
+        Some(installed_fde),
+        "the unwinder found {last:?} for the last byte of the range instead of the FDE at {installed_fde:#x}"
     );
-    // The control: an address outside the range must not resolve to this table. Without it, a lookup that returns the
-    // same answer for everything would pass the check above.
-    let outside = register::find((AT + 0x1000) as usize);
+    // The control is the boundary, not a distant address: the first byte past the range must find nothing. A wrong range
+    // - 0x20, 0x10, or 0x1000 instead of 0x40 - moves this boundary and fails here.
+    let past = register::find((AT + RANGE) as usize);
     assert!(
-        outside.is_none(),
-        "the unwinder found an FDE for an address outside the frame's range"
+        past.is_none(),
+        "the unwinder found an FDE for the first byte past the frame's {RANGE}-byte range"
     );
 }
