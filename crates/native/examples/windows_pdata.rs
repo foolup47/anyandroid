@@ -223,29 +223,32 @@ fn main() {
         let mut codes = Vec::new();
         // Every slot word read for this entry, codes and data alike, so a rejection carries the bytes it read rather
         // than only the rule it broke (docs/DECISIONS.md entry 447).
-        let mut slots: Vec<u16> = Vec::new();
+        // The whole array, not the slots read so far: a rejection continues before the per-entry code line, so a
+        // partial list leaves a reader trusting what happened to be read (docs/DECISIONS.md entry 449).
+        let slots: Vec<u16> = (0..usize::from(count))
+            .map(|slot| u16_at(&data, codes_at + slot * 2).unwrap_or(0))
+            .collect();
         let mut previous_offset: Option<u8> = None;
         let mut code = 0usize;
         while code < usize::from(count) {
             let raw = u16_at(&data, codes_at + code * 2).unwrap_or(0);
-            slots.push(raw);
             let operation = ((raw >> 8) & 0xf) as u8;
             let offset = (raw & 0xff) as usize;
             let info = (raw >> 12) & 0xf;
             *operations.entry(operation).or_insert(0) += 1;
             if let Some(previous) = previous_offset {
-                if offset >= usize::from(previous) {
+                if offset > usize::from(previous) {
                     semantic.push(format!(
-                        "entry {index}: unwind code offsets are not in descending order (offset {offset} after {previous})"
+                        "entry {index}: unwind code offsets increase (offset {offset} after {previous})"
                     ));
                     println!(
-                        "windows-pdata: evidence: entry {index}: it read codes [{}] from the slot words [{}]",
-                        codes.join("; "),
+                        "windows-pdata: evidence: entry {index}: {count} code(s), the array is [{}], and it read codes [{}]",
                         slots
                             .iter()
                             .map(|word| format!("{word:#06x}"))
                             .collect::<Vec<_>>()
-                            .join(" ")
+                            .join(" "),
+                        codes.join("; ")
                     );
                     break;
                 }
@@ -258,13 +261,13 @@ fn main() {
                     "entry {index}: the code at offset {offset} lies past the prologue's {prolog} byte(s)"
                 ));
                 println!(
-                    "windows-pdata: evidence: entry {index}: it read codes [{}] from the slot words [{}]",
-                    codes.join("; "),
+                    "windows-pdata: evidence: entry {index}: {count} code(s), the array is [{}], and it read codes [{}]",
                     slots
                         .iter()
                         .map(|word| format!("{word:#06x}"))
                         .collect::<Vec<_>>()
-                        .join(" ")
+                        .join(" "),
+                    codes.join("; ")
                 );
                 break;
             }

@@ -24242,3 +24242,25 @@ Cold gate: /tmp/cold448.log line 5809, which holds `gate: all rows passed (138 r
 - Whether equal offsets are legal. The evidence lines for 828, 841, 842 and 843 have not been read; the next Windows run prints them.
 - That the evidence line prints for every rejection path. It prints for the descending rule and the position rule; the version, prologue, bounds and chained paths print their own lines without slot words.
 - That the four rejected entries are the only ones whose bytes are unknown. They are the four the reconciliation counts as rejected on that run.
+
+## 449. Equality is legal in this format, and the rule now rejects only an increase
+
+Executable tree: `e58a1b4b1997709d` over 425 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**The bytes settled it.** The evidence line printed on the Windows run, and the four entries are two codes at one offset each: slot words `0x640f` and `0x340f` - offset 15, operation 4, registers 6 and 3 - and `0x340a` and `0x320a` - offset 10, operation 4, registers 3 and 2. Read as a code plus a data slot, the second word would be a save 106616 bytes into the frame, and that would have to happen four times. Equality is legal in this format. The rule now rejects only a genuine increase, and its sentence says so: `entry {i}: unwind code offsets increase (offset {o} after {p})`.
+
+**Two images hold the rule from both sides.** `synthetic-pdata-equal.exe` carries two `SAVE_NONVOL` codes at offset 10, registers 3 and 2, each with its own data slot, and must decode; `synthetic-pdata-bad-order.exe` carries offsets 2 then 3 and must still be rejected with the increase sentence. Breaking the relaxed rule deliberately - tightening it back to `offset >= previous` - turns the row red with `windows pdata: FAILED: an entry with equal code offsets was rejected on Linux`, so the row can fail on ordering in both directions.
+
+**The evidence carries the whole array now.** It prints the entry's code count, every slot word in the array, and the codes it had read when the rule fired: `windows-pdata: evidence: entry 0: 2 code(s), the array is [0x0202 0x0203], and it read codes [offset 2 op 0x2 info 0x0]`. A rejected entry continues before the per-entry code line, so the old partial list left a reader trusting whatever had been read. The row requires the evidence line to come before the `FAILED:` line it explains, by line number.
+
+**The row's patterns are fixed strings.** They were literal only because they were double-quoted: `[0x0202 0x0203]` unquoted is a glob character class matching one character, so an edit that dropped the quotes would have weakened the row silently. Both matches are `grep -F` now, and the row says why.
+
+**The histogram, from the parent's run, over 888 of the table's 894 entries:** operation 0 1570 slots, 1 146, 2 735, 3 297, 4 5, 8 24; 33 distinct prologue sizes; 15 distinct code counts; 297 entries with a frame register. They cover 888 entries, not 894; this run's rejection count is what the next Windows run's reconciliation line will name.
+
+Cold gate: /tmp/cold449.log line 5824, which holds `gate: all rows passed (138 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate451.log line 5812 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- That all 894 entries now decode. The rule change removes the four rejections this entry explains; the next Windows run's reconciliation line is the answer.
+- That equality is legal everywhere in the format. It is legal in the four entries read here, and the rule now allows it everywhere; no other encoding was checked.
+- That the emitter can consume these rows. It has not been written yet; the histogram above is what it should be built against.

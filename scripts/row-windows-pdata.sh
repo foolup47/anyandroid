@@ -153,8 +153,21 @@ case "$platform" in
       "a code array that runs past the image was rejected"
     require_reject synthetic-pdata-bad-offset.exe "lies past the prologue's" \
       "a code whose offset lies past its prologue was rejected"
-    require_reject synthetic-pdata-bad-order.exe "not in descending order" \
-      "an ascending code array was rejected"
+    require_reject synthetic-pdata-bad-order.exe "unwind code offsets increase" \
+      "an increasing code array was rejected"
+    # Equality is legal in this format: the Windows table carries two distinct codes at the same prologue offset, so an
+    # entry with two SAVE_NONVOL codes at offset 10 must decode. This is the image that fails if the rule is tightened
+    # back to `offset >= previous` (docs/DECISIONS.md entry 449).
+    if equal=$(cargo run -q -p anyandroid-native --example windows_pdata -- "$out/synthetic-pdata-equal.exe" 2>&1); then
+      printf '%s\n' "$equal" | sed 's/^/  /'
+      case "$equal" in
+        *"decoded and validated 1 of 1"*) claim "two distinct codes at the same prologue offset decoded, on $host" ;;
+        *) fail "an entry with equal code offsets did not decode on $host" ;;
+      esac
+    else
+      printf '%s\n' "$equal" | sed 's/^/  /'
+      fail "an entry with equal code offsets was rejected on $host"
+    fi
     # A data slot read as a code ascends and fails the descending rule; consumed as data the entry decodes. This is the
     # parse defect that made 17 real entries fail (docs/DECISIONS.md entry 446).
     if saved=$(cargo run -q -p anyandroid-native --example windows_pdata -- "$out/synthetic-pdata-save.exe" 2>&1); then

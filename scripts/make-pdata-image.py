@@ -59,6 +59,10 @@ bad_order = [(0x2000, 0x2030, 0x1100, (0x01, 0x20, 2, 0x00, [0x0202, 0x0203]))]
 # offset of 40 after 7, which ascends and fails the descending rule; consumed as data the entry decodes
 # (docs/DECISIONS.md entry 446).
 save = [(0x2000, 0x2030, 0x1100, (0x01, 0x30, 2, 0x00, [0x3407, 0x0028]))]
+# Two distinct codes at the same prologue offset, which the Windows table contains: 0x340a and 0x240a are SAVE_NONVOL of
+# rbx and rdx, both at offset 10, each with its own data slot. Equality is legal, so this entry must decode
+# (docs/DECISIONS.md entry 449).
+equal = [(0x2000, 0x2030, 0x1100, (0x01, 0x20, 4, 0x00, [0x340A, 0x0002, 0x240A, 0x0003]))]
 build(sys.argv[1] + "/synthetic-pdata.exe", good)
 build(sys.argv[1] + "/synthetic-pdata-bad.exe", bad)
 build(sys.argv[1] + "/synthetic-pdata-bad-version.exe", bad_version)
@@ -66,8 +70,9 @@ build(sys.argv[1] + "/synthetic-pdata-bad-codes.exe", bad_codes)
 build(sys.argv[1] + "/synthetic-pdata-bad-offset.exe", bad_offset)
 build(sys.argv[1] + "/synthetic-pdata-bad-order.exe", bad_order)
 build(sys.argv[1] + "/synthetic-pdata-save.exe", save)
+build(sys.argv[1] + "/synthetic-pdata-equal.exe", equal)
 print(
     "wrote synthetic-pdata.exe, synthetic-pdata-bad.exe, synthetic-pdata-bad-version.exe, "
     "synthetic-pdata-bad-codes.exe, synthetic-pdata-bad-offset.exe, synthetic-pdata-bad-order.exe and "
-    "synthetic-pdata-save.exe"
+    "synthetic-pdata-save.exe and synthetic-pdata-equal.exe"
 )
