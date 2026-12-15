@@ -4,6 +4,12 @@
 //! host the process's own libc answered the reference before the shim was asked, so the gap was invisible there and the
 //! load failed the first time the same guest ran on a host with no libc behind it
 //! (docs/DECISIONS.md entry 463).
+//!
+//! Unix only, and that is the finding of entry 464: `pub mod posix` is itself `cfg(unix)`, so on a Windows target these
+//! six names are not in the table at all and this assertion would be false by construction. The shim's posix surface
+//! exists only where there is a host libc to forward to, which is why a glibc-linked guest cannot load on Windows
+//! whatever version node we answer.
+#![cfg(unix)]
 
 #[test]
 fn the_c23_strto_family_is_answered_at_the_version_glibc_binds_it_to() {

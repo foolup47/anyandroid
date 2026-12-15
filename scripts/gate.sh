@@ -9,6 +9,57 @@
 # that lives only in CI is a check the person cutting the bundle forgets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# How the rows are selected, and how a set of runs becomes one record (docs/DECISIONS.md entry 466). A full pass
+# outlasts the call limit where a bundle is cut, so it is run in chunks and the chunk summaries are merged into the one
+# line an entry quotes. The merge is not a second opinion about whether the rows passed: it adds up what the runs said
+# and refuses a set that does not tile the rows exactly.
+#   scripts/gate.sh --count              -> the number of rows this script would run, without running any
+#   scripts/gate.sh --rows 51:100        -> rows 51 to 100 of that order
+#   scripts/gate.sh --merge a.log b.log  -> one line for the runs in a.log and b.log, or a failure that names the gap
+cold=0
+count_only=0
+GATE_ROWS_ARG=""
+merge_logs=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --cold) cold=1;;
+    --count) count_only=1;;
+    --rows)
+      [ $# -ge 2 ] || { echo "gate: --rows needs a range like 51:100" >&2; exit 2; }
+      GATE_ROWS_ARG=$2
+      shift
+      ;;
+    --merge)
+      shift
+      merge_logs=("$@")
+      break
+      ;;
+    *)
+      echo "gate: unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+if [ "${#merge_logs[@]}" -gt 0 ] || [ "${1:-}" = "--merge" ]; then
+  # The total the chunks have to add up to is the row count of this very script, so a set that misses rows is red here
+  # rather than reading as a complete pass.
+  expected=$(GATE_COUNT_ONLY=1 bash "$0" --count | sed -n 's/^gate: \([0-9][0-9]*\) rows$/\1/p')
+  if [ -z "$expected" ]; then
+    echo "gate: the row count could not be read from this script, so the chunk set cannot be checked" >&2
+    exit 1
+  fi
+  exec bash scripts/gate-merge.sh --expect "$expected" "${merge_logs[@]}"
+fi
+# Deliberately not exported: a row that runs the gate itself - the skip-count row, the budget row, the chunk row - would
+# inherit a range or a count-only flag and measure a chunk while reporting about a pass, which is the defect this whole
+# instrument exists to stop (docs/DECISIONS.md entry 467).
+if [ "$count_only" = 1 ]; then
+  GATE_COUNT_ONLY=1
+fi
+if [ -n "$GATE_ROWS_ARG" ]; then
+  GATE_ROWS=$GATE_ROWS_ARG
+fi
 # The rows run with core dumps off, for the reason scripts/ci-log.sh gives: it keeps a row that ends a process
 # from leaving a core file here, and it does not decide whether the kernel sets the core-dumped bit in a wait
 # status, because a host whose core_pattern is a pipe dumps regardless (docs/DECISIONS.md entries 107 and 108).
@@ -24,7 +75,9 @@ export GATE_LOG
 # (docs/DECISIONS.md entry 269).
 . scripts/gate-step.sh
 gate_setup "create target" mkdir -p target
-if [ "${ANYANDROID_PLATFORM:-$(uname -s)}" = "Linux" ]; then
+if [ "$count_only" = 1 ]; then
+  : # a count-only run measures nothing, so it prepares nothing
+elif [ "${ANYANDROID_PLATFORM:-$(uname -s)}" = "Linux" ]; then
   if ! bash scripts/linklibs.sh > target/linklibs.log 2>&1; then
     echo "gate: scripts/linklibs.sh could not make libfreetype and libfontconfig linkable; the cargo test row will fail:" >&2
     tail -3 target/linklibs.log >&2
@@ -48,7 +101,7 @@ fi
 # had not tested. That is the same defect as a warm-cache fence and a stale artifact read: state from before the
 # run deciding what the run says. The list below is every directory or file a row downloads rather than builds,
 # and it is a property of this script so that nobody has to remember it.
-if [ "${1:-}" = "--cold" ]; then
+if [ "$cold" = 1 ] && [ "$count_only" = 0 ]; then
   rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b5i target/arm64-b5j target/arm64-b5k target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi target/native-dispatch-row || setup_failed "delete the fetched inputs"
   rm -f target/editor-198.apk || setup_failed "delete the pinned apk"
   rm -f assets/fonts/Roboto.ttf assets/fonts/NotoSansArabic.ttf assets/fonts/NotoEmoji.ttf assets/fonts/RobotoMono.ttf || setup_failed "delete the fetched fonts"
@@ -366,6 +419,10 @@ step bash scripts/row-entry-numbers.sh
 step bash scripts/row-gate-row-budget.sh
 step bash scripts/row-unsafe-safety-docs.sh
 step bash scripts/row-gate-skip-count.sh
+# The chunked instrument itself (docs/DECISIONS.md entry 466): the row-range selector runs its rows and only its rows, the
+# chunk summary names the range, and the merge adds chunks up and refuses a gap, a failure or a log it cannot read - each
+# check proved able to fail by a mutation of the thing it checks.
+step bash scripts/row-gate-chunks.sh
 step bash scripts/row-a5-forwarded.sh
 step bash scripts/row-guest-surface.sh
 step python3 scripts/entry-tree-hash.py
@@ -389,4 +446,8 @@ step python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
 # Every script that reads a fetched input fetches and verifies it itself, so a row cannot pass because of the order the
 # gate happens to run in (docs/DECISIONS.md entry 307).
 step bash scripts/row-fetch-inputs.sh
+if [ "$count_only" = 1 ]; then
+  echo "gate: $rows rows"
+  exit 0
+fi
 gate_summary

@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Merge the summaries of chunked gate runs into the one line an entry quotes.
+#
+# Why: a full pass outlasts the call limit where a bundle is cut, and a pass that cannot be run is not a check
+# (docs/DECISIONS.md entry 466). The rows are run in chunks with `scripts/gate.sh --rows A:B`, each run's last line says
+# which range it covered, and this adds those lines up. It is not a second opinion about whether the rows passed: it
+# reports what the runs said, and it fails on a set that does not tile the rows exactly - a gap, an overlap, a repeated
+# range, a log with no chunk line or a run that failed.
+#
+#   scripts/gate-merge.sh --expect 141 /tmp/gate-1.log /tmp/gate-2.log /tmp/gate-3.log
+#
+# The expected total is passed in by `scripts/gate.sh --merge`, which counts the rows in the script itself rather than
+# trusting whoever cut the bundle to know how many there are.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+expect=""
+if [ "${1:-}" = "--expect" ]; then
+  expect=${2:-}
+  shift 2
+fi
+if [ $# -lt 1 ]; then
+  echo "gate-merge: usage: scripts/gate-merge.sh --expect N LOG..." >&2
+  exit 2
+fi
+fail() {
+  echo "gate-merge: $*"
+  exit 1
+}
+total=0
+skipped=0
+failed=0
+failed_names=""
+skipped_names=""
+where=""
+prev_end=0
+declare -A seen_range=()
+# Every chunk line in every log given, not just one per log: a log that holds a whole pass in chunks is as good an input as
+# the per-chunk logs it was assembled from, and a reader should be able to hand in either (docs/DECISIONS.md entry 467).
+for log in "$@"; do
+  [ -f "$log" ] || fail "$log does not exist, so the rows it was meant to cover were not measured"
+  count=$(grep -cE '^gate: chunk rows [0-9]+-[0-9]+, ' "$log" || true)
+  [ "$count" -ge 1 ] || fail "$log holds no chunk summary line: it is not a chunk run of this gate"
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^gate:\ chunk\ rows\ ([0-9]+)-([0-9]+),\ ([0-9]+)\ rows,\ ([0-9]+)\ skipped,\ ([0-9]+)\ failed:\ (.*)$ ]]; then
+      a=${BASH_REMATCH[1]} b=${BASH_REMATCH[2]} rows=${BASH_REMATCH[3]} skip=${BASH_REMATCH[4]} bad=${BASH_REMATCH[5]}
+      names=${BASH_REMATCH[6]}
+      failed=$((failed + bad))
+      failed_names="${failed_names:+$failed_names; }$names"
+    elif [[ "$line" =~ ^gate:\ chunk\ rows\ ([0-9]+)-([0-9]+),\ all\ rows\ passed\ \(([0-9]+)\ rows(,\ ([0-9]+)\ skipped(:\ (.*))?)?\)$ ]]; then
+      a=${BASH_REMATCH[1]} b=${BASH_REMATCH[2]} rows=${BASH_REMATCH[3]} skip=${BASH_REMATCH[5]:-0}
+      # The skipped names are the seventh group: a chunk with no skips says "0 skipped" and has no names at all, which is
+      # the commonest line the gate writes (docs/DECISIONS.md entry 467).
+      names=${BASH_REMATCH[7]:-}
+    else
+      fail "$log's chunk line is not a form this script can add up: $line"
+    fi
+    # The same range measured twice must have measured the same thing; two runs that disagree are two records, and picking
+    # one of them silently is how a red run becomes a green line.
+    key="$a-$b"
+    if [ -n "${seen_range[$key]:-}" ]; then
+      [ "${seen_range[$key]}" = "$line" ] || fail "rows $a-$b are recorded twice with different results: '${seen_range[$key]}' and '$line'"
+      continue
+    fi
+    seen_range[$key]=$line
+    total=$((total + rows))
+    skipped=$((skipped + skip))
+    if [ -n "$names" ] && [ "$skip" -gt 0 ]; then
+      rest=$names
+      while [ -n "$rest" ]; do
+        name=${rest%%,*}
+        case "$rest" in
+          *,*) rest=${rest#*,};;
+          *) rest="";;
+        esac
+        name=$(printf '%s' "$name" | sed 's/^ *//; s/ *$//')
+        [ -n "$name" ] || continue
+        case ", $skipped_names," in
+          *", $name,"*) ;;
+          *) skipped_names="${skipped_names:+$skipped_names, }$name";;
+        esac
+      done
+    fi
+    where="${where:+$where, }$log rows $a-$b"
+  done < <(grep -E '^gate: chunk rows [0-9]+-[0-9]+, ' "$log")
+done
+# The ranges have to tile 1..N with no gap and no overlap, whatever order the logs were handed in.
+ordered=$(printf '%s\n' "${!seen_range[@]}" | sort -t- -k1,1n -k2,2n)
+while IFS= read -r key; do
+  a=${key%-*} b=${key#*-}
+  [ "$a" -eq $((prev_end + 1)) ] || fail "the chunks cover rows up to $prev_end and then jump to row $a: the set has a gap or an overlap"
+  prev_end=$b
+done <<< "$ordered"
+if [ -n "$expect" ] && [ "$total" -ne "$expect" ]; then
+  fail "the chunks account for $total rows and this gate has $expect: $((expect - total)) row(s) were not measured by any chunk"
+fi
+chunks=${#seen_range[@]}
+if [ "$failed" -ne 0 ]; then
+  echo "gate: $total rows, $skipped skipped, $failed failed: $failed_names, run in $chunks chunks: $where"
+  exit 1
+fi
+if [ "$skipped" -eq 0 ]; then
+  echo "gate: all rows passed ($total rows, 0 skipped), run in $chunks chunks: $where"
+else
+  echo "gate: all rows passed ($total rows, $skipped skipped: $skipped_names), run in $chunks chunks: $where"
+fi

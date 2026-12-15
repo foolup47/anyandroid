@@ -4,6 +4,36 @@
 #
 # A row declares a skip by printing one line of the form "<row name>: skipped, <reason>"; the count is read from the
 # rows' own output, so it cannot drift from the rows.
+# A full pass outlasts the call limit where the bundle is cut, and a pass that cannot be run is not a check
+# (docs/DECISIONS.md entry 466). The rows are therefore selectable by range - `GATE_ROWS=51:100 scripts/gate.sh` runs
+# rows 51 to 100 of the order this script lists them - and each run's last line says which range it covered, so a set of
+# chunk runs can be merged into one summary by scripts/gate-merge.sh. A row outside the range is not run, not counted as
+# skipped and not counted as a row: it was not measured here, and the merge is what says it was measured elsewhere.
+# The ranges are 1-based and inclusive, and they are row ordinals, not names, so the count is a property of this script
+# rather than of a list somebody keeps beside it.
+row_first=1
+row_last=0
+if [ -n "${GATE_ROWS:-}" ]; then
+  case "$GATE_ROWS" in
+    *:*) row_first=${GATE_ROWS%%:*}; row_last=${GATE_ROWS##*:};;
+    *) echo "gate: GATE_ROWS must be A:B, not '$GATE_ROWS'" >&2; exit 2;;
+  esac
+  case "$row_first$row_last" in
+    *[!0-9]*) echo "gate: GATE_ROWS must be two numbers, not '$GATE_ROWS'" >&2; exit 2;;
+  esac
+fi
+seen=0
+deferred=0
+# Whether the next row in the script's order is inside the selected range. Every row asks once, so the ordinal cannot
+# drift from the order the rows are written in.
+next_row() {
+  seen=$((seen + 1))
+  [ "$seen" -ge "$row_first" ] || return 1
+  [ "$row_last" = 0 ] || [ "$seen" -le "$row_last" ]
+}
+# A count-only run walks the rows without running any of them, so the number a chunk set has to add up to comes from the
+# script rather than from whoever is cutting the bundle (scripts/gate.sh --count).
+count_only=${GATE_COUNT_ONLY:-0}
 rows=0
 skipped=0
 skipped_names=""
@@ -19,6 +49,7 @@ failed_names=""
 gate_setup() {
   local description=$1
   shift
+  [ "$count_only" = 1 ] && return 0
   if ! "$@"; then
     failed=$((failed + 1))
     failed_names="${failed_names:+$failed_names; }setup: $description"
@@ -35,6 +66,14 @@ setup_failed() {
 }
 
 step() {
+  if ! next_row; then
+    deferred=$((deferred + 1))
+    return 0
+  fi
+  if [ "$count_only" = 1 ]; then
+    rows=$((rows + 1))
+    return 0
+  fi
   rows=$((rows + 1))
   echo "==== $*" | tee -a "$GATE_LOG"
   local out rc names
@@ -86,6 +125,16 @@ step_linux() {
     step "$@"
     return
   fi
+  # The platform skip is a row too, so it asks the same question: a range that excludes it does not count it as skipped
+  # on this host and as run on another.
+  if ! next_row; then
+    deferred=$((deferred + 1))
+    return 0
+  fi
+  if [ "$count_only" = 1 ]; then
+    rows=$((rows + 1))
+    return 0
+  fi
   local name
   name=$(basename "${1}")
   if [ "$name" = "bash" ]; then
@@ -109,14 +158,22 @@ step_linux() {
 
 # The gate's last line: what did run, and what did not measure.
 gate_summary() {
+  # A chunk run says which range it covered, because a summary that reads like a whole pass while covering fifty rows is
+  # the record this instrument exists to stop making (docs/DECISIONS.md entry 466).
+  local chunk=""
+  if [ -n "${GATE_ROWS:-}" ]; then
+    chunk="chunk rows ${row_first}-${row_last}, "
+  fi
+  # Into the log as well as to the console: the summary is what a chunk set is merged from, so a run whose summary exists
+  # only in a terminal scrollback is a run nothing can add up (docs/DECISIONS.md entry 467).
   if [ "$failed" -ne 0 ]; then
-    echo "gate: $rows rows, $skipped skipped, $failed failed: $failed_names"
+    echo "gate: ${chunk}$rows rows, $skipped skipped, $failed failed: $failed_names" | tee -a "$GATE_LOG"
     return 1
   fi
   if [ "$skipped" -eq 0 ]; then
-    echo "gate: all rows passed ($rows rows, 0 skipped)"
+    echo "gate: ${chunk}all rows passed ($rows rows, 0 skipped)" | tee -a "$GATE_LOG"
   else
-    echo "gate: all rows passed ($rows rows, $skipped skipped: $skipped_names)"
+    echo "gate: ${chunk}all rows passed ($rows rows, $skipped skipped: $skipped_names)" | tee -a "$GATE_LOG"
   fi
   return 0
 }
