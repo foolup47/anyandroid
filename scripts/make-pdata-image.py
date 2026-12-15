@@ -55,13 +55,19 @@ bad_codes = [(0x2000, 0x2030, 0x1100, (0x01, 0x10, 200, 0x00, [0x0202]))]
 # rejects ordinary code such as `sub rsp,0x18` at offset 4 in a 4-byte prologue.
 bad_offset = [(0x2000, 0x2030, 0x1100, (0x01, 0x10, 1, 0x00, [0x0230]))]
 bad_order = [(0x2000, 0x2030, 0x1100, (0x01, 0x20, 2, 0x00, [0x0202, 0x0203]))]
+# An entry whose second slot is data, not a code: SAVE_NONVOL at offset 7 with slot 0x28. Read as a code that slot is an
+# offset of 40 after 7, which ascends and fails the descending rule; consumed as data the entry decodes
+# (docs/DECISIONS.md entry 446).
+save = [(0x2000, 0x2030, 0x1100, (0x01, 0x30, 2, 0x00, [0x3407, 0x0028]))]
 build(sys.argv[1] + "/synthetic-pdata.exe", good)
 build(sys.argv[1] + "/synthetic-pdata-bad.exe", bad)
 build(sys.argv[1] + "/synthetic-pdata-bad-version.exe", bad_version)
 build(sys.argv[1] + "/synthetic-pdata-bad-codes.exe", bad_codes)
 build(sys.argv[1] + "/synthetic-pdata-bad-offset.exe", bad_offset)
 build(sys.argv[1] + "/synthetic-pdata-bad-order.exe", bad_order)
+build(sys.argv[1] + "/synthetic-pdata-save.exe", save)
 print(
     "wrote synthetic-pdata.exe, synthetic-pdata-bad.exe, synthetic-pdata-bad-version.exe, "
-    "synthetic-pdata-bad-codes.exe, synthetic-pdata-bad-offset.exe and synthetic-pdata-bad-order.exe"
+    "synthetic-pdata-bad-codes.exe, synthetic-pdata-bad-offset.exe, synthetic-pdata-bad-order.exe and "
+    "synthetic-pdata-save.exe"
 )

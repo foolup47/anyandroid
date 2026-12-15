@@ -146,6 +146,18 @@ case "$platform" in
       "a code whose offset lies past its prologue was rejected"
     require_reject synthetic-pdata-bad-order.exe "not in descending order" \
       "an ascending code array was rejected"
+    # A data slot read as a code ascends and fails the descending rule; consumed as data the entry decodes. This is the
+    # parse defect that made 17 real entries fail (docs/DECISIONS.md entry 446).
+    if saved=$(cargo run -q -p anyandroid-native --example windows_pdata -- "$out/synthetic-pdata-save.exe" 2>&1); then
+      printf '%s\n' "$saved" | sed 's/^/  /'
+      case "$saved" in
+        *"decoded and validated 1 of 1"*) claim "a data slot was consumed rather than read as a code, on $host" ;;
+        *) fail "the entry with a data slot did not decode on $host" ;;
+      esac
+    else
+      printf '%s\n' "$saved" | sed 's/^/  /'
+      fail "a data slot was read as a code on $host"
+    fi
     ;;
 esac
 if [ "$failures" -ne 0 ]; then

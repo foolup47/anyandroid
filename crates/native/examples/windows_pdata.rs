@@ -262,6 +262,16 @@ fn main() {
                 };
             }
             codes.push(format!("offset {offset} op {operation:#x} info {info:#x}"));
+            // The operations that carry a value in the following slot(s) consume them, exactly as the translator does:
+            // SAVE_NONVOL and SAVE_XMM128 and EPILOG take one, SAVE_NONVOL_FAR and SAVE_XMM128_FAR take two. Reading a
+            // data slot as a code was what made 17 real entries fail the descending rule, because the slot's low byte is
+            // a save offset in 8- or 16-byte units and lands after a smaller code offset
+            // (docs/DECISIONS.md entry 443).
+            code += match operation {
+                0x4 | 0x6 | 0x8 => 1,
+                0x5 | 0x9 => 2,
+                _ => 0,
+            };
             code += 1;
         }
         if !semantic.is_empty() {

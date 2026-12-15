@@ -24170,3 +24170,25 @@ Cold gate: /tmp/cold445.log line 5786, which holds `gate: all rows passed (137 r
 - Which rule rejects the 17 real entries. The messages will now print; they have not been read.
 - That the reconciliation covers every path. It covers decoded, chained, dropped and rejected; a path that returns before any of those counters is touched would still be invisible, and no such path is known.
 - That the exit-status change is exercised by the row for the mismatch case. The row requires a non-zero exit for each synthetic rejection, and no synthetic image produces a mismatch with reconciled counts.
+
+## 446. The reader did not consume a data slot, and the record's own lesson was filed under the wrong heading
+
+Executable tree: `4ffe669d0f0f08a8` over 424 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**The 17 are a parse defect, not a rule that cannot pass.** The reader consumed extra slots only for `UWOP_ALLOC_LARGE`, so the data slot of `SAVE_NONVOL` (4), `SAVE_NONVOL_FAR` (5), `EPILOG` (6), `SAVE_XMM128` (8) and `SAVE_XMM128_FAR` (9) was read as the next code. That slot's low byte is a save offset in 8- or 16-byte units, so it lands after a smaller code offset and the descending rule rejects the entry - which is what the parent's verifier found on a passing entry: the slot after an operation 8 prints as a code at offset 28, which is 0x1c in 16-byte units. The translator already consumed those slots, so the two disagreed and the translator was right. The reader now consumes them the same way: one slot for 4, 6 and 8, two for 5 and 9.
+
+**The image that proves it, and the mutation that proves the image.** `synthetic-pdata-save.exe` is one entry: `SAVE_NONVOL` at offset 7 with the data slot 0x28. Read as a code, that slot is an offset of 40 after 7 and the run prints `windows-pdata: FAILED: entry 0: unwind code offsets are not in descending order (offset 40 after 7)` and `decoded and validated 0 of 1 entr(ies)`. Consumed as data, it prints `decoded and validated 1 of 1 entr(ies)`. The mutation is the consumption removed - the same image then fails with that line - so the row's new claim fails without the behaviour it claims.
+
+**Entry 445's lesson was filed wrong, and this corrects it.** 445 says three rules could not pass on real code. Only two were rules written from the format's documentation and never run against the table: the allocation arithmetic and the translator's copy of it. The third, the descending rule, is correct, and it was the parse that was wrong. The separate lesson is the one that matters here: a reader that does not consume a slot misreads every code after it, and only the reconciliation made that visible - the 17 named themselves the first time the counts had to add up.
+
+**"Measured here: the bad-offset image exits 1 and the valid image exits 0" measured the wrong thing.** Those runs exit 1 and 0 because of a rejection and its absence, not because of a count mismatch. The sentence belongs to the rejection path. The mismatch path itself is still unexercised: no image produces counts that cannot reconcile, and that row is owed rather than claimed.
+
+**A change list named a stale base.** Bundle 442's change list says it was cut from origin/main 6613b02; the tip at that time was 25f4cab, so the base was two pushes stale while the content was right. A change list naming the wrong base is a diff the verifier has to run twice to disprove. This bundle's base is b2b6230, read off `git fetch origin main` immediately before the cut.
+
+Cold gate: /tmp/cold446.log line 5800, which holds `gate: all rows passed (137 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate447.log line 5791 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- That all 830 entries now decode on the Windows host. The consumption is what the parse needed; whether anything else fails is the next Windows run's output, and the reconciliation line is what will name it.
+- That the mismatch exit path works. It is unexercised.
+- That consuming two slots for operations 5 and 9 is right for every encoding. It follows the format and the translator; no real entry here exercises those two operations.
