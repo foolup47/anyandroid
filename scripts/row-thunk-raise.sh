@@ -36,12 +36,16 @@ case "$platform" in
     echo "thunk raise: this host cannot build the guest, so the one it measures is the artifact at $guest"
     ;;
   *)
-    if ! command -v g++ >/dev/null 2>&1; then
+    if [ -n "${THUNK_RAISE_GUEST:-}" ]; then
+      # A handed-over guest is never written to: the whole point of the sha256 below is that the file measured is the file
+      # that was handed over, and a row that rebuilt into that path would compare its own fresh build with the number the
+      # other job recorded (docs/DECISIONS.md entry 462).
+      echo "thunk raise: a guest was handed over at $guest, so this run measures it and builds nothing"
+    elif ! command -v g++ >/dev/null 2>&1; then
       fail "no g++ on this host, so the guest that carries its own unwinder cannot be built and nothing is measured"
       echo "thunk raise: verdict - 0 check(s) ran, ${failures} failed"
       exit 1
-    fi
-    if ! build=$(g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$guest" fixtures/thunk/unwind-guest.cpp 2>&1); then
+    elif ! build=$(g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$guest" fixtures/thunk/unwind-guest.cpp 2>&1); then
       printf '%s\n' "$build" | sed 's/^/  /'
       fail "the guest did not build"
       echo "thunk raise: verdict - 0 check(s) ran, ${failures} failed"

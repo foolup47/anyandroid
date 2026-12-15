@@ -19,6 +19,13 @@ mod raise {
     //
     // The allocation is 0x28: thirty-two bytes of shadow space and eight to keep rsp 16-byte aligned at the call, which
     // is what the Windows convention requires of the caller.
+    //
+    // The two blocks are the same instructions; the difference is `.type` and `.size`, which are ELF directives that name
+    // the symbol's type and extent for ELF tooling. COFF has no such directives - the MSVC assembler refuses `.type`
+    // with "expected absolute expression" and `.size` with "unknown directive" - so they are written for ELF and omitted
+    // for Windows, where the symbol's extent comes from the FDE this probe emits and registers
+    // (docs/DECISIONS.md entry 462).
+    #[cfg(not(target_os = "windows"))]
     core::arch::global_asm!(
         ".text",
         ".globl our_thunk",
@@ -30,6 +37,18 @@ mod raise {
         "add $0x28, %rsp",
         "ret",
         ".size our_thunk, .-our_thunk",
+        options(att_syntax)
+    );
+    #[cfg(target_os = "windows")]
+    core::arch::global_asm!(
+        ".text",
+        ".globl our_thunk",
+        "our_thunk:",
+        "sub $0x28, %rsp",
+        "mov OUR_THUNK_TARGET(%rip), %rax",
+        "call *%rax",
+        "add $0x28, %rsp",
+        "ret",
         options(att_syntax)
     );
 

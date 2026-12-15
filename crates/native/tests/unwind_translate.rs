@@ -318,6 +318,19 @@ fn the_cie_states_where_the_return_address_is_kept() {
     // The CIE is the length, the CIE id, the version, the augmentation string, the code alignment, the data alignment
     // and the return register, and then the initial instructions.
     let instructions = &encoded.cie[13..];
+    // The length first, so a CIE that lost the rule fails on the assertion below rather than on a slice range: the
+    // sixteen-byte CIE this emits needs no padding, and a shorter one would panic here instead of naming what is missing.
+    // Five bytes of rules and the CFA_NOP padding that brings the CIE to a four-byte boundary.
+    assert_eq!(
+        instructions.len(),
+        7,
+        "the CIE's initial instructions are {instructions:02x?}, and this test expects the CFA rule, the return address rule and nothing but padding after them"
+    );
+    assert_eq!(
+        &instructions[5..],
+        &[0x00, 0x00],
+        "the bytes after the return address rule are padding, not a rule: {instructions:02x?}"
+    );
     // DW_CFA_def_cfa rsp (7), 8; then DW_CFA_offset for the return register 16, factored one slot by the -8 data
     // alignment.
     let expected = [0x0c, 0x07, 0x08, 0x90, 0x01];

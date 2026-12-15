@@ -574,6 +574,10 @@ jobs:
   #
   # Nothing in this job reads a token, a secret or the environment: it checks out the repository and runs the gate.
   gate-windows:
+    # It downloads the guest the fixture job builds, so it has to wait for that job rather than start beside it: without
+    # this the download ran 108 seconds before the upload existed and the job failed on "Artifact not found for name:
+    # thunk-guest" (docs/DECISIONS.md entry 462).
+    needs: fixture
     runs-on: windows-latest
     defaults:
       run:
