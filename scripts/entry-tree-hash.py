@@ -5,9 +5,11 @@ The defect this exists for: entry 424 stated the executable-tree hash of the bun
 copied from a terminal into a sentence and the tree changed afterwards. A guarantee written down but not checked is a
 guarantee that is already false (docs/DECISIONS.md entry 425).
 
-What it checks: the newest entry states a hash and a file count for the executable tree - every `.sh`, `.py`, `.yml`,
-`.rs` and `.c` file under `scripts/`, `fixtures/`, `.github/` and `crates/` - and this recomputes both over the tree it is
-run in. The hash is the sha256 of the sorted `sha256sum` lines, first 16 hex characters, which is the shape the entries
+What it checks: the newest entry states a hash and a file count for the executable tree - every tracked file, read from
+`git ls-files` - and this recomputes both over the tree it is run in. It used to be a hand-written `find` over four
+directories and five extensions, which certified 426 of the tree's 797 files and missed `.cpp`, `.s`, `.h`, `.java` and
+everything outside those four directories: a bundle that changed only assembly or a Java fixture moved nothing, and the
+number still read like the whole tree (docs/DECISIONS.md entry 457). The hash is the sha256 of the sorted `sha256sum` lines, first 16 hex characters, which is the shape the entries
 quote. A tree that differs from the entry's number is red, and the line names both values so a reader sees which changed.
 """
 import hashlib
@@ -18,19 +20,34 @@ import sys
 
 FIRST_CHECKED = 424
 DOC = "docs/DECISIONS.md"
-ROOTS = ["scripts", "fixtures", ".github", "crates"]
-SUFFIXES = (".sh", ".py", ".yml", ".rs", ".c")
+# Files git tracks and this check does not hash, each named here with why. Nothing is excluded today: the set is the whole
+# tracked tree, which is the only list that cannot drift from the bundle.
+EXCLUDED = {
+    # The file that carries the entry states the hash of the tree it was cut from, so it cannot be part of what that hash
+    # certifies: writing the entry would change the number the entry states, and no value could ever be right.
+    "docs/DECISIONS.md": "holds the entry that states the hash",
+}
 HEADING = re.compile(r"^## (\d+)\. ", re.M)
 STATED = re.compile(r"^Executable tree: `([0-9a-f]{16})` over (\d+) files", re.M)
 
 
 def executable_files():
+    """Every tracked file, which is exactly the set a bundle carries."""
+    listed = subprocess.run(
+        ["git", "ls-files", "-z"], capture_output=True, check=True
+    ).stdout.split(b"\0")
     found = []
-    for root in ROOTS:
-        for directory, _dirs, names in os.walk(root):
-            for name in names:
-                if name.endswith(SUFFIXES):
-                    found.append(os.path.join(directory, name).replace(os.sep, "/"))
+    for raw in listed:
+        if not raw:
+            continue
+        path = raw.decode()
+        if path in EXCLUDED:
+            continue
+        if not os.path.exists(path):
+            # Tracked but deleted in the worktree: the bundle would not carry it, and silently hashing nothing would be a
+            # smaller set than the tree. Named rather than skipped.
+            raise SystemExit("entry tree hash: %s is tracked and missing from this tree" % path)
+        found.append(path)
     return sorted(found)
 
 
@@ -44,8 +61,7 @@ def tree_hash(paths):
 
 
 RECIPE = (
-    "find scripts fixtures .github crates -type f \\( -name '*.sh' -o -name '*.py' -o -name '*.yml' -o -name '*.rs'"
-    " -o -name '*.c' \\) | LC_ALL=C sort | xargs sha256sum | sha256sum"
+    "git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum"
 )
 
 

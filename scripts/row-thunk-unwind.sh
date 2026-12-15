@@ -169,7 +169,10 @@ if nm -D --defined-only "$out/unwind-guest-static.so" > "$out/static-defined.txt
 else
   fail "nm could not read the statically linked guest's dynamic symbols"
 fi
-if nm "$out/unwind-guest-static.so" > "$out/static-all.txt" 2>&1; then
+# --defined-only, because plain nm prints an import as "                 U symbol" and the pattern matched that too: on a
+# guest importing these unversioned, the row would have claimed the guest defines them. A check that cannot fail is the
+# defect this row has caught three times now (docs/DECISIONS.md entry 457).
+if nm --defined-only "$out/unwind-guest-static.so" > "$out/static-all.txt" 2>&1; then
   for symbol in _Unwind_RaiseException __register_frame_info _Unwind_Find_FDE; do
     if grep -q " $symbol$" "$out/static-all.txt"; then
       claim "the statically linked guest defines $symbol itself"
@@ -179,6 +182,22 @@ if nm "$out/unwind-guest-static.so" > "$out/static-all.txt" 2>&1; then
   done
 else
   fail "nm could not read the statically linked guest's symbols"
+fi
+# The proof that the check above can fail: an object that imports __register_frame_info and does not define it must not be
+# read as defining it. Built here, so the proof runs on every gate rather than being a paragraph in an entry.
+printf 'extern void __register_frame_info(const void *, void *);\nvoid imports_it(void *a, void *b) { __register_frame_info(a, b); }\n' > "$out/imports-unwind.c"
+if cc -shared -fPIC -o "$out/imports-unwind.so" "$out/imports-unwind.c" 2>/dev/null; then
+  if nm --defined-only "$out/imports-unwind.so" > "$out/imports-defined.txt" 2>&1; then
+    if grep -q " __register_frame_info$" "$out/imports-defined.txt"; then
+      fail "an object that only imports __register_frame_info was read as defining it"
+    else
+      claim "an object that only imports __register_frame_info is not read as defining it"
+    fi
+  else
+    fail "nm could not read the importing object"
+  fi
+else
+  fail "the importing object did not build, so the check that it is not read as defining the symbol did not run"
 fi
 
 # The dynamically linked guest: its whole unanswered set, which is a frontier and not a gate. This row's measurement is

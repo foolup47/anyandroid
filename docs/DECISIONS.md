@@ -24416,3 +24416,25 @@ Cold gate: /tmp/cold456.log line 5901, which holds `gate: all rows passed (138 r
 - That raising through the guest's wrapper works. Only the registration wrapper exists; the raise wrapper is next.
 - That the emitted FDE, registered through the guest's `__register_frame_info`, is found by the guest's walker. That lookup has not been run.
 - That the static fixture's 37 local `_Unwind*` definitions behave like LLVM libunwind's. They are libgcc's, standing in for the shape.
+
+## 457. The hash certified 426 of 797 files, and a check that could not fail
+
+Executable tree: `7d3e895ab07dcc10` over 796 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+**The hash certified a subset and read like the whole tree.** The recipe was a hand-written `find` over `scripts/`, `fixtures/`, `.github/` and `crates/` with five extensions - `.sh`, `.py`, `.yml`, `.rs`, `.c` - which is 426 of the tree's 797 tracked files. It missed `.cpp`, `.s`, `.h`, `.java` and every tracked file outside those four directories, including the root `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml` and the workflows' own fixtures. A bundle that changed only assembly or a Java fixture moved nothing, and the number still read like the whole tree. It is the exact set a bundle carries now: `git ls-files`, every tracked file, nothing to keep in step by hand.
+
+**One exclusion, named with its reason.** `docs/DECISIONS.md` is not hashed, because it holds the entry that states the hash: including it would mean writing the entry changed the number the entry states, and no value could ever be right. The count of 796 is the tracked tree minus that file, and the row prints the count so a recipe that shrinks shows as a count change rather than as a silently smaller hash.
+
+**Proved, both directions.** The recipe now moves for files the old one could not see: appending one newline to `crates/vm/tests/fixtures/dynamic/L.java` takes the hash from `7d3e895ab07dcc10` to `dafa97001d8f1c2c`, and to `fixtures/arm64/b1a/cases.s` it takes it to `a4ff263a266be347`; restoring either file returns it to `7d3e895ab07dcc10`. (Those two values were measured against the 797-file set before `docs/DECISIONS.md` was excluded; the exclusion changes the base value and not the fact that each file moves it.)
+
+**The old value certified a subset, and the new one is different for the same tree.** Entry 456 states `0e7f2188d33d577a` over 426 files; this tree computes `7d3e895ab07dcc10` over 796. Nothing about the tree changed between them - the instrument did.
+
+**The `nm` check could not fail.** The row's "the statically linked guest defines X itself" used plain `nm`, which prints an import as `                 U symbol`, and the pattern ` $symbol$` matched that line. On a guest importing these symbols unversioned, the row would have claimed the guest defines them. All three checks use `nm --defined-only` now, and the row carries the proof rather than this entry: it builds `target/thunk/imports-unwind.so`, an object that imports `__register_frame_info` and defines nothing, and requires that the same check does not read it as defining the symbol. Its frontier line reads `an object that only imports __register_frame_info is not read as defining it`.
+
+Cold gate: /tmp/cold457.log line 5902, which holds `gate: all rows passed (138 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate461.log line 5890 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- That every tracked file is present in every bundle. The hash covers what `git ls-files` reports in this worktree; a bundle cut from a different tree would have to be checked against its own list.
+- That the importing-object proof covers the other two symbols. It builds one object for `__register_frame_info`; the same `nm --defined-only` flag is used for all three, and only one is exercised.
+- That nothing else in the tree certifies a subset. This entry fixes the one instrument that did; it did not audit every row's file list.
