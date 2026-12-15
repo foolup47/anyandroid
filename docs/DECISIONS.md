@@ -24150,3 +24150,23 @@ Cold gate: /tmp/cold444.log line 5785, which holds `gate: all rows passed (137 r
 - That the 17 dropped entries were dropped for the reason printed. The line now says what happened to them; the next Windows run is where that is read.
 - That the translator now handles every operation the real table uses. Operations 0, 1, 2, 3, 4 and 8 are translated; 5, 6, 9 and 10 are still named and not translated, and the histogram says they do not appear.
 - That the histogram's slot counts are right. They are the parent's report of the Windows run, not a measurement made here.
+
+## 445. The last entry's rejections were the only ones that counted, and the reconciliation that found it
+
+Executable tree: `c683d303d3ae1ca2` over 424 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**Where the 17 went, and why entry 444's account of them was wrong.** Entry 444 says the 17 entries vanished at the RUNTIME_FUNCTION triple read, which was the parent's hypothesis and not a finding. The reconciliation line proved the hypothesis wrong on its first run, and the cause is one line: `invalid.append(&mut semantic)` ran once, after the loop, so only the last entry's semantic messages ever reached the `FAILED:` block and every other rejected entry was thrown away uncounted. The messages are now appended and the list cleared at the top of each entry, so each entry's rejection lands as it is produced, and a rejected entry counts in the reconciliation as `not read as codes`. On the synthetic image whose only code lies past its prologue, the run prints `windows-pdata: FAILED: entry 0: the code at offset 48 lies past the prologue's 16 byte(s)` and `windows-pdata: table of 1: 0 decoded, 0 chained, 0 dropped, 1 not read as codes` - the counts add up, and the entry that used to vanish now names itself. Which rule rejects the 17 real entries is not known yet: the next Windows run prints it.
+
+**A `FAILED:` line that leaves the process successful is a printed opinion.** The reconciliation mismatch printed its line and did not change the exit status, so a caller reading only the exit code called a mismatched table green. The mismatch now sets the exit status. Measured here: the bad-offset image exits 1 and the valid image exits 0.
+
+**The test's name said the old claim.** `alloc_small_states_no_rule_and_its_size_must_fit_the_prologue` now asserts the position rule, so it is `alloc_small_states_no_rule_and_its_position_must_lie_inside_the_prologue`. A name that states a superseded claim is how entry 442's wording survived into 444, so it is not cosmetic.
+
+**The pattern, written down.** Three rules tonight could not pass on real code: the allocation arithmetic (`offset + size <= prolog`), the translator's copy of it, and whichever rule names the 17 - and the first two were written from the format's documentation and never run against the table. The rule this record adopts: a rule written from documentation is a hypothesis until a run over the real table accepts it, so every new rule gets that run before it is trusted, and a rule that fails it is corrected rather than narrowed until the sample passes.
+
+Cold gate: /tmp/cold445.log line 5786, which holds `gate: all rows passed (137 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate446.log line 5776 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- Which rule rejects the 17 real entries. The messages will now print; they have not been read.
+- That the reconciliation covers every path. It covers decoded, chained, dropped and rejected; a path that returns before any of those counters is touched would still be invisible, and no such path is known.
+- That the exit-status change is exercised by the row for the mismatch case. The row requires a non-zero exit for each synthetic rejection, and no synthetic image produces a mismatch with reconciled counts.

@@ -133,9 +133,12 @@ fn main() {
     // this reader, not a defect in the image (docs/DECISIONS.md entry 443).
     let mut chained = 0usize;
     let mut dropped = 0usize;
+    let mut mismatched = false;
     for index in 0..entries {
-        // Per entry, so one rejected entry does not stop every later one counting as decoded
-        // (docs/DECISIONS.md entry 443).
+        // Flushed and cleared per entry: appending once after the loop kept only the last entry's messages, so every
+        // other rejection was thrown away uncounted and 17 entries vanished without a line
+        // (docs/DECISIONS.md entries 443 and 445).
+        invalid.append(&mut semantic);
         semantic.clear();
         let at = base + index * 12;
         let (begin, end, unwind_rva) = match (
@@ -294,10 +297,13 @@ fn main() {
         invalid.len()
     );
     if decoded + chained + dropped + invalid.len() != entries {
+        // A FAILED line that leaves the process successful is a printed opinion: the mismatch sets the exit status
+        // (docs/DECISIONS.md entry 445).
         println!(
             "windows-pdata: FAILED: the counts do not reconcile: {decoded} decoded + {chained} chained + {dropped} dropped + {} rejected is not {entries}",
             invalid.len()
         );
+        mismatched = true;
     }
     println!(
         "windows-pdata: {} distinct prologue size(s), {} distinct code count(s), {with_frame_register} with a frame register",
@@ -354,7 +360,7 @@ fn main() {
     );
     // The exit is last, after every reading has printed: the row is still red, and the numbers a reader needs are
     // above it rather than missing (docs/DECISIONS.md entry 443).
-    if !invalid.is_empty() {
+    if !invalid.is_empty() || mismatched {
         std::process::exit(1);
     }
 }

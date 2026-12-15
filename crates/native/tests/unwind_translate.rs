@@ -44,7 +44,7 @@ fn a_push_is_a_save_of_that_register_one_slot_above_the_cfa() {
 }
 
 #[test]
-fn alloc_small_states_no_rule_and_its_size_must_fit_the_prologue() {
+fn alloc_small_states_no_rule_and_its_position_must_lie_inside_the_prologue() {
     // sub rsp, 0x28 at offset 4: info 4 is 4*8+8 = 40 bytes, which fits a 0x30-byte prologue and states no rule.
     let translated =
         translate(&header(0x30, &[code(4, 0x2, 4)])).expect("an allocation translates");
