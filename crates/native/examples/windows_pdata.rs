@@ -123,8 +123,12 @@ fn main() {
     let mut prologs: std::collections::BTreeMap<u8, usize> = std::collections::BTreeMap::new();
     let mut code_counts: std::collections::BTreeMap<u8, usize> = std::collections::BTreeMap::new();
     let mut with_frame_register = 0usize;
+    // The volume question: which UNWIND_OP operations the image actually uses, counted across every entry
+    // (docs/DECISIONS.md entry 440).
+    let mut operations: std::collections::BTreeMap<u8, usize> = std::collections::BTreeMap::new();
     let mut decoded = 0usize;
     let mut invalid: Vec<String> = Vec::new();
+    let mut semantic: Vec<String> = Vec::new();
     for index in 0..entries {
         let at = base + index * 12;
         let (begin, end, unwind_rva) = match (
@@ -185,15 +189,54 @@ fn main() {
             ));
             continue;
         }
+        // The semantic rule: an allocation code says where the prologue's `sub rsp, N` sits and how much it takes, so the
+        // two together have to fit inside the prologue, and the codes have to run from the end of the prologue back
+        // towards its start (docs/DECISIONS.md entry 440). This is the rule that would have caught 437's decode on the
+        // real image, where the prologue and the code array were read from different places.
         let mut codes = Vec::new();
-        for code in 0..usize::from(count) {
+        let mut previous_offset: Option<u8> = None;
+        let mut code = 0usize;
+        while code < usize::from(count) {
             let raw = u16_at(&data, codes_at + code * 2).unwrap_or(0);
-            codes.push(format!(
-                "offset {} op {:#x} info {:#x}",
-                raw & 0xff,
-                (raw >> 8) & 0xf,
-                (raw >> 12) & 0xf
-            ));
+            let operation = ((raw >> 8) & 0xf) as u8;
+            let offset = (raw & 0xff) as usize;
+            let info = (raw >> 12) & 0xf;
+            *operations.entry(operation).or_insert(0) += 1;
+            if let Some(previous) = previous_offset {
+                if offset >= usize::from(previous) {
+                    semantic.push(format!(
+                        "entry {index}: unwind code offsets are not in descending order (offset {offset} after {previous})"
+                    ));
+                    break;
+                }
+            }
+            previous_offset = Some(offset as u8);
+            let allocation = match (operation, info) {
+                (0x2, info) => Some(usize::from(info) * 8 + 8),
+                (0x1, 0) => {
+                    u16_at(&data, codes_at + (code + 1) * 2).map(|raw| usize::from(raw) * 8)
+                }
+                (0x1, 1) => u32_at(&data, codes_at + (code + 1) * 2).map(|raw| raw as usize),
+                _ => None,
+            };
+            if let Some(allocation) = allocation {
+                if offset + allocation > usize::from(prolog) {
+                    semantic.push(format!(
+                        "entry {index}: the allocation at offset {offset} ({allocation} byte(s)) runs past the prologue's {prolog} byte(s)"
+                    ));
+                    break;
+                }
+                code += match (operation, info) {
+                    (0x1, 0) => 1,
+                    (0x1, 1) => 2,
+                    _ => 0,
+                };
+            }
+            codes.push(format!("offset {offset} op {operation:#x} info {info:#x}"));
+            code += 1;
+        }
+        if !semantic.is_empty() {
+            continue;
         }
         decoded += 1;
         *prologs.entry(prolog).or_insert(0) += 1;
@@ -208,6 +251,7 @@ fn main() {
             );
         }
     }
+    invalid.append(&mut semantic);
     if !invalid.is_empty() {
         for line in &invalid {
             println!("windows-pdata: FAILED: {line}");
@@ -235,6 +279,15 @@ fn main() {
     println!(
         "windows-pdata: code counts (count:entries) {}",
         code_list.join(" ")
+    );
+    let operation_list: Vec<String> = operations
+        .iter()
+        .map(|(operation, count)| format!("op{operation}:{count}"))
+        .collect();
+    println!(
+        "windows-pdata: {} distinct unwind operation(s) across the table: {}",
+        operations.len(),
+        operation_list.join(" ")
     );
     // What the host itself can see of its own stack, which is the frame count the .pdata table would have to describe.
     // `RtlCaptureStackBackTrace` is the Windows API for it; on another host this line says what is missing rather than

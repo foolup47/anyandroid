@@ -1,0 +1,36 @@
+#!/bin/bash
+# Does a row that runs past its budget get killed, named and counted?
+#
+# The budget in scripts/gate-step.sh is a guard, and a guard whose failure path nothing runs is a claim
+# (docs/DECISIONS.md entry 441). This row gives one step a one-second budget and a five-second body, and requires the
+# line the gate prints, the failure counter, and the name in the summary's failure list.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+failures=0
+fail() { echo "gate row budget: FAILED: $1"; failures=$((failures + 1)); }
+(
+  GATE_LOG=$log
+  GATE_ROW_BUDGET=1
+  . scripts/gate-step.sh
+  step bash -c 'sleep 5'
+  printf 'failed=%s\n' "$failed" > "$log.counts"
+  printf 'names=%s\n' "$failed_names" >> "$log.counts"
+)
+counts=$(cat "$log.counts" 2>/dev/null || echo "nothing")
+if ! grep -q '==== FAILED (row budget 1s): bash -c sleep 5' "$log"; then
+  fail "the budget did not print its own failure line; the log holds: $(tail -3 "$log" | paste -sd' | ' -)"
+fi
+case "$counts" in
+  *"failed=1"*) : ;;
+  *) fail "the budget did not count the row as failed ($counts)" ;;
+esac
+case "$counts" in
+  *"names="*"over 1s"*) : ;;
+  *) fail "the summary's failure list does not name the row as over its budget ($counts)" ;;
+esac
+if [ "$failures" -ne 0 ]; then
+  exit 1
+fi
+echo "gate row budget: a row that ran past its one-second budget was killed, printed '==== FAILED (row budget 1s)', counted as failed and named in the summary"

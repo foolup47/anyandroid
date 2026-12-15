@@ -40,6 +40,8 @@ the region around one row.
 
 import os
 import re
+import bisect
+import functools
 import subprocess
 import sys
 
@@ -81,8 +83,9 @@ def entries_in(text: str) -> dict:
     return found
 
 
-def blocks_in(entry: str, number: int) -> list:
-    """(line number, info string, body) for every fence in this entry."""
+@functools.lru_cache(maxsize=None)
+def blocks_in(entry: str, number: int) -> tuple:
+    """(line number, info string, body) for every fence in this entry, parsed once per entry."""
     blocks = []
     lines = entry.splitlines()
     index = 0
@@ -102,7 +105,7 @@ def blocks_in(entry: str, number: int) -> list:
             index = cursor + 1
         else:
             index += 1
-    return blocks
+    return tuple(blocks)
 
 
 def kind_of(info: str) -> str:
@@ -134,7 +137,12 @@ def check_log(entry: str, number: int, kind: str, log_lines: list) -> int:
         cursor = 0
         block_lines = [line for line in body if line.strip()]
         for offset, line in enumerate(block_lines):
-            hits = [p for p in positions.get(line, []) if p >= cursor]
+            # Bisect rather than a scan: a line that appears thousands of times made this quadratic, and the row spent
+            # minutes of CPU instead of printing a verdict, which cost two whole gate runs before it was measured
+            # (docs/DECISIONS.md entry 441).
+            found = positions.get(line, [])
+            at = bisect.bisect_left(found, cursor)
+            hits = found[at:]
             if not hits:
                 missing += 1
                 print(

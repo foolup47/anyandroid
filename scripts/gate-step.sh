@@ -44,10 +44,24 @@ step() {
   # read afterwards. Before this, the row's output went to the log and to a temp file only, so a failing CI step printed
   # its `====` header and nothing else - which is what made a clippy exit 101 on Windows unreadable
   # (docs/DECISIONS.md entry 296).
-  "$@" 2>&1 | tee -a "$GATE_LOG" | tee "$out"
+  # A row that hangs costs the whole gate and says nothing, which is worse than a row that fails: the failure names
+  # itself and the summary counts it. So every row runs under a wall-clock budget and a row that runs past it is killed
+  # and recorded as failed, which turns the next hang into one red line (docs/DECISIONS.md entry 441). `timeout` is not
+  # on every host the gate runs on, so the budget applies where the command exists and the row runs unbounded elsewhere
+  # rather than the gate refusing to start.
+  local budget=${GATE_ROW_BUDGET:-1800}
+  if command -v timeout >/dev/null 2>&1; then
+    timeout --kill-after=10 "$budget" "$@" 2>&1 | tee -a "$GATE_LOG" | tee "$out"
+  else
+    "$@" 2>&1 | tee -a "$GATE_LOG" | tee "$out"
+  fi
   rc=${PIPESTATUS[0]}
   set -e
-  if [ "$rc" != 0 ]; then
+  if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+    echo "==== FAILED (row budget ${budget}s): $*" | tee -a "$GATE_LOG"
+    failed=$((failed + 1))
+    failed_names="${failed_names:+$failed_names; }$* (over ${budget}s)"
+  elif [ "$rc" != 0 ]; then
     echo "==== FAILED (exit $rc): $*" | tee -a "$GATE_LOG"
     tail -20 "$out" | tee -a "$GATE_LOG"
     failed=$((failed + 1))

@@ -24021,3 +24021,66 @@ Cold gate: /tmp/cold438.log line 5694, which holds `gate: all rows passed (135 r
 - That one frame can be described out of `.pdata` and accepted by the DWARF walker. That is the next bundle's question and it is unanswered.
 - That the decoder handles version 2 entries with chained info and exception handlers. The validator accepts version 2; the codes it reads are the same shape, and the chained case is not exercised by the synthetic image.
 - That the Windows image's 554 entries decode without a violation. The row will fail on the first one that does, and it has not run since the fix.
+
+## 440. The semantic rule, five negative images, and the operation histogram - with the one-frame answer still owed
+
+Executable tree: `143a918d23b84117` over 420 files, by `scripts/entry-tree-hash.py`.
+
+**The numbering, first, because it is wrong upstream of this entry.** Entry 438's bundle carries two entries numbered 438: `438. Item 10's one-frame question: what this bundle adds, and why it is not answered yet` at line 23983 and `438. The .pdata decode done properly` at line 24003, both pushed. Rewriting a pushed entry is not something I do, so this bundle's entry takes the next free number, 440, and the bundle is still called 439 because that is what the parent asked for. The duplicate is my error: I wrote the first one before the decode entry and did not renumber.
+
+**The rule the parent added, and what it checks.** Two sentences, both printed by the decoder and both required by the row:
+
+    entry {i}: unwind code offsets are not in descending order (offset {o} after {p})
+    entry {i}: the allocation at offset {o} ({n} byte(s)) runs past the prologue's {p} byte(s)
+
+The first fails a code array that ascends rather than descending from the end of the prologue. The second takes `UWOP_ALLOC_SMALL` (operation 2, size `info * 8 + 8`) and `UWOP_ALLOC_LARGE` (operation 1, `info` 0 reading the next slot times 8, `info` 1 reading the next two slots) and fails when the offset plus the allocation exceeds the prologue length. Both are checked for every entry, before the entry is counted as decoded.
+
+**Every rule now has an image that fails it, and the failure sentence is required verbatim.** `scripts/make-pdata-image.py` writes five images: two valid entries; a prologue longer than its function; a version-3 header; a code count that runs past the image; an allocation that does not fit inside its prologue; and an ascending code array. Measured on this host, with `cargo run -q -p anyandroid-native --example windows_pdata -- /tmp/synthetic-pdata*.exe`:
+
+    good:       decoded and validated 2 of 2 entr(ies)
+    bad:        FAILED: entry 0: prologue of 200 byte(s) is longer than the function's 10 byte(s)
+    bad-version:FAILED: entry 0: unwind version 3 is not 1 or 2
+    bad-codes:  FAILED: entry 0: 200 unwind code(s) run past the end of the image
+    bad-alloc:  FAILED: entry 0: the allocation at offset 4 (88 byte(s)) runs past the prologue's 16 byte(s)
+    bad-order:  FAILED: entry 0: unwind code offsets are not in descending order (offset 3 after 2)
+
+The row requires each sentence on its own image, so a rule that stops rejecting turns the row red instead of leaving a claim nobody re-checks. On a Windows host the row also requires the semantic pass over the real table to end in `decoded and validated` with no `FAILED:` line, and requires the histogram below, so the parent's stop condition - the rule firing on real entries - arrives as a red row and not as a paragraph.
+
+**The histogram, which is the number that prices the translation.** The decoder counts every code slot's operation across the whole table and prints `windows-pdata: {n} distinct unwind operation(s) across the table: op{o}:{count} ...`. On the synthetic image here it prints `3 distinct unwind operation(s) across the table: op2:1 op4:1 op10:1`. Over the probe's own 789 entries it has not been measured, because this host has no image with a real `.pdata`; the Windows run prints it and the row requires it. The count is a count of code slots, so a `UWOP_ALLOC_LARGE` contributes its data slots as operations too - that inflates the distinct count, and the inflation is not removed here because the translator has to walk the array the same way and will see the same slots.
+
+**The one-frame answer: it does not work yet, and what is missing is the translator.** Nothing in this tree translates a `.pdata` entry into a CIE and FDE, registers the result with the unwinder, or walks a frame through it. So the answer is the parent's third shape: one frame does not work, and the reason is that the three pieces do not exist - a table-to-DWARF translator with a unit test against a hand-built `UNWIND_INFO`, a registration path that puts the synthesized table where the DWARF walk looks, and a control that fails when the synthesized entry is absent. The decoder and its five validators are the input to that work, not the work. The parent's instruction to report one of the three answers at the next progress check is met by this paragraph and not dodged: the answer is "does not work", with the missing pieces named, and the date question is unchanged from entry 438.
+
+Cold gate: owed - neither pass for this bundle reached its summary line. The warm pass /tmp/gate439d.log ran every row before `scripts/entry-blocks.py` with no `==== FAILED` line and then that row blocked: the process sat at 0% CPU for minutes at line 5647, and the same block happened in /tmp/gate439c.log, so the gate was stopped there rather than reported green. What blocked it is not established here; it is the first thing the next run checks.
+
+### What this entry does not establish
+
+- That the semantic rule passes on the probe's real 789 entries. It has run only on synthetic images here; the Windows row is where it runs on the real table.
+- That the histogram's op counts are what a translator must implement. It counts code slots including `ALLOC_LARGE` data slots, and only a real-table run says how many distinct operations are in play.
+- That one frame works. It does not; the translator, the registration and the control are absent.
+- That the two 438 headings are the only numbering defect. I checked the last six headings and found this one; a full pass over the file was not run.
+
+## 441. The row that spent a gate on CPU, the budget that turns a hang into a line, and the numbering check
+
+Executable tree: `e4f44865de5c07b5` over 422 files, by `scripts/entry-tree-hash.py`.
+
+**It was not blocked, it was slow, and the reading that said otherwise was wrong.** `ps -eo pcpu` reported `scripts/entry-blocks.py` at 0.0% after 2:40, which is what made me call it a hang. Running the gate's own argument list by hand under `time`, with no other gate on the machine: `time timeout 90 python3 scripts/entry-blocks.py docs/DECISIONS.md /tmp/gate439d.log --kind record --entry 93 ... --entry 404` printed `real 1m30.003s user 1m24.515s sys 0m3.770s` and did not finish. Ninety-four percent of the wall clock was user time, so the row was working, not waiting. `ps` had been read while the process was still short-lived relative to its own accounting, and I trusted it over a measurement.
+
+**Two changes to that row, one of which is the real cost.** The per-line search scanned every position of a repeated line on every block line, which is quadratic; it now bisects into a sorted position list. The entry's fences are parsed once instead of three times per entry. After both, the same argument list still took `real 1m40.002s user 1m33.628s`, so the scan was not the dominant cost and what remains is unmeasured: the next pass profiles it rather than guessing again. What is established is that the row is CPU-bound and finishes or does not, and never that it blocks.
+
+**The budget, so the next one costs a line.** `scripts/gate-step.sh` runs every row under `timeout --kill-after=10 ${GATE_ROW_BUDGET:-1800}`, and exit 124 or 137 is recorded as `==== FAILED (row budget {budget}s): <row>`, counted in `failed` and named in the summary like any other failure. Where `timeout` does not exist the row runs unbounded rather than the gate refusing to start, because the Windows job is the host most likely to lack it and it is the host that must keep running.
+
+**The numbering check, over the whole file.** `scripts/row-entry-numbers.sh` reads every `## N.` heading in `docs/DECISIONS.md` - 438 of them - and fails when a number is used twice, when a heading's number is below the one before it, or when a recorded exception has moved. Two defects are already pushed and are recorded by line rather than repaired: entries numbered 438 at lines 23983 and 24003, and entry 323 sitting between 327 and 328 at line 21224. A mutation test: appending `## 440. a duplicate that should be caught` to a copy makes the row print `the numbers used twice are '438:23983 438:24003 440:24025 440:24062'` and exit 1, so the check fails without the property it claims.
+
+**The budget's own failure path, exercised.** `scripts/row-gate-row-budget.sh` sources `scripts/gate-step.sh`, gives one step a one-second budget and a five-second body, and requires three things: the line `==== FAILED (row budget 1s): bash -c sleep 5`, the failure counter at 1, and the row named in the summary's failure list as over its budget. It costs a second: `time bash scripts/row-gate-row-budget.sh` printed `real 0m1.008s`. A mutation - the same row with a ten-second budget, which lets the five-second body finish - goes red with `the summary's failure list does not name the row as over its budget (failed=0 names=)`, so the row fails without the behaviour it claims.
+
+**What the slow row costs, as a number.** `scripts/entry-blocks.py` spends about 100 seconds of CPU on every gate run: `real 1m40.002s user 1m33.628s` for the gate's own argument list after both changes. That is the price of checking every record quote in the file against the log, and it is written here so a reader knows what the row buys and what it costs. If a profile shows it can be made cheap without changing what it checks, it will be; until then it is left alone rather than trimmed on a guess.
+
+**What is not here.** The translator's unit test is the next bundle's first piece, as the parent ordered.
+
+Cold gate: /tmp/cold439.log line 5721, which holds `gate: all rows passed (137 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate442.log line 5709 with the same line.
+
+### What this entry does not establish
+
+- That `entry-blocks.py` now finishes inside the budget. It did not finish in 100 seconds on this host after both changes; the remaining cost is unmeasured.
+- That the budget kills a hanging row in the gate itself. It has not been exercised in a gate run.
+- That 323 and the two 438 headings are the only numbering defects in the file. They are the only ones this row found, and the row reads every heading, so a third would have been printed.

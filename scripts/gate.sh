@@ -352,6 +352,8 @@ step bash scripts/row-shim-fortify.sh
 step bash scripts/row-a5-sha256.sh
 step bash scripts/row-workflow-yaml.sh
 step bash scripts/row-entry-citations.sh
+step bash scripts/row-entry-numbers.sh
+step bash scripts/row-gate-row-budget.sh
 step bash scripts/row-unsafe-safety-docs.sh
 step bash scripts/row-gate-skip-count.sh
 step bash scripts/row-a5-forwarded.sh

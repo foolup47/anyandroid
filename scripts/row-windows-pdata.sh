@@ -50,6 +50,19 @@ case "$platform" in
         claim "the probe named the description a System V unwinder cannot read, on $host" ;;
       *) fail "the probe did not name the frame description on $host" ;;
     esac
+    # The semantic rule over the real table: every allocation has to fit inside the prologue it belongs to, and the
+    # codes have to descend. If this fires on the real image the decode is wrong somewhere the other rules cannot reach,
+    # so it is a failure of this row and not a line in a report (docs/DECISIONS.md entry 440).
+    case "$output" in
+      *"FAILED:"*) fail "the semantic rule rejected real unwind entries on $host" ;;
+      *"decoded and validated"*) claim "every real unwind entry passed the semantic rule on $host" ;;
+      *) fail "the probe reported no validation result for its own table on $host" ;;
+    esac
+    case "$output" in
+      *"distinct unwind operation(s) across the table"*)
+        claim "the probe counted the unwind operations its own table uses on $host" ;;
+      *) fail "the probe printed no unwind operation histogram on $host" ;;
+    esac
     ;;
   *)
     echo "windows pdata: this row is running on $host, which has no .pdata, so it exercises both synthetic paths"
@@ -88,6 +101,39 @@ case "$platform" in
       *"is longer than the function's"*) claim "a prologue longer than its function was rejected, on $host" ;;
       *) fail "the validator rejected the bad image for another reason on $host" ;;
     esac
+    case "$good" in
+      *"distinct unwind operation(s) across the table"*)
+        claim "the decoder printed the unwind operation histogram, on $host" ;;
+      *) fail "the decoder printed no unwind operation histogram on $host" ;;
+    esac
+    # Every rule the validator states gets an image that fails it, and the failure sentence is required verbatim, so a
+    # rule that stopped rejecting shows up as this row going red rather than as a claim nobody re-checked
+    # (docs/DECISIONS.md entry 440).
+    require_reject() {
+      local image="$1" sentence="$2" claim_text="$3" got rc
+      if got=$(cargo run -q -p anyandroid-native --example windows_pdata -- "$out/$image" 2>&1); then
+        rc=0
+      else
+        rc=$?
+      fi
+      printf '%s\n' "$got" | sed 's/^/  /'
+      if [ "$rc" -eq 0 ]; then
+        fail "$image was accepted on $host"
+        return
+      fi
+      case "$got" in
+        *"$sentence"*) claim "$claim_text, on $host" ;;
+        *) fail "$image was rejected without its own sentence on $host" ;;
+      esac
+    }
+    require_reject synthetic-pdata-bad-version.exe "unwind version 3 is not 1 or 2" \
+      "an unwind version the reader has never seen was rejected"
+    require_reject synthetic-pdata-bad-codes.exe "unwind code(s) run past the end of the image" \
+      "a code array that runs past the image was rejected"
+    require_reject synthetic-pdata-bad-alloc.exe "runs past the prologue's" \
+      "an allocation that does not fit inside its prologue was rejected"
+    require_reject synthetic-pdata-bad-order.exe "not in descending order" \
+      "an ascending code array was rejected"
     ;;
 esac
 if [ "$failures" -ne 0 ]; then
