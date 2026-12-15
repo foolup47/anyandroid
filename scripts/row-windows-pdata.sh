@@ -55,7 +55,8 @@ case "$platform" in
     # so it is a failure of this row and not a line in a report (docs/DECISIONS.md entry 440).
     case "$output" in
       *"FAILED:"*) fail "the semantic rule rejected real unwind entries on $host" ;;
-      *"decoded and validated"*) claim "every real unwind entry passed the semantic rule on $host" ;;
+      *"decoded and validated"*)
+        claim "every real unwind entry passed the semantic rule on $host: $(printf '%s' "$output" | sed -n 's/^windows-pdata: \(decoded and validated .*\)$/\1/p' | head -1), and $(printf '%s' "$output" | sed -n 's/^windows-pdata: \(table of .*\)$/\1/p' | head -1)" ;;
       *) fail "the probe reported no validation result for its own table on $host" ;;
     esac
     case "$output" in

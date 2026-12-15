@@ -24192,3 +24192,25 @@ Cold gate: /tmp/cold446.log line 5800, which holds `gate: all rows passed (137 r
 - That all 830 entries now decode on the Windows host. The consumption is what the parse needed; whether anything else fails is the next Windows run's output, and the reconciliation line is what will name it.
 - That the mismatch exit path works. It is unexercised.
 - That consuming two slots for operations 5 and 9 is right for every encoding. It follows the format and the translator; no real entry here exercises those two operations.
+
+## 447. A rejection now carries the bytes it read, and the equal offsets wait for them
+
+Executable tree: `7bb378d83a55046d` over 424 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**Four entries fail on equality, and no rule may move until the bytes are read.** The parent's run leaves entry 762 at offset 15 after 15, and 775, 776 and 777 at offset 10 after 10. The rule is `offset >= previous`, so equal offsets are refused, and whether the format allows them cannot be argued from the rule - only from what the entry actually contains. A rejected entry now prints its evidence: `windows-pdata: evidence: entry {i}: it read codes [offset 2 op 0x2 info 0x0] from the slot words [0x0202 0x0203]`, every code's offset, operation and info, and the raw slot word behind each one, data slots included. On the ascending image here that is the line above. The next Windows run reads the four entries directly.
+
+**The two branches, named now so the bytes decide and not the mood.** If the second code at the same offset is a real code, equality is legal in this format and the rule becomes strict ascent - `offset > previous` - with a synthetic image to match. If it is a data slot still being consumed wrongly, the parse is wrong again and the fix goes there. The rule is not relaxed before the bytes are read: it has been wrong twice tonight, and the bytes are the only thing that has not lied.
+
+**The evidence line was counting as a second rejection.** It first landed in the same list as the rule line, so one rejected entry made the reconciliation read `0 decoded + 0 chained + 0 dropped + 2 rejected is not 1`. Evidence is kept in its own list and printed as `evidence:`, so a rejected entry counts once; the same run now prints `table of 1: 0 decoded, 0 chained, 0 dropped, 1 not read as codes`.
+
+**The frontier carries the counts.** When the Windows row is green its frontier line now includes the `decoded and validated` line and the `table of` line verbatim, so the sentence a reader takes first is the reconciled one rather than a claim that the table was read.
+
+**The histogram, as the parent's Windows run reports it, over 824 of the table's 830 entries:** operation 0 1553 slots, 1 136, 2 681, 3 292, 4 5, 8 24; 33 distinct prologue sizes; 15 distinct code counts; 292 entries with a frame register. Those describe 824 entries, not 830, because the four equal-offset entries are still rejected and their codes are not counted. They are the numbers the DWARF emitter should be built against.
+
+Cold gate: /tmp/cold447.log line 5803, which holds `gate: all rows passed (137 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate448.log line 5793 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- Whether equal offsets are legal. The evidence line prints what the four entries read; nobody has read it yet.
+- That the histogram's numbers cover every operation the table uses. They cover the 824 entries that decoded; the four rejected entries could use others.
+- That the evidence line is printed for every rejection path. It is printed for the two rules inside the code loop; the version, prologue and bounds refusals still print their rule without the slot words.

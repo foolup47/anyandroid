@@ -134,11 +134,15 @@ fn main() {
     let mut chained = 0usize;
     let mut dropped = 0usize;
     let mut mismatched = false;
+    // Evidence is kept apart from the rejection list so a rejected entry counts once: the evidence line used to land in
+    // the same list and made the reconciliation count two rejections for one entry (docs/DECISIONS.md entry 447).
+    let mut evidence: Vec<String> = Vec::new();
     for index in 0..entries {
         // Flushed and cleared per entry: appending once after the loop kept only the last entry's messages, so every
         // other rejection was thrown away uncounted and 17 entries vanished without a line
         // (docs/DECISIONS.md entries 443 and 445).
         invalid.append(&mut semantic);
+        evidence.clear();
         semantic.clear();
         let at = base + index * 12;
         let (begin, end, unwind_rva) = match (
@@ -220,10 +224,14 @@ fn main() {
         // prologue length, which fails on ordinary code - `sub rsp,0x18` at offset 4 is a 24-byte allocation inside a
         // 4-byte prologue and is correct.
         let mut codes = Vec::new();
+        // Every slot word read for this entry, codes and data alike, so a rejection carries the bytes it read rather
+        // than only the rule it broke (docs/DECISIONS.md entry 447).
+        let mut slots: Vec<u16> = Vec::new();
         let mut previous_offset: Option<u8> = None;
         let mut code = 0usize;
         while code < usize::from(count) {
             let raw = u16_at(&data, codes_at + code * 2).unwrap_or(0);
+            slots.push(raw);
             let operation = ((raw >> 8) & 0xf) as u8;
             let offset = (raw & 0xff) as usize;
             let info = (raw >> 12) & 0xf;
@@ -232,6 +240,15 @@ fn main() {
                 if offset >= usize::from(previous) {
                     semantic.push(format!(
                         "entry {index}: unwind code offsets are not in descending order (offset {offset} after {previous})"
+                    ));
+                    evidence.push(format!(
+                        "entry {index}: it read codes [{}] from the slot words [{}]",
+                        codes.join("; "),
+                        slots
+                            .iter()
+                            .map(|word| format!("{word:#06x}"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
                     ));
                     break;
                 }
@@ -242,6 +259,15 @@ fn main() {
             if offset > usize::from(prolog) {
                 semantic.push(format!(
                     "entry {index}: the code at offset {offset} lies past the prologue's {prolog} byte(s)"
+                ));
+                evidence.push(format!(
+                    "entry {index}: it read codes [{}] from the slot words [{}]",
+                    codes.join("; "),
+                    slots
+                        .iter()
+                        .map(|word| format!("{word:#06x}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
                 ));
                 break;
             }
@@ -291,6 +317,9 @@ fn main() {
         }
     }
     invalid.append(&mut semantic);
+    for line in &evidence {
+        println!("windows-pdata: evidence: {line}");
+    }
     // The readings print before any failure exit: a red row that has read the table should still say what the table
     // contains, and the histogram is the number the translator needs (docs/DECISIONS.md entry 443).
     if !invalid.is_empty() {
