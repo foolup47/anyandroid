@@ -63,6 +63,17 @@ save = [(0x2000, 0x2030, 0x1100, (0x01, 0x30, 2, 0x00, [0x3407, 0x0028]))]
 # rbx and rdx, both at offset 10, each with its own data slot. Equality is legal, so this entry must decode
 # (docs/DECISIONS.md entry 449).
 equal = [(0x2000, 0x2030, 0x1100, (0x01, 0x20, 4, 0x00, [0x340A, 0x0002, 0x240A, 0x0003]))]
+# A chained entry and the entry it names. Entry 0 carries UNW_FLAG_CHAININFO (version 1, flags 4), one code, then the
+# RUNTIME_FUNCTION triple of entry 1: begin 0x2100, end 0x2140, unwind 0x1110. The reader must follow it
+# (docs/DECISIONS.md entry 450).
+chain = [
+    (0x2000, 0x2010, 0x1100, (0x21, 0x10, 1, 0x00, [0x0202, 0x2100, 0x0000, 0x2140, 0x0000, 0x1140, 0x0000])),
+    (0x2100, 0x2140, 0x1140, (0x01, 0x10, 1, 0x00, [0x0202])),
+]
+# A chain that names itself: the reader must refuse the cycle by name rather than follow it forever.
+cycle = [
+    (0x2000, 0x2010, 0x1100, (0x21, 0x10, 1, 0x00, [0x0202, 0x2000, 0x0000, 0x2010, 0x0000, 0x1100, 0x0000])),
+]
 build(sys.argv[1] + "/synthetic-pdata.exe", good)
 build(sys.argv[1] + "/synthetic-pdata-bad.exe", bad)
 build(sys.argv[1] + "/synthetic-pdata-bad-version.exe", bad_version)
@@ -71,8 +82,11 @@ build(sys.argv[1] + "/synthetic-pdata-bad-offset.exe", bad_offset)
 build(sys.argv[1] + "/synthetic-pdata-bad-order.exe", bad_order)
 build(sys.argv[1] + "/synthetic-pdata-save.exe", save)
 build(sys.argv[1] + "/synthetic-pdata-equal.exe", equal)
+build(sys.argv[1] + "/synthetic-pdata-chain.exe", chain)
+build(sys.argv[1] + "/synthetic-pdata-cycle.exe", cycle)
 print(
     "wrote synthetic-pdata.exe, synthetic-pdata-bad.exe, synthetic-pdata-bad-version.exe, "
     "synthetic-pdata-bad-codes.exe, synthetic-pdata-bad-offset.exe, synthetic-pdata-bad-order.exe and "
-    "synthetic-pdata-save.exe and synthetic-pdata-equal.exe"
+    "synthetic-pdata-save.exe, synthetic-pdata-equal.exe, synthetic-pdata-chain.exe and "
+    "synthetic-pdata-cycle.exe"
 )

@@ -201,3 +201,244 @@ pub fn translate(bytes: &[u8]) -> Result<Translated, String> {
         untranslated,
     })
 }
+
+/// A CIE and an FDE as bytes: what a DWARF walker is handed for one function.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Encoded {
+    pub cie: Vec<u8>,
+    pub fde: Vec<u8>,
+}
+
+/// DWARF's CIE version this module emits.
+const CIE_VERSION: u8 = 1;
+/// `CFA_DEF_CFA`.
+const CFA_DEF_CFA: u8 = 0x0c;
+/// `CFA_OFFSET`, with the register in the low six bits.
+const CFA_OFFSET: u8 = 0x80;
+/// `CFA_ADVANCE_LOC`, with the delta in the low six bits.
+const CFA_ADVANCE_LOC: u8 = 0x40;
+/// `CFA_NOP`, the padding instruction.
+const CFA_NOP: u8 = 0x00;
+
+fn uleb(out: &mut Vec<u8>, mut value: u64) {
+    loop {
+        let mut byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value != 0 {
+            byte |= 0x80;
+        }
+        out.push(byte);
+        if value == 0 {
+            return;
+        }
+    }
+}
+
+fn sleb(out: &mut Vec<u8>, mut value: i64) {
+    loop {
+        let byte = (value & 0x7f) as u8;
+        value >>= 7;
+        let done = (value == 0 && byte & 0x40 == 0) || (value == -1 && byte & 0x40 != 0);
+        out.push(if done { byte } else { byte | 0x80 });
+        if done {
+            return;
+        }
+    }
+}
+
+/// Pad a section to a four-byte boundary with `CFA_NOP`, which every reader ignores.
+fn pad(out: &mut Vec<u8>) {
+    while !out.len().is_multiple_of(4) {
+        out.push(CFA_NOP);
+    }
+}
+
+impl Translated {
+    /// The CIE and FDE for one function, at `initial_location` and `address_range`.
+    ///
+    /// A header that names an operation this module does not translate is refused here rather than emitted as a frame
+    /// that unwinds wrongly: a frame with a missing rule looks like a frame with no saves, which a walker believes
+    /// (docs/DECISIONS.md entry 450).
+    pub fn encode(&self, initial_location: u64, address_range: u64) -> Result<Encoded, String> {
+        if let Some((operation, info)) = self.untranslated.first() {
+            return Err(format!(
+                "operation {operation:#x} (info {info:#x}) has no DWARF rule, so this frame is not emitted"
+            ));
+        }
+        let mut cie = Vec::new();
+        cie.extend_from_slice(&[0, 0, 0, 0]); // length, filled in below
+        cie.extend_from_slice(&[0, 0, 0, 0]); // CIE id
+        cie.push(CIE_VERSION);
+        cie.push(0); // augmentation: none
+        uleb(&mut cie, u64::from(self.code_align));
+        sleb(&mut cie, i64::from(self.data_align));
+        cie.push(self.return_register);
+        // The initial instructions: the CFA is rsp plus 8 before any code runs.
+        for rule in &self.rules {
+            if let Rule::DefCfa { register, offset } = rule {
+                cie.push(CFA_DEF_CFA);
+                uleb(&mut cie, u64::from(*register));
+                uleb(&mut cie, u64::from(*offset));
+                break;
+            }
+        }
+        pad(&mut cie);
+        let cie_length = (cie.len() - 4) as u32;
+        cie[0..4].copy_from_slice(&cie_length.to_le_bytes());
+
+        let mut fde = Vec::new();
+        fde.extend_from_slice(&[0, 0, 0, 0]); // length, filled in below
+        fde.extend_from_slice(&[0, 0, 0, 0]); // CIE pointer, zero means the CIE above
+        fde.extend_from_slice(&initial_location.to_le_bytes());
+        fde.extend_from_slice(&address_range.to_le_bytes());
+        // The CIE's initial rule is already in the CIE, so the FDE carries only what changes after it.
+        let mut first_def_cfa_seen = false;
+        for rule in &self.rules {
+            match rule {
+                Rule::DefCfa { register, offset } => {
+                    if !first_def_cfa_seen {
+                        first_def_cfa_seen = true;
+                        continue;
+                    }
+                    fde.push(CFA_DEF_CFA);
+                    uleb(&mut fde, u64::from(*register));
+                    uleb(&mut fde, u64::from(*offset));
+                }
+                Rule::AdvanceLoc { delta } => {
+                    if *delta < 0x40 {
+                        fde.push(CFA_ADVANCE_LOC | *delta);
+                    } else {
+                        return Err(format!(
+                            "an advance of {delta} does not fit one instruction"
+                        ));
+                    }
+                }
+                Rule::Offset { register, saved_at } => {
+                    fde.push(CFA_OFFSET | (register & 0x3f));
+                    let factored = i64::from(*saved_at) / i64::from(-self.data_align);
+                    uleb(&mut fde, factored.max(0) as u64);
+                }
+            }
+        }
+        pad(&mut fde);
+        let fde_length = (fde.len() - 4) as u32;
+        fde[0..4].copy_from_slice(&fde_length.to_le_bytes());
+        Ok(Encoded { cie, fde })
+    }
+}
+
+/// Read back the rows an [`Encoded`] CIE and FDE carry, so a test compares what was emitted rather than trusting it.
+///
+/// This is a reader for the bytes this module writes and no more: it understands the four instructions `encode` emits
+/// and refuses anything else by name, so a change to the encoder that the reader does not follow fails the test instead
+/// of passing quietly.
+pub fn parse_back(encoded: &Encoded) -> Result<Vec<Rule>, String> {
+    let cie = &encoded.cie;
+    if cie.len() < 9 {
+        return Err("the CIE is shorter than its own header".into());
+    }
+    let version = cie[8];
+    if version != CIE_VERSION {
+        return Err(format!("the CIE version is {version}, not {CIE_VERSION}"));
+    }
+    let mut at = 10usize;
+    let code_align = read_uleb(cie, &mut at)? as u8;
+    let data_align = read_sleb(cie, &mut at)? as i8;
+    let return_register = cie[at];
+    at += 1;
+    let mut rules = Vec::new();
+    let mut defined_cfa = false;
+    while at < cie.len() {
+        let instruction = cie[at];
+        at += 1;
+        if instruction == CFA_NOP {
+            continue;
+        }
+        if instruction == CFA_DEF_CFA {
+            let register = read_uleb(cie, &mut at)? as u8;
+            let offset = read_uleb(cie, &mut at)? as u32;
+            rules.push(Rule::DefCfa { register, offset });
+            defined_cfa = true;
+            continue;
+        }
+        return Err(format!(
+            "the CIE carries an instruction {instruction:#x} this reader does not know"
+        ));
+    }
+    if !defined_cfa {
+        return Err("the CIE carries no CFA rule".into());
+    }
+    let fde = &encoded.fde;
+    // The FDE header is the length, the CIE pointer, the initial location and the address range: 24 bytes.
+    if fde.len() < 24 {
+        return Err("the FDE is shorter than its own header".into());
+    }
+    let mut at = 24usize;
+    while at < fde.len() {
+        let instruction = fde[at];
+        at += 1;
+        match instruction {
+            CFA_NOP => continue,
+            CFA_DEF_CFA => {
+                let register = read_uleb(fde, &mut at)? as u8;
+                let offset = read_uleb(fde, &mut at)? as u32;
+                rules.push(Rule::DefCfa { register, offset });
+            }
+            CFA_OFFSET..=0xbf => {
+                let register = instruction & 0x3f;
+                let factored = read_uleb(fde, &mut at)?;
+                rules.push(Rule::Offset {
+                    register,
+                    saved_at: (factored as i64 * -i64::from(data_align)) as u32,
+                });
+            }
+            0x40..=0x7f => rules.push(Rule::AdvanceLoc {
+                delta: instruction & 0x3f,
+            }),
+            other => {
+                return Err(format!(
+                    "the FDE carries an instruction {other:#x} this reader does not know"
+                ))
+            }
+        }
+    }
+    let _ = (code_align, return_register);
+    Ok(rules)
+}
+
+fn read_sleb(bytes: &[u8], at: &mut usize) -> Result<i64, String> {
+    let mut value = 0i64;
+    let mut shift = 0u32;
+    loop {
+        let byte = *bytes.get(*at).ok_or("a SLEB128 value runs past the end")?;
+        *at += 1;
+        value |= i64::from(byte & 0x7f) << shift;
+        shift += 7;
+        if byte & 0x80 == 0 {
+            if shift < 64 && byte & 0x40 != 0 {
+                value |= -1i64 << shift;
+            }
+            return Ok(value);
+        }
+        if shift > 63 {
+            return Err("a SLEB128 value is longer than 64 bits".into());
+        }
+    }
+}
+
+fn read_uleb(bytes: &[u8], at: &mut usize) -> Result<u64, String> {
+    let mut value = 0u64;
+    let mut shift = 0u32;
+    loop {
+        let byte = *bytes.get(*at).ok_or("a ULEB128 value runs past the end")?;
+        *at += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Ok(value);
+        }
+        shift += 7;
+        if shift > 63 {
+            return Err("a ULEB128 value is longer than 64 bits".into());
+        }
+    }
+}

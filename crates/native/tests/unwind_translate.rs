@@ -206,3 +206,50 @@ fn the_refusals_are_the_readers_refusals() {
         "unwind code offsets are not in descending order (offset 3 after 2)"
     );
 }
+
+#[test]
+fn what_is_emitted_parses_back_to_the_rows_it_came_from() {
+    // Every operation the translator implements, in one header, emitted and read back: a translator tested only against
+    // itself would pass whatever it wrote (docs/DECISIONS.md entry 450).
+    let mut bytes = header(
+        0x40,
+        &[
+            code(12, 0x8, 5), // movaps [rsp+0x20], xmm5
+            0x0002,
+            code(9, 0x4, 4), // mov [rsp+0x10], rsi
+            0x0002,
+            code(6, 0x2, 2), // sub rsp, 24
+            code(2, 0x0, 3), // push rbx
+        ],
+    );
+    bytes[3] = 0x00;
+    let translated = translate(&bytes).expect("the header translates");
+    assert!(translated.untranslated.is_empty());
+    let encoded = translated.encode(0x1000, 0x40).expect("it encodes");
+    let parsed = anyandroid_native::unwind::parse_back(&encoded).expect("it parses back");
+    assert_eq!(parsed, translated.rules);
+}
+
+#[test]
+fn an_untranslated_operation_is_refused_rather_than_emitted() {
+    // Operation 9 is SAVE_XMM128_FAR, which has no rule here: encoding must fail, because a frame emitted with the rule
+    // missing looks to a walker like a frame with nothing to restore.
+    let translated =
+        translate(&header(0x30, &[code(6, 0x9, 1), 0x0002, 0x0000])).expect("it translates");
+    assert_eq!(translated.untranslated, vec![(0x9, 1)]);
+    let refused = translated
+        .encode(0x1000, 0x10)
+        .expect_err("encoding a frame with no rule for an operation");
+    assert_eq!(
+        refused,
+        "operation 0x9 (info 0x1) has no DWARF rule, so this frame is not emitted"
+    );
+}
+
+#[test]
+fn a_reader_that_meets_an_instruction_it_does_not_know_says_so() {
+    let translated = translate(&header(0x20, &[code(4, 0x2, 2)])).expect("it translates");
+    let mut encoded = translated.encode(0x1000, 0x20).expect("it encodes");
+    encoded.fde.push(0x2f); // DW_CFA_expression, which this reader does not implement
+    assert!(anyandroid_native::unwind::parse_back(&encoded).is_err());
+}

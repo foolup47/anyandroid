@@ -20,6 +20,10 @@ fn u32_at(data: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?))
 }
 
+/// How many links a chain may take before the reader stops. A chain that runs deeper is reported rather than followed
+/// forever, and a chain that revisits an rva is a cycle and stops at once (docs/DECISIONS.md entry 450).
+const MAX_CHAIN: usize = 8;
+
 fn rva_to_offset(sections: &[(u32, u32, u32)], rva: u32) -> Option<usize> {
     for (virtual_address, virtual_size, raw_pointer) in sections {
         if rva >= *virtual_address && rva < virtual_address + virtual_size.max(&0x1000) {
@@ -132,6 +136,7 @@ fn main() {
     // Entries that chain to another function are counted and reported, not failed: refusing to follow one is a gap in
     // this reader, not a defect in the image (docs/DECISIONS.md entry 443).
     let mut chained = 0usize;
+    let mut deepest = 0usize;
     let mut dropped = 0usize;
     let mut mismatched = false;
 
@@ -189,10 +194,60 @@ fn main() {
             }
         };
         if flags & 0x4 != 0 {
-            // UNW_FLAG_CHAININFO: the header's last slots are a RUNTIME_FUNCTION triple, not codes. Reading them as
-            // codes invents operations and offsets, so a chained entry is refused by name rather than misread
-            // (docs/DECISIONS.md entry 443).
+            // UNW_FLAG_CHAININFO: the header's last slots are a RUNTIME_FUNCTION triple naming the function whose codes
+            // describe this frame. It is followed, with a depth limit and a cycle refusal, because an emitter that stops
+            // at the chain leaves the frame with no unwind info and a throw that crosses it fails
+            // (docs/DECISIONS.md entries 443 and 450).
             chained += 1;
+            let mut seen = std::collections::BTreeSet::new();
+            seen.insert(unwind_rva);
+            let mut links = 0usize;
+            // The triple is (begin, end, unwind); the third word is the header that describes the frame
+            // (docs/DECISIONS.md entry 450).
+            let mut next = u32_at(&data, header + 4 + usize::from(count) * 2 + 8);
+            loop {
+                let Some(rva) = next else {
+                    println!("windows-pdata: chain: entry {index} ends at a link that is not inside the image");
+                    break;
+                };
+                if !seen.insert(rva) {
+                    println!("windows-pdata: chain: entry {index} cycles back to rva {rva:#x} after {links} link(s), so it was not followed further");
+                    break;
+                }
+                if links == MAX_CHAIN {
+                    println!("windows-pdata: chain: entry {index} is deeper than {MAX_CHAIN} link(s), so it was not followed further");
+                    break;
+                }
+                let Some(at) = rva_to_offset(&sections, rva) else {
+                    println!("windows-pdata: chain: entry {index} points at rva {rva:#x}, which is not inside the image");
+                    break;
+                };
+                let Some((_, _, further)) = (|| {
+                    Some((
+                        u32_at(&data, at)?,
+                        u32_at(&data, at + 4)?,
+                        u32_at(&data, at + 8)?,
+                    ))
+                })() else {
+                    println!("windows-pdata: chain: entry {index} has a link at rva {rva:#x} whose triple is not inside the image");
+                    break;
+                };
+                links += 1;
+                let Some(link_header) = rva_to_offset(&sections, further) else {
+                    break;
+                };
+                let Some(link_flags) = data.get(link_header).map(|byte| byte >> 3) else {
+                    break;
+                };
+                if link_flags & 0x4 == 0 {
+                    break;
+                }
+                let Some(link_count) = data.get(link_header + 2).copied() else {
+                    break;
+                };
+                next = u32_at(&data, link_header + 4 + usize::from(link_count) * 2 + 8);
+            }
+            deepest = deepest.max(links);
             continue;
         }
         if version != 1 && version != 2 {
@@ -325,7 +380,7 @@ fn main() {
         }
     }
     println!("windows-pdata: decoded and validated {decoded} of {entries} entr(ies)");
-    println!("windows-pdata: {chained} entr(ies) chain to another RUNTIME_FUNCTION (UNW_FLAG_CHAININFO) and were not followed");
+    println!("windows-pdata: {chained} entr(ies) chain to another RUNTIME_FUNCTION (UNW_FLAG_CHAININFO); the deepest chain took {deepest} link(s)");
     // The three counts have to add up to the table, so an entry cannot disappear between them
     // (docs/DECISIONS.md entry 444).
     println!(

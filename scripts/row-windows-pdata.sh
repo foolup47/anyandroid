@@ -153,6 +153,32 @@ case "$platform" in
       "a code array that runs past the image was rejected"
     require_reject synthetic-pdata-bad-offset.exe "lies past the prologue's" \
       "a code whose offset lies past its prologue was rejected"
+    # A chained entry is followed to the header that describes its frame, and a chain that names itself is refused by
+    # name rather than followed forever (docs/DECISIONS.md entry 450).
+    if chained_out=$(cargo run -q -p anyandroid-native --example windows_pdata -- "$out/synthetic-pdata-chain.exe" 2>&1); then
+      printf '%s\n' "$chained_out" | sed 's/^/  /'
+      printf '%s' "$chained_out" > "$out/chained.txt"
+      if grep -qF 'the deepest chain took 1 link(s)' "$out/chained.txt"; then
+        claim "a chained entry was followed to the header that describes its frame, on $host"
+      else
+        fail "a chained entry was not followed on $host"
+      fi
+    else
+      printf '%s\n' "$chained_out" | sed 's/^/  /'
+      fail "the chained image did not read on $host"
+    fi
+    if cycle_out=$(cargo run -q -p anyandroid-native --example windows_pdata -- "$out/synthetic-pdata-cycle.exe" 2>&1); then
+      printf '%s\n' "$cycle_out" | sed 's/^/  /'
+      printf '%s' "$cycle_out" > "$out/cycle.txt"
+      if grep -qF 'cycles back to rva' "$out/cycle.txt"; then
+        claim "a chain that names itself was refused by name, on $host"
+      else
+        fail "a chain that names itself was not refused on $host"
+      fi
+    else
+      printf '%s\n' "$cycle_out" | sed 's/^/  /'
+      fail "the cycle image did not read on $host"
+    fi
     require_reject synthetic-pdata-bad-order.exe "unwind code offsets increase" \
       "an increasing code array was rejected"
     # Equality is legal in this format: the Windows table carries two distinct codes at the same prologue offset, so an

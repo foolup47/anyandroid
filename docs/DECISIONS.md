@@ -24264,3 +24264,25 @@ Cold gate: /tmp/cold449.log line 5824, which holds `gate: all rows passed (138 r
 - That all 894 entries now decode. The rule change removes the four rejections this entry explains; the next Windows run's reconciliation line is the answer.
 - That equality is legal everywhere in the format. It is legal in the four entries read here, and the rule now allows it everywhere; no other encoding was checked.
 - That the emitter can consume these rows. It has not been written yet; the histogram above is what it should be built against.
+
+## 450. The emitter, its parse-back reader, and the chains the reader now follows
+
+Executable tree: `c53bcdeb461fd48e` over 425 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**The emitter.** `Translated::encode` writes a CIE and an FDE for one function: the CIE carries version 1, no augmentation, the code alignment, the data alignment as a signed value, the return register and the initial `DW_CFA_def_cfa` rule; the FDE carries the initial location, the address range and, for each row after the first, a `DW_CFA_advance_loc`, a `DW_CFA_def_cfa` or a `DW_CFA_offset`. A header that names an operation this module does not translate is refused at the door - `operation {op:#x} (info {info:#x}) has no DWARF rule, so this frame is not emitted` - because a frame emitted with a rule missing looks to a walker like a frame with nothing to restore.
+
+**The parse-back reader, so the test is not the encoder reading itself.** `parse_back` reads the bytes `encode` writes: the CIE's version, its two alignments as ULEB and SLEB, the return register and its initial rule, then the FDE's instructions, refusing any instruction it does not know by name. The round-trip test builds one header carrying every operation the translator implements - push, small allocation, save nonvolatile, save XMM - emits it, parses it back and compares the rows to the ones the translator produced. `cargo test -q -p anyandroid-native --test unwind_translate` prints `test result: ok. 11 passed; 0 failed`. Two more tests hold the refusals: an untranslated operation is refused at encode, and a byte the reader does not know is refused at parse.
+
+**Two defects the parse-back reader found in the emitter, before anything else used it.** The FDE header is 24 bytes - length, CIE pointer, initial location, address range - and the reader was skipping 16, so it read the address range as instructions; and the data alignment is a signed value, so reading it as one byte gave 120 instead of -8, which turned every save offset into a large unsigned number. Both were invisible to an encoder tested against itself and both are fixed.
+
+**Chained entries are followed now.** `UNW_FLAG_CHAININFO` means the header's last slots are a RUNTIME_FUNCTION triple naming the function whose codes describe this frame; the reader reads the triple's third word as the next header and walks, with a limit of 8 links and a set of rvas already seen. `synthetic-pdata-chain.exe` is a chained entry naming a real second entry and prints `the deepest chain took 1 link(s)`; `synthetic-pdata-cycle.exe` names itself and prints `cycles back to rva 0x1100 after 0 link(s), so it was not followed further`. Both are required by the row.
+
+**What this bundle does not do.** The row A4 owes - a guest C++ throw that crosses a thunk on Windows and is caught on the other side, with a control that would pass if no unwinding happened - is not here. It needs the emitter registered with the unwinder, which is the next bundle, and the entry says so rather than calling the emitter done.
+
+Cold gate: /tmp/cold450.log line 5854, which holds `gate: all rows passed (138 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate452.log line 5846 with the same line. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- That the emitted CIE and FDE are accepted by a real DWARF walker. Nothing has been registered with the unwinder; `parse_back` is this module's own reader, which is why it refuses instructions it does not know rather than being lenient.
+- That every operation the table uses is emitted. Operations 0, 1, 2, 3, 4 and 8 are; 5, 6, 9 and 10 are refused at encode, and the histogram over the parent's run says they do not appear in the table - that is a claim about one run, not a proof about every run.
+- That following a chain is enough for a frame to unwind. The reader now finds the header that describes a chained frame; the emitter consumes one header, so a chained frame still needs the chain applied before it is emitted.
