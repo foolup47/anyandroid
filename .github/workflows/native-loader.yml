@@ -363,6 +363,9 @@ jobs:
       # The throw across the thunk (docs/DECISIONS.md entry 436).
       - name: A throw crosses the thunk and a C++ frame catches it
         run: bash scripts/ci-log.sh bash scripts/row-thunk-throw.sh
+      # What a Windows host's own frames are described by (docs/DECISIONS.md entry 437).
+      - name: The probe's own image carries a .pdata table
+        run: bash scripts/ci-log.sh bash scripts/row-windows-pdata.sh
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once
@@ -610,6 +613,10 @@ jobs:
       - name: Every argument crosses into the guest's frame
         if: always()
         run: bash scripts/ci-log.sh bash scripts/row-thunk-reverse.sh
+      # What this host's own frames are described by (docs/DECISIONS.md entry 437).
+      - name: The probe's own image carries a .pdata table
+        if: always()
+        run: bash scripts/ci-log.sh bash scripts/row-windows-pdata.sh
       # A guest built, loaded and called on this host (entries 422 and 423). After the gate, not before it: as a step
       # before the gate, this row's first red run stopped the job and left every other Windows row's result unknown,
       # which is what the gate exists to prevent (docs/DECISIONS.md entry 423). The row is also one of the gate's own

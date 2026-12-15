@@ -15,6 +15,9 @@
 use anyandroid_native::{register_host_module, shim, Image};
 use std::ffi::{c_int, c_void, CString};
 
+// libgcc's raise is a Unix symbol here: a Windows build must not reference it, or the link fails with LNK2019. So the
+// whole throw lives behind cfg(unix) and the Windows build is a stub that prints the reason (docs/DECISIONS.md entry 437).
+#[cfg(unix)]
 extern "C" {
     /// Raises an exception through libgcc's unwinder; the guest calls this address rather than importing it.
     fn _Unwind_RaiseException(exception: *mut c_void) -> c_int;
@@ -87,6 +90,7 @@ mod frame_info {
     pub static mut OBJECT: [usize; 5] = [0; 5];
 }
 
+#[cfg(unix)]
 fn main() {
     let mut args = std::env::args().skip(1);
     let guest_path = match args.next() {
@@ -204,4 +208,14 @@ fn main() {
     }
     #[cfg(not(unix))]
     println!("thunk-throw: this probe loads its catch object with dlopen, which this host does not have, so nothing was measured");
+}
+
+/// A Windows build of this example is a stub: the throw needs libgcc's raise and dlopen, and a reference to either would
+/// fail to link there. It says so and exits 0, which is what the row would have printed
+/// (docs/DECISIONS.md entry 437).
+#[cfg(not(unix))]
+fn main() {
+    println!(
+        "thunk-throw: this host has no libgcc raise and no dlopen, so the throw was not measured"
+    );
 }

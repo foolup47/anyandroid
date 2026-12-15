@@ -51,8 +51,11 @@ fi
 claim "the catch object was built on $host"
 
 # The negative control: without the guest's frame table the catch must not happen.
-if control=$(THUNK_THROW_NO_REGISTER=1 cargo run -q -p anyandroid-native --example thunk_throw -- "$out/throw-guest.so" "$out/catch.so" 2>&1); then
-  printf '%s\n' "$control" | sed 's/^/  /'
+# The control's own output is printed on both paths, so the line that shows the catch did not happen reaches the log
+# (docs/DECISIONS.md entry 437).
+control=$(THUNK_THROW_NO_REGISTER=1 cargo run -q -p anyandroid-native --example thunk_throw -- "$out/throw-guest.so" "$out/catch.so" 2>&1) && control_rc=0 || control_rc=$?
+printf '%s\n' "$control" | sed 's/^/  /'
+if [ "$control_rc" -eq 0 ]; then
   fail "the exception was caught with the guest's frame table not registered, so the registration is not what made it cross"
   claim "the negative control did not fail on $host"
   exit 1
