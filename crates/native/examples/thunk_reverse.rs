@@ -147,4 +147,40 @@ fn main() {
         std::process::exit(1);
     }
     println!("thunk-reverse: every argument the host placed arrived in the guest's own frame, across the thunk");
+
+    // The split item 4 is about: a fixed-arity call needs no count of vector registers and no register save area, and a
+    // variadic one needs both. The guest's variadic function reads its integers and then one double through va_arg, so a
+    // caller that fails to say how many vector registers it used hands the guest a wrong double.
+    println!(
+        "thunk-variadic: the fixed-arity call above needed neither al nor a register save area; this one needs both: \
+         the host sets al to the number of vector registers it used, and on the Windows side fills the register save \
+         area, while the guest reads the double out of xmm0 through va_arg"
+    );
+    let vsum: unsafe extern "sysv64" fn(u32, ...) -> u64 = match image.symbol("guest_vsum") {
+        Ok(address) => unsafe {
+            std::mem::transmute::<usize, unsafe extern "sysv64" fn(u32, ...) -> u64>(address.0)
+        },
+        Err(e) => {
+            println!("thunk-variadic: guest_vsum is not in the guest: {e}");
+            std::process::exit(2);
+        }
+    };
+    let varints: [u64; 3] = [
+        0xAAAA_AAAA_AAAA_AAAA,
+        0xBBBB_BBBB_BBBB_BBBB,
+        0xCCCC_CCCC_CCCC_CCCC,
+    ];
+    let returned = unsafe { vsum(3u32, varints[0], varints[1], varints[2], 2.5f64) };
+    let want = varints
+        .iter()
+        .fold(0u64, |acc, v| acc.wrapping_add(*v))
+        .wrapping_add(2);
+    println!("thunk-variadic: the guest returned {returned:016x} for three integers and 2.5, and the host expects {want:016x}");
+    if returned != want {
+        println!("thunk-variadic: FAILED: a variadic call did not carry its arguments, so the al count or the register save area is wrong");
+        std::process::exit(1);
+    }
+    println!(
+        "thunk-variadic: the variadic call carried three integers and a double through the thunk"
+    );
 }

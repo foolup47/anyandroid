@@ -23823,3 +23823,27 @@ Cold gate: /tmp/cold430.log line 5603, which holds `gate: all rows passed (130 r
 - That the reverse direction works on a Windows host. It has run on Linux only; the Windows job runs it after the gate.
 - That the guest's frame is read correctly beyond eight positions. That is the arity the fixture records.
 - That `gate_setup` covers every bare command in the gate. It covers the ones that existed when this was written; a command added outside a step is still a way for the run to end early.
+
+## 431. Item 4: the fixed-arity and variadic split, and four corrections to 430
+
+Executable tree: `c0bb4e4222ce5f46` over 412 files, by the recipe 426 prints.
+
+**The split, measured in one row.** The reverse row now measures both halves in the same run. A fixed-arity call needs neither a count of vector registers nor a register save area; a variadic one needs both, and a caller that gets either wrong hands the guest a wrong value rather than a crash. The row prints that split, then calls the guest's variadic export `guest_vsum` through a `sysv64` variadic pointer with three integers and one double, and compares the returned sum with what it sent. On this host it printed `the guest returned 3333333333333333 for three integers and 2.5, and the host expects 3333333333333333` and `the variadic call carried three integers and a double through the thunk`, and the frontier carried both.
+
+**What the split means on the two sides.** On System V the caller sets `al` to the number of vector registers it used, and the callee reads its varargs through `va_arg`; on the Windows side the caller fills the register save area as well, so a thunk between them has to do both. That is what the row's mapping line names. What the row does not do is exercise a Windows-side variadic callee: Rust cannot define one on stable, so the variadic call here is the host calling the guest, which is the direction the guest's `va_arg` reads.
+
+**Correction to 430: the reject path dropped the probe's sentence.** The row captured the swapped probe's output and printed it only when the probe accepted the call, so on the reject path - the one that matters - the log held the row's sentence and not `a1 held 2222222222222222 and the host meant to send 1111111111111111`. It now prints the probe's output on both paths.
+
+**Correction to 430: what the setup mechanism actually is.** 430 said the setup commands are `gate_setup` calls. Two are (`create target`, `linklibs`), three use `rm ... || setup_failed "<name>"` and keep their `rm ` prefix, and the linklibs branch records its own failure inline. The difference is load-bearing: `scripts/row-fetch-inputs.sh` treats a line beginning with `rm ` as a removal rather than a read, so a reader who tidies those three into the wrapper turns the guard red. That happened on this bundle's predecessor's first run.
+
+**Correction to 430: "the only way the gate ends early is a signal" is not true.** `cd`, the `mktemp` for the log and the sourcing of `scripts/gate-step.sh` are still bare, and so is the `tail` inside the linklibs branch. What changed is that the setup commands which could plausibly fail on a runner - creating a directory, linking system libraries, deleting and fetching the cold inputs - are recorded instead of fatal. The exposure that remains is a handful of non-row commands at the top of the script, not none.
+
+**Correction to 430: the reverse direction has now run on Windows.** Its block said it had run on Linux only. On `MINGW64_NT-10.0-26100` the host placed every argument in the guest's own frame, the fold matched, and the swapped guard rejected the call.
+
+Cold gate: /tmp/cold431.log line 5614, which holds `gate: all rows passed (130 rows, 2 skipped: shim windows census, windows guest)`; the warm pass is /tmp/gate431.log line 5604 with the same line.
+
+### What this entry does not establish
+
+- That the variadic path works on a Windows host. It has run on Linux only; the Windows job runs the same row after the gate.
+- That a Windows-side variadic callee works. Rust cannot define one on stable, so that half is named in the mapping and not measured.
+- That the split covers more than one double in the varargs. The call passes one; two would test `al` more sharply.

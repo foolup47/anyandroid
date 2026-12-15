@@ -40,8 +40,12 @@ claim "the guest was built on $host"
 
 # The guard: a host that sends two arguments the wrong way round has to be rejected by the comparison, or the comparison
 # cannot see a misplacement.
-if swapped=$(cargo run -q -p anyandroid-native --example thunk_reverse -- "$so" --swap 2>&1); then
-  printf '%s\n' "$swapped" | sed 's/^/  /'
+# The swapped probe's output is printed on both paths: on the reject path it carries the sentence that shows which
+# argument was misplaced, and evidence that only appears when the guard fails to work is no evidence
+# (docs/DECISIONS.md entry 431).
+swapped=$(cargo run -q -p anyandroid-native --example thunk_reverse -- "$so" --swap 2>&1) && swapped_rc=0 || swapped_rc=$?
+printf '%s\n' "$swapped" | sed 's/^/  /'
+if [ "$swapped_rc" -eq 0 ]; then
   fail "the probe accepted a call with two arguments swapped, so its comparison cannot see a misplacement"
   claim "the guard did not fail on a swapped call on $host"
   exit 1
@@ -67,6 +71,16 @@ case "$output" in
   *"every argument the host placed arrived in the guest's own frame, across the thunk"*)
     claim "every argument arrived in the guest's own frame on $host" ;;
   *) fail "the probe did not confirm the guest's frame on $host" ;;
+esac
+case "$output" in
+  *"thunk-variadic: the fixed-arity call above needed neither al nor a register save area"*)
+    claim "the fixed-arity and variadic split was printed on $host" ;;
+  *) fail "the probe printed no fixed-arity and variadic split on $host" ;;
+esac
+case "$output" in
+  *"thunk-variadic: the variadic call carried three integers and a double through the thunk"*)
+    claim "a variadic call carried three integers and a double through the thunk on $host" ;;
+  *) fail "the variadic call did not carry its arguments on $host" ;;
 esac
 if [ "$failures" -ne 0 ]; then
   exit 1

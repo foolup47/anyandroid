@@ -56,3 +56,21 @@ __attribute__((visibility("default"))) u64 guest_measure(u64 a1, u64 a2, u64 a3,
 __attribute__((visibility("default"))) u64 guest_seen(unsigned which) {
     return which < 8 ? seen[which] : 0;
 }
+
+/* The variadic half of the split: on System V the caller has to say how many vector registers it used (al), and on the
+ * Windows side it has to fill the register save area as well. A fixed-arity call needs neither, which is the difference
+ * this measures (docs/DECISIONS.md entry 431). */
+#include <stdarg.h>
+
+__attribute__((visibility("default"))) u64 guest_vsum(unsigned count, ...) {
+    va_list ap;
+    va_start(ap, count);
+    u64 sum = 0;
+    for (unsigned i = 0; i < count; i++) {
+        sum += va_arg(ap, u64);
+    }
+    double d = va_arg(ap, double);
+    sum += (u64)d;
+    va_end(ap);
+    return sum;
+}
