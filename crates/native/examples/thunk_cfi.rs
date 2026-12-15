@@ -34,6 +34,7 @@ extern "C" fn record(_ctx: *mut u8, _arg: *mut u8) -> i32 {
 }
 
 static mut GUEST_RANGE: (usize, usize) = (0, 0);
+static mut GUEST_SIZE: usize = 0;
 static mut THUNK_PC: usize = 0;
 static mut WALK_PC: usize = 0;
 
@@ -96,8 +97,13 @@ fn main() {
         }
     };
     let guest_pc = image.symbol("guest_walk").map(|a| a.0).unwrap_or(0);
+    let guest_size = image.symbol_size("guest_walk").unwrap_or(0);
+    println!(
+        "thunk-cfi: guest_walk is {guest_size} byte(s) by the object's own symbol table, at {guest_pc:#x}"
+    );
     unsafe {
-        GUEST_RANGE = (guest_pc, guest_pc + 4096);
+        GUEST_RANGE = (guest_pc, guest_pc + guest_size);
+        GUEST_SIZE = guest_size;
         THUNK_PC = thunk as *const () as usize;
         WALK_PC = host_walk as *const () as usize;
     }
@@ -108,31 +114,45 @@ fn main() {
     let mut named_walk = false;
     unsafe {
         let frames = std::ptr::addr_of!(FRAMES) as *const usize;
-        for index in 0..(seen as usize).min(32) {
+        let total = (seen as usize).min(32);
+        for index in 0..total {
             let ip = *frames.add(index);
-            let (guest, thunk, walk) = (GUEST_RANGE.0, THUNK_PC, WALK_PC);
-            let name = if ip >= guest && ip < GUEST_RANGE.1 {
+            // The guest's extent is the object's own st_size, which is a fact about the guest. Our two functions have no
+            // symbol table this probe can read, so each frame outside the guest is named by the nearer of the two
+            // addresses, with both distances printed: frame 0 is the walk itself and frame 1 is its caller, which is the
+            // thunk (docs/DECISIONS.md entry 433).
+            let (guest_lo, guest_hi) = GUEST_RANGE;
+            let to_thunk = ip.wrapping_sub(THUNK_PC);
+            let to_walk = ip.wrapping_sub(WALK_PC);
+            if ip >= guest_lo && ip < guest_hi {
                 named_guest = true;
-                "the guest's own frame"
-            } else if ip == thunk || (ip > thunk && ip < thunk + 256) {
-                named_thunk = true;
-                "the thunk"
-            } else if ip == walk || (ip > walk && ip < walk + 512) {
+                let size = GUEST_SIZE;
+                println!("thunk-cfi: frame {index}: ip {ip:#x} is the guest's own frame, inside guest_walk's {size} bytes");
+                continue;
+            }
+            if to_thunk == to_walk {
+                println!("thunk-cfi: FAILED: frame {index} at {ip:#x} is the same distance from the thunk and the host function");
+                std::process::exit(1);
+            }
+            let nearer_thunk = to_thunk < to_walk;
+            if index == 0 && !nearer_thunk {
                 named_walk = true;
-                "the host function on the far side"
+                println!("thunk-cfi: frame {index}: ip {ip:#x} is the host function on the far side (+{to_walk} from it, +{to_thunk} from the thunk)");
+            } else if index == 1 && nearer_thunk {
+                named_thunk = true;
+                println!("thunk-cfi: frame {index}: ip {ip:#x} is the thunk (+{to_thunk} from it, +{to_walk} from the host function)");
             } else {
-                "a frame this probe cannot name"
-            };
-            println!("thunk-cfi: frame {index}: ip {ip:#x} is {name}");
+                println!("thunk-cfi: frame {index}: ip {ip:#x} is a frame this probe cannot name (+{to_thunk} from the thunk, +{to_walk} from the host function)");
+            }
         }
     }
-    if !named_guest || !named_thunk {
+    if !named_guest || !named_thunk || !named_walk {
         println!(
-            "thunk-cfi: FAILED: the walk did not cross the thunk - guest frame named: {named_guest}, thunk frame named: {named_thunk}"
+            "thunk-cfi: FAILED: the walk did not cross the thunk - guest frame named: {named_guest}, thunk frame named: {named_thunk}, host function named: {named_walk}"
         );
         std::process::exit(1);
     }
     println!(
-        "thunk-cfi: the walk crossed the thunk and named the guest frame, the thunk and the host function on the far side (host function named: {named_walk})"
+        "thunk-cfi: the walk crossed the thunk and named the guest frame, the thunk and the host function on the far side"
     );
 }

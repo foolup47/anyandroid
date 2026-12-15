@@ -87,6 +87,8 @@ impl Hash {
 pub struct Sym {
     pub name: String,
     pub ty: u8,
+    /// `st_size`: the extent of the symbol in the object, which for a function is how many bytes it occupies.
+    pub size: u64,
     /// `st_info`'s high four bits: `STB_GLOBAL`, `STB_WEAK` or something else. A weak reference and a
     /// global one are the same name with different consequences when nothing defines it.
     pub bind: u8,
@@ -101,6 +103,9 @@ pub struct Sym {
 pub struct Found {
     pub index: usize,
     pub value: u64,
+    /// `st_size`, which is the extent of a function in the object's own symbol table. A probe that wants to say which
+    /// frame it is looking at needs this rather than a window it chose (docs/DECISIONS.md entry 433).
+    pub size: u64,
     pub ty: u8,
     /// The version name, when the module has version definitions and this symbol carries one.
     pub version: Option<String>,
@@ -164,12 +169,14 @@ impl Module {
         let st_info = unsafe { std::ptr::read_unaligned((at as *const u8).add(4)) };
         let st_shndx = unsafe { std::ptr::read_unaligned((at as *const u16).add(3)) };
         let st_value = unsafe { std::ptr::read_unaligned((at as *const u64).add(1)) };
+        let st_size = unsafe { std::ptr::read_unaligned((at as *const u64).add(2)) };
         Sym {
             name: if st_name == 0 {
                 String::new()
             } else {
                 self.string(st_name)
             },
+            size: st_size,
             ty: st_info & 0xf,
             bind: binding_of(st_info),
             value: st_value,
@@ -294,6 +301,7 @@ impl Module {
         Found {
             index,
             value: sym.value,
+            size: sym.size,
             ty: sym.ty,
             version: self.defined_version(index),
             default: raw & 0x8000 == 0,

@@ -152,9 +152,10 @@ fn main() {
     // variadic one needs both. The guest's variadic function reads its integers and then one double through va_arg, so a
     // caller that fails to say how many vector registers it used hands the guest a wrong double.
     println!(
-        "thunk-variadic: the fixed-arity call above needed neither al nor a register save area; this one needs both: \
-         the host sets al to the number of vector registers it used, and on the Windows side fills the register save \
-         area, while the guest reads the double out of xmm0 through va_arg"
+        "thunk-variadic: al is the System V rule this call exercises - the host sets it to the number of vector registers \
+         it used, and the guest reads the double out of xmm0 through va_arg - while the register save area is the \
+         Windows rule on the other side of a thunk, which this call does not fill; the fixed-arity call above needs \
+         neither, which is the ABI's rule and not something this row measured"
     );
     let vsum: unsafe extern "sysv64" fn(u32, ...) -> u64 = match image.symbol("guest_vsum") {
         Ok(address) => unsafe {

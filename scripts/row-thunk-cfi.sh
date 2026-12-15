@@ -26,15 +26,12 @@ frontier_text() {
   [ -n "$text" ] || text="nothing was measured"
   printf '%s' "$text"
 }
-print_frontier() { echo "thunk-cfi: frontier on $host - $(frontier_text "$claims")"; }
+print_frontier() { echo "thunk-cfi: frontier on $platform - $(frontier_text "$claims")"; }
 trap print_frontier EXIT
 
-case "$platform" in
-  Windows|MINGW*|MSYS*|CYGWIN*) ;;
-  *)
-    require_linux "thunk cfi" "walks the stack with _Unwind_Backtrace from the host side of the thunk"
-    ;;
-esac
+# The row says on its own line why it cannot measure here, rather than leaving it to the gate's skip list
+# (docs/DECISIONS.md entry 433).
+require_linux "thunk cfi" "walks the stack with _Unwind_Backtrace from the host side of the thunk"
 echo "thunk-cfi: this row is running on $host"
 if ! build_output=$(bash scripts/build-elf-guest.sh "$guest_src" "$obj" "$so" 2>&1); then
   printf '%s\n' "$build_output" | sed 's/^/  /'

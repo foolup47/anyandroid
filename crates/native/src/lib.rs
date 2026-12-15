@@ -979,6 +979,13 @@ impl Image {
         Ok((addr, found.ty))
     }
 
+    /// The size the object's own symbol table gives a symbol, which is the extent of the function it names. A probe that
+    /// reports which frame a return address belongs to needs this rather than a window it chose itself
+    /// (docs/DECISIONS.md entry 433).
+    pub fn symbol_size(&self, name: &str) -> Option<usize> {
+        self.info.find(name).map(|found| found.size as usize)
+    }
+
     /// The address of an exported function that takes no argument, typed with the object's own
     /// calling convention (`SysV0`), which is the only way this crate lets its code be called.
     pub fn entry0(&self, name: &str) -> Result<SysV0, LoadError> {

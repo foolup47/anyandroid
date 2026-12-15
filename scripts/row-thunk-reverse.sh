@@ -73,7 +73,7 @@ case "$output" in
   *) fail "the probe did not confirm the guest's frame on $host" ;;
 esac
 case "$output" in
-  *"thunk-variadic: the fixed-arity call above needed neither al nor a register save area"*)
+  *"thunk-variadic: al is the System V rule this call exercises"*)
     claim "the fixed-arity and variadic split was printed on $host" ;;
   *) fail "the probe printed no fixed-arity and variadic split on $host" ;;
 esac

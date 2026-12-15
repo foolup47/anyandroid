@@ -23869,3 +23869,23 @@ Cold gate: /tmp/cold432.log line 5627, which holds `gate: all rows passed (131 r
 - That frame information registered through `__register_frame_info` works. Nothing here registers any; the walk uses what both sides already carry.
 - That a throw, as opposed to a walk, crosses the thunk. This row walks; the throw is what the existing unwind row measures, and it does not go through this thunk.
 - That the walk is correct on a Windows host. It has run on Linux only, and it is a Linux-only row.
+
+## 433. Frames named by the guest's own symbol size, and four corrections to 432
+
+Executable tree: `011f249c4b116a46` over 414 files, by the recipe 426 prints.
+
+**Correction to 432: it described a code change that had not happened.** 432 said the split line now says which rule belongs to which side. `thunk_reverse.rs` was byte-identical to 431's and the manifest did not list it, so the false clause was still there and the entry made a reader believe both the old sentence and the correction. The line is changed in this bundle, and it now reads: `al is the System V rule this call exercises - the host sets it to the number of vector registers it used, and the guest reads the double out of xmm0 through va_arg - while the register save area is the Windows rule on the other side of a thunk, which this call does not fill; the fixed-arity call above needs neither, which is the ABI's rule and not something this row measured`.
+
+**The frame names are no longer windows this probe chose.** The loader now exposes `st_size`: `Found` and `Sym` carry it, and `Image::symbol_size` returns it, so the guest's extent is the object's own statement about its function rather than a round number. On this host `guest_walk` is 24 bytes by that table, and the guest frame is inside those 24 bytes. The two host functions have no symbol table this probe can read, so each frame outside the guest is named by the nearer of their two addresses, with both distances printed - `frame 1: ip 0x555bc7ab3d99 is the thunk (+9 from it, +18446744073709551225 from the host function)` - and a frame that is the same distance from both fails the row rather than being assigned. The success sentence now requires all three names, so it cannot claim one it did not check.
+
+**The row guards itself on Windows.** Its case arm for Windows was empty and only the fallthrough called `require_linux`, so on MINGW it would have gone red rather than skipped with its reason; the gate's `step_linux` was the only thing keeping it off. It now calls `require_linux` directly, and `ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh` prints `thunk cfi: skipped, walks the stack with _Unwind_Backtrace from the host side of the thunk - this row needs Linux` and exits 0.
+
+**What is not here: the registration half of item 8.** `__register_frame_info` with the guest's own libgcc, and a throw rather than a walk crossing the thunk, are not in this bundle. The row still uses the frame information both sides already carry. The registration is the next bundle, and with the naming fixed it can then say something a reader can check: that the frames it sees are the ones the registered table describes.
+
+Cold gate: /tmp/cold433.log line 5630, which holds `gate: all rows passed (131 rows, 2 skipped: shim windows census, windows guest)`; the warm pass is /tmp/gate433b.log line 5617 with the same line.
+
+### What this entry does not establish
+
+- That the host functions' extents are known. They are named by the nearer address, not by a size, and the entry says so rather than implying a symbol table was read.
+- That a registered frame table works, or that a throw crosses the thunk. Neither is in this bundle.
+- That the guest's `st_size` is right for a function with more than one basic block in a way this fixture would notice. The fixture's function is one call and a return.
