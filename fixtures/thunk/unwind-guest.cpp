@@ -111,3 +111,54 @@ extern "C" int guest_register_frame(void *begin, void *object) {
   fflush(stdout);
   return 1;
 }
+
+// The raise, and the throw that has to cross a thunk we inserted.
+//
+// Why it exists: A4 inserts thunks between System V and Windows conventions, and the hazard the stage is defined around is
+// a guest that unwinds across one. This guest carries its own unwinder - it is linked against a static libstdc++ and
+// libgcc, the way an APK's native library carries one - so the walk that has to cross the thunk is the guest's own, and
+// the only description of the thunk's frame is the FDE the host registers through guest_register_frame
+// (docs/DECISIONS.md entry 459).
+//
+// What guest_raise is, and what it is not: a bare call to _Unwind_RaiseException cannot be caught by a C++ catch, because
+// the personality routine has to recognise the exception object as one __cxa_throw built (a _Unwind_Exception with a
+// class, a cleanup, a type info and a landing pad's expectation of the register it is handed). So the wrapper raises
+// through the guest's own __cxa_throw, which is the guest's own _Unwind_RaiseException called with the object a catch can
+// accept. The value it raises is the value the row looks for.
+static int guest_destructors = 0;
+
+struct guard {
+  ~guard() { guest_destructors++; }
+};
+
+extern "C" int guest_raise(int value) {
+  throw value;
+}
+
+// Entered with the Windows convention, from the thunk: a Windows frame inside a System V guest, which is the shape a
+// native library's thunk produces when it calls back into code the loader handed it.
+extern "C" __attribute__((ms_abi)) void guest_far(void) {
+  guest_raise(4242);
+}
+
+// Called by the host: a frame with a destructor in it, a call out through the thunk (System V), and a catch. The three
+// facts the row reads are printed here, and only the catch prints the first of them, so a run that never caught cannot
+// print it.
+extern "C" int guest_throw_across(void (*thunk)(void)) {
+  guest_destructors = 0;
+  int caught = 0;
+  crumb("unwind-guest: throw across: entered, about to call the thunk\n");
+  try {
+    guard held;
+    thunk();
+    crumb("unwind-guest: throw across: the thunk returned, so nothing was thrown\n");
+  } catch (int value) {
+    caught = value;
+    crumb("unwind-guest: throw across: the catch was entered\n");
+    printf("unwind-guest: throw across: catch entered\n");
+  }
+  printf("unwind-guest: throw across: value crossed %d\n", caught);
+  printf("unwind-guest: throw across: destructors run %d\n", guest_destructors);
+  fflush(stdout);
+  return caught;
+}

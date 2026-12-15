@@ -495,6 +495,17 @@ pub mod register {
     /// the two will be placed; it is written here. The buffer is leaked on purpose: the unwinder keeps the pointer, and a
     /// freed table is a walk that reads whatever took its place.
     pub fn install(encoded: &Encoded) -> Result<(&'static [u8], usize), String> {
+        let (table, fde) = table(encoded);
+        unsafe {
+            __register_frame_info(table.as_ptr(), std::ptr::addr_of_mut!(OBJECT));
+        }
+        Ok((table, fde))
+    }
+
+    /// The same table, laid out and not registered, for a caller that registers it somewhere else: a guest that carries
+    /// its own unwinder has its own `__register_frame_info`, and a table registered with the host's would be invisible to
+    /// the walker that runs (docs/DECISIONS.md entry 459).
+    pub fn table(encoded: &Encoded) -> (&'static [u8], usize) {
         let mut bytes = Vec::with_capacity(encoded.cie.len() + encoded.fde.len());
         bytes.extend_from_slice(&encoded.cie);
         let fde_start = bytes.len();
@@ -502,11 +513,12 @@ pub mod register {
         // The CIE pointer is measured from the field itself, so from fde_start + 4 back to the CIE's start.
         let pointer = (fde_start + 4) as u32;
         bytes[fde_start + 4..fde_start + 8].copy_from_slice(&pointer.to_le_bytes());
+        // The table ends with a zero-length entry. A walker reads FDEs until it meets one, so a table that stops at its
+        // last FDE leaves it reading whatever follows in memory: the first form of this function had no terminator, and a
+        // registered run read past the end of it (docs/DECISIONS.md entry 459).
+        bytes.extend_from_slice(&[0, 0, 0, 0]);
         let table: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-        unsafe {
-            __register_frame_info(table.as_ptr(), std::ptr::addr_of_mut!(OBJECT));
-        }
-        Ok((table, table.as_ptr() as usize + fde_start))
+        (table, table.as_ptr() as usize + fde_start)
     }
 
     /// The FDE the unwinder finds for this address, or `None`.
