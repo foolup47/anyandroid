@@ -134,15 +134,12 @@ fn main() {
     let mut chained = 0usize;
     let mut dropped = 0usize;
     let mut mismatched = false;
-    // Evidence is kept apart from the rejection list so a rejected entry counts once: the evidence line used to land in
-    // the same list and made the reconciliation count two rejections for one entry (docs/DECISIONS.md entry 447).
-    let mut evidence: Vec<String> = Vec::new();
+
     for index in 0..entries {
         // Flushed and cleared per entry: appending once after the loop kept only the last entry's messages, so every
         // other rejection was thrown away uncounted and 17 entries vanished without a line
         // (docs/DECISIONS.md entries 443 and 445).
         invalid.append(&mut semantic);
-        evidence.clear();
         semantic.clear();
         let at = base + index * 12;
         let (begin, end, unwind_rva) = match (
@@ -241,15 +238,15 @@ fn main() {
                     semantic.push(format!(
                         "entry {index}: unwind code offsets are not in descending order (offset {offset} after {previous})"
                     ));
-                    evidence.push(format!(
-                        "entry {index}: it read codes [{}] from the slot words [{}]",
+                    println!(
+                        "windows-pdata: evidence: entry {index}: it read codes [{}] from the slot words [{}]",
                         codes.join("; "),
                         slots
                             .iter()
                             .map(|word| format!("{word:#06x}"))
                             .collect::<Vec<_>>()
                             .join(" ")
-                    ));
+                    );
                     break;
                 }
             }
@@ -260,15 +257,15 @@ fn main() {
                 semantic.push(format!(
                     "entry {index}: the code at offset {offset} lies past the prologue's {prolog} byte(s)"
                 ));
-                evidence.push(format!(
-                    "entry {index}: it read codes [{}] from the slot words [{}]",
+                println!(
+                    "windows-pdata: evidence: entry {index}: it read codes [{}] from the slot words [{}]",
                     codes.join("; "),
                     slots
                         .iter()
                         .map(|word| format!("{word:#06x}"))
                         .collect::<Vec<_>>()
                         .join(" ")
-                ));
+                );
                 break;
             }
             let allocation = match (operation, info) {
@@ -317,9 +314,6 @@ fn main() {
         }
     }
     invalid.append(&mut semantic);
-    for line in &evidence {
-        println!("windows-pdata: evidence: {line}");
-    }
     // The readings print before any failure exit: a red row that has read the table should still say what the table
     // contains, and the histogram is the number the translator needs (docs/DECISIONS.md entry 443).
     if !invalid.is_empty() {

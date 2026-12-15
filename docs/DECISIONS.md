@@ -24214,3 +24214,31 @@ Cold gate: /tmp/cold447.log line 5803, which holds `gate: all rows passed (137 r
 - Whether equal offsets are legal. The evidence line prints what the four entries read; nobody has read it yet.
 - That the histogram's numbers cover every operation the table uses. They cover the 824 entries that decoded; the four rejected entries could use others.
 - That the evidence line is printed for every rejection path. It is printed for the two rules inside the code loop; the version, prologue and bounds refusals still print their rule without the slot words.
+
+## 448. The evidence line printed nothing on the run it was written for, and the row that makes that impossible
+
+Executable tree: `bee5008614edf01d` over 425 files, by the `find ... | LC_ALL=C sort | xargs sha256sum | sha256sum` recipe entry 426 prints.
+
+**Entry 447's sentence was false of the run it was written for.** It says a rejected entry now prints its evidence. That was true of the synthetic image and false of the Windows table: the whole Windows log holds zero occurrences of the word `evidence`, so the four equal-offset entries' bytes were still not printed. The cause is the same defect as entry 442's, one list over: `evidence.clear()` ran at the top of every entry while the only print sat after the loop, so the list survived exactly one entry and the last entry of the table passed. The Linux fixture job showed it working only because its one-entry images reject on the only entry there is.
+
+**Fixed at the source, not the symptom.** The evidence line is now printed where the rejection happens, and there is no list to survive anything. On the ascending image: `windows-pdata: evidence: entry 0: it read codes [offset 2 op 0x2 info 0x0] from the slot words [0x0202 0x0203]`, printed before the `FAILED:` line for the same entry.
+
+**A row that fails when a rejection prints no evidence.** `scripts/row-pdata-evidence.sh` runs the example against two rejecting images and requires the whole evidence line from each, one from the descending rule and one from the position rule, the second of which reads `it read codes [] from the slot words [0x0230]` because the entry is rejected before any code is accepted. It is wired into `scripts/gate.sh` and into the fixture job of `.github/workflows/native-loader.yml`, and row parity reports `the same rows in the same order`. Breaking the print on purpose - renaming the prefix to `noevidence:` - turns the row red with two failures, so the row is not a claim that can pass by printing nothing.
+
+**The mutation exposed a second trap.** The row first matched `*"evidence: entry 0: ..."*`, and `noevidence: entry 0: ...` contains that substring, so the row stayed green with the print broken. Both patterns now require the full prefix `windows-pdata: evidence: `. The lesson is the same one as the abridged-quote rule in `entry-blocks.py`: a substring test passes the broken line.
+
+**The frontier claim can no longer carry an empty slot.** It embeds two lines captured from the output; it now checks both captures are non-empty and fails the row with the captured text if either is not.
+
+**The rule did not move, and the four entries wait on the next Windows run.** They are entry 828 at offset 15 after 15 and 841, 842 and 843 at offset 10 after 10, as the parent reports them. Whether equality is legal in this format, or whether a data slot is still consumed wrongly, is decided by the evidence lines that run prints and by nothing else.
+
+**The histogram, from the parent's run, over 890 of the table's 896 entries:** operation 0 1571 slots, 1 146, 2 737, 3 297, 4 5, 8 24; 33 distinct prologue sizes; 15 distinct code counts; 297 entries with a frame register. They cover 890 entries, not 896, because the four equal-offset entries are still rejected.
+
+**The base sha in the change list, named the way it can be checked.** Two change lists named an origin/main sha that was stale by the time the verifier read it, because main moves as each bundle is applied. This bundle names its base by the tree it descends from: the tree of origin/main `6a378b2`, which is the same tree as local commit `3571eef` (`437eb13c1dfce11a18beee9e7276ecfa8e427e08`), plus the local commits below. A tree hash is the thing that does not move while a bundle is being read.
+
+Cold gate: /tmp/cold448.log line 5809, which holds `gate: all rows passed (138 rows, 3 skipped: shim windows census, windows guest, thunk cfi)`; the warm pass over the same tree is /tmp/gate449.log line 5800 with the same line and 138 rows, one more than before because `scripts/row-pdata-evidence.sh` is a new row. Both are Linux passes; the Windows-side row runs in `gate-windows`.
+
+### What this entry does not establish
+
+- Whether equal offsets are legal. The evidence lines for 828, 841, 842 and 843 have not been read; the next Windows run prints them.
+- That the evidence line prints for every rejection path. It prints for the descending rule and the position rule; the version, prologue, bounds and chained paths print their own lines without slot words.
+- That the four rejected entries are the only ones whose bytes are unknown. They are the four the reconciliation counts as rejected on that run.

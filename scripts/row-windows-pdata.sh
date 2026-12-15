@@ -56,7 +56,15 @@ case "$platform" in
     case "$output" in
       *"FAILED:"*) fail "the semantic rule rejected real unwind entries on $host" ;;
       *"decoded and validated"*)
-        claim "every real unwind entry passed the semantic rule on $host: $(printf '%s' "$output" | sed -n 's/^windows-pdata: \(decoded and validated .*\)$/\1/p' | head -1), and $(printf '%s' "$output" | sed -n 's/^windows-pdata: \(table of .*\)$/\1/p' | head -1)" ;;
+        # The claim embeds two lines captured from the output, so an empty capture must fail rather than claim an empty
+        # slot (docs/DECISIONS.md entry 448).
+        decoded_line=$(printf '%s' "$output" | sed -n 's/^windows-pdata: \(decoded and validated .*\)$/\1/p' | head -1)
+        table_line=$(printf '%s' "$output" | sed -n 's/^windows-pdata: \(table of .*\)$/\1/p' | head -1)
+        if [ -z "$decoded_line" ] || [ -z "$table_line" ]; then
+          fail "the frontier would carry an empty count line on $host (decoded '$decoded_line', table '$table_line')"
+        else
+          claim "every real unwind entry passed the semantic rule on $host: $decoded_line, and $table_line"
+        fi ;;
       *) fail "the probe reported no validation result for its own table on $host" ;;
     esac
     case "$output" in
