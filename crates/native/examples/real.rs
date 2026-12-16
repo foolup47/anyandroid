@@ -64,7 +64,10 @@ fn main() {
     println!("host table: {:?}", host.names());
     println!("modules registered: {:?}", registered_modules());
 
-    // 1. The dependency is not registered, so the name in DT_NEEDED resolves to nothing.
+    // 1. The dependency is not registered, so the name in DT_NEEDED resolves to nothing. The file lookup is switched off
+    // for this probe, because since entry 494 the loader finds a dependency file beside the object by itself - the probe
+    // is about the registry, not about the search.
+    std::env::set_var("ANYANDROID_NO_DEPENDENCY_FILES", "1");
     let mut refused_module = false;
     match Image::load_with(&path, data.clone(), &host) {
         Ok(_) => {
@@ -76,6 +79,8 @@ fn main() {
                 && e.to_string().contains("no module by that name");
         }
     }
+
+    std::env::remove_var("ANYANDROID_NO_DEPENDENCY_FILES");
 
     // The dependency, loaded on its own: it needs nothing, so an empty table is the whole of it.
     let dep = match Image::load_with(&dep_path, dep_data, &Host::new()) {

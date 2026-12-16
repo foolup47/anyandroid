@@ -25886,3 +25886,61 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate493-final.log` on the machine that cut the bundle.
 
 Executable tree: `4c665d5b668d20fc` over 840 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 494. A guest's own dependency image in the resolution scope, and the frontier one file deeper
+
+**What the loader did, and what it does now.** `Image::load_with` resolved a name in three places: the object's own
+definition, the modules registered under the names in its `DT_NEEDED`, and the host table. A name in `DT_NEEDED` was
+either a module already loaded or a name the caller had declared the host's - and the guest's own `libc++_shared.so` is
+neither, it is a file beside the object. Under `dlopen` the system loader puts that file in the scope for free, which is
+why every Linux row worked and why nothing noticed. Now, for each name the object needs, the loader looks for a file of
+that name beside the object (and in `ANYANDROID_DEPENDENCIES`), loads it as a module of its own, and registers it under
+the name the object asks for. A name with no file is left to the host table exactly as before, a name neither has is still
+a refusal, and a cycle in the graph stops instead of recursing because a file already being loaded is treated as absent
+for the load that is reading it. One thing had to change in the registry: `module_named` now prefers a module with an image
+over a host declaration of the same name, because a caller that declares the name before the load would otherwise leave the
+placeholder answering for a file that is now there.
+
+**Measured by `scripts/row-loader-dependencies.sh`, with fixtures built in the row.** The guest asks for `libdep.so`, and
+`guest_entry() returned 142 = 42 + 100 x the dependency's init flag, so the dependency loaded and its init array ran` -
+the dep's constructor sets a flag its own function multiplies by 100, so 142 is the only value that means both the load and
+the initialisation happened; 42 would mean no dependency at all and 42 + 100 x 0 a dependency that never initialised. A
+dependency that does not define the name is refused with `dep_value is undefined in the object ...`; the mutation - the
+same dependency present but not beside the guest - is refused the same way, which is what makes the first case a
+measurement of the file being in scope rather than of the loader always succeeding; and a cycle stops with the name it
+could not place rather than recursing.
+
+**A switch, and the fixture that caught the change.** `ANYANDROID_NO_DEPENDENCY_FILES` turns the file lookup off, so a
+caller can measure the refusal without moving files; the row drives it, and `crates/native/examples/real.rs` sets it for its
+first probe, which is about the registry and not about the search. That probe is also how this change announced itself: the
+`real` row went red with `the dependency is module 1 and the object is module 2: FAILED`, because the object loaded at the
+probe's first step now finds `libdep.so` beside it and takes a module id of its own. The example's premise was the old
+frontier, and it now states the new rule instead of the change being made quietly underneath it.
+
+**The refusals name the file.** Every symbol refusal now ends with `(in <path>)`, because with a dependency in scope the
+question a reader asks first is which image the load was in. Measured on the real object: `vfprintf@LIBC is undefined in the
+object and neither libc.so, libm.so, libdl.so nor the host's table provides it (in
+/tmp/.../lib/x86_64/libc++_shared.so)`.
+
+**And that is the new frontier, one file deeper.** The pinned object's own load now gets past `__gxx_personality_v0`,
+because the file that defines it is in scope; it stops inside `libc++_shared.so`, on `vfprintf@LIBC`. That name is not a
+missing symbol in the sense the last entry used: `crates/shim/build.rs` classifies it `host` - left to the host - and the
+shim's shared object forwards it, which is what `dlopen` used. Our loader does not load that shared object; it asks the
+shim's Rust table, and the table does not carry the names build.rs left to the host. So the next gap is between the two
+things the shim offers - the `.so` that answers 492 names to `dlopen`, and the table that answers a narrower set to our
+loader - and it is the next row's, not this one's.
+
+**What this entry does not establish.** That the value computes through our loader: it does not, and the row that would
+say so still prints a frontier and skips. That the dependency chain is one file deep: it is one file deep for
+`libc++_shared.so`, and nothing here says whether a file that file needs would be found, because the search is beside the
+object and in `ANYANDROID_DEPENDENCIES` rather than a full transitive walk. That the registry change is free: preferring a
+module with an image changes which module answers a name when a caller declares one and then loads one, and only the
+fixture row exercises that path. That the cycle case names the cycle: it stops with the symbol it could not place, which is
+the same refusal as a missing dependency, and a reader learns it was a cycle from the row's construction rather than from
+the message.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate494-final.log` on the machine that cut the bundle.
+
+Executable tree: `7053b188d964a9b9` over 842 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

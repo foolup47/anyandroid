@@ -210,6 +210,57 @@ pub struct TlsIndex {
 /// `__tls_get_addr` and a module name for `DT_NEEDED` are two names for one thing.
 static MODULES: Mutex<Vec<Module>> = Mutex::new(Vec::new());
 
+/// The dependency images being loaded right now, so a cycle in the graph stops instead of recursing forever. A file in
+/// this set is treated as absent for the load that is already reading it, which is what the system loader does with a
+/// cycle: the second reference finds the module it is already loading rather than a new copy of it.
+static DEPENDENCIES_LOADING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn dependency_in_progress(path: &str) -> bool {
+    DEPENDENCIES_LOADING
+        .lock()
+        .map(|loading| loading.iter().any(|p| p == path))
+        .unwrap_or(false)
+}
+
+fn begin_dependency(path: &str) {
+    if let Ok(mut loading) = DEPENDENCIES_LOADING.lock() {
+        loading.push(path.to_string());
+    }
+}
+
+fn end_dependency(path: &str) {
+    if let Ok(mut loading) = DEPENDENCIES_LOADING.lock() {
+        if let Some(at) = loading.iter().position(|p| p == path) {
+            loading.remove(at);
+        }
+    }
+}
+
+/// The file a `DT_NEEDED` name refers to, if there is one: the object's own directory first, then the directories in
+/// `ANYANDROID_DEPENDENCIES`. Deliberately not the host's library path: a guest's `libc.so` is bionic and the host's is
+/// glibc, and loading the host's as a guest image would answer a guest's imports with the wrong library.
+fn find_dependency(object: &str, name: &str) -> Option<String> {
+    // A switch that says "do not look beside the object", so a caller can measure what a dependency that is *not* found
+    // does - the refusal, without having to move files around (docs/DECISIONS.md entry 494).
+    if std::env::var_os("ANYANDROID_NO_DEPENDENCY_FILES").is_some() {
+        return None;
+    }
+    let mut directories: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(directory) = std::path::Path::new(object).parent() {
+        directories.push(directory.to_path_buf());
+    }
+    if let Some(extra) = std::env::var_os("ANYANDROID_DEPENDENCIES") {
+        directories.extend(std::env::split_paths(&extra));
+    }
+    for directory in directories {
+        let candidate = directory.join(name);
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
+    }
+    None
+}
+
 /// The id this load will have if it succeeds: one more than the modules registered so far. A load that
 /// fails registers nothing and leaves no gap in the numbering.
 ///
@@ -226,11 +277,14 @@ fn register_module(module: Module) {
 }
 
 fn module_named(name: &str) -> Option<Module> {
-    MODULES
-        .lock()
-        .ok()?
+    let modules = MODULES.lock().ok()?;
+    // A host declaration is a placeholder with no image behind it (base 0). When a real image of the same name has been
+    // loaded, that one answers: it is the file the object named, and a placeholder registered before it would otherwise
+    // hide every symbol the file defines (docs/DECISIONS.md entry 494).
+    modules
         .iter()
-        .find(|m| m.name == name)
+        .filter(|m| m.name == name)
+        .max_by_key(|m| if m.base == 0 { 0 } else { 1 })
         .cloned()
 }
 
@@ -580,9 +634,33 @@ impl Image {
 
         // Everything the object names has to be here before a single symbol is resolved: a real loader
         // loads the dependencies first, and a name it cannot find is a refusal and not a null.
-        for name in &image.needed {
-            if module_named(name).is_none() {
-                return Err(LoadError::Needed(name.clone()));
+        //
+        // A dependency with a file beside the object is loaded as a module of its own, so the object's imports are looked
+        // for in the image it names before they are refused (docs/DECISIONS.md entry 494). That is what the system loader
+        // gave every Linux row for free and what nothing gave this loader: the guest's own `libc++_shared.so` sits beside
+        // it in the APK, and until now a caller had to declare that name the host's or the load stopped at the first name
+        // the file defines. A name with no file is left to the host table exactly as before, and a name neither has is
+        // still a refusal.
+        for name in image.needed.clone() {
+            // A module with an image behind it is already loaded, and loading it again would give the same file a second
+            // id in the registry. A host declaration (base 0) is not that: it says the host answers the name, and a file
+            // of that name beside the object is still the better answer.
+            if module_named(&name).is_some_and(|module| module.base != 0) {
+                continue;
+            }
+            if let Some(found) = find_dependency(path, &name) {
+                if !dependency_in_progress(&found) {
+                    let data =
+                        std::fs::read(&found).map_err(|e| LoadError::System(e.to_string()))?;
+                    begin_dependency(&found);
+                    let loaded = Image::load_with(&found, data, host);
+                    end_dependency(&found);
+                    loaded?;
+                    continue;
+                }
+            }
+            if module_named(&name).is_none() {
+                return Err(LoadError::Needed(name));
             }
         }
 
@@ -956,11 +1034,15 @@ impl Image {
             };
         }
         Err(LoadError::Symbol(if self.needed.is_empty() {
-            format!("{asked} is undefined in the object and the host does not provide it{hint}")
+            format!(
+                "{asked} is undefined in the object and the host does not provide it{hint} (in {})",
+                self.path
+            )
         } else {
             format!(
-                "{asked} is undefined in the object and neither {} nor the host's table provides it{hint}",
-                self.needed.join(", ")
+                "{asked} is undefined in the object and neither {} nor the host's table provides it{hint} (in {})",
+                self.needed.join(", "),
+                self.path
             )
         }))
     }

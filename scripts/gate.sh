@@ -461,6 +461,8 @@ step bash scripts/row-a5-luanti-own-bytes.sh
 step bash scripts/row-luanti-value-host.sh
 # The Skia archive is retried, and a source build that cannot work is refused rather than attempted (entry 493).
 step bash scripts/row-skia-binaries.sh
+# A guest's own dependency image is loaded and in the resolution scope (docs/DECISIONS.md entry 494).
+step bash scripts/row-loader-dependencies.sh
 # A chunk set has to end at the row count, and a chunk summary prints the last row it ran (docs/DECISIONS.md entry 485).
 step bash scripts/row-gate-merge-end.sh
 step bash scripts/row-guest-surface.sh
