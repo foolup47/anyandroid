@@ -24949,3 +24949,58 @@ pre-push rows that ran over this tree are `scripts/row-thunk-raise.sh` (10 check
 and the chunked pass, all green.
 
 Executable tree: `896365e02530a8bd` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 478. The write-path skip is decided by a probe that writes, not by an output that is empty
+
+**The defect 477 left.** The no-writer fallback inferred "this host does not service a guest's `write(2)`" from the
+fallback's own output being empty of guest lines. That inference is wrong in the direction that matters: on a host that
+does service the syscall, a broken write path would also print nothing, the row would print the skip, and the gate would
+stay green with the write path broken. The main run cannot catch it, because there the guest's lines come through the
+writer the probe installs - so the skip could hide exactly the regression it stands next to.
+
+**The probe.** `guest_write_via_syscall` writes one line through the guest's own `write(2)` and nothing else, whatever
+writer is installed. `thunk_raise` calls it when `THUNK_RAISE_SYSCALL_PROBE` is set, prints that it was called, and returns
+3 when the guest exports no such entry point. The row runs the probe on every host and decides from what arrived: the line
+means this host services the syscall and the fallback has something to measure; nothing means it does not, and the fallback
+is a declared skip with that reason; and on Linux nothing is a failure, because Linux is the host where this tree's write
+path has always worked, so a silent probe there is the regression. When the probe cannot run at all the row skips the
+write-path question with the probe's own reason, which is one level of honesty rather than two.
+
+**Checked, not asserted.** A guest whose probe writes to a descriptor nothing reads - the fixture with one substitution -
+must print no probe line, and it does: `thunk raise: a guest whose probe writes to a descriptor nothing reads prints no
+probe line, so the Linux arm can fire and a broken write path is red rather than a skip`. The substitution is compared
+against the fixture first, so a mutation that changed nothing fails rather than passing quietly. On this host the row runs
+eleven checks, none failed, among them `thunk raise: the guest's own write(2) is serviced on this host, because the probe's
+line written through it arrived` and the fallback still carrying the facts through the syscall.
+
+**What the 477 run on Windows said.** Its gate line was `gate: 145 rows, 91 skipped, 2 failed: bash
+scripts/row-thunk-raise.sh; bash scripts/row-guest-imports.sh`. The throw row ran ten checks and failed one, the fallback -
+`FAILED: the run with no writer installed did not print the facts through the guest's own write syscall: status 0, lines
+through a writer 0` - and the branch that was supposed to catch that printed its own line and did not fire. The cause is the
+loose prefix: the branch tested for any `unwind-guest:` line, and the fallback output does contain one, because
+`guest_register_frame` still prints through printf and printf works on that host - so the branch never fired and the run
+fell through to the failure arm. That printf line is now the only reason a guest line appears on a host where the crumb
+path is silent, and it goes when the printf family is implemented; every check in the row names the line it is about
+rather than the prefix, which is why it cannot come back with it. Everything else in that row printed, including the
+control:
+
+`thunk raise: with the thunk's FDE withheld the walk stopped at the thunk, the throw terminated with status 127, and the
+guest's catch never ran`
+
+`thunk raise: this host ends an uncaught throw with status 127 rather than the 134 a Linux abort gives, and the terminate
+line with no catch is what this check reads`
+
+The measurement first and then the sentence that says what the host's number means: that pair is the shape the control
+should have had from the start, and it is what 477's change produced on the host it was for. The other red,
+`row-guest-imports.sh`, is the mutation guest the linker refused, which the `-Wl,--allow-shlib-undefined` build answers.
+
+**What this entry does not establish.** That the row is green on both hosts: the 477 run above is the run this entry
+answers, and the run of this tree is the next one - the probe decides the skip there and nothing here has measured that
+host with it. That a guest's `write(2)` works on Windows: the probe will say it does not, and the item 476 names stays
+open.
+
+Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The
+pre-push rows that ran over this tree are `scripts/row-thunk-raise.sh` (11 checks, 0 failed, with the probe, the stub
+mutation and the fallback), `scripts/row-pipe-closure.sh` and the chunked pass, all green.
+
+Executable tree: `80a872e421bc0a42` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

@@ -98,6 +98,20 @@ extern "C" int guest_backtrace(void) {
   return w.seen;
 }
 
+// One line through the guest's own write syscall, whether or not a writer is installed: the probe the throw row uses to
+// decide whether this host services a guest's `write(2)` at all.
+//
+// Why it exists: the row's no-writer fallback used to infer "this host does not service the syscall" from the fallback's
+// output being empty, and that inference hides the regression it stands next to - on a host that does service the syscall,
+// a broken syscall path would also print nothing, the row would call it a skip, and the gate would stay green with the
+// write path broken. So the premise is measured by this function on every host, and the skip is decided by what it wrote
+// rather than by what something else failed to print (docs/DECISIONS.md entry 478).
+extern "C" void guest_write_via_syscall(const char *text) {
+  unsigned long n = 0;
+  while (text[n]) n++;
+  __asm__ volatile("syscall" : : "a"(1L), "D"(2L), "S"(text), "d"(n) : "rcx", "r11", "memory");
+}
+
 // A throw and a catch entirely inside this guest.
 //
 // Why it exists: before measuring a throw that has to cross a boundary we inserted, the unwinder has to be shown to be

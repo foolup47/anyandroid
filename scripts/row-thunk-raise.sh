@@ -16,6 +16,8 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 out=target/thunk
 mkdir -p "$out"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 failures=0
 fail() { echo "thunk raise: FAILED: $1"; failures=$((failures + 1)); }
 # Where the guest comes from: built here on a host with a C++ compiler for the ELF target, or handed over by the job that
@@ -138,30 +140,57 @@ else
     echo "thunk raise: this host ends an uncaught throw with status $control_rc rather than the 134 a Linux abort gives, and the terminate line with no catch is what this check reads"
   fi
 fi
+# The premise the fallback rests on, measured rather than inferred: one line written through the guest's own write(2) and
+# nothing else. If it arrives, this host services that syscall and the fallback has something to measure. If it does not,
+# the fallback cannot be measured here and says so - and on Linux, where the syscall path is the one this tree has always
+# had, a silent probe is a broken write path and fails the row instead of becoming a skip. The old version inferred the
+# premise from the fallback's own empty output, which would have turned exactly that regression into a green skip
+# (docs/DECISIONS.md entry 478).
+probe_out=$(THUNK_RAISE_SYSCALL_PROBE=1 cargo run -q -p anyandroid-native --example thunk_raise -- "$guest" 2>&1) && probe_rc=0 || probe_rc=$?
+ran=$((ran + 1))
+write_serviced=0
+if grep -qF "unwind-guest: syscall probe: a line through the guest's own write(2)" <<<"$probe_out"; then
+  write_serviced=1
+  echo "thunk raise: the guest's own write(2) is serviced on this host, because the probe's line written through it arrived"
+elif [ "$probe_rc" -eq 3 ]; then
+  echo "thunk raise: the guest's own write(2): skipped, the probe could not run at all because the guest exports no guest_write_via_syscall, so this host's write path is not measured here"
+elif [ "$platform" = "Linux" ]; then
+  fail "the probe wrote one line through the guest's own write(2) on Linux and it did not arrive, so the guest's write path is broken on a host that services it"
+else
+  echo "thunk raise: the guest's own write(2) is not serviced on this host, because the probe's line written through it did not arrive - that is the gap entry 476 names"
+fi
+# The Linux arm proved able to fire: a guest whose probe writes to a descriptor nothing reads must read as not serviced, so
+# a broken write path turns the row red instead of turning the fallback into a green skip - which is the regression the old
+# inference would have hidden (docs/DECISIONS.md entry 478).
+ran=$((ran + 1))
+sed 's/"D"(2L), "S"(text)/"D"(9L), "S"(text)/' fixtures/thunk/unwind-guest.cpp > "$work/stub.cpp"
+if cmp -s fixtures/thunk/unwind-guest.cpp "$work/stub.cpp"; then
+  fail "the stub mutation changed nothing, so the probe's Linux arm is not proved able to fire"
+elif ! g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$work/stub.so" "$work/stub.cpp" 2>"$work/stub.err"; then
+  cat "$work/stub.err"
+  fail "the stub guest did not build, so the probe's Linux arm is not proved able to fire"
+else
+  stub_out=$(THUNK_RAISE_SYSCALL_PROBE=1 cargo run -q -p anyandroid-native --example thunk_raise -- "$work/stub.so" 2>&1) || true
+  if grep -qF "unwind-guest: syscall probe: a line through the guest's own write(2)" <<<"$stub_out"; then
+    fail "a guest whose probe writes to a descriptor nothing reads still printed the probe line, so the measurement cannot tell serviced from not"
+  else
+    echo "thunk raise: a guest whose probe writes to a descriptor nothing reads prints no probe line, so the Linux arm can fire and a broken write path is red rather than a skip"
+  fi
+fi
 # The fallback: with no writer installed the same facts still print through the guest's own write syscall, which is what
 # makes the writer an addition rather than a replacement (docs/DECISIONS.md entry 476).
-fallback=$(THUNK_RAISE_NO_WRITER=1 cargo run -q -p anyandroid-native --example thunk_raise -- "$guest" 2>&1) && fallback_rc=0 || fallback_rc=$?
 ran=$((ran + 1))
-fallback_written=$(sed -n 's/^thunk-raise: the guest wrote \([0-9][0-9]*\) line(s) through the writer this probe installed$/\1/p' <<<"$fallback" | tail -1)
-if [ "$fallback_rc" -eq 0 ] && grep -qF "unwind-guest: throw across: catch entered" <<<"$fallback" \
-   && [ "${fallback_written:-none}" = "0" ]; then
-  echo "thunk raise: with no writer installed the same facts printed through the guest's own write syscall, and the probe counted none through a writer"
-elif ! grep -qF "unwind-guest:" <<<"$fallback"; then
-  # A host that services no write syscall for a guest prints nothing from the guest on the fallback path, which is the gap
-  # entry 476 names. The check is a declared skip there rather than a red row that cannot pass until the loader grows the
-  # syscall (docs/DECISIONS.md entry 477).
-  echo "thunk raise: the fallback run printed no line from the guest at all, which is what a host that does not service a guest's write(2) looks like"
-  echo "thunk raise: the no-writer fallback: skipped, this host does not service a guest's write(2), so the fallback cannot be measured here - the gap is named in entry 476 and belongs to the libc and syscall surface"
+if [ "$write_serviced" = 0 ]; then
+  echo "thunk raise: the no-writer fallback: skipped, the probe measured that this host does not service a guest's write(2), so the fallback cannot be measured here - the gap is named in entry 476 and belongs to the libc and syscall surface"
 else
-  fail "the run with no writer installed did not print the facts through the guest's own write syscall: status $fallback_rc, lines through a writer ${fallback_written:-none}"
-fi
-# The skip branch above decides from an empty guest output, so the decision is checked as one: an output with no guest line
-# reads as the skip and the same output with one guest line does not (docs/DECISIONS.md entry 477).
-ran=$((ran + 1))
-if ! grep -qF "unwind-guest:" <<<"" && grep -qF "unwind-guest:" <<<"unwind-guest: throw across: catch entered"; then
-  echo "thunk raise: the fallback's skip branch reads an output with no guest line as a skip and one with a guest line as a measurement"
-else
-  fail "the fallback's skip branch cannot tell an empty guest output from one with a line in it"
+  fallback=$(THUNK_RAISE_NO_WRITER=1 cargo run -q -p anyandroid-native --example thunk_raise -- "$guest" 2>&1) && fallback_rc=0 || fallback_rc=$?
+  fallback_written=$(sed -n 's/^thunk-raise: the guest wrote \([0-9][0-9]*\) line(s) through the writer this probe installed$/\1/p' <<<"$fallback" | tail -1)
+  if [ "$fallback_rc" -eq 0 ] && grep -qF "unwind-guest: throw across: catch entered" <<<"$fallback" \
+     && [ "${fallback_written:-none}" = "0" ]; then
+    echo "thunk raise: with no writer installed the same facts printed through the guest's own write syscall, and the probe counted none through a writer"
+  else
+    fail "the run with no writer installed did not print the facts through the guest's own write syscall: status $fallback_rc, lines through a writer ${fallback_written:-none}"
+  fi
 fi
 echo "thunk raise: verdict - $ran check(s) ran, ${failures} failed"
 if [ "$failures" -ne 0 ]; then

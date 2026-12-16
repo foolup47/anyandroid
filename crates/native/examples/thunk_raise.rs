@@ -209,6 +209,23 @@ mod raise {
         } else {
             println!("thunk-raise: the guest exports no guest_set_writer, so its lines go through its own write syscall");
         }
+        // The syscall probe, when the row asks for it: one line through the guest's own write(2) and nothing else, so the
+        // row can tell a host that services that syscall from one that does not. It is asked for separately from the throw
+        // so a run that measures unwinding is not changed by it (docs/DECISIONS.md entry 478).
+        if std::env::var("THUNK_RAISE_SYSCALL_PROBE").is_ok() {
+            match symbol::<unsafe extern "sysv64" fn(usize)>(&image, "guest_write_via_syscall") {
+                Ok(probe) => {
+                    let line =
+                        b"unwind-guest: syscall probe: a line through the guest's own write(2)\n\0";
+                    unsafe { probe(line.as_ptr() as usize) };
+                    println!("thunk-raise: the syscall probe was called, so the guest wrote one line through its own write(2)");
+                }
+                Err(e) => {
+                    println!("thunk-raise: the syscall probe did not run, because {e}");
+                    return 3;
+                }
+            }
+        }
         OUR_THUNK_TARGET.store(guest_far, Ordering::SeqCst);
         let thunk = our_thunk as *const () as usize;
         println!(
