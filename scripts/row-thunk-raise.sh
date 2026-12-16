@@ -149,10 +149,15 @@ fi
 probe_out=$(THUNK_RAISE_SYSCALL_PROBE=1 cargo run -q -p anyandroid-native --example thunk_raise -- "$guest" 2>&1) && probe_rc=0 || probe_rc=$?
 ran=$((ran + 1))
 write_serviced=0
+probe_ran=1
 if grep -qF "unwind-guest: syscall probe: a line through the guest's own write(2)" <<<"$probe_out"; then
   write_serviced=1
   echo "thunk raise: the guest's own write(2) is serviced on this host, because the probe's line written through it arrived"
 elif [ "$probe_rc" -eq 3 ]; then
+  # The probe did not run, which is a different fact from a probe that ran and found nothing. The two are kept apart in
+  # every line below, because a skip that says "measured" when nothing was measured attributes an answer to a question
+  # nobody asked the host (docs/DECISIONS.md entry 479).
+  probe_ran=0
   echo "thunk raise: the guest's own write(2): skipped, the probe could not run at all because the guest exports no guest_write_via_syscall, so this host's write path is not measured here"
 elif [ "$platform" = "Linux" ]; then
   fail "the probe wrote one line through the guest's own write(2) on Linux and it did not arrive, so the guest's write path is broken on a host that services it"
@@ -163,6 +168,11 @@ fi
 # a broken write path turns the row red instead of turning the fallback into a green skip - which is the regression the old
 # inference would have hidden (docs/DECISIONS.md entry 478).
 ran=$((ran + 1))
+# The stub is an ELF guest, so the arm that uses it is a skip on a host whose compiler writes another object format - with
+# that reason, and without pretending the arm ran (docs/DECISIONS.md entry 479).
+if ! command -v g++ >/dev/null 2>&1 || ! compiler_writes_elf "$work"; then
+  echo "thunk raise: the probe's Linux arm: skipped, this host's compiler does not produce an ELF object, so a guest it builds is not the shape this row measures"
+else
 sed 's/"D"(2L), "S"(text)/"D"(9L), "S"(text)/' fixtures/thunk/unwind-guest.cpp > "$work/stub.cpp"
 if cmp -s fixtures/thunk/unwind-guest.cpp "$work/stub.cpp"; then
   fail "the stub mutation changed nothing, so the probe's Linux arm is not proved able to fire"
@@ -177,10 +187,44 @@ else
     echo "thunk raise: a guest whose probe writes to a descriptor nothing reads prints no probe line, so the Linux arm can fire and a broken write path is red rather than a skip"
   fi
 fi
+fi
+# The decision itself, both ways: this host's compiler writes ELF, and a compiler that writes another format does not read
+# as one. Without the second half the skip above could be a sentence about a host nobody showed it on.
+ran=$((ran + 1))
+mkdir -p "$work/fakecc"
+cat > "$work/fakecc/gcc" <<'FAKE'
+#!/bin/sh
+prev=""
+out=""
+for a in "$@"; do
+  if [ "$prev" = "-o" ]; then out=$a; fi
+  prev=$a
+done
+case " $* " in
+  *" -c "*) printf 'MZ' > "$out"; exit 0;;
+esac
+exit 1
+FAKE
+chmod +x "$work/fakecc/gcc"
+real_elf=0
+compiler_writes_elf "$work" && real_elf=1
+fake_elf=0
+CC="$work/fakecc/gcc" compiler_writes_elf "$work" && fake_elf=1
+if [ "$fake_elf" != 0 ]; then
+  fail "a compiler that writes another object format is read as writing ELF, so the skip above does not rest on a measurement"
+elif [ "$platform" = "Linux" ] && [ "$real_elf" != 1 ]; then
+  fail "this host is Linux and its compiler was not read as writing ELF, so the decision is wrong about the host it runs on"
+elif [ "$real_elf" = 1 ]; then
+  echo "thunk raise: the ELF-compiler decision reads this host's compiler as writing ELF and a compiler that writes another format as not, so the skip above rests on a measurement"
+else
+  echo "thunk raise: the ELF-compiler decision reads this host's compiler as not writing ELF, which is why the arm above skipped, and a compiler that writes another format as not either"
+fi
 # The fallback: with no writer installed the same facts still print through the guest's own write syscall, which is what
 # makes the writer an addition rather than a replacement (docs/DECISIONS.md entry 476).
 ran=$((ran + 1))
-if [ "$write_serviced" = 0 ]; then
+if [ "$probe_ran" = 0 ]; then
+  echo "thunk raise: the no-writer fallback: skipped, the write-path question was not measured on this host because the syscall probe could not run, so the fallback cannot be decided here - the probe's own line above says why, and the gap is named in entry 476"
+elif [ "$write_serviced" = 0 ]; then
   echo "thunk raise: the no-writer fallback: skipped, the probe measured that this host does not service a guest's write(2), so the fallback cannot be measured here - the gap is named in entry 476 and belongs to the libc and syscall surface"
 else
   fallback=$(THUNK_RAISE_NO_WRITER=1 cargo run -q -p anyandroid-native --example thunk_raise -- "$guest" 2>&1) && fallback_rc=0 || fallback_rc=$?
@@ -190,6 +234,26 @@ else
     echo "thunk raise: with no writer installed the same facts printed through the guest's own write syscall, and the probe counted none through a writer"
   else
     fail "the run with no writer installed did not print the facts through the guest's own write syscall: status $fallback_rc, lines through a writer ${fallback_written:-none}"
+  fi
+fi
+# The two skip cases are kept apart by wording, so the wording is checked: a guest that exports no probe entry point must
+# produce the "was not measured" line and never the "the probe measured" one (docs/DECISIONS.md entry 479).
+if [ -z "${THUNK_RAISE_NO_SELFTEST:-}" ] && command -v g++ >/dev/null 2>&1 && compiler_writes_elf "$work"; then
+  ran=$((ran + 1))
+  sed 's/guest_write_via_syscall/guest_write_via_syscall_absent/' fixtures/thunk/unwind-guest.cpp > "$work/noprobe.cpp"
+  if cmp -s fixtures/thunk/unwind-guest.cpp "$work/noprobe.cpp"; then
+    fail "the no-probe mutation changed nothing, so the two skip wordings are not proved to differ"
+  elif ! g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$work/noprobe.so" "$work/noprobe.cpp" 2>"$work/noprobe.err"; then
+    cat "$work/noprobe.err"
+    fail "the guest without a probe entry point did not build, so the two skip wordings are not proved to differ"
+  else
+    noprobe=$(THUNK_RAISE_NO_SELFTEST=1 THUNK_RAISE_GUEST="$work/noprobe.so" bash "$0" 2>&1) || true
+    if grep -qF "the write-path question was not measured on this host" <<<"$noprobe" \
+       && ! grep -qF "the probe measured that this host does not service" <<<"$noprobe"; then
+      echo "thunk raise: with a guest that exports no probe entry point the fallback says the question was not measured and never says the probe measured anything"
+    else
+      fail "the two skip wordings are not kept apart: a guest with no probe entry point produced $(grep -c 'the probe measured that this host does not service' <<<"$noprobe") measured sentence(s)"
+    fi
   fi
 fi
 echo "thunk raise: verdict - $ran check(s) ran, ${failures} failed"

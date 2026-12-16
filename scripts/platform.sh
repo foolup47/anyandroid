@@ -27,3 +27,20 @@ require_windows() {
     echo "$name: skipped, $reason - this row needs Windows"
     exit 0
 }
+
+# Whether this host's C compiler writes an ELF object, decided by asking it rather than by the host's name.
+#
+# Why: three rows build an ELF guest or a C fixture and then read it as ELF, and on a Windows host the compiler there targets
+# Windows, so the build fails or the object is the wrong shape and the row reddens for the toolchain rather than the code.
+# A row that needs an ELF object asks this first and, when the answer is no, says which of its two halves ran and skips the
+# other with that reason (docs/DECISIONS.md entry 479).
+#
+#   compiler_writes_elf "$work"     -> 0 when a trivial object built here is ELF, 1 otherwise
+compiler_writes_elf() {
+    local dir=${1:?compiler_writes_elf needs a directory to build in}
+    local cc=${CC:-gcc}
+    command -v "$cc" >/dev/null 2>&1 || return 1
+    printf 'int elfprobe(void) { return 0; }\n' > "$dir/elfprobe.c"
+    "$cc" -c "$dir/elfprobe.c" -o "$dir/elfprobe.o" 2>/dev/null || return 1
+    python3 -c 'import sys; sys.exit(0 if open(sys.argv[1], "rb").read(4) == b"\x7fELF" else 1)' "$dir/elfprobe.o"
+}

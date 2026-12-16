@@ -21,6 +21,7 @@
 # What it does not do: it does not decide whether an answered name behaves correctly - other rows do that - and it does not
 # cover a name a guest only reaches at run time, because a name reached at run time is still an import.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 work=$(mktemp -d)
@@ -128,6 +129,8 @@ fi
 # it. Without this the row would be a sentence about a table nobody showed it disagreeing with.
 if ! command -v g++ >/dev/null 2>&1; then
   echo "guest imports: the mutation is not run, because this host has no g++ to build the guest that imports a name nothing answers"
+elif ! compiler_writes_elf "$work"; then
+  echo "guest imports: the mutation check: skipped, this host's compiler does not produce an ELF object, so a guest it builds is not the shape this row measures"
 else
   # No header: the name is declared here, so the guest builds on every host that has a C++ compiler, and the row prints the
   # name it chose and checks the table really does not answer it before it leans on it (docs/DECISIONS.md entry 476).

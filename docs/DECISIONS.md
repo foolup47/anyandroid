@@ -25004,3 +25004,49 @@ pre-push rows that ran over this tree are `scripts/row-thunk-raise.sh` (11 check
 mutation and the fallback), `scripts/row-pipe-closure.sh` and the chunked pass, all green.
 
 Executable tree: `80a872e421bc0a42` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 479. The skip says which question was not answered, and never claims a measurement it did not make
+
+**The defect 478 left.** When the syscall probe could not run at all - exit 3, a guest that exports no
+`guest_write_via_syscall` - the fallback's skip line still read that the probe measured that this host does not service a
+guest's `write(2)`. The probe's own line above it was honest; the sentence below it attributed an answer to a question
+nobody had asked the host.
+
+**The fix.** Three states are kept apart, because they mean different things about the tree: the probe ran and its line
+arrived, so the host services the syscall and the fallback is measured; the probe ran and nothing arrived, so the host does
+not service it, and on Linux that is a failure rather than a skip; and the probe could not run, which is a skip that says
+the write-path question was not measured on this host and points at the probe's own line for why. The two skip sentences
+are different sentences.
+
+**Checked.** A guest built from the fixture with the probe entry point renamed exports no probe, so the example returns 3;
+the row runs itself against that guest and requires the "was not measured" sentence and the absence of the "the probe
+measured" one - `thunk raise: with a guest that exports no probe entry point the fallback says the question was not
+measured and never says the probe measured anything`. The row runs twelve checks on this host, none failed.
+
+**The other half of the 478 Windows reds: a host whose compiler writes another object format.** Both failures were the
+class `row-thunk-fde` had with its assembler - a row that builds an ELF guest and reads it as ELF, on a host whose compiler
+targets Windows. The throw row's stub died at `cast from 'void*' to 'long unsigned int' loses precision` under MinGW, and
+the census mutation found that `-Wl,--allow-shlib-undefined` does not make that linker leave `strlcpy` undefined either. So
+the question is asked of the compiler rather than of the host's name: `scripts/platform.sh` gains `compiler_writes_elf`,
+which builds a trivial object with `gcc -c` and reads its first four bytes. Where the answer is yes, both arms build, their
+checks run and they can fail. Where it is no, both are declared skips with the same reason - `this host's compiler does not
+produce an ELF object, so a guest it builds is not the shape this row measures` - and the row says which of its two halves
+ran. The decision is checked both ways: a wrapper that writes `MZ` must read as not ELF, and on a Linux host this host's
+compiler must read as ELF. Neither path reports green while measuring nothing, because the skip line is what the gate
+counts.
+
+**What the rows do on this host, and on a host shaped like Windows.** Thirteen checks in the throw row, none failed. With
+`ANYANDROID_PLATFORM=Windows` and a compiler that writes `MZ`, the same row prints the skip line above and runs twelve
+checks, none failed; the census mutation prints its own skip line and the rest of that row is unchanged. The throw row's
+facts are untouched by all of this: on Windows it measures the guest the Linux job built and handed over, and those checks
+stay green and stay required.
+
+**What this entry does not establish.** That either skip is taken on the Windows host: the 478 run is the one that would
+show it, and this entry is the wording and the compiler decision rather than the run. That the row is green on both hosts:
+still the next run's to report. That a guest's `write(2)` works on Windows: it still does not, which is the item 476 names.
+
+Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The
+pre-push rows that ran over this tree are `scripts/row-thunk-raise.sh` (12 checks, 0 failed) and the chunked pass, both
+green.
+
+Executable tree: `cdf8d0d13ff56b62` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
