@@ -4,13 +4,21 @@ Status: measured, not planned. Every line below is a run on the development host
 native libraries against a stub shim, and the run stops where the record says it stops. Nothing here is on a
 device, and nothing here is in a crate yet.
 
-Inputs, all from one APK and checked by digest before use:
+Inputs, all from one APK and checked by digest before use. The ABI column is part of the input: the census below and
+every run in this document are over the **x86_64** objects, and this table used to put their digests in `lib/arm64-v8a/`
+paths - a document naming a thing the bytes do not say (docs/DECISIONS.md entry 484). The arm64-v8a pair is listed
+because the APK carries it, and it is not what the census measured.
 
-| input | sha256 | bytes |
-|---|---|---|
-| `luanti.apk` | `6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac` | 43564723 |
-| `lib/arm64-v8a/libluanti.so` | `23c24e3181557f2281ffeb6e3a83a834fcf46eeb33992cdf16d19da8162d20b2` | 20555728 |
-| `lib/arm64-v8a/libc++_shared.so` | `39faf2d59346e65a18980f207794fab2f1faff8a8de3f087b8319a181fa16fbd` | 1390752 |
+| input | ABI | sha256 | bytes |
+|---|---|---|---|
+| `luanti.apk` | - | `6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac` | 43564723 |
+| `lib/x86_64/libluanti.so` | x86_64 | `23c24e3181557f2281ffeb6e3a83a834fcf46eeb33992cdf16d19da8162d20b2` | 20555728 |
+| `lib/x86_64/libc++_shared.so` | x86_64 | `39faf2d59346e65a18980f207794fab2f1faff8a8de3f087b8319a181fa16fbd` | 1390752 |
+| `lib/arm64-v8a/libluanti.so` | arm64-v8a | `468a51d769a2943e3b83a28defb3d0f26857a10c91a3f74c3bed65151dd58aa1` | 19544336 |
+| `lib/arm64-v8a/libc++_shared.so` | arm64-v8a | `b5d97c38a728afe28d341cda3369f512d35eaf9c680c1b0563cd6a63e395230f` | 1423696 |
+
+Every line of that table is checked against the APK by `scripts/row-a5-input-table.sh`, which fails when a path, a digest
+or a size disagrees with the bytes: the table is a claim about the artifact, so the artifact is what decides.
 
 The undefined-symbol census over both libraries is 818 unique names (758 from `libluanti.so`, 161 from
 `libc++_shared.so`, 101 of them shared). The stub set exports all 818 and traps on every call it has not

@@ -25302,3 +25302,66 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate-ci.sh` w
 machine that cut the bundle.
 
 Executable tree: `03bebfd55bd0e06a` over 820 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 484. The job's environment named, the spike's table corrected, and A5's census re-derived from the objects
+
+**The run that answered 483's fourth disclaimer, and was red.** `gate-linux` ran on `9f739bf` (ci run 49776476076, job
+153348284098) and its merge line, printed by the run and not by a shell here, is:
+`gate: 149 rows, 3 skipped, 3 failed: bash scripts/row-arm64-refusals.sh; bash scripts/row-elf-aarch64.sh; python3
+scripts/entry-blocks.py docs/DECISIONS.md target/gate-ci.log --kind log --entry 93 ...`. Two of the three are the job's
+environment: `row-arm64-refusals.sh` and `row-elf-aarch64.sh` refuse without `llvm-objdump` and `llvm-readelf`, the runner
+has `clang` and not the LLVM tools, and the fixture job has installed `llvm` all along while this job installed only the
+Skia libraries. The third is a consequence of the second and is answered below. The run also established the two things
+482 existed for: the merge line above is a line a run printed, and `row-a5-luanti-inputs.sh` did its work on a fresh
+runner - it fetched the APK from f-droid.org and printed the pin and both x86_64 digests, so step 1 is measured by a run
+and not only by the machine that cut it.
+
+**The job's environment, named.** The apt step now installs `llvm` beside the Skia libraries, and it says in the workflow
+what the environment has to contain and why: the Skia libraries for the render rows, and `llvm` for the rows that read
+objects with `llvm-nm`, `llvm-objdump` and `llvm-readelf`. A tool a row refuses without is part of the job's environment,
+not of the row, and the next person adding a row that needs one has the list to add to.
+
+**Entry 273's refusal line: which it is.** The block is
+`setup: llvm-nm does not run, so nothing can be concluded from it. The loader said:` and the loader's message under it. It
+is neither a result nor a condition of the machine that wrote it. `scripts/row-elf-aarch64.sh` builds a stand-in
+`llvm-nm` that fails to load its library, runs `scripts/llvm-tool.sh` against it, and prints what it said, so the line is
+row output that reproduces on every host - measured here:
+`setup: llvm-nm does not run, so nothing can be concluded from it. The loader said:` is line 12 of the row's own output on
+this host, whose real `llvm-nm` cannot load its library either. It went missing on the runner because that row exits at
+`readelf=$(llvm_tool llvm-readelf) || exit 1` before it reaches the probe, so the guard found no block: the cause was the
+missing tool, not the entry. The `llvm` install is the fix; the entry stands as written. What this leaves is a fragility
+worth naming: the quote depends on the row reaching the probe, and a row that exits early for an environment reason will
+take the quote with it.
+
+**The spike's input table named the other ABI.** `docs/NATIVE_SHIM_SPIKE.md` listed the x86_64 digests under
+`lib/arm64-v8a/` paths; the digests, the sizes and the census are x86_64, and only the path column said arm64, so a reader
+following the table fetched the arm64 object and would have built a shim for the wrong architecture with nothing red. The
+table now has an ABI column, its x86_64 rows point at `lib/x86_64/`, and the arm64-v8a pair is listed as the other ABI the
+APK carries. Both arm64 values were read from the pinned APK here before they were written:
+`a5 input table: lib/arm64-v8a/libluanti.so (arm64-v8a) is 19544336 bytes sha256 468a51d769a2943e3b83a28defb3d0f26857a10c91a3f74c3bed65151dd58aa1, which is what the APK has`
+and the same line for `libc++_shared.so`, 1423696 bytes, `b5d97c38a728afe28d341cda3369f512d35eaf9c680c1b0563cd6a63e395230f`.
+`scripts/row-a5-input-table.sh` reads every row of the table, takes the named object out of the pinned APK, and compares
+path, digest and size; two mutations are refused - one digest digit changed, and the x86_64 row relabelled to
+`lib/arm64-v8a/` with its digest left alone, which is the defect itself.
+
+**A5 step 2: the census is a claim and the objects decide it.** `scripts/a5-census.py` reads every undefined dynamic symbol
+out of the two pinned x86_64 objects and compares the counts with the sentence in the document. Measured here:
+`a5 census: lib/x86_64/libluanti.so imports 758 unique names`, `a5 census: lib/x86_64/libc++_shared.so imports 161 unique
+names`, `a5 census: together 818 unique names, 101 of them in both`, and
+`a5 census: 818 names, sha256 of the sorted list d3dfdacb1893c07c808f25f8adc61503a24929c14034731bbf9da24f47bb1722`.
+`scripts/row-a5-census.sh` runs it against the pinned APK, refuses a document claiming 819 names, and skips with its reason
+when the artifact cannot be fetched. Step 2's "what it makes true" is that the 818 names A5's shim will answer are the
+objects' own set and that a drift in the document is red; what it does not yet do is pin the list itself as a file, which is
+what step 3 will read.
+
+**What this entry does not establish.** That the `gate-linux` job is green: it has not run since the `llvm` install, and the
+next run is the first that can be. That the row-elf-aarch64 quote is robust: it depends on the row reaching the probe, and
+this bundle does not move the probe above the tool lookup. That the census list is pinned as a file: the row compares counts
+and prints the list's sha256, and nothing reads that sha256 yet. That the arm64 pair is used by any step: it is recorded
+because the APK carries it.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate-ci.sh` with its log at `/tmp/gate484-ci.log` on the
+machine that cut the bundle.
+
+Executable tree: `f61674c7110a9397` over 824 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

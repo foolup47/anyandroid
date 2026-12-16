@@ -442,6 +442,12 @@ step bash scripts/row-ci-gate-linux.sh
 step bash scripts/row-a5-forwarded.sh
 # A5 step 1: the pinned Luanti APK and every x86_64 object inside it, named by sha256 (docs/DECISIONS.md entry 483).
 step bash scripts/row-a5-luanti-inputs.sh
+# The spike's input table agrees with the APK it describes: the x86_64 digests were filed under arm64-v8a paths
+# (docs/DECISIONS.md entry 484).
+step bash scripts/row-a5-input-table.sh
+# A5 step 2: the census is re-derived from the pinned objects and the document's numbers have to be the ones they give
+# (docs/DECISIONS.md entry 484).
+step bash scripts/row-a5-census.sh
 step bash scripts/row-guest-surface.sh
 step python3 scripts/entry-tree-hash.py
 step python3 scripts/entry-fence-coverage.py --strict

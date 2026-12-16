@@ -634,8 +634,12 @@ jobs:
           # job from paying for an install inside a row (docs/DECISIONS.md entry 482).
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
-      - name: System libraries the rows build against
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev
+      # The rows' environment, named rather than assumed: the Skia libraries for the render rows, and `llvm` for the rows
+      # that read objects with llvm-nm, llvm-objdump and llvm-readelf. The fixture job has installed llvm all along and this
+      # job did not, which is how its first real run went red on two rows for a missing tool rather than for the tree
+      # (docs/DECISIONS.md entry 484). A tool a row refuses without is part of the job's environment, not of the row.
+      - name: "The environment the rows need: Skia's libraries and LLVM's object tools"
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev llvm
       - name: Fonts
         run: bash scripts/fetch-fonts.sh
       - name: The gate, in chunks, merged

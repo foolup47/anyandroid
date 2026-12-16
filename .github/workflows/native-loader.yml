@@ -577,6 +577,10 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-guest-surface.sh
       - name: A5 step 1, the pinned Luanti APK and the objects inside it
         run: bash scripts/ci-log.sh bash scripts/row-a5-luanti-inputs.sh
+      - name: The spike's input table against the pinned APK
+        run: bash scripts/ci-log.sh bash scripts/row-a5-input-table.sh
+      - name: A5 step 2, the census re-derived from the pinned objects
+        run: bash scripts/ci-log.sh bash scripts/row-a5-census.sh
       - name: The probe-guard rows' quoted blocks, against this job's log
         env:
           GATE_LOG: probe-log/probe-guard.log
