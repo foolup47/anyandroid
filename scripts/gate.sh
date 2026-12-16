@@ -448,6 +448,9 @@ step bash scripts/row-a5-input-table.sh
 # A5 step 2: the census is re-derived from the pinned objects and the document's numbers have to be the ones they give
 # (docs/DECISIONS.md entry 484).
 step bash scripts/row-a5-census.sh
+# A5 step 3: the real libluanti.so loads against the shim built for its census and every one of its names resolves to a
+# non-zero address (docs/DECISIONS.md entry 488).
+step bash scripts/row-a5-luanti-load.sh
 # A chunk set has to end at the row count, and a chunk summary prints the last row it ran (docs/DECISIONS.md entry 485).
 step bash scripts/row-gate-merge-end.sh
 step bash scripts/row-guest-surface.sh

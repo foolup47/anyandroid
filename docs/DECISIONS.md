@@ -25551,3 +25551,83 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate-ci.sh` w
 machine that cut the bundle.
 
 Executable tree: `6732f85f940212dc` over 831 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 488. The oracle check that passed on the failure it exists for, and A5's step 3 measured slot by slot
+
+**The check.** 487 made every arm64 row print what pip said, and the import check it left behind was `import unicorn`.
+That import succeeds against an empty `unicorn` directory: a directory with no `__init__.py` is a namespace package, and
+`unknown location` in the runner's own failure (`ImportError: cannot import name 'Uc' from 'unicorn' (unknown location)`)
+is what that state looks like. The verifier drove the helper with a python3 whose pip exits 0 and leaves exactly that
+directory, and the helper returned 0, printed an empty version, and the row went on to die at `from unicorn import Uc`.
+A check that passes on the failure it exists for is worse than no check, because the log then says the oracle is there.
+
+**Three things were wrong, and the third one only shows on a host that has unicorn for the interpreter.** The check is now
+`from unicorn import Uc` plus a non-empty `unicorn.__version__`, which is what the rows use and print. The shortcut that
+skips the install when `$work/py/unicorn` already exists ran its check *without* `PYTHONPATH`, so it measured whatever the
+interpreter had rather than the directory the helper installed into - a cached broken install was never repaired. And the
+strong check alone is not enough on a host with an ambient install: a namespace portion loses to a regular package further
+along `sys.path`, so `from unicorn import Uc` succeeds by finding the *ambient* copy against a broken target. Measured here,
+`PYTHONPATH=/tmp/nsx/py python3 -c 'from unicorn import Uc'` with an empty `/tmp/nsx/py/unicorn` imported
+`/home/sandbox/.local/lib/python3.10/site-packages/unicorn/__init__.py`, and the same command with `PYTHONNOUSERSITE=1`
+printed the runner's own `ImportError: cannot import name 'Uc' from 'unicorn' (unknown location)`. So the check also requires
+the unicorn it found to live under the target directory, and each failure prints its own reason rather than a bare status:
+`unicorn at <target> is a namespace package with no __init__.py`, `the unicorn this interpreter found is <path>, not the one
+installed at <target>`, `unicorn at <path> reports no version`.
+
+**One incidental fix in the same helper.** `wheel=$(ls "$work"/wheel/unicorn-*.whl 2>/dev/null | head -1)` aborts the
+helper under `pipefail` when no wheel was fetched, which is exactly the cached-install path the shortcut takes; it is
+`|| true` now, and the "from an install this run did not fetch" branch is reachable instead of fatal.
+
+**The row that drives it.** `scripts/row-arm64-oracle-failure.sh` runs four things against a python3 that lies the way the
+runner's pip did: a pip that fails is quoted and the helper stops with the status and the cause (487's check, kept); a pip
+that exits 0 and leaves an empty `unicorn` directory is refused with `the oracle is present at <path> but not usable, so this
+row measured nothing`; a cached install that cannot be used is named, replaced, and the pip that then fails is quoted; and a
+copy of the helper whose check is the old `import unicorn` takes the same lying pip as a good install, which is what proves
+the new check is the one refusing it. Green here, and the two lines the run prints are
+`arm64 oracle failure: a pip that exits 0 and installs nothing is refused as present but not usable` and
+`arm64 oracle failure: mutation - a copy that checks only that the name resolves takes the lying pip as an install, so the
+check this row asserts is the one that refuses it`.
+
+**A5 step 3, and the instrument it needed.** The step says the real `libluanti.so` loads on Linux against the shim built for
+its census with every name resolving to a non-zero address. The first instrument tried was `dlsym`, and it is wrong in both
+directions: it does not see a definition carrying only bionic's `LIBC` version, so 13 names the shim answers came back NULL,
+and for `malloc` it returns the *host's* `malloc`, which is not the address the guest's `malloc@LIBC` received. What the
+loader wrote into the relocation slot is the fact itself, so `scripts/a5-luanti-load.py` parses both objects' `SHT_RELA`
+sections for undefined symbols, subtracts the addend from an `R_X86_64_64` slot, reads `R_X86_64_GLOB_DAT` and
+`R_X86_64_JUMP_SLOT` slots as they are, and reports each name's address together with the library `dladdr` puts it in.
+
+**Measured, on this host, by `scripts/row-a5-luanti-load.sh`:**
+`a5 luanti load: 818 names in the census, 818 resolved to a non-zero address, 0 to zero, 0 with no relocation, 0 of a kind
+this script cannot read`, and the tally is `a5 luanti load: resolved into libOpenSLES.so: 492`,
+`a5 luanti load: resolved into libc++_shared.so: 313`, `a5 luanti load: resolved into libz.so.1: 12`,
+`a5 luanti load: resolved into libc.so.6: 1`. The shim is loaded under the name `libOpenSLES.so` because that is the first
+soname the loader asked for, which the row prints: eight bionic sonames are the shim and `libz.so` is
+`/lib/x86_64-linux-gnu/libz.so.1`. The shim build line in the same run is
+`build-shim: 378 required at LIBC, implemented 46, forwarded 332, trapped 0`.
+
+**Two mutations, one per instrument.** An empty object named `libz.so` takes away the only answerer of zlib's twelve names,
+and the loader refuses: `refused: <path>/libluanti.so: undefined symbol: deflateInit2_`, with the row checking that the named
+symbol is in the census. A preloaded object exporting `zError` as an absolute zero lets the load *succeed* and the slot read
+reports `a5 luanti load: zero: zError` with `817` non-zero, which is why a zero has to be read out of the slot rather than
+inferred from the load succeeding.
+
+**The 184 and the 634, stated rather than asserted.** The plan's step 3 says every must-work name resolves and every
+resolve-only name may be zero. There is no list of either in this tree: entry 273's neighbour says the split is a
+reachability claim about the `--version` path that is not measurable here and that no list of the names that path touches
+exists. This row therefore does not assert a bucket it cannot name. It measures the stronger thing - all 818 names resolve
+to a non-zero address - and the entry says that is what it measures.
+
+**What this entry does not establish.** That resolution is behaviour: a name that resolves to a trap stub has a non-zero
+address and still stops with `SIGILL` when called, so this step says nothing about what any name does, and step 4 is where a
+call is made. That the split is right or wrong: it is unmeasured here and this entry does not measure it. That the 492
+names `dladdr` puts in `libOpenSLES.so` all came from the shim: `dladdr` names the mapping the loader created, and the row
+prints the soname map so a reader can see which file that is, but the count is of names, not of implementations. That
+`libz.so` should be the host's zlib on a device: on a device it is Android's, and the row says which file answered here.
+That the arm64 rows are fixed for the reason they were red: this bundle changes the check and proves the check, and the
+pip lines on the next `gate-linux` run are still what names the cause, as 487 said.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate488-final.log` on the machine that cut the bundle.
+
+Executable tree: `b19755c064113367` over 833 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
