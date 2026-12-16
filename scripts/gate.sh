@@ -391,6 +391,10 @@ step_linux "raises through libgcc's unwinder and catches in a C++ frame compiled
 # printed and the control that withholds the registration. Red on Windows until the Linux job's guest is handed to
 # that job as an artifact (docs/DECISIONS.md entry 460).
 step bash scripts/row-thunk-raise.sh
+# The frame that row registers, decoded by an independent reader: the CIE and FDE bytes assembled into a real .eh_frame and
+# read by readelf, with every instruction and every register number checked, and a mutation that puts the CIE pointer back
+# to the zero this tree used to write (docs/DECISIONS.md entry 468).
+step bash scripts/row-thunk-fde.sh
 # The guest the Windows job measures, built here and described by its sha256, and the hand-off taken on the other side:
 # the same two scripts the workflow runs, so the transfer path is exercised where it can be run and not only on the
 # Windows job (docs/DECISIONS.md entry 461).

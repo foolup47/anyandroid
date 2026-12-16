@@ -328,7 +328,11 @@ impl Translated {
 
         let mut fde = Vec::new();
         fde.extend_from_slice(&[0, 0, 0, 0]); // length, filled in below
-        fde.extend_from_slice(&[0, 0, 0, 0]); // CIE pointer, zero means the CIE above
+                                              // The CIE pointer is the distance from this field back to the CIE, and it has to be that distance rather than
+                                              // zero: readelf reads a zero as "no CIE" and decodes the FDE as a CIE of its own, so a walker that resolves the
+                                              // pointer the same way parses the frame's instructions against a header that is not there - which is how a walk
+                                              // came to ask for a register index above 17 (docs/DECISIONS.md entry 468).
+        fde.extend_from_slice(&((cie.len() + 4) as u32).to_le_bytes());
         fde.extend_from_slice(&initial_location.to_le_bytes());
         fde.extend_from_slice(&address_range.to_le_bytes());
         // The CIE's initial rule is already in the CIE, so the FDE carries only what changes after it.
