@@ -10,6 +10,16 @@
 # The control is the same walk with the thunk's FDE withheld: the walk has to stop at the thunk, so the frames above it are
 # missing. The row reads that difference rather than a status, and prints both lists.
 #
+# Two things the first version of this row took on trust, both closed in entry 481. First, that the walker is the guest's:
+# a name answered by an import is a name the guest does not provide, so the row reads the built guest with `nm` and requires
+# `_Unwind_Backtrace` and `_Unwind_GetIP` to be defined in it and not imported by it. Second, that a frame above the thunk is
+# outside the guest: "above the thunk, outside the guest" used to be the collector's default bucket, so a frame it could not
+# place counted as outside the guest by the absence of a tag. The row now tests each frame's IP against the guest's own
+# segments the loader mapped it with and reads the frame only when that test says outside, and it prints which test decided it.
+#
+# Each of the two is proved able to fail: a guest built to import the walker must be refused by the symbol check, and a frame
+# tagged "outside the guest" whose IP is inside the guest's mapping must be refused by the mapping check.
+#
 # Both hosts: this is a `step`, and on Windows it measures the guest the fixture job built and handed over, printing the
 # sha256 on both sides the way the throw row does.
 set -euo pipefail
@@ -61,7 +71,79 @@ else
   echo "thunk backtrace: no sha256 was handed over, so this run states its guest's bytes without comparing them to another run's"
 fi
 
-frames() { sed -n 's/^thunk-raise: guest frame \([0-9][0-9]*\) ip 0x[0-9a-f]* in \(.*\)$/\1 \2/p' <<<"$1"; }
+# The walker has to be the guest's own: defined in the built guest, not imported by it. `--defined-only` and
+# `--undefined-only` are the discipline the symbol checks settled on, and a versioned import (`_Unwind_Backtrace@GCC_3.3`) is
+# the same import once the version is stripped.
+defined_in() { grep -qx "$2" <<<"$(nm --defined-only "$1" 2>/dev/null | awk '{ print $NF }' | sed 's/@.*$//')"; }
+imported_by() { grep -qx "$2" <<<"$(nm -D --undefined-only "$1" 2>/dev/null | awk '{ print $NF }' | sed 's/@.*$//')"; }
+# The same check as a silent status, so the mutation can ask it about another file without its complaints being counted.
+walker_check() {
+  local file=$1 name
+  for name in _Unwind_Backtrace _Unwind_GetIP; do
+    defined_in "$file" "$name" || return 1
+    if imported_by "$file" "$name"; then return 1; fi
+  done
+  return 0
+}
+walker_is_the_guest_s() {
+  local file=$1 label=$2 name bad=0
+  for name in _Unwind_Backtrace _Unwind_GetIP; do
+    if defined_in "$file" "$name"; then
+      echo "thunk backtrace: $label defines $name itself, so a frame reported through it came from the guest's own code"
+    else
+      fail "$label does not define $name, so the walker answering as the guest's is not the guest's"
+      bad=1
+    fi
+    if imported_by "$file" "$name"; then
+      fail "$label imports $name, so the guest forwards the walker instead of providing it"
+      bad=1
+    fi
+  done
+  return $bad
+}
+if ! command -v nm >/dev/null 2>&1; then
+  echo "thunk backtrace: skip - no nm on this host, so whether the guest defines its own walker was not measured here"
+elif ! nm --defined-only "$guest" >/dev/null 2>&1; then
+  echo "thunk backtrace: skip - nm cannot read $guest on this host, so whether the guest defines its own walker was not measured here"
+else
+  walker_is_the_guest_s "$guest" "the guest" || true
+  # Proved able to fail: a guest built to import the walker has to be refused by the same check.
+  if ! command -v g++ >/dev/null 2>&1; then
+    echo "thunk backtrace: skip - no g++ on this host, so the guest that imports the walker was not built and the symbol check's mutation was not run"
+  elif g++ -shared -fPIC -o "$work/unwind-guest-imported.so" fixtures/thunk/unwind-guest.cpp 2>"$work/imported.err"; then
+    if walker_check "$work/unwind-guest-imported.so"; then
+      fail "the symbol check passed a guest built to import the walker, so it cannot fail for the reason it names"
+    else
+      echo "thunk backtrace: mutation - a guest built to import the walker was refused by the same check, so the check can fail for the reason it names"
+    fi
+  else
+    sed 's/^/  /' "$work/imported.err"
+    echo "thunk backtrace: skip - the guest that imports the walker did not build here, so the symbol check's mutation was not run"
+  fi
+  # Proved able to fail on the definition half alone: a guest whose symbol table has been stripped neither defines the
+  # walker nor imports it, so the import test cannot catch it and only the definition test can.
+  if ! command -v strip >/dev/null 2>&1; then
+    echo "thunk backtrace: skip - no strip on this host, so the stripped guest was not made and the definition half's mutation was not run"
+  elif cp "$guest" "$work/unwind-guest-stripped.so" && strip --strip-all "$work/unwind-guest-stripped.so" 2>/dev/null; then
+    if walker_check "$work/unwind-guest-stripped.so"; then
+      fail "the symbol check passed a guest whose symbols were stripped, so its definition half cannot fail for the reason it names"
+    else
+      echo "thunk backtrace: mutation - a guest whose symbols were stripped was refused by the same check, so the definition half can fail on its own"
+    fi
+  else
+    echo "thunk backtrace: skip - the stripped copy of the guest could not be made here, so the definition half's mutation was not run"
+  fi
+fi
+
+frames() { sed -n 's/^thunk-raise: guest frame \([0-9][0-9]*\) ip 0x[0-9a-f]* in \(.*\), and its address is \(inside\|outside\) the guest.s mapping$/\1 \2/p' <<<"$1"; }
+outside_the_guest() {
+  # Counted, not `grep -q`: this script runs under `pipefail`, and `grep -c` exits 1 when it counts nothing, which would turn
+  # "no frame is outside" into a pipeline failure rather than an answer.
+  local found
+  found=$(grep -cE '^thunk-raise: guest frame [0-9]+ ip 0x[0-9a-f]+ in above the thunk, outside the guest, and its address is outside the guest.s mapping$' <<<"$1") || found=0
+  [ "${found:-0}" -ge 1 ]
+}
+mapping_of() { sed -n "s/^thunk-raise: the guest's own mapping is \(0x[0-9a-f]*\.\.0x[0-9a-f]*\).*/\1/p" <<<"$1"; }
 in_frames() {
   awk -v want="$2" '{ name = $0; sub(/^[0-9]+ /, "", name); if (name == want) found = 1 } END { exit found ? 0 : 1 }' <<<"$(frames "$1")"
 }
@@ -94,10 +176,22 @@ if in_frames "$walk" "guest_throw_across"; then
 else
   fail "the walk named no frame in guest_throw_across, so it stopped at the thunk instead of crossing it"
 fi
-if in_frames "$walk" "above the thunk, outside the guest"; then
-  echo "thunk backtrace: the walk named a frame above the thunk outside the guest, so it left the guest and kept going"
+# Outside the guest is a mapping test, not the absence of a tag: the frame's IP has to fall outside the range the guest's own
+# PT_LOAD segments cover. The row says which test decided it.
+if outside_the_guest "$walk"; then
+  echo "thunk backtrace: the walk named a frame above the thunk whose IP is outside the guest's own mapping $(mapping_of "$walk"), tested against the segments the loader mapped it with rather than against the absence of a tag, so it left the guest and kept going"
 else
-  fail "the walk named no frame above the thunk outside the guest, so it did not reach the host's own frames"
+  fail "the walk named no frame above the thunk whose IP is outside the guest's mapping, so it did not reach the host's own frames"
+fi
+# Proved able to fail: a frame tagged "outside the guest" whose IP is inside the guest's mapping - the old default bucket -
+# has to be refused by the same test.
+mutated=$(THUNK_RAISE_WALK=1 THUNK_RAISE_WALK_MUTATE=1 cargo run -q -p anyandroid-native --example thunk_raise -- "$guest" 2>&1) && mutated_rc=0 || mutated_rc=$?
+if [ "$mutated_rc" -ne 0 ]; then
+  fail "the mutation run did not finish: status $mutated_rc"
+elif outside_the_guest "$mutated"; then
+  fail "a frame tagged outside the guest whose IP is inside the guest's mapping passed the mapping test, so the test cannot fail for the reason it names"
+else
+  echo "thunk backtrace: mutation - a frame tagged outside the guest whose IP is inside the guest's mapping was refused, so the mapping test can fail for the reason it names"
 fi
 
 # The control: the same walk with the thunk's FDE withheld. It has to stop at the thunk, which is what says the FDE is what
@@ -121,4 +215,4 @@ if [ "$failures" -ne 0 ]; then
   echo "thunk backtrace: verdict - $failures check(s) failed"
   exit 1
 fi
-echo "thunk backtrace: the guest's own walker crossed the thunk on $platform and named the frames on both sides - guest_far, the thunk, guest_throw_across and a host frame above them - and with the thunk's FDE withheld it stopped at the thunk"
+echo "thunk backtrace: the guest's own walker, defined in the guest and not imported by it, crossed the thunk on $platform and named the frames on both sides - guest_far, the thunk, guest_throw_across and a host frame whose IP is outside the guest's own mapping - and with the thunk's FDE withheld it stopped at the thunk"

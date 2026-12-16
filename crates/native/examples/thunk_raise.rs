@@ -126,6 +126,28 @@ mod raise {
         None
     }
 
+    /// The guest's own mapped range: the lowest and highest address of the segments the loader mapped it with.
+    ///
+    /// Why: a frame above the thunk has to be shown to be outside the guest's mapping, not merely to carry a tag the guest
+    /// could not place. A tag is the guest's opinion about its own code; the mapping is where the loader put the bytes
+    /// (docs/DECISIONS.md entry 481).
+    fn mapped_range(image: &Image) -> Option<(usize, usize)> {
+        let mut lowest = usize::MAX;
+        let mut highest = 0usize;
+        for segment in &image.segments {
+            if segment.memsz == 0 {
+                continue;
+            }
+            lowest = lowest.min(segment.mapped_at);
+            highest = highest.max(segment.mapped_at + segment.memsz as usize);
+        }
+        if lowest == usize::MAX {
+            None
+        } else {
+            Some((lowest, highest))
+        }
+    }
+
     fn symbol<T>(image: &Image, name: &str) -> Result<T, String> {
         match image.symbol(name) {
             Ok(address) => Ok(unsafe { std::mem::transmute_copy(&address.0) }),
@@ -359,6 +381,17 @@ mod raise {
             println!(
                 "thunk-raise: the guest's own walker reported {reported} frame(s), and each tag below is the guest's own name for it"
             );
+            let (guest_lo, guest_hi) = match mapped_range(&image) {
+                Some(range) => range,
+                None => {
+                    println!("thunk-raise: the loader mapped no segment for the guest, so no frame can be placed against its mapping");
+                    return 2;
+                }
+            };
+            println!(
+                "thunk-raise: the guest's own mapping is {guest_lo:#x}..{guest_hi:#x}, read from the segments the loader mapped it with"
+            );
+            let mutate = std::env::var("THUNK_RAISE_WALK_MUTATE").is_ok();
             for index in 0..reported {
                 let name = match tags[index] {
                     1 => "guest_far",
@@ -367,11 +400,22 @@ mod raise {
                     4 => "the thunk",
                     _ => "above the thunk, outside the guest",
                 };
+                let ip = ips[index] as usize;
+                let inside = ip >= guest_lo && ip < guest_hi;
+                // The mutation keeps the top frame's tag and IP and forces the mapping test to say inside: the old defect,
+                // where "above the thunk, outside the guest" was the default bucket rather than a measurement
+                // (docs/DECISIONS.md entry 481).
+                let inside = inside || (mutate && index + 1 == reported);
+                let where_it_is = if inside {
+                    "inside the guest's mapping"
+                } else {
+                    "outside the guest's mapping"
+                };
                 println!(
-                    "thunk-raise: guest frame {index} ip {:#x} in {name}",
-                    ips[index]
+                    "thunk-raise: guest frame {index} ip {ip:#x} in {name}, and its address is {where_it_is}"
                 );
             }
+
             println!("thunk-raise: guest_throw_across returned {caught}");
             return 0;
         }

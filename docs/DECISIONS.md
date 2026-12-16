@@ -25090,3 +25090,74 @@ and two in the control), `scripts/row-thunk-raise.sh` (13 checks), `scripts/row-
 rows in the same order) and the chunked pass, all green.
 
 Executable tree: `7cdc6425ff28192e` over 813 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 481. The backtrace row reads the guest's own walker and the guest's own mapping, and each new check is proved able to fail
+
+**The two holes the verifier found.** Entry 480's row could pass without measuring two things it claimed. First, that the
+walker is the guest's: `_Unwind_Backtrace` and `_Unwind_GetIP` are local symbols in today's guest, so the count cannot come
+from the host's walker, but the row never read that - a future guest linked against a host libgcc would import the walker,
+still report a positive count, and the row would not notice. Second, that a frame above the thunk is outside the guest:
+`above the thunk, outside the guest` was the collector's default bucket (`TAG_OTHER`), so a frame the classifier could not
+place counted as outside the guest by the absence of a tag rather than by any measurement.
+
+**The symbol check.** The row reads the built guest with `nm` and requires both names to be defined in it and imported by
+it in neither: `nm --defined-only` on the guest names `00000000000199a0 t _Unwind_Backtrace` and `0000000000018f10 t
+_Unwind_GetIP`, and `nm -D --undefined-only` names neither. Version suffixes are stripped before the comparison, because an
+import reads `_Unwind_Backtrace@GCC_3.3` and is the same import. The row says which guest it read: `thunk backtrace: the
+guest defines _Unwind_Backtrace itself, so a frame reported through it came from the guest's own code`.
+
+**The mapping check.** The example now computes the guest's own mapped range from the segments the loader mapped it with,
+prints it once, and prints for every frame whether its address is inside or outside that range:
+`thunk-raise: guest frame 3 ip 0x5577f0d45468 in above the thunk, outside the guest, and its address is outside the
+guest's mapping`. The row's fourth requirement no longer reads the tag: it reads a frame whose tag is `above the thunk,
+outside the guest` **and** whose address is outside the mapping, and it prints the range and the test that decided it:
+`thunk backtrace: the walk named a frame above the thunk whose IP is outside the guest's own mapping
+0x7f15e9bdb000..0x7f15e9bff500, tested against the segments the loader mapped it with rather than against the absence of a
+tag, so it left the guest and kept going`.
+
+**Each check is proved able to fail, in the row.** Three mutation runs, each required to be refused by the same predicate
+the row uses, each printed:
+
+* a guest built with plain `g++ -shared -fPIC`, which imports the walker (`U _Unwind_Backtrace@GCC_3.3`,
+  `U _Unwind_GetIP@GCC_3.0`) - `thunk backtrace: mutation - a guest built to import the walker was refused by the same
+  check, so the check can fail for the reason it names`;
+* a copy of the guest with its symbol table stripped, which neither defines nor imports the walker, so only the definition
+  half can catch it - `thunk backtrace: mutation - a guest whose symbols were stripped was refused by the same check, so
+  the definition half can fail on its own`;
+* the walk with `THUNK_RAISE_WALK_MUTATE=1`, where the top frame keeps its tag and its IP and the mapping test is forced to
+  say inside - the old default bucket, reproduced - `thunk backtrace: mutation - a frame tagged outside the guest whose IP
+  is inside the guest's mapping was refused, so the mapping test can fail for the reason it names`.
+
+**And each predicate was broken on purpose, in a copy of the row.** `defined_in` forced to true turned the row red on the
+stripped guest (`the symbol check passed a guest whose symbols were stripped`); `outside_the_guest` forced to true turned
+it red on the mapping mutation (`a frame tagged outside the guest whose IP is inside the guest's mapping passed the mapping
+test`); forced to false it turned red on the measurement (`the walk named no frame above the thunk whose IP is outside the
+guest's mapping`). The clean row is green, exit 0.
+
+**A check that inverted itself under `pipefail`.** The first version of the mapping predicate counted with `grep -cE ... |
+grep -qx 0`. `grep -c` exits 1 when it counts nothing, the row runs under `set -euo pipefail`, so "no frame is outside"
+came back as a pipeline failure and the predicate answered the opposite way - the mutation run passed when it had to fail.
+It now captures the count and compares it, and the comment says why. A check whose failure mode is silence is the class
+this stage has been closing; this one failed loudly only because its mutation existed.
+
+**What it shows on this host.** `thunk backtrace: the guest's own walker, defined in the guest and not imported by it,
+crossed the thunk on Linux and named the frames on both sides - guest_far, the thunk, guest_throw_across and a host frame
+whose IP is outside the guest's own mapping - and with the thunk's FDE withheld it stopped at the thunk`. Four frames in the
+measurement, two in the control, and three mutation lines above them.
+
+**What this entry does not establish.** That the two new checks behave the same on Windows: 480's Windows run came back
+green before this bundle was cut - 146 rows, 91 skipped, none failed, four frames in the measurement and two in the control,
+per the run's report - but the symbol check and the mapping test are measured on Linux only, and on Windows they are
+unmeasured until a run reports them. The row skips either with a reason on a host where `nm`, `g++` or `strip` is missing
+rather than passing it. That the loader's segments are the whole
+of the guest's address space: they are the segments this loader mapped, and code a guest mapped for itself outside them
+would read as outside the guest. That `_Unwind_GetIP` is what produced each IP: the walker is the guest's own and the
+callback that records them is the guest's, which is what the symbol check now establishes. That the walker would cross a
+thunk of a different frame shape: still the one thunk this tree emits.
+
+Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The
+pre-push rows that ran over this tree are `scripts/row-thunk-backtrace.sh` (green on Linux: four frames in the measurement,
+two in the control, and the three mutation lines), `scripts/row-thunk-raise.sh`, `scripts/row-parity.py` (146 rows in the
+gate, the same rows in the same order) and the chunked pass, all green.
+
+Executable tree: `d3e161fb9bea31ee` over 813 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
