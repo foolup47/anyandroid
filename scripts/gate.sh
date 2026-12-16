@@ -395,6 +395,9 @@ step bash scripts/row-thunk-raise.sh
 # read by readelf, with every instruction and every register number checked, and a mutation that puts the CIE pointer back
 # to the zero this tree used to write (docs/DECISIONS.md entry 468).
 step bash scripts/row-thunk-fde.sh
+# Every symbol the fixture guest imports, and whether this tree answers it on every host or declares it with a reason: the
+# check that would have caught the versioned import the Windows row was red on (docs/DECISIONS.md entry 470).
+step bash scripts/row-guest-imports.sh
 # The guest the Windows job measures, built here and described by its sha256, and the hand-off taken on the other side:
 # the same two scripts the workflow runs, so the transfer path is exercised where it can be run and not only on the
 # Windows job (docs/DECISIONS.md entry 461).

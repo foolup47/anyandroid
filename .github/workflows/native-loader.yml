@@ -560,6 +560,7 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-gate-skip-count.sh
           bash scripts/ci-log.sh bash scripts/row-gate-chunks.sh
           bash scripts/ci-log.sh bash scripts/row-thunk-fde.sh
+          bash scripts/ci-log.sh bash scripts/row-guest-imports.sh
           bash scripts/ci-log.sh bash scripts/row-a5-forwarded.sh
           bash scripts/ci-log.sh bash scripts/row-guest-surface.sh
       - name: The probe-guard rows' quoted blocks, against this job's log

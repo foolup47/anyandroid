@@ -1,0 +1,7 @@
+# Symbols a fixture guest imports that no table answers, each with the reason it does not need to be answered.
+# A weak undefined symbol with no definition is allowed to stay zero, so these are link artefacts rather than gaps
+# (docs/DECISIONS.md entry 470).
+_ITM_deregisterTMCloneTable weak undefined, an instrumentation hook the compiler emits and nothing calls
+_ITM_registerTMCloneTable weak undefined, an instrumentation hook the compiler emits and nothing calls
+__gmon_start__ weak undefined, a profiling hook nothing calls
+__tls_get_addr answered by the loader's own TLS path rather than by a table entry (crates/native/src/lib.rs)

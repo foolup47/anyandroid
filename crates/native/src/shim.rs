@@ -19,6 +19,7 @@ pub mod crt;
 pub mod jni;
 pub mod math;
 pub mod own;
+pub mod phdr;
 pub mod platform;
 pub mod pthread;
 pub mod refuse;
@@ -171,6 +172,8 @@ pub fn entries() -> Vec<Entry> {
     out.extend(own::entries());
     out.extend(stdio::entries());
     out.extend(platform::entries());
+    // On every host: the answer is this loader's own module list, not the host's (docs/DECISIONS.md entry 469).
+    out.extend(phdr::entries());
     out.extend(appdep::entries());
     out.extend(atexit::entries());
     out.extend(pthread::entries());
