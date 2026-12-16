@@ -33,20 +33,8 @@ fi
 # identity is not a function of this tree: the log has to say which bytes judged the tests, not which version
 # string was asked for. This is a print, not a check: a hash mismatch does not fail the row yet
 # (docs/DECISIONS.md entry 165).
-mkdir -p "$work/wheel"
-if [ ! -d "$work/py/unicorn" ]; then
-  python3 -m pip download --quiet --disable-pip-version-check --no-deps --dest "$work/wheel" unicorn==2.0.1.post1
-  python3 -m pip install --quiet --disable-pip-version-check --no-index --find-links "$work/wheel" \
-    --target "$work/py" unicorn==2.0.1.post1
-fi
-export PYTHONPATH="$work/py:${PYTHONPATH:-}"
-
-wheel=$(ls "$work"/wheel/unicorn-*.whl 2>/dev/null | head -1)
-if [ -n "$wheel" ]; then
-  echo "arm64 b1a: oracle unicorn $(python3 -c 'import unicorn; print(unicorn.__version__)') from $(basename "$wheel") sha256 $(sha256sum "$wheel" | cut -d' ' -f1)"
-else
-  echo "arm64 b1a: oracle unicorn $(python3 -c 'import unicorn; print(unicorn.__version__)') from an install this run did not fetch"
-fi
+. scripts/arm64-oracle.sh
+install_arm64_oracle "$work" "arm64 b1a"
 
 "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b1a/cases.s -o "$work/cases.o"
 python3 scripts/arm64-obj.py "$work/cases.o" "$work/cases.text" "$work/syms.txt"

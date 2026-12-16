@@ -638,8 +638,11 @@ jobs:
       # that read objects with llvm-nm, llvm-objdump and llvm-readelf. The fixture job has installed llvm all along and this
       # job did not, which is how its first real run went red on two rows for a missing tool rather than for the tree
       # (docs/DECISIONS.md entry 484). A tool a row refuses without is part of the job's environment, not of the row.
+      # `clang` is not installed here: the arm64 rows assemble with the image's clang 21 on both runs, so an apt clang would
+      # buy nothing and cost a few hundred megabytes on a runner that also fetches a 43 MB APK and builds the shim
+      # (docs/DECISIONS.md entry 487). It is image-provided, and that is what the entry says.
       - name: "The environment the rows need: Skia's libraries and LLVM's object tools"
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev llvm clang
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev llvm
       - name: Fonts
         run: bash scripts/fetch-fonts.sh
       - name: The gate, in chunks, merged

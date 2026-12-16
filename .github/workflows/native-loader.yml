@@ -430,6 +430,8 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-shim-versions-numbers.sh
       - name: Every job that runs a row sets GATE_LOG
         run: bash scripts/ci-log.sh bash scripts/row-ci-job-logs.sh
+      - name: The arm64 rows' oracle install fails out loud
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-oracle-failure.sh
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture-${{ github.run_attempt }}

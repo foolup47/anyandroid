@@ -223,12 +223,8 @@ cat "$work/nest-text.txt" "$work/nest-eh.txt" | tail -3
 # The guest capture below imports Unicorn, so this row fetches and pins the wheel into its own directory the
 # way the b1a-to-b6g rows do. Without this the gate stops here on a machine where nobody has pip-installed
 # Unicorn (docs/DECISIONS.md entry 269).
-mkdir -p "$work/wheel"
-if [ ! -d "$work/py/unicorn" ]; then
-  python3 -m pip download --quiet --disable-pip-version-check --no-deps --dest "$work/wheel" unicorn==2.0.1.post1
-  python3 -m pip install --quiet --disable-pip-version-check --no-index --find-links "$work/wheel" \
-    --target "$work/py" unicorn==2.0.1.post1
-fi
+. scripts/arm64-oracle.sh
+install_arm64_oracle "$work" "arm64 b3cfi"
 export PYTHONPATH="$work/py:${PYTHONPATH:-}"
 
 python3 scripts/arm64-framecap.py "$work/nest.text" 0x10000 0x0 0x58 96 > "$work/nest.cap" 2>&1

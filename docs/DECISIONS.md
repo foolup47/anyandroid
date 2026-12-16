@@ -25491,3 +25491,63 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate-ci.sh` w
 machine that cut the bundle.
 
 Executable tree: `171a357b52a6ac98` over 829 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 487. The arm64 rows died silently, and a row that installs a dependency now prints what the install said
+
+**The red.** On e23af32 every arm64 row failed in about 30 ms with exit 2 and no output of its own. The cause was the
+oracle: `python3 -m pip install --target` of `unicorn==2.0.1.post1` failed in every row, and the failure surfaced later as
+`ImportError: cannot import name 'Uc' from 'unicorn' (unknown location)` - a namespace package, which is what a half-written
+`--target` install leaves behind. On a9dfa57 the logs carry 21 `oracle unicorn ...` lines; on e23af32, none. No arm64 row
+sources `gate-step.sh` or `gate.sh`, so 485's gate changes were not the cause, and `clang` is 21 on both runs.
+
+**What I measured here, and could not reproduce.** `bash scripts/row-arm64-b1a.sh` exits 0 on this host, and the same row
+through the gate (`scripts/gate.sh --rows 42:42`) prints its 78 cases and passes. The difference is that this host already
+has the oracle under `target/arm64-*/py`, so the install never ran. So the local answer is "not reproduced", and the
+question the next reader should ask is what the runner has that this host does not - pip's own words, which nobody could
+see.
+
+**The row's silence, fixed first.** The install block was 21 copies of the same six lines with `--quiet` on both pip calls
+and no capture of what they said. It is now one helper, `scripts/arm64-oracle.sh`, sourced by every `row-arm64-*.sh`: it
+prints the pip command's whole output on failure, line by line and prefixed `pip:`, stops with the status and a sentence
+that says the row measured nothing, and then verifies that the installed module actually imports, printing python's error
+if it does not. `scripts/row-arm64-oracle-failure.sh` drives it with a `python3` whose pip refuses, requires the failure
+message and pip's own words in the output, and refuses a copy of the helper that drops the quoting - measured here:
+`arm64 oracle failure: a pip that fails is quoted and the helper stops with the status and the cause` and
+`arm64 oracle failure: mutation - a copy that drops pip's output says nothing about what pip said, which is the failure this
+row exists for`.
+
+**clang, taken back out.** 485 put `clang` in the `gate-linux` apt step on the theory that the rows needed it. The rows
+assemble with the image's clang 21 on both the failing and the passing run, so the install bought nothing and cost a few
+hundred megabytes on a runner that also fetches a 43 MB APK and builds the shim - and a full disk is one plausible reason
+pip fails with nothing to say. The apt line installs the Skia libraries and `llvm` only, and the workflow comment says
+`clang` is image-provided rather than installed, with the reason.
+
+**486's false sentence, corrected forward.** 486 said a missing upload path is a job failure at the default
+`if-no-files-found`. The default is `warn`: the job goes green and the artifact is simply absent. The three upload steps
+this bundle's predecessor added therefore do not fail loudly when their log is missing, and a reader should not take that
+sentence as the behaviour.
+
+**`ci-job-logs.py`, three holes.** It read the first `GATE_LOG` anywhere in a job as the job's, so a job with one logged
+step and one unlogged step passed; it matched upload paths by suffix, so `b.log` passed against `prefix-b.log`; and it never
+looked at `.github/workflows/ci.yml`. The first two are closed - the job's value now comes only from the job's own `env:`
+block, and the upload match is exact after trailing-slash normalisation. The third is stated in the rule's own words rather
+than fixed: the `gate-linux` job runs every row through `scripts/gate-ci.sh` with `GATE_LOG` set at job level, has one step
+and no row steps, and so has nothing for this check to attribute; it is outside the rule by name, not by accident.
+
+**Dead branches removed.** Two rows still carried branches describing the end check that 486 deleted as unreachable:
+`scripts/row-gate-chunks.sh` expected its message and `scripts/row-gate-merge-end.sh` named it as a possible refusal. Both
+now expect the per-chunk count check's message, which is the check that actually fires.
+
+**The shim row's platform guard.** `scripts/row-shim-versions-numbers.sh` ran on Windows and exited 1 with no output. It now
+takes the guard its neighbours take and skips there with its reason: the shim it reads is built on Linux.
+
+**What this entry does not establish.** That the arm64 rows pass on a runner: the install's cause is not measured, only made
+visible, and the next run's log will say what pip said. That the disk was the cause: `clang` is out of the apt line because
+it bought nothing, not because the space was measured on a runner - this host cannot measure a runner's disk. That
+`ci-job-logs.py` covers `ci.yml`: it does not, by the rule stated above.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate-ci.sh` with its log at `/tmp/gate487-ci.log` on the
+machine that cut the bundle.
+
+Executable tree: `6732f85f940212dc` over 831 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

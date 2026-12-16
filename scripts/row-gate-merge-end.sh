@@ -33,12 +33,10 @@ fi
 if out=$(bash scripts/gate-merge.sh --expect 10 "$bad" 2>&1); then
   fail "a set ending at row 11 for a ten-row gate was accepted: $out"
 else
-  # With the per-chunk count check in place, a set that ends past the count cannot get as far as the end check: its last
-  # chunk's count disagrees with its range first. Either refusal names the same defect, and this row says which fired rather
-  # than pretending the end check did (docs/DECISIONS.md entry 485).
-  if grep -q "the chunks end at row 11 and this gate has 10 rows" <<<"$out"; then
-    echo "gate merge end: a set that ends past the row count is refused by the end check, naming both numbers: $(tail -1 <<<"$out")"
-  elif grep -q "chunk 6-11 says it ran 5 row(s) and its range covers 6" <<<"$out"; then
+  # The set is refused by the per-chunk count check, because a chunk that ends past the gate's last row necessarily claims
+  # more rows than its range covers. The separate end check this used to name was deleted as unreachable
+  # (docs/DECISIONS.md entry 486).
+  if grep -q "chunk 6-11 says it ran 5 row(s) and its range covers 6" <<<"$out"; then
     echo "gate merge end: a set that ends past the row count is refused by the per-chunk count check, which fires first: $(tail -1 <<<"$out")"
   else
     fail "the set was refused, but not for ending past the count: $out"

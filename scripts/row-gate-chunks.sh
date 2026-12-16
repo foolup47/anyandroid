@@ -116,8 +116,8 @@ else
   # job. Both refusals name the same defect, and the message here says which one fired.
   if [[ "$mutant" == *"all rows passed (100 rows"* ]]; then
     ok "with the total check mutated away the same two chunks read as a complete pass, so the gap check can fail"
-  elif [[ "$mutant" == *"the chunks end at row 100 and this gate has 141 rows"* ]]; then
-    ok "with the total check mutated away the same two chunks are refused by the end check instead, which names the same gap"
+  elif [[ "$mutant" == *"the chunks account for 100 rows and this gate has 141"* ]]; then
+    ok "with the total check mutated away the same two chunks are refused by the per-chunk count check, which names the gap"
   else
     fail "the mutated merge refused the gap for a reason this row does not know: $mutant"
   fi

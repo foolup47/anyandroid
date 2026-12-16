@@ -480,6 +480,8 @@ step bash scripts/row-fetch-inputs.sh
 step bash scripts/row-shim-versions-numbers.sh
 # Every CI job that runs a row sets GATE_LOG for it (entry 485).
 step bash scripts/row-ci-job-logs.sh
+# The arm64 rows' oracle install fails out loud instead of dying silently (docs/DECISIONS.md entry 487).
+step bash scripts/row-arm64-oracle-failure.sh
 if [ "$count_only" = 1 ]; then
   echo "gate: $rows rows"
   exit 0

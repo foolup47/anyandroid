@@ -3,6 +3,10 @@
 
     scripts/ci-job-logs.py .github/workflows
 
+What this does not read: `.github/workflows/ci.yml`, where the `gate-linux` job runs every row through
+`scripts/gate-ci.sh` with `GATE_LOG` set at job level. That job has one step and no row steps, so there is nothing here for
+this check to attribute; it is outside the rule by name rather than by accident.
+
 Why: `scripts/ci-log.sh` refuses to run without `GATE_LOG`, so a row in a job that does not set it fails for the wiring
 rather than for the row - twice in one day. Checking the name is not enough either: a step that overrides `GATE_LOG` to
 `/dev/null` inherits the name and loses the line (docs/DECISIONS.md entry 486). So this reads every workflow, every job and
@@ -41,10 +45,19 @@ def steps(body):
 
 
 def job_log(body):
+    """The job's own env value, not a step's: reading the first GATE_LOG anywhere made a step-level log look like the job's,
+    so a job with one logged step and one unlogged step passed (docs/DECISIONS.md entry 487)."""
+    inside = False
     for line in body:
-        m = LOG.match(line)
-        if m:
-            return m.group(1).strip()
+        if re.match(r"^    env:$", line):
+            inside = True
+            continue
+        if inside:
+            if re.match(r"^    \S", line) or re.match(r"^  \S", line):
+                return None
+            m = LOG.match(line)
+            if m:
+                return m.group(1).strip()
     return None
 
 
@@ -98,9 +111,10 @@ def main() -> int:
                 if inherited is not None and effective != inherited:
                     problems.append(f"{label}: overrides the job's log with {effective}")
                 used.add(effective)
-            kept = artifacts(body)
+            kept = [k.rstrip("/") for k in artifacts(body)]
             for target in sorted(used):
-                if not any(target.endswith(k.rstrip("/")) or k.rstrip("/").endswith(target) for k in kept):
+                # Exact, not a suffix: `b.log` used to pass against `prefix-b.log`, which is a different file.
+                if target.rstrip("/") not in kept:
                     problems.append(f"the log {target} is not uploaded as an artifact")
             if problems:
                 print(f"ci job logs: {os.path.basename(path)} {name}: " + "; ".join(problems))

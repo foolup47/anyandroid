@@ -32,20 +32,8 @@ fi
 
 # The oracle, installed into this row's cold directory with its digest printed, for the reason entry 165 gives:
 # the bytes that judged the tests have to be in the log, not the version string that was asked for.
-mkdir -p "$work/wheel"
-if [ ! -d "$work/py/unicorn" ]; then
-  python3 -m pip download --quiet --disable-pip-version-check --no-deps --dest "$work/wheel" unicorn==2.0.1.post1
-  python3 -m pip install --quiet --disable-pip-version-check --no-index --find-links "$work/wheel" \
-    --target "$work/py" unicorn==2.0.1.post1
-fi
-export PYTHONPATH="$work/py:${PYTHONPATH:-}"
-
-wheel=$(ls "$work"/wheel/unicorn-*.whl 2>/dev/null | head -1)
-if [ -n "$wheel" ]; then
-  echo "arm64 b2: oracle unicorn $(python3 -c 'import unicorn; print(unicorn.__version__)') from $(basename "$wheel") sha256 $(sha256sum "$wheel" | cut -d' ' -f1)"
-else
-  echo "arm64 b2: oracle unicorn $(python3 -c 'import unicorn; print(unicorn.__version__)') from an install this run did not fetch"
-fi
+. scripts/arm64-oracle.sh
+install_arm64_oracle "$work" "arm64 b2"
 
 "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -march=armv8.2-a -c fixtures/arm64/b2/cases.s -o "$work/cases.o"
 python3 scripts/arm64-obj.py "$work/cases.o" "$work/cases.text" "$work/syms.txt"

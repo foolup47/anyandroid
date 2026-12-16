@@ -5,8 +5,15 @@
 # `scripts/shim-versions.py` prints it, and every row that runs `scripts/build-shim.sh` redirects that output to a file or
 # to /dev/null, so the 484 gate-linux log contains `required at LIBC` zero times: the entry quoted something no log carried.
 set -euo pipefail
+. "$(dirname "$0")/platform.sh"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
+case "$platform" in
+  Windows|MINGW*|MSYS*|CYGWIN*)
+    echo "shim versions numbers: skipped, the shim this row reads is built on Linux and this host is $platform"
+    exit 0
+    ;;
+esac
 guest=${SHIM_GUEST:-luanti}
 line=$(SHIM_GUEST="$guest" python3 scripts/shim-versions.py 2>&1 | grep -E 'required at LIBC' | tail -1)
 if [ -z "$line" ]; then

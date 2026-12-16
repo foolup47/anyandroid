@@ -33,12 +33,8 @@ done
 [ -n "$cc" ] || { echo "arm64 refusals: no clang to assemble with"; exit 1; }
 
 # The oracle, for the collision cases only.
-mkdir -p "$work/wheel"
-if [ ! -d "$work/py/unicorn" ]; then
-  python3 -m pip download --quiet --disable-pip-version-check --no-deps --dest "$work/wheel" unicorn==2.0.1.post1
-  python3 -m pip install --quiet --disable-pip-version-check --no-index --find-links "$work/wheel" \
-    --target "$work/py" unicorn==2.0.1.post1
-fi
+. scripts/arm64-oracle.sh
+install_arm64_oracle "$work" "arm64 refusals"
 export PYTHONPATH="$work/py:${PYTHONPATH:-}"
 . scripts/llvm-tool.sh
 objdump=$(llvm_tool llvm-objdump) || exit 1
