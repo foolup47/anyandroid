@@ -368,6 +368,10 @@ jobs:
       # (docs/DECISIONS.md entry 460).
       - name: The guest's own unwinder crosses the thunk and prints the three facts
         run: bash scripts/ci-log.sh bash scripts/row-thunk-raise.sh
+      # The guest's own walker across the thunk, with the frames on both sides named by the guest and a control that
+      # withholds the thunk's FDE (docs/DECISIONS.md entry 480).
+      - name: The guest's own backtrace crosses the thunk
+        run: bash scripts/ci-log.sh bash scripts/row-thunk-backtrace.sh
       # The guest the Windows job measures: built here, where a C++ compiler for the ELF target exists, and handed over
       # with the sha256 of the exact bytes, so the Windows run can show it measured the same guest
       # (docs/DECISIONS.md entry 461).

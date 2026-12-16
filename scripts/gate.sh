@@ -391,6 +391,9 @@ step_linux "raises through libgcc's unwinder and catches in a C++ frame compiled
 # printed and the control that withholds the registration. Red on Windows until the Linux job's guest is handed to
 # that job as an artifact (docs/DECISIONS.md entry 460).
 step bash scripts/row-thunk-raise.sh
+# The guest's own walker across the thunk, on both hosts, with the frames on both sides named by the guest and a control
+# that withholds the thunk's FDE and reads the frames that go missing (docs/DECISIONS.md entry 480).
+step bash scripts/row-thunk-backtrace.sh
 # The frame that row registers, decoded by an independent reader: the CIE and FDE bytes assembled into a real .eh_frame and
 # read by readelf, with every instruction and every register number checked, and a mutation that puts the CIE pointer back
 # to the zero this tree used to write (docs/DECISIONS.md entry 468).

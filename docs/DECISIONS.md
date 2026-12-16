@@ -25050,3 +25050,43 @@ pre-push rows that ran over this tree are `scripts/row-thunk-raise.sh` (12 check
 green.
 
 Executable tree: `cdf8d0d13ff56b62` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 480. The guest's own walker crosses the thunk, and the frames on both sides are named by the guest
+
+**The half nothing measured.** A4's sentence names a guest exception *or backtrace* that crosses a thunk. The audit before
+this bundle found the exception covered on both hosts and the backtrace not: the only row that walked across a thunk was
+`scripts/row-thunk-cfi.sh`, it walks with the host's own `_Unwind_Backtrace` from the host's side, and it is a
+`step_linux`, so on Windows it prints `thunk-cfi: frontier on MINGW64_NT - nothing was measured` and measures nothing. The
+guest's own walker existed in the fixture and no row drove it: `guest_backtrace` from `guest_far`, behind
+`guest_walk_here`, had no caller in `scripts/` or `.github/` on any host.
+
+**The row.** `scripts/row-thunk-backtrace.sh`, a plain `step` so the gate runs it on both hosts. It measures the guest the
+throw row measures, by the throw row's rule - `THUNK_RAISE_GUEST` when a job handed one over, else the throw row's own
+build path with the throw row's flags - and prints its sha256 on both sides so the two runs are shown to measure the same
+bytes. The walk is the guest's: the host arms a buffer through `guest_arm_walk` with the one range the guest cannot know
+(the thunk's own bytes), the guest's `guest_far` runs `_Unwind_Backtrace` over its own callback, and the guest tags each
+frame with its own name for it - `guest_far`, `guest_backtrace`, `guest_throw_across`, `the thunk`, or `above the thunk,
+outside the guest`. The host only prints what the guest collected, and the row requires four things of it: a frame in
+`guest_far` below the thunk, the thunk's own frame, a frame in `guest_throw_across` above it, and a frame above the thunk
+outside the guest. A count would not do; each of the four is a name the row checks.
+
+**The control.** The same walk with the thunk's FDE withheld, and with the far-side frame returning instead of raising so
+the walk can be read on its own. The walk then reports two frames - `guest_far` and the thunk - and nothing above it: no
+`guest_throw_across`, no host frame. The row reads that difference, not a status: `thunk backtrace: with the thunk's FDE
+withheld the walk stopped at the thunk and named nothing above it, so the registration is what lets it cross`.
+
+**What it shows on this host.** `thunk backtrace: the guest's own walker crossed the thunk on Linux and named the frames on
+both sides - guest_far, the thunk, guest_throw_across and a host frame above them - and with the thunk's FDE withheld it
+stopped at the thunk`. Four frames in the measured run, two in the control.
+
+**What this entry does not establish.** That it crosses on Windows: that run is the next thing, and the row consumes the
+handed-over guest there with the sha256 printed on both sides. That the walker would cross a thunk with a different frame
+shape: this one thunk is the frame this tree emits and registers, and another shape would need its own FDE. That a guest's
+`write(2)` works on Windows: still the item 476 names.
+
+Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The
+pre-push rows that ran over this tree are `scripts/row-thunk-backtrace.sh` (green on Linux, four frames in the measurement
+and two in the control), `scripts/row-thunk-raise.sh` (13 checks), `scripts/row-parity.py` (146 rows in the gate, the same
+rows in the same order) and the chunked pass, all green.
+
+Executable tree: `7cdc6425ff28192e` over 813 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

@@ -312,6 +312,69 @@ mod raise {
             unsafe { guest_walk_here(1) };
             println!("thunk-raise: the guest will walk its own frames from below the thunk before it raises");
         }
+        // The backtrace row's mode: the guest's own walker, run from the guest's frame on the far side of the thunk, with
+        // every frame it can see named by the guest itself. The host supplies only the thunk's own range, which the guest
+        // cannot know, and reads back what the guest collected (docs/DECISIONS.md entry 480).
+        if std::env::var("THUNK_RAISE_WALK").is_ok() {
+            let arm: unsafe extern "sysv64" fn(*mut u64, *mut i32, i32, u64, u64) =
+                match symbol(&image, "guest_arm_walk") {
+                    Ok(value) => value,
+                    Err(e) => {
+                        println!("thunk-raise: {e}");
+                        return 2;
+                    }
+                };
+            let only: unsafe extern "sysv64" fn(i32) = match symbol(&image, "guest_walk_only") {
+                Ok(value) => value,
+                Err(e) => {
+                    println!("thunk-raise: {e}");
+                    return 2;
+                }
+            };
+            let count: unsafe extern "sysv64" fn() -> i32 = match symbol(&image, "guest_walk_count")
+            {
+                Ok(value) => value,
+                Err(e) => {
+                    println!("thunk-raise: {e}");
+                    return 2;
+                }
+            };
+            if std::env::var("THUNK_RAISE_WALK_ONLY").is_ok() {
+                unsafe { only(1) };
+                println!("thunk-raise: the far-side frame will return after walking instead of raising, so the walk can be read on its own");
+            }
+            let mut ips = [0u64; 64];
+            let mut tags = [0i32; 64];
+            unsafe {
+                arm(
+                    ips.as_mut_ptr(),
+                    tags.as_mut_ptr(),
+                    64,
+                    thunk as u64,
+                    thunk as u64 + 0x20,
+                )
+            };
+            let caught = unsafe { guest_throw_across(thunk) };
+            let reported = unsafe { count() }.clamp(0, 64) as usize;
+            println!(
+                "thunk-raise: the guest's own walker reported {reported} frame(s), and each tag below is the guest's own name for it"
+            );
+            for index in 0..reported {
+                let name = match tags[index] {
+                    1 => "guest_far",
+                    2 => "guest_backtrace",
+                    3 => "guest_throw_across",
+                    4 => "the thunk",
+                    _ => "above the thunk, outside the guest",
+                };
+                println!(
+                    "thunk-raise: guest frame {index} ip {:#x} in {name}",
+                    ips[index]
+                );
+            }
+            println!("thunk-raise: guest_throw_across returned {caught}");
+            return 0;
+        }
         println!("thunk-raise: raising through the guest's own unwinder, across the thunk");
         let caught = unsafe { guest_throw_across(thunk) };
         println!("thunk-raise: guest_throw_across returned {caught}");

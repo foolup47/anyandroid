@@ -16,6 +16,46 @@ extern "C" int guest_throws(int depth) {
   throw 42;
 }
 
+// The frames the guest's own walker collects for the backtrace row, and the tag the guest gives each one.
+//
+// Why the guest classifies its own frames: the row that measures a backtrace across the thunk must show which walker
+// produced the frames, and the host's own `_Unwind_Backtrace` already exists and already passes. So the walk runs in the
+// guest, the guest names what it can see of itself, and the host supplies only the one range the guest cannot know - the
+// thunk's own bytes (docs/DECISIONS.md entry 480).
+enum {
+  TAG_OTHER = 0,
+  TAG_GUEST_FAR = 1,
+  TAG_GUEST_WALK = 2,
+  TAG_GUEST_CALLER = 3,
+  TAG_THUNK = 4,
+};
+
+static unsigned long *walk_ips = 0;
+static int *walk_tags = 0;
+static int walk_capacity = 0;
+static int walk_count = 0;
+static unsigned long walk_thunk_lo = 0;
+static unsigned long walk_thunk_hi = 0;
+static int walk_only = 0;
+
+extern "C" __attribute__((ms_abi)) void guest_far(void);
+extern "C" int guest_throw_across(void (*thunk)(void));
+
+extern "C" void guest_arm_walk(unsigned long *ips, int *tags, int capacity, unsigned long thunk_lo,
+                               unsigned long thunk_hi) {
+  walk_ips = ips;
+  walk_tags = tags;
+  walk_capacity = capacity;
+  walk_count = 0;
+  walk_thunk_lo = thunk_lo;
+  walk_thunk_hi = thunk_hi;
+}
+
+// Whether the far-side frame returns after walking instead of raising, so the control can read a walk that never raises.
+extern "C" void guest_walk_only(int on) { walk_only = on; }
+
+extern "C" int guest_walk_count(void) { return walk_count; }
+
 // Walks the frames this guest can see, so the walk can be compared with the frames that are really there.
 //
 // Why it exists: an unwinder that is handed a wrong load bias does not fail, it produces a plausible but truncated
@@ -112,6 +152,41 @@ extern "C" void guest_write_via_syscall(const char *text) {
   __asm__ volatile("syscall" : : "a"(1L), "D"(2L), "S"(text), "d"(n) : "rcx", "r11", "memory");
 }
 
+// The tagged collector: one entry per frame, with the address and the guest's own name for it.
+static int classify(unsigned long ip) {
+  if (ip >= walk_thunk_lo && ip < walk_thunk_hi) return TAG_THUNK;
+  struct known {
+    unsigned long at;
+    int tag;
+  } names[] = {
+      {reinterpret_cast<unsigned long>(reinterpret_cast<void *>(&guest_far)), TAG_GUEST_FAR},
+      {reinterpret_cast<unsigned long>(reinterpret_cast<void *>(&guest_backtrace)), TAG_GUEST_WALK},
+      {reinterpret_cast<unsigned long>(reinterpret_cast<void *>(&guest_throw_across)), TAG_GUEST_CALLER},
+  };
+  int best = TAG_OTHER;
+  unsigned long best_distance = 0x800 + 1;
+  for (const struct known &name : names) {
+    if (ip < name.at) continue;
+    unsigned long distance = ip - name.at;
+    if (distance < best_distance) {
+      best_distance = distance;
+      best = name.tag;
+    }
+  }
+  return best;
+}
+
+static _Unwind_Reason_Code collect_tagged(struct _Unwind_Context *ctx, void *arg) {
+  int *state = static_cast<int *>(arg);
+  unsigned long ip = static_cast<unsigned long>(_Unwind_GetIP(ctx));
+  if (walk_ips && *state < walk_capacity) {
+    walk_ips[*state] = ip;
+    walk_tags[*state] = classify(ip);
+  }
+  (*state)++;
+  return *state >= walk_capacity ? _URC_END_OF_STACK : _URC_NO_REASON;
+}
+
 // A throw and a catch entirely inside this guest.
 //
 // Why it exists: before measuring a throw that has to cross a boundary we inserted, the unwinder has to be shown to be
@@ -201,6 +276,16 @@ extern "C" __attribute__((ms_abi)) void guest_far(void) {
     crumb("unwind-guest: walking from guest_far, below the thunk\n");
     guest_backtrace();
   }
+  if (walk_ips) {
+    // The walk the backtrace row reads: the guest's own unwinder, from this frame, with the host's thunk range supplied so
+    // the guest can name the frame it cannot see into.
+    int state = 0;
+    _Unwind_Backtrace(collect_tagged, &state);
+    walk_count = state < walk_capacity ? state : walk_capacity;
+    walk_ips = 0;
+    crumb("unwind-guest: the guest's own walker finished\n");
+  }
+  if (walk_only) return;
   guest_raise(4242);
 }
 
