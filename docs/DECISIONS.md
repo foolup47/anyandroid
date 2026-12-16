@@ -24691,3 +24691,17 @@ Executable tree: `fec45006dda8a233` over 809 files, by `git ls-files -z | xargs 
 Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The pre-push rows and tests that ran over this tree are `cargo clippy -p anyandroid-native --all-targets -D warnings`, `cargo test -p anyandroid-native --lib shim::env` (5 tests), `shim::c23` (6 tests), `shim_c23_versions`, `scripts/row-guest-imports.sh`, `scripts/row-thunk-fde.sh` and `scripts/row-thunk-raise.sh` (7 checks, 0 failed), all green.
 
 Executable tree: `9863661338602955` over 810 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 473. A guest sees five variables the loader seeds, and never the host's environment
+
+**What a guest sees.** `ANDROID_ROOT=/system`, `ANDROID_DATA=/data`, `TMPDIR=/data/local/tmp`, `LANG=C`, `PATH=/system/bin:/system/xbin` - the names an Android process is given to find its own directories and run without a locale surprise, and nothing else. The seed is a constant in `shim/env.rs`, the array is that seed plus whatever the loader adds, and a name outside it answers null because it is not there.
+
+**Why empty was wrong and forwarding was worse.** Forwarding the host's `getenv` leaked the machine's variables into someone else's code, and on Windows it would have leaked the host's `PATH` and whatever else into an Android app with no business reading them. An empty array avoided the leak but left a guest with no temporary directory and no locale, which is a guest that fails for a reason nobody would guess. The seed is the answer Android itself gives: a small environment the platform defines.
+
+**The two checks, and the one that matters.** The shimwide fixture now asks for `ANDROID_ROOT` - a name the loader seeds - and the example asserts that answer, so the check is about the loader's own environment rather than the host's. And the fixture asks for a name the example sets only in the host's environment (`ANYANDROID_HOST_ONLY`), which must come back null: that is the security property, and it is the check that would have caught the old forwarding behaviour. Both pass: `getenv_known() returned 1`, `getenv_host_only() returned 1`, and `checks: 27 of 27 passed`. The module's own tests carry the same two directions plus the seed itself, setting twice, a null name and both names in the table - seven tests, green.
+
+**What this entry does not establish.** That the seed is complete: five names is what this tree decided a guest needs today, and a guest that needs another will get null until the seed is changed deliberately. That the values match a real Android device's: they are the conventional ones and no device was consulted. That the Windows throw row is green: that run is still the next thing, and this entry claims nothing about it.
+
+Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The pre-push rows and tests that ran over this tree are `cargo clippy -p anyandroid-native --all-targets -D warnings`, `cargo test -p anyandroid-native --lib shim::env` (7 tests), the shimwide example (`checks: 27 of 27 passed`), `scripts/row-guest-imports.sh` and `scripts/native-fixture.sh`, all green.
+
+Executable tree: `c5cae6b9b8ae6f39` over 810 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

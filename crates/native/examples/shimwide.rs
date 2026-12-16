@@ -220,7 +220,10 @@ fn main() {
     let atof_exact = call0("atof_exact");
     let qsort_sorts = call0("qsort_sorts");
     let bsearch_finds = call0("bsearch_finds");
+    // A variable that exists only here, in the host's environment: the object asks for it and must be told nothing.
+    std::env::set_var("ANYANDROID_HOST_ONLY", "this must not reach a guest");
     let getenv_known = call0("getenv_known");
+    let getenv_host_only = call0("getenv_host_only");
     let errno_roundtrip = call0("errno_roundtrip");
     let memcpy_chk_bytes = call0("memcpy_chk_bytes");
     let clock_gettime_reads = call0("clock_gettime_reads");
@@ -242,6 +245,7 @@ fn main() {
     println!("qsort_sorts() returned {qsort_sorts}");
     println!("bsearch_finds() returned {bsearch_finds}");
     println!("getenv_known() returned {getenv_known}");
+    println!("getenv_host_only() returned {getenv_host_only}");
     println!("errno_roundtrip() returned {errno_roundtrip}");
     println!("memcpy_chk_bytes() returned {memcpy_chk_bytes}");
     println!("clock_gettime_reads() returned {clock_gettime_reads}");
@@ -255,7 +259,7 @@ fn main() {
     );
     println!("log_write_returns() returned {log_write_returns}");
 
-    let checks: [(&str, bool); 26] = [
+    let checks: [(&str, bool); 27] = [
         (
             "the load is refused, and the refusal names snprintf, a name the table does not offer",
             refused.contains("snprintf"),
@@ -293,8 +297,12 @@ fn main() {
             bsearch_finds == 1,
         ),
         (
-            "getenv returned the PATH this process was given",
+            "getenv returned ANDROID_ROOT, one of the five names the loader seeds, and not the host's PATH",
             getenv_known == 1,
+        ),
+        (
+            "a variable that exists only in the host's environment did not come back through the shim",
+            getenv_host_only == 1,
         ),
         (
             "__errno returned one stable pointer and the value read back",

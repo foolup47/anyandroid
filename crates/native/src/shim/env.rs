@@ -16,14 +16,47 @@ use super::{Entry, STRINGS};
 const MAX: usize = 64;
 
 /// One variable: a name and a value, each NUL-terminated, both owned by the loader for as long as the process lives.
+#[derive(Clone, Copy)]
 pub struct Variable {
     name: &'static [u8],
     value: &'static [u8],
 }
 
-/// The environment itself. A `Mutex` rather than a `static mut` so that reading it is not an unsafe operation the caller
-/// has to reason about, and so a second thread asking the same question is not a data race.
-static ENVIRONMENT: std::sync::Mutex<Vec<Variable>> = std::sync::Mutex::new(Vec::new());
+/// What a guest sees, and why each name is here: the four an Android process is given to find its own directories and to
+/// run without a locale surprise, and nothing else. A guest never sees the host's environment - the machine's `PATH` and
+/// whatever else is in it belongs to the host, not to someone else's code (docs/DECISIONS.md entry 473).
+const SEED: [Variable; 5] = [
+    Variable {
+        name: b"ANDROID_ROOT\0",
+        value: b"/system\0",
+    },
+    Variable {
+        name: b"ANDROID_DATA\0",
+        value: b"/data\0",
+    },
+    Variable {
+        name: b"TMPDIR\0",
+        value: b"/data/local/tmp\0",
+    },
+    Variable {
+        name: b"LANG\0",
+        value: b"C\0",
+    },
+    Variable {
+        name: b"PATH\0",
+        value: b"/system/bin:/system/xbin\0",
+    },
+];
+
+/// The environment itself: the seed, once, and then whatever the loader adds. A `Mutex` rather than a `static mut` so that
+/// reading it is not an unsafe operation the caller has to reason about, and so a second thread asking the same question
+/// is not a data race.
+static ENVIRONMENT: std::sync::OnceLock<std::sync::Mutex<Vec<Variable>>> =
+    std::sync::OnceLock::new();
+
+fn environment() -> &'static std::sync::Mutex<Vec<Variable>> {
+    ENVIRONMENT.get_or_init(|| std::sync::Mutex::new(SEED.to_vec()))
+}
 
 /// Put a variable in the guest's environment. The bytes must outlive the process; the caller passes NUL-terminated
 /// slices.
@@ -31,7 +64,7 @@ static ENVIRONMENT: std::sync::Mutex<Vec<Variable>> = std::sync::Mutex::new(Vec:
 /// Nothing in the loader calls this yet: it exists for the tests that show both directions, and for the decision about
 /// what a guest may see.
 pub fn set(name: &'static [u8], value: &'static [u8]) {
-    let mut environment = ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut environment = environment().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(slot) = environment.iter_mut().find(|v| v.name == name) {
         slot.value = value;
         return;
@@ -48,7 +81,7 @@ fn lookup(name: *const i8) -> *mut i8 {
         return core::ptr::null_mut();
     }
     let wanted = unsafe { std::ffi::CStr::from_ptr(name) }.to_bytes_with_nul();
-    let environment = ENVIRONMENT.lock().unwrap_or_else(|e| e.into_inner());
+    let environment = environment().lock().unwrap_or_else(|e| e.into_inner());
     match environment.iter().find(|v| v.name == wanted) {
         Some(variable) => variable.value.as_ptr() as *mut i8,
         None => core::ptr::null_mut(),
@@ -101,6 +134,44 @@ mod tests {
     fn a_name_that_is_not_set_answers_null() {
         let name = CString::new("ANYANDROID_NOT_SET").unwrap();
         assert!(unsafe { getenv(name.as_ptr()) }.is_null());
+        assert!(unsafe { secure_getenv(name.as_ptr()) }.is_null());
+    }
+
+    #[test]
+    fn the_seed_is_what_a_guest_sees() {
+        for (name, expected) in [
+            ("ANDROID_ROOT", "/system"),
+            ("ANDROID_DATA", "/data"),
+            ("TMPDIR", "/data/local/tmp"),
+            ("LANG", "C"),
+        ] {
+            let wanted = CString::new(name).unwrap();
+            let answer = unsafe { getenv(wanted.as_ptr()) };
+            assert!(!answer.is_null(), "{name} is not in the seed");
+            assert_eq!(
+                unsafe { std::ffi::CStr::from_ptr(answer) }
+                    .to_str()
+                    .unwrap(),
+                expected,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_variable_that_exists_only_in_the_host_environment_does_not_come_back() {
+        // The property this whole module exists for: the host's environment is the host's, and a guest asking for a name
+        // that only the host has gets null rather than the host's value (docs/DECISIONS.md entry 473).
+        std::env::set_var("ANYANDROID_HOST_ONLY", "leaked");
+        assert_eq!(
+            std::env::var("ANYANDROID_HOST_ONLY").as_deref(),
+            Ok("leaked")
+        );
+        let name = CString::new("ANYANDROID_HOST_ONLY").unwrap();
+        assert!(
+            unsafe { getenv(name.as_ptr()) }.is_null(),
+            "the host's variable came back through the shim"
+        );
         assert!(unsafe { secure_getenv(name.as_ptr()) }.is_null());
     }
 

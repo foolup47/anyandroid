@@ -157,9 +157,16 @@ long bsearch_finds(void) {
   return 1;
 }
 
-/* PATH is set in every environment this runs in, and its first byte is not a terminator. */
+/* ANDROID_ROOT is one of the five names the loader seeds, and its first byte is not a terminator. The host's PATH is
+   deliberately not asked for: the guest must not see it (docs/DECISIONS.md entry 473). */
+/* A name that exists only in the host's environment must not come back through the shim: the security property, and the
+   one that would have caught the old forwarding behaviour (docs/DECISIONS.md entry 473). */
+long getenv_host_only(void) {
+  return getenv("ANYANDROID_HOST_ONLY") == 0 ? 1 : 0;
+}
+
 long getenv_known(void) {
-  char *path = getenv("PATH");
+  char *path = getenv("ANDROID_ROOT");
   if (path == 0) {
     return -1;
   }
