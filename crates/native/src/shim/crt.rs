@@ -38,7 +38,6 @@ mod host {
         pub fn realloc(p: *mut c_void, n: usize) -> *mut c_void;
         pub fn calloc(n: usize, size: usize) -> *mut c_void;
         pub fn abort();
-        pub fn getenv(name: *const i8) -> *mut i8;
         pub fn atoi(s: *const i8) -> c_int;
         pub fn atof(s: *const i8) -> f64;
         pub fn strtod(s: *const i8, end: *mut *mut i8) -> f64;
@@ -93,7 +92,6 @@ bind!(free(p: *mut c_void));
 bind!(realloc(p: *mut c_void, n: usize) -> *mut c_void);
 bind!(calloc(n: usize, size: usize) -> *mut c_void);
 bind!(abort());
-bind!(getenv(name: *const i8) -> *mut i8);
 bind!(atoi(s: *const i8) -> c_int);
 bind!(atof(s: *const i8) -> f64);
 bind!(strtod(s: *const i8, end: *mut *mut i8) -> f64);
@@ -139,7 +137,6 @@ pub fn entries() -> Vec<Entry> {
         ("realloc", realloc, SCALARS),
         ("calloc", calloc, SCALARS),
         ("abort", abort, SCALARS),
-        ("getenv", getenv, STRINGS),
         ("atoi", atoi, STRINGS),
         ("atof", atof, STRINGS),
         ("strtod", strtod, STRINGS),

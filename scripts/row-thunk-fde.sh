@@ -8,6 +8,15 @@
 # pointer is set back to zero, which is the value this tree used to write, and readelf then reads the FDE as a CIE.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# The tools this row needs, declared rather than assumed: it assembles a .s with `as` and decodes it with `readelf`, and a
+# host without them cannot run it. A row that reddens the gate for a toolchain it does not have trains people to ignore
+# red, so it skips with that reason and the gate counts the skip (docs/DECISIONS.md entry 472).
+for tool in as readelf gcc; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "thunk fde: skipped, this row needs $tool to assemble the frame and decode it, and this host has no $tool"
+    exit 0
+  fi
+done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0

@@ -24661,3 +24661,33 @@ Executable tree: `b5d8900f258b7559` over 806 files, by `git ls-files -z | xargs 
 Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The pre-push rows that ran over this tree are `scripts/row-guest-imports.sh` (29 names, all accounted, mutation green), `scripts/row-thunk-fde.sh`, `scripts/row-thunk-raise.sh` and `scripts/row-parity.py`.
 
 Executable tree: `adca44173d40eaec` over 808 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 471. _dl_find_object answers on every host, and the C23 strto* family is parsed here rather than forwarded
+
+**The census named three names and two of them were answered on one host only.** `_dl_find_object` was in `posix.rs`, behind `cfg(unix)`, although it answers from `crate::phdr_modules()` - this loader's own module list, the same data `dl_iterate_phdr` serves. It is in `shim/phdr.rs` now, beside that walk and from the same list, so a modern libgcc's single-address lookup works on a host with no C library at all. Its struct, its offsets and its found/not-found behaviour are unchanged: found for an address inside a module this loader mapped, with the module's load range and its `PT_GNU_EH_FRAME`, and -1 for anything else.
+
+**The C23 `strto*` family is a parser now.** The six names were answered with the host's own plain functions, which differ from the C23 form in the one way that matters: the C23 form accepts a `0b` binary prefix when the base is 0 or 2. `shim/c23.rs` parses the family itself - optional whitespace, optional sign, `0x` and `0b` and a leading-zero octal, digits in the base, the end pointer left at the start when there are no digits, and a range clamp instead of a wrap - and the six names are in the table on every host. Its tests call the same entry points the table exposes: `42`, `-42x`, `+7`, `0x2a`, `052`, `2a` in base 16, `0b101010` and `0B101010`, `xyz` and the empty string, the three overflow boundaries, and `-1` read as unsigned.
+
+**What is not done, and why.** `secure_getenv` is still the host's `getenv`, so it is still unix-only: this loader has no environment of its own to answer from, and a null answer would be a stub returning zero, which is the one thing this tree does not do. It needs the loader to own a guest environment first, and that is a decision about what a guest sees rather than a parser.
+
+**What this entry does not establish.** That the Windows throw row is green: the two names it was red on are answered now, and the run that says so has not happened. That the C23 parser is complete: it does not set `errno`, because this tree has no guest errno yet, and a value out of range is clamped and reported here rather than signalled; and it takes no locale, which no fixture asks for. That `secure_getenv` is unimportant: it is the third name the census printed and it stays unix-only until the loader owns an environment.
+
+Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The pre-push rows and tests that ran over this tree are `cargo clippy -p anyandroid-native --all-targets -D warnings`, `cargo test -p anyandroid-native --lib shim::c23` (6 tests), `cargo test -p anyandroid-native --test shim_c23_versions` and `scripts/row-guest-imports.sh`, all green.
+
+Executable tree: `fec45006dda8a233` over 809 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 472. The guest's environment is the loader's own, and the two census rows measure the guest they are given
+
+**`getenv` and `secure_getenv` answer from an environment this loader owns.** The array starts empty and nothing populates it, so a guest sees no variables today - that is a decision about what a guest may see of the host's environment, not an omission, and it is stated here rather than left to be discovered. A name that is not in the array answers null because it is not there, which is the standard's answer; a name the loader sets comes back with its value. The five tests show both directions: an unset name answers null, a set name answers its value, setting twice answers the last, a null name answers null, and the table carries both names. Nothing forwards to a host `getenv` any more, so the pair answers the same way on every host.
+
+**The census measures the guest it is handed.** `scripts/row-guest-imports.sh` takes `GUEST_IMPORTS_GUEST` or `target/handed-over/thunk-guest.so` when it exists, prints its size and sha256, and measures that; only when there is no handed-over guest does it build one, and where it can do neither it skips with the reason instead of reporting green on nothing. A census that measures nothing on the host that matters reports green for the wrong reason, which is the defect this row was written to avoid.
+
+**`scripts/row-thunk-fde.sh` declares its tools.** It needs `gcc`, `as` and `readelf`, and where one is missing it skips with that reason rather than failing: a row that reddens the gate for a toolchain the host does not have is a row that trains people to ignore red.
+
+**The guest builds under a stricter compiler.** Its C-style casts are `static_cast`, `reinterpret_cast` and `const_cast` now, so a compiler that refuses the C form can build the fixture; the row that loads it is unchanged and still green.
+
+**What this entry does not establish.** That the throw row is green on Windows: the three names the census printed are answered now, and that run has not happened. That the guest environment should stay empty: it is empty by decision, and populating it is a question about the host's secrets that this entry does not answer. That `secure_getenv` is imported by this guest at all: it is implemented for the guests that do import it, and the census says by name which those are rather than by a load failure.
+
+Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The pre-push rows and tests that ran over this tree are `cargo clippy -p anyandroid-native --all-targets -D warnings`, `cargo test -p anyandroid-native --lib shim::env` (5 tests), `shim::c23` (6 tests), `shim_c23_versions`, `scripts/row-guest-imports.sh`, `scripts/row-thunk-fde.sh` and `scripts/row-thunk-raise.sh` (7 checks, 0 failed), all green.
+
+Executable tree: `9863661338602955` over 810 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

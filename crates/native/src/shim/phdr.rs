@@ -9,7 +9,7 @@
 
 use core::ffi::{c_int, c_void};
 
-use super::PHDR;
+use super::{DLFIND, PHDR};
 
 /// The struct a `dl_iterate_phdr` callback is handed, in the order and at the offsets glibc's `<link.h>` gives
 /// its fields: the load bias, the object's name, its program headers and how many, then the four fields glibc
@@ -93,11 +93,91 @@ pub unsafe extern "sysv64" fn dl_iterate_phdr(
     0
 }
 
-/// The name this module puts in the shim's table, on every host.
+/// `struct dl_find_object` as `/usr/include/dlfcn.h` declares it on this host, at the offsets it gives its fields
+/// (lines 200 to 218 of that header, read when this was written): flags, map start, map end, link map, the exception
+/// handling data, then seven reserved words. The header guards two more fields, `dlfo_eh_dbase` and `dlfo_eh_count`, on
+/// macros that come from `bits/dl_find_object.h`, which this host does not install; they are inside the reserved words
+/// here and are zeroed with them, and entry 416 says so rather than pretending the layout is the same everywhere.
+#[repr(C)]
+pub struct DlFindObject {
+    pub dlfo_flags: u64,
+    pub dlfo_map_start: usize,
+    pub dlfo_map_end: usize,
+    pub dlfo_link_map: usize,
+    pub dlfo_eh_frame: usize,
+    pub dlfo_reserved: [u64; 7],
+}
+
+/// `int _dl_find_object(void *address, struct dl_find_object *result)`: found for an address inside an object this
+/// loader mapped, and not-found for anything else (docs/DECISIONS.md entry 416).
+///
+/// Why it is found now and was not-found in entry 409: libgcc 12 and later ask this before they look for a frame's
+/// unwind information, and on a host whose libgcc is built around that call a not-found answer can mean no frame table
+/// is found at all rather than a fallback. The answer is scoped to this loader's own objects: an address outside them
+/// still gets -1, so nothing about the host's own program changes.
+///
+/// What is filled: `dlfo_flags` 0, `dlfo_map_start` and `dlfo_map_end` from the object's load segments, `dlfo_link_map`
+/// 0 because this loader has no link map to hand over, and `dlfo_eh_frame` from the object's `PT_GNU_EH_FRAME`, which is
+/// the pointer a reader of this struct wants. Everything else is zero.
+///
+/// # Safety
+///
+/// `result` must point at a `struct dl_find_object` the caller owns; this writes it when the address is found.
+pub unsafe extern "sysv64" fn _dl_find_object(
+    address: *mut c_void,
+    result: *mut DlFindObject,
+) -> c_int {
+    let at = address as usize;
+    for (base, _, phdr, phnum) in crate::phdr_modules() {
+        if phnum == 0 || result.is_null() {
+            continue;
+        }
+        let mut low = usize::MAX;
+        let mut high = 0usize;
+        let mut eh_frame = 0usize;
+        for index in 0..phnum {
+            let entry = (phdr + index * 56) as *const u8;
+            let kind = unsafe { std::ptr::read_unaligned(entry as *const u32) };
+            let vaddr = unsafe { std::ptr::read_unaligned(entry.add(16) as *const u64) } as usize;
+            let memsz = unsafe { std::ptr::read_unaligned(entry.add(40) as *const u64) } as usize;
+            if kind == 1 {
+                low = low.min(base + vaddr);
+                high = high.max(base + vaddr + memsz);
+            }
+            if kind == 0x6474_e550 {
+                eh_frame = base + vaddr;
+            }
+        }
+        if low == usize::MAX || at < low || at >= high {
+            continue;
+        }
+        unsafe {
+            (*result).dlfo_flags = 0;
+            (*result).dlfo_map_start = low;
+            (*result).dlfo_map_end = high;
+            (*result).dlfo_link_map = 0;
+            (*result).dlfo_eh_frame = eh_frame;
+            (*result).dlfo_reserved = [0; 7];
+        }
+        return 0;
+    }
+    -1
+}
+
+/// The names this module puts in the shim's table, on every host: the walk an unwinder uses to discover modules, and the
+/// single-address lookup modern libgcc asks before it falls back to that walk. Both answer from the same list
+/// (docs/DECISIONS.md entry 471).
 pub fn entries() -> Vec<super::Entry> {
-    vec![super::Entry {
-        name: "dl_iterate_phdr",
-        addr: dl_iterate_phdr as *const () as usize,
-        shape: PHDR,
-    }]
+    vec![
+        super::Entry {
+            name: "dl_iterate_phdr",
+            addr: dl_iterate_phdr as *const () as usize,
+            shape: PHDR,
+        },
+        super::Entry {
+            name: "_dl_find_object",
+            addr: _dl_find_object as *const () as usize,
+            shape: DLFIND,
+        },
+    ]
 }

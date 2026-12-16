@@ -23,14 +23,25 @@ ok() {
 declared=crates/native/tests/fixture/guest-imports-declared.txt
 [ -f "$declared" ] || fail "$declared is missing, so every name would have to be answered and the weak artefacts cannot be"
 
-# The guests this tree builds, as the throw row builds them: the same source and the same flags.
-guest="$work/unwind-guest-static.so"
-if ! g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$guest" fixtures/thunk/unwind-guest.cpp 2>"$work/gcc.err"; then
-  cat "$work/gcc.err"
-  echo "guest imports: FAILED: the fixture guest did not build, so nothing is measured"
-  exit 1
+# The guest this row measures: the one handed over by the job that built it where that exists, because a host that cannot
+# build a guest still has to measure one - a census that measures nothing on the host that matters reports green for the
+# wrong reason (docs/DECISIONS.md entry 472). Otherwise it builds the guest with the throw row's own flags.
+guest=${GUEST_IMPORTS_GUEST:-target/handed-over/thunk-guest.so}
+if [ -f "$guest" ]; then
+  ok "measuring the handed-over guest at $guest, $(stat -c %s "$guest" 2>/dev/null || stat -f %z "$guest") byte(s), sha256 $(sha256sum "$guest" | cut -d' ' -f1)"
+else
+  guest="$work/unwind-guest-static.so"
+  if ! command -v g++ >/dev/null 2>&1; then
+    echo "guest imports: skipped, there is no handed-over guest and this host has no g++ to build one, so there is nothing to measure"
+    exit 0
+  fi
+  if ! g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$guest" fixtures/thunk/unwind-guest.cpp 2>"$work/gcc.err"; then
+    cat "$work/gcc.err"
+    echo "guest imports: FAILED: the fixture guest did not build, so nothing is measured"
+    exit 1
+  fi
+  ok "built the fixture guest with the flags the throw row uses"
 fi
-ok "built the fixture guest with the flags the throw row uses"
 
 # The names the shim answers from a table compiled on every host: read out of the modules that are not behind a platform
 # condition, so a name that is only answered on one host does not count as answered.

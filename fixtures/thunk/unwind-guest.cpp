@@ -41,8 +41,8 @@ struct walk {
 };
 
 static _Unwind_Reason_Code each_frame(struct _Unwind_Context *ctx, void *arg) {
-  struct walk *w = (struct walk *)arg;
-  void *ip = (void *)_Unwind_GetIP(ctx);
+  struct walk *w = static_cast<struct walk *>(arg);
+  void *ip = reinterpret_cast<void *>(_Unwind_GetIP(ctx));
   // A raw write, like the crumbs: a death between the print and the flush can still eat a line, and this is the line
   // that says the callback ran (docs/DECISIONS.md entry 412).
   char line[96];
@@ -56,14 +56,14 @@ static _Unwind_Reason_Code each_frame(struct _Unwind_Context *ctx, void *arg) {
   while (d > 0) { line[n++] = (char)('0' + digits[--d]); }
   const char *mid = " ip 0x";
   for (int i = 0; mid[i]; i++) line[n++] = mid[i];
-  unsigned long value = (unsigned long)ip;
+  unsigned long value = reinterpret_cast<unsigned long>(ip);
   char hex[16];
   int h = 0;
   do { hex[h++] = "0123456789abcdef"[value & 0xf]; value >>= 4; } while (value);
   while (h > 0) line[n++] = hex[--h];
   const char *tail = " cfa 0x";
   for (int i = 0; tail[i]; i++) line[n++] = tail[i];
-  unsigned long cfa = (unsigned long)_Unwind_GetCFA(ctx);
+  unsigned long cfa = static_cast<unsigned long>(_Unwind_GetCFA(ctx));
   h = 0;
   do { hex[h++] = "0123456789abcdef"[cfa & 0xf]; cfa >>= 4; } while (cfa);
   while (h > 0) line[n++] = hex[--h];
@@ -164,7 +164,7 @@ extern "C" void *guest_find_fde(void *pc) {
     unsigned long dsize;
     void *func;
   } bases = {0, 0, 0, 0, 0};
-  return (void *)_Unwind_Find_FDE(pc, &bases);
+  return const_cast<void *>(_Unwind_Find_FDE(pc, &bases));
 }
 
 extern "C" __attribute__((ms_abi)) void guest_far(void) {

@@ -15,7 +15,9 @@
 pub mod appdep;
 pub mod atexit;
 pub mod bionic;
+pub mod c23;
 pub mod crt;
+pub mod env;
 pub mod jni;
 pub mod math;
 pub mod own;
@@ -174,6 +176,10 @@ pub fn entries() -> Vec<Entry> {
     out.extend(platform::entries());
     // On every host: the answer is this loader's own module list, not the host's (docs/DECISIONS.md entry 469).
     out.extend(phdr::entries());
+    // The C23 strto* family, parsed here so it answers the same way on a host with no C library (entry 471).
+    out.extend(c23::entries());
+    // The environment this loader owns, on every host (entry 472).
+    out.extend(env::entries());
     out.extend(appdep::entries());
     out.extend(atexit::entries());
     out.extend(pthread::entries());

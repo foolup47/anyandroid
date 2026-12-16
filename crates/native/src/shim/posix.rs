@@ -11,7 +11,7 @@
 
 use core::ffi::{c_int, c_void};
 
-use super::{Entry, BUFFERS, C23, DLFIND, HANDLE, LOCALE, SCALARS, STAMP, STRINGS, WIDE};
+use super::{Entry, BUFFERS, HANDLE, LOCALE, SCALARS, STAMP, STRINGS, WIDE};
 
 macro_rules! bind {
     ($name:ident ( $($a:ident : $t:ty),* $(,)? ) -> $r:ty) => {
@@ -51,32 +51,6 @@ bind!(dirname(path: *mut i8) -> *mut i8);
 bind!(strtol(s: *const i8, end: *mut *mut i8, base: c_int) -> i64);
 bind!(strtoul(s: *const i8, end: *mut *mut i8, base: c_int) -> u64);
 
-/// The C23 forms of the `strto*` family, which glibc 2.38 and later export under their own names and which a guest
-/// built against those headers imports instead of the plain ones (docs/DECISIONS.md entry 408).
-///
-/// The family is six names and not a name per bundle: `__isoc23_strtol`, `__isoc23_strtoul`, `__isoc23_strtoll`,
-/// `__isoc23_strtoull`, `__isoc23_strtoimax` and `__isoc23_strtoumax`. Each is answered with the host's own plain
-/// function, which is the same call with the same arguments and the same answer except for one difference that is
-/// stated rather than hidden: the C23 form also accepts a `0b` binary prefix when the base is 0 or 2, and the plain
-/// host function does not. A guest that relies on that prefix gets a value it did not ask for, which is why this is
-/// recorded here and in the shape's own words.
-macro_rules! isoc23 {
-    ($name:ident -> $host:ident, $ret:ty) => {
-        #[allow(clippy::missing_safety_doc)]
-        pub unsafe extern "sysv64" fn $name(s: *const i8, end: *mut *mut i8, base: c_int) -> $ret {
-            extern "C" {
-                fn $host(s: *const i8, end: *mut *mut i8, base: c_int) -> $ret;
-            }
-            unsafe { $host(s, end, base) }
-        }
-    };
-}
-isoc23!(__isoc23_strtol -> strtol, i64);
-isoc23!(__isoc23_strtoul -> strtoul, u64);
-isoc23!(__isoc23_strtoll -> strtoll, i64);
-isoc23!(__isoc23_strtoull -> strtoull, u64);
-isoc23!(__isoc23_strtoimax -> strtoimax, i64);
-isoc23!(__isoc23_strtoumax -> strtoumax, u64);
 bind!(labs(x: i64) -> i64);
 bind!(lround(x: f64) -> i64);
 bind!(lroundf(x: f32) -> i64);
@@ -275,14 +249,6 @@ pub fn entries() -> Vec<Entry> {
         ("dlsym", dlsym, HANDLE),
         ("dlclose", dlclose, HANDLE),
         ("dlerror", dlerror, HANDLE),
-        ("secure_getenv", secure_getenv, STRINGS),
-        ("_dl_find_object", _dl_find_object, DLFIND),
-        ("__isoc23_strtol", __isoc23_strtol, C23),
-        ("__isoc23_strtoul", __isoc23_strtoul, C23),
-        ("__isoc23_strtoll", __isoc23_strtoll, C23),
-        ("__isoc23_strtoull", __isoc23_strtoull, C23),
-        ("__isoc23_strtoimax", __isoc23_strtoimax, C23),
-        ("__isoc23_strtoumax", __isoc23_strtoumax, C23),
         ("fdopen", fdopen, HANDLE),
         ("fseeko", fseeko, HANDLE),
         ("ftello", ftello, HANDLE),
@@ -344,92 +310,4 @@ pub fn entries() -> Vec<Entry> {
         ("inet_pton", inet_pton, STRINGS),
         ("inet_ntop", inet_ntop, STRINGS),
     ]
-}
-
-/// `char *secure_getenv(const char *name)`: the host's own `getenv`.
-///
-/// The difference between this and `getenv` is that a program running with elevated privilege gets nothing here. This
-/// shim runs as the user's own process with the user's own environment, so the answer is the host's `getenv` answer,
-/// and what that means is stated rather than hidden: a guest that would get nothing under a setuid program gets the
-/// value here (docs/DECISIONS.md entry 409).
-///
-/// # Safety
-///
-/// `name` must be NUL-terminated; the returned pointer belongs to the host's environment and must not be freed.
-pub unsafe extern "sysv64" fn secure_getenv(name: *const i8) -> *mut i8 {
-    extern "C" {
-        fn getenv(name: *const i8) -> *mut i8;
-    }
-    unsafe { getenv(name) }
-}
-
-/// `struct dl_find_object` as `/usr/include/dlfcn.h` declares it on this host, at the offsets it gives its fields
-/// (lines 200 to 218 of that header, read when this was written): flags, map start, map end, link map, the exception
-/// handling data, then seven reserved words. The header guards two more fields, `dlfo_eh_dbase` and `dlfo_eh_count`, on
-/// macros that come from `bits/dl_find_object.h`, which this host does not install; they are inside the reserved words
-/// here and are zeroed with them, and entry 416 says so rather than pretending the layout is the same everywhere.
-#[repr(C)]
-pub struct DlFindObject {
-    pub dlfo_flags: u64,
-    pub dlfo_map_start: usize,
-    pub dlfo_map_end: usize,
-    pub dlfo_link_map: usize,
-    pub dlfo_eh_frame: usize,
-    pub dlfo_reserved: [u64; 7],
-}
-
-/// `int _dl_find_object(void *address, struct dl_find_object *result)`: found for an address inside an object this
-/// loader mapped, and not-found for anything else (docs/DECISIONS.md entry 416).
-///
-/// Why it is found now and was not-found in entry 409: libgcc 12 and later ask this before they look for a frame's
-/// unwind information, and on a host whose libgcc is built around that call a not-found answer can mean no frame table
-/// is found at all rather than a fallback. The answer is scoped to this loader's own objects: an address outside them
-/// still gets -1, so nothing about the host's own program changes.
-///
-/// What is filled: `dlfo_flags` 0, `dlfo_map_start` and `dlfo_map_end` from the object's load segments, `dlfo_link_map`
-/// 0 because this loader has no link map to hand over, and `dlfo_eh_frame` from the object's `PT_GNU_EH_FRAME`, which is
-/// the pointer a reader of this struct wants. Everything else is zero.
-///
-/// # Safety
-///
-/// `result` must point at a `struct dl_find_object` the caller owns; this writes it when the address is found.
-pub unsafe extern "sysv64" fn _dl_find_object(
-    address: *mut c_void,
-    result: *mut DlFindObject,
-) -> c_int {
-    let at = address as usize;
-    for (base, _, phdr, phnum) in crate::phdr_modules() {
-        if phnum == 0 || result.is_null() {
-            continue;
-        }
-        let mut low = usize::MAX;
-        let mut high = 0usize;
-        let mut eh_frame = 0usize;
-        for index in 0..phnum {
-            let entry = (phdr + index * 56) as *const u8;
-            let kind = unsafe { std::ptr::read_unaligned(entry as *const u32) };
-            let vaddr = unsafe { std::ptr::read_unaligned(entry.add(16) as *const u64) } as usize;
-            let memsz = unsafe { std::ptr::read_unaligned(entry.add(40) as *const u64) } as usize;
-            if kind == 1 {
-                low = low.min(base + vaddr);
-                high = high.max(base + vaddr + memsz);
-            }
-            if kind == 0x6474_e550 {
-                eh_frame = base + vaddr;
-            }
-        }
-        if low == usize::MAX || at < low || at >= high {
-            continue;
-        }
-        unsafe {
-            (*result).dlfo_flags = 0;
-            (*result).dlfo_map_start = low;
-            (*result).dlfo_map_end = high;
-            (*result).dlfo_link_map = 0;
-            (*result).dlfo_eh_frame = eh_frame;
-            (*result).dlfo_reserved = [0; 7];
-        }
-        return 0;
-    }
-    -1
 }
