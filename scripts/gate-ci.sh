@@ -9,6 +9,13 @@
 #
 #   bash scripts/gate-ci.sh            -> every row, in chunks of GATE_CI_CHUNK (default 25), then the merge
 #   bash scripts/gate-ci.sh --plan     -> the chunk ranges and the count they tile, running no row
+#   bash scripts/gate-ci.sh --prepare  -> create the log's directory and the log, running no row
+#
+# The log's directory is made before the log is truncated. On a fresh checkout `target/` does not exist - it is gitignored -
+# and the gate's own `mkdir -p target` runs inside a chunk, after this line, so the first CI run of this job died at
+# `line 34: target/gate-ci.log: No such file or directory` before a single row ran. On the host that wrote it `target/` was
+# already there, which is the same shape as the Windows target and the fixture directories: a green that rested on
+# something the cutting host happened to have (docs/DECISIONS.md entry 483).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 log=${GATE_LOG:-/tmp/gate-ci.log}
@@ -31,7 +38,12 @@ if [ "${1:-}" = "--plan" ]; then
   echo "gate-ci: $count row(s) in $chunks chunk(s):$plan"
   exit 0
 fi
+mkdir -p "$(dirname "$log")"
 : > "$log"
+if [ "${1:-}" = "--prepare" ]; then
+  echo "gate-ci: the log's directory exists and $log is ready for the rows"
+  exit 0
+fi
 echo "gate-ci: $count row(s) in $chunks chunk(s), every row logging to $log"
 bad=0
 for range in $plan; do

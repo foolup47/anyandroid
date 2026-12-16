@@ -386,6 +386,9 @@ step bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > tar
 # A Windows build of the probes with warnings as errors: `cargo check` exits 0 with a dead-code warning, which is how the
 # unix-only helper made the Windows tip red (docs/DECISIONS.md entry 436).
 step bash scripts/row-windows-clippy.sh
+# The helper that installs the Windows target says only what it measured, and a rustup that exits 0 without installing is
+# refused (docs/DECISIONS.md entry 483).
+step bash scripts/row-windows-target-ensure.sh
 step_linux "raises through libgcc's unwinder and catches in a C++ frame compiled with exceptions" bash scripts/row-thunk-throw.sh
 # The row A4 owes: the guest's own unwinder crossing a thunk whose frame only our FDE describes, with the three facts
 # printed and the control that withholds the registration. Red on Windows until the Linux job's guest is handed to
@@ -437,6 +440,8 @@ step bash scripts/row-gate-chunks.sh
 # a run rather than by a shell (docs/DECISIONS.md entry 482).
 step bash scripts/row-ci-gate-linux.sh
 step bash scripts/row-a5-forwarded.sh
+# A5 step 1: the pinned Luanti APK and every x86_64 object inside it, named by sha256 (docs/DECISIONS.md entry 483).
+step bash scripts/row-a5-luanti-inputs.sh
 step bash scripts/row-guest-surface.sh
 step python3 scripts/entry-tree-hash.py
 step python3 scripts/entry-fence-coverage.py --strict

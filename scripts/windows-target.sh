@@ -23,6 +23,14 @@ ensure_windows_target() {
     echo "$who: could not install $target, so nothing was compiled for Windows here"
     return 1
   fi
+  # rustup's exit status is not the fact. A rustup that exits 0 and installs nothing would have this row print that it
+  # installed the target and go on, and the sentence would be wrong even though the cargo call after it fails. The list is
+  # the fact, so it is read again (docs/DECISIONS.md entry 483).
+  installed=$(rustup target list --installed 2>/dev/null || true)
+  if ! grep -qx "$target" <<<"$installed"; then
+    echo "$who: rustup target add exited 0 but $target is still not in rustup target list --installed, so nothing was compiled for Windows here"
+    return 1
+  fi
   echo "$who: installed $target, and the check below runs against it"
   return 0
 }

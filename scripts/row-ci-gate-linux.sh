@@ -51,6 +51,27 @@ else
   echo "ci gate linux: mutation - the same check refused a copy of the workflow with the gate-linux job deleted, so it can fail for the reason it names"
 fi
 
+# The log's directory is created before the log is truncated: on a fresh checkout target/ does not exist, and the first run
+# of this job died there before a row ran (docs/DECISIONS.md entry 483).
+if GATE_LOG="$work/no-such-dir/nested/gate-ci.log" bash scripts/gate-ci.sh --prepare >/dev/null 2>&1 && [ -f "$work/no-such-dir/nested/gate-ci.log" ]; then
+  echo "ci gate linux: the script created a log in a directory that did not exist, so a fresh checkout's missing target/ does not stop it"
+else
+  fail "the script could not create a log in a directory that did not exist, so a fresh checkout's missing target/ stops it before a row runs"
+fi
+python3 - "$PWD/scripts/gate-ci.sh" "$work/gate-ci-no-mkdir.sh" <<'INNER'
+import sys
+src, dst = sys.argv[1], sys.argv[2]
+text = open(src, encoding="utf-8").read()
+line = 'mkdir -p "$(dirname "$log")"\n'
+assert text.count(line) == 1, "the line this mutation removes is not there once"
+open(dst, "w", encoding="utf-8").write(text.replace(line, "", 1))
+INNER
+if GATE_LOG="$work/also-missing/nested/gate-ci.log" bash "$work/gate-ci-no-mkdir.sh" --prepare >/dev/null 2>&1; then
+  fail "a copy of the script without the mkdir prepared a log in a missing directory, so the check above cannot fail for the reason it names"
+else
+  echo "ci gate linux: mutation - the same script with the mkdir removed fails the same command, so the mkdir is what makes it work"
+fi
+
 plan=$(bash scripts/gate-ci.sh --plan)
 count=$(GATE_COUNT_ONLY=1 bash scripts/gate.sh --count | sed -n 's/^gate: \([0-9][0-9]*\) rows$/\1/p')
 plan_count=$(sed -n 's/^gate-ci: \([0-9][0-9]*\) row(s) in .*$/\1/p' <<<"$plan")

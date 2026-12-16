@@ -360,6 +360,8 @@ jobs:
       # A Windows build of the probes with warnings as errors (docs/DECISIONS.md entry 436).
       - name: The probes build for Windows with no warnings
         run: bash scripts/ci-log.sh bash scripts/row-windows-clippy.sh
+      - name: The Windows target helper refuses a rustup that exits 0 without installing
+        run: bash scripts/ci-log.sh bash scripts/row-windows-target-ensure.sh
       # The throw across the thunk (docs/DECISIONS.md entry 436).
       - name: A throw crosses the thunk and a C++ frame catches it
         run: bash scripts/ci-log.sh bash scripts/row-thunk-throw.sh
@@ -573,6 +575,8 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-guest-imports.sh
           bash scripts/ci-log.sh bash scripts/row-a5-forwarded.sh
           bash scripts/ci-log.sh bash scripts/row-guest-surface.sh
+      - name: A5 step 1, the pinned Luanti APK and the objects inside it
+        run: bash scripts/ci-log.sh bash scripts/row-a5-luanti-inputs.sh
       - name: The probe-guard rows' quoted blocks, against this job's log
         env:
           GATE_LOG: probe-log/probe-guard.log

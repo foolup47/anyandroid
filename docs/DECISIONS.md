@@ -25232,3 +25232,73 @@ line it prints; the pre-push pass over this tree ran the same script and its log
 that cut the bundle.
 
 Executable tree: `a02c96bd8dd022c8` over 818 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 483. Three greens that rested on the cutting host, the chunk property stated, and A5's first step
+
+**The pattern, said once.** Three times in one day a green rested on something the cutting host happened to have. The
+Windows target was installed here and not on a runner, so a chunk run alone failed at row 17. The fixture directories were
+built here by earlier rows, so only the first chunk was ever runnable alone. And `target/` existed here, so
+`scripts/gate-ci.sh` truncated a log inside it and passed, while on a fresh checkout the new job died at
+`scripts/gate-ci.sh: line 34: target/gate-ci.log: No such file or directory` before a single row ran (ci run 49773256218,
+job gate-linux 153337145766). Each is a green that could not fail on the machine that lacked the thing. The systematic
+guard is the `gate-linux` job itself, because it runs on a checkout with nothing in it - which is why it was worth
+building, and why its first run earning a red before any row is the best argument for it. That red stays in the history
+unreverted, the way native-loader #30 does; it measured that the job could not start, and it measured nothing else.
+
+**Fix 1: the helper says only what it measured.** `ensure_windows_target` printed "installed ... and the check below runs
+against it" whenever `rustup target add` exited 0. Against a rustup that exits 0 and installs nothing, that sentence is
+false - not a false green, because the cargo call after it fails, but a false sentence, and sentences are what entries
+quote. The helper now re-reads `rustup target list --installed` after the add and fails when the name is still not there.
+`scripts/row-windows-target-ensure.sh` proves it: it stands a lying rustup in front of the helper (add exits 0, the list
+stays empty) and requires the refusal that names the list
+(`rustup target add exited 0 but x86_64-pc-windows-msvc is still not in rustup target list --installed`), stands an honest
+one in front of it and requires the install line, and removes the re-read from a copy of the helper and requires that copy
+to accept the lying rustup, which is what proves the re-read is the check.
+
+**Fix 2: the log's directory is made before the log.** `scripts/gate-ci.sh` now runs `mkdir -p "$(dirname "$log")"` before
+it truncates the log, and a `--prepare` mode makes that path measurable without running a row.
+`scripts/row-ci-gate-linux.sh` prepares a log in a directory that does not exist and requires it to exist afterwards, then
+removes the `mkdir` from a copy of the script and requires that copy to fail the same command.
+
+**The chunk property, stated exactly, so nobody assumes more.** The gate's chunks are sequential on one disk and the
+merged line is the evidence: chunk 2 on a clean host is not runnable alone, because the fixtures rows 16 onward read are
+built by rows 15 (`native-fixture`), 18 (`loader-fixture`), 34 (`android-object`) and 40 (`bionic-maps`). Only chunk 1 is
+standalone, and it is standalone because of the two fixes above rather than by design. The CI job runs the chunks in order
+on one disk, which is what the merged line covers. This entry states it rather than restructuring the gate for it.
+
+**A5, as a sequence, with what each step makes true and how it is measured.**
+
+1. *The input is pinned.* The Luanti 5.18.1 APK and every x86_64 object inside it are named by sha256, so every later step
+   reads fixed bytes. Measured by `scripts/row-a5-luanti-inputs.sh`: a digest that differs from the pin fails, an artifact
+   that cannot be fetched is a declared skip with its reason, and the row prints which path it took. **Done in this bundle.**
+2. *The census is a contract, not a number in a message.* The 818 undefined, 184 must-work and 634 resolve-only names are
+   written as a list with its own sha256, re-derived from the pinned `libluanti.so` by a row, and a row reddens when the
+   list and the object disagree. Measured by that row's diff, not by a count printed once.
+3. *The real object loads on Linux against the shim built for its census.* Every must-work name resolves to a non-zero
+   address and every resolve-only name is allowed to be zero. Measured by the loader's own resolution report for
+   `libluanti.so`, with a row that fails when one must-work name is missing and prints the name.
+4. *The app's own native code produces a value Java could not have produced.* The value comes from `libluanti.so`'s own
+   code path over a fixed input, and the oracle is computed by an independent implementation here (a SHA-256 by Python's
+   `hashlib`, not a constant written down), so the row compares two computations rather than one computation with a
+   remembered answer.
+5. *The release row.* The app starts from the pinned APK on Windows, that value crosses into Java, and the row pins the APK
+   by sha256 and names the oracle - the Linux evidence of step 4 beside the Windows run, both from runs.
+
+**Step 1, measured in this bundle.** `a5 luanti inputs: the APK is 43564723 bytes and its sha256 is the pin,
+6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac`, then
+`a5 luanti inputs: object lib/x86_64/libc++_shared.so 1390752 bytes sha256 39faf2d59346e65a18980f207794fab2f1faff8a8de3f087b8319a181fa16fbd`
+and `a5 luanti inputs: object lib/x86_64/libluanti.so 20555728 bytes sha256 23c24e3181557f2281ffeb6e3a83a834fcf46eeb33992cdf16d19da8162d20b2`.
+The APK is the artifact the todo pinned, fetched from `https://f-droid.org/repo/net.minetest.minetest_5180001.apk`, and
+the two objects are the bytes steps 2 to 5 will read.
+
+**What this entry does not establish.** That the new job runs green: its first run died before a row, this bundle changes
+that line, and the next run is the first that measures anything. That the chunk property is enforced rather than stated:
+nothing reddens if a later bundle adds a row that needs a fixture built later, and the statement is the only guard. That
+`libluanti.so` is the object step 4 will use: the APK carries one x86_64 object besides libc++, and a different code path
+might want another. That A5's acceptance is met: steps 2 to 5 have not started.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate-ci.sh` with its log at `/tmp/gate483-ci.log` on the
+machine that cut the bundle.
+
+Executable tree: `03bebfd55bd0e06a` over 820 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
