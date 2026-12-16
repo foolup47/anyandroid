@@ -24847,3 +24847,61 @@ mutation reported and refused), `scripts/row-thunk-fde.sh` (the byte decode, the
 check), `scripts/row-parity.py` and `scripts/syntax-check.sh`, all green.
 
 Executable tree: `77b35b5532f22cde` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 476. The guest's lines go through the host's writer, and three sentences of 475 are corrected
+
+**Why a writer.** 475 moved the throw row's three facts off printf and onto the guest's own raw write, and the verifier
+found what that would do on Windows: the 474 gate-windows log holds no crumb line at all, while the same crumbs print on
+Linux. A crumb is a `write(2)` from a guest, and this loader does not service that syscall on Windows yet, so the three
+facts would have failed as "the guest did not print" for a reason that has nothing to do with unwinding - the same shape
+of mistake as the printf wall, one layer down.
+
+**What changed.** The guest exports `guest_set_writer`, takes a `(text, length)` function pointer from the host, and its
+`crumb` calls that when one is set, with the raw syscall kept as the fallback for a host that installs nothing.
+`crates/native/examples/thunk_raise.rs` installs a writer that writes the bytes it is handed to its own stderr, counts the
+calls and prints the count; the guest resolves and calls it the same way it already resolves the raise entry point. So the
+row measures unwinding, and the bytes a guest reports stop depending on which syscalls a host services.
+
+**What the row now shows.** Nine checks, none failed: `thunk raise: the guest wrote 5 line(s) through the writer this probe
+installed, so the facts it reports need no syscall of its own`, and `thunk raise: with no writer installed the same facts
+printed through the guest's own write syscall, and the probe counted none through a writer`. The second is the fallback, and
+it is a check rather than a comment because a fallback nobody runs is a claim.
+
+**Named: a guest's `write(2)` has to be serviced by the loader on Windows.** The evidence is the one we have - no crumb
+line in the 474 gate-windows log, the same line present on Linux. Every real guest prints, through logcat, through stderr
+or through a file, and none of that works until the loader services the syscall. That is the libc and syscall surface's
+work, not A4's, and it is named here so the gap is on the record instead of inside a row that looks red about something
+else.
+
+**Corrections to 475, forward.** 475 says the hazard A4 is defined around "is demonstrated on the platform that matters".
+That overstates what the log shows: the log shows the walk crossing the thunk and the guest's catch being entered, and
+A4's definition is a correct result plus a gate row that shows it, neither of which exists yet. 475 also gives the
+`row-guest-imports.sh` red the wrong cause: it was the answer set - a hand-kept module list that named neither `c23.rs` nor
+`env.rs`, which is why the row reported `__isoc23_strtoul` and `secure_getenv` unanswered on a tree that answers both -
+and `nm` was a latent dependency the same bundle also removed, not the cause of that red. And a third, which this bundle
+creates: 475 quotes the throw row as `thunk raise: verdict - 7 check(s) ran, 0 failed`, and the row now runs nine because
+of the two writer checks, so that quote is stale from this entry on.
+
+**Two host defects the same run found in the rows themselves.** `scripts/row-block-exceptions.sh` printed the right counts
+on that host - 2 declared, 2 applied, 0 refused, ceiling 3 - and read them as a mismatch, because the guard's output arrives
+with CRLF there and the row compared a summary line with a trailing wildcard that swallowed nothing but also hid the byte
+that mattered. Captured output is now stripped of CR, the count check compares the summary line whole, and a check feeds the
+same summary back with a CRLF ending and requires it to read the same after the strip and not before, so the strip is the
+thing that fixes it. The row runs 27 checks now rather than 26. `scripts/row-guest-imports.sh` built its mutation guest
+against `pwd.h`, which the Windows runner does not have; the name is declared in the guest itself now, so no header is
+needed, and the row prints the name it chose and checks that the table really does not answer it before leaning on it - if
+the table ever answers `strlcpy`, the failure says to pick another name instead of failing for a reason nobody can see. A
+row that passes on one host and fails on another for a line ending or a header is a row that costs somebody a night.
+
+**What this entry does not establish.** That the writer reaches the guest on Windows: it is installed through the same
+symbol resolution the raise uses, and the run that would show it arriving on that host has not happened. If the crumb path
+is still silent there with the writer in place, then the writer is not reaching the guest either, and that is the next
+thing to read rather than a third instrument to add. That a guest's `write(2)` works on any host but Linux: it does not,
+which is the item named above.
+
+Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The
+pre-push rows that ran over this tree are `scripts/row-thunk-raise.sh` (9 checks, 0 failed, with the writer installed and
+the fallback run), `scripts/row-guest-imports.sh` (the strlcpy mutation), `scripts/row-block-exceptions.sh` (27 checks, the CRLF one among them),
+`scripts/row-thunk-fde.sh`, `cargo clippy -p anyandroid-native --examples` for the host and for `x86_64-pc-windows-msvc`, `cargo fmt --all -- --check` and the chunked pass, all green.
+
+Executable tree: `fc0daff410a375d5` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

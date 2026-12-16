@@ -56,10 +56,16 @@ printf 'ceiling 3\n1\tlog\tcheck: the old name: ok\trenamed by a later bundle\n'
 # Run the guard over the fixture tree with the given exception file and entries; $out holds what it printed, $rc its exit.
 out=""
 rc=0
+strip_cr() {
+  tr -d '\r'
+}
 run() {
   local exceptions=$1
   shift
-  out=$(python3 scripts/entry-blocks.py "$work/docs/DECISIONS.md" "$work/log.txt" --kind log --exceptions "$exceptions" "$@" 2>&1)
+  # The CR is stripped here because the guard's output arrives with CRLF on a Windows host, and a line compared whole then
+  # ends in a byte the expected line does not have - which is how this row printed the right counts and read them as a
+  # mismatch on that host (docs/DECISIONS.md entry 476).
+  out=$(python3 scripts/entry-blocks.py "$work/docs/DECISIONS.md" "$work/log.txt" --kind log --exceptions "$exceptions" "$@" 2>&1 | strip_cr)
   rc=$?
 }
 
@@ -87,11 +93,21 @@ if [ "$rc" != 0 ] && [[ "$out" == *"entry 3 of docs/DECISIONS.md"*"check: a line
 else
   fail "an exception excused more than its own line: $out"
 fi
-# 4. The counts add up: declared, applied, and the ceiling the file states.
-if [[ "$out" == *"entry block exceptions: 2 declared in $work/three.txt, 2 applied by the entries this run checked, 0 not reached by them, 0 for another kind, 0 refused, ceiling 3"* ]]; then
+# 4. The counts add up: declared, applied, and the ceiling the file states. Compared whole, so a stray byte at the end of
+# the line is a difference rather than something a wildcard swallows.
+summary=$(grep -m1 '^entry block exceptions: .* ceiling ' <<<"$out" || true)
+expected="entry block exceptions: 2 declared in $work/three.txt, 2 applied by the entries this run checked, 0 not reached by them, 0 for another kind, 0 refused, ceiling 3"
+if [ "$summary" = "$expected" ]; then
   ok "the run prints how many exceptions it declared, applied and refused, and the ceiling it read"
 else
-  fail "the exception counts do not read as declared, applied and refused: $out"
+  fail "the exception counts do not read as declared, applied and refused: $summary"
+fi
+# 5. A line ending is not a difference. The same summary with CRLF has to read the same once the CR is stripped, and has to
+# not read the same before - which is what makes the strip the thing that fixes it rather than a wildcard hiding it.
+if [ "$(printf '%s\r' "$expected" | strip_cr)" = "$expected" ] && [ "$(printf '%s\r' "$expected")" != "$expected" ]; then
+  ok "a CRLF summary reads as the same line once the CR is stripped, and does not before, so the strip is what makes it read"
+else
+  fail "the CR strip does not change what a CRLF summary reads as, so the line-ending defect would still be here"
 fi
 
 # 5. An exception naming an entry the document does not have is refused, so a typo cannot excuse nothing in silence.

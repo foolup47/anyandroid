@@ -56,6 +56,21 @@ mod raise {
     #[no_mangle]
     pub static OUR_THUNK_TARGET: AtomicUsize = AtomicUsize::new(0);
 
+    /// How many lines the guest wrote through this probe rather than through its own write syscall, counted so the row can
+    /// show the writer was used rather than assume it (docs/DECISIONS.md entry 476).
+    pub static GUEST_LINES: AtomicUsize = AtomicUsize::new(0);
+
+    /// The writer this probe installs in the guest: the guest hands over the bytes and this writes them, so no syscall of
+    /// the guest's is on the path a host may not service.
+    unsafe extern "sysv64" fn guest_writer(text: *const u8, length: usize) {
+        GUEST_LINES.fetch_add(1, Ordering::SeqCst);
+        let bytes = unsafe { std::slice::from_raw_parts(text, length) };
+        use std::io::Write;
+        let mut err = std::io::stderr();
+        let _ = err.write_all(bytes);
+        let _ = err.flush();
+    }
+
     extern "C" {
         fn our_thunk();
     }
@@ -182,6 +197,18 @@ mod raise {
                 return 2;
             }
         };
+        // The writer, before anything the guest writes: a host that services no write syscall for a guest still sees
+        // every line the guest reports, because the guest calls this probe instead (docs/DECISIONS.md entry 476).
+        if std::env::var("THUNK_RAISE_NO_WRITER").is_ok() {
+            println!("thunk-raise: no writer is installed, so the guest's lines go through its own write syscall");
+        } else if let Ok(set_writer) =
+            symbol::<unsafe extern "sysv64" fn(usize)>(&image, "guest_set_writer")
+        {
+            unsafe { set_writer(guest_writer as *const () as usize) };
+            println!("thunk-raise: the guest's writer is installed, so every line it writes comes through this probe");
+        } else {
+            println!("thunk-raise: the guest exports no guest_set_writer, so its lines go through its own write syscall");
+        }
         OUR_THUNK_TARGET.store(guest_far, Ordering::SeqCst);
         let thunk = our_thunk as *const () as usize;
         println!(
@@ -271,6 +298,10 @@ mod raise {
         println!("thunk-raise: raising through the guest's own unwinder, across the thunk");
         let caught = unsafe { guest_throw_across(thunk) };
         println!("thunk-raise: guest_throw_across returned {caught}");
+        println!(
+            "thunk-raise: the guest wrote {} line(s) through the writer this probe installed",
+            GUEST_LINES.load(Ordering::SeqCst)
+        );
         if caught != 4242 {
             println!("thunk-raise: FAILED: the value that crossed is {caught}, not the 4242 the guest raised");
             return 1;

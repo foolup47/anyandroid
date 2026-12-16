@@ -92,6 +92,16 @@ if grep -qF "thunk-raise: guest_throw_across returned 4242" <<<"$run"; then
 else
   fail "the guest's own catch did not return 4242"
 fi
+# The lines came through the writer this probe installs, not through a syscall the host may not service: the guest counts
+# what it handed over and the probe prints the count, so "the writer was used" is a number rather than an assumption
+# (docs/DECISIONS.md entry 476).
+ran=$((ran + 1))
+written=$(sed -n 's/^thunk-raise: the guest wrote \([0-9][0-9]*\) line(s) through the writer this probe installed$/\1/p' <<<"$run" | tail -1)
+if [ -n "$written" ] && [ "$written" -gt 0 ]; then
+  echo "thunk raise: the guest wrote $written line(s) through the writer this probe installed, so the facts it reports need no syscall of its own"
+else
+  fail "the guest wrote no line through the writer this probe installed, so its facts came from its own write syscall and a host that does not service one would print nothing"
+fi
 # The lookup, printed by the guest's own _Unwind_Find_FDE: our FDE for a pc inside the thunk's frame, nothing for the
 # first byte past it. A walk that crossed the thunk by accident would not carry these two answers.
 ran=$((ran + 1))
@@ -115,6 +125,17 @@ elif grep -qF "unwind-guest: throw across: catch entered" <<<"$control"; then
   fail "the run with the FDE withheld printed the catch line"
 else
   echo "thunk raise: with the thunk's FDE withheld the walk stopped at the thunk and the throw terminated with status $control_rc"
+fi
+# The fallback: with no writer installed the same facts still print through the guest's own write syscall, which is what
+# makes the writer an addition rather than a replacement (docs/DECISIONS.md entry 476).
+fallback=$(THUNK_RAISE_NO_WRITER=1 cargo run -q -p anyandroid-native --example thunk_raise -- "$guest" 2>&1) && fallback_rc=0 || fallback_rc=$?
+ran=$((ran + 1))
+fallback_written=$(sed -n 's/^thunk-raise: the guest wrote \([0-9][0-9]*\) line(s) through the writer this probe installed$/\1/p' <<<"$fallback" | tail -1)
+if [ "$fallback_rc" -eq 0 ] && grep -qF "unwind-guest: throw across: catch entered" <<<"$fallback" \
+   && [ "${fallback_written:-none}" = "0" ]; then
+  echo "thunk raise: with no writer installed the same facts printed through the guest's own write syscall, and the probe counted none through a writer"
+else
+  fail "the run with no writer installed did not print the facts through the guest's own write syscall: status $fallback_rc, lines through a writer ${fallback_written:-none}"
 fi
 echo "thunk raise: verdict - $ran check(s) ran, ${failures} failed"
 if [ "$failures" -ne 0 ]; then

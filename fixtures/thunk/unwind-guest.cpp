@@ -30,9 +30,24 @@ extern "C" int guest_throws(int depth) {
 // Why: this guest's printf goes through the shim's stdio into the host's FILE, and a process that dies inside a call never
 // reaches a flush. A raw syscall cannot be buffered away, so a log that has a breadcrumb and nothing after it says the
 // guest reached that point and died there (docs/DECISIONS.md entry 411).
+// The write function the host installs, and the reason it exists: the raw syscall below is only serviced where the host
+// services it. On Windows the loader does not yet service a guest's write(2), so a crumb written that way is silent there
+// while the same line prints on Linux - which is what the gate-windows log of entry 474 showed, with the printf line
+// present and not one crumb line in it. A guest that has a writer writes through the host's own code and needs no syscall
+// at all; the syscall stays as the fallback for a host that installs nothing (docs/DECISIONS.md entry 476).
+static void (*guest_writer)(const char *text, unsigned long length) = 0;
+
+extern "C" void guest_set_writer(void (*writer)(const char *text, unsigned long length)) {
+  guest_writer = writer;
+}
+
 static void crumb(const char *s) {
   unsigned long n = 0;
   while (s[n]) n++;
+  if (guest_writer) {
+    guest_writer(s, n);
+    return;
+  }
   __asm__ volatile("syscall" : : "a"(1L), "D"(2L), "S"(s), "d"(n) : "rcx", "r11", "memory");
 }
 

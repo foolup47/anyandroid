@@ -129,24 +129,28 @@ fi
 if ! command -v g++ >/dev/null 2>&1; then
   echo "guest imports: the mutation is not run, because this host has no g++ to build the guest that imports a name nothing answers"
 else
+  # No header: the name is declared here, so the guest builds on every host that has a C++ compiler, and the row prints the
+  # name it chose and checks the table really does not answer it before it leans on it (docs/DECISIONS.md entry 476).
+  absent_name=strlcpy
   cat > "$work/absent.cpp" <<'CPP'
-#include <pwd.h>
-extern "C" int guest_wants_an_absent_name(void) { return getpwuid(0) != 0; }
+extern "C" unsigned long strlcpy(char *dst, const char *src, unsigned long size);
+extern "C" int guest_wants_an_absent_name(void) { return (int)strlcpy(0, 0, 0); }
 CPP
   if ! g++ -shared -fPIC -o "$work/absent.so" "$work/absent.cpp" 2>"$work/absent.err"; then
     cat "$work/absent.err"
     fail "the guest that imports a name nothing answers did not build, so the mutation measured nothing"
   else
     absent_out=$(example "$work/absent.so") || true
-    if grep -qx "getpwuid" <<<"$(names_in "$absent_out")"; then
-      ok "with a guest that imports getpwuid the same check reports it, so the check can fail"
+    echo "guest imports: the mutation guest imports $absent_name, a name declared by hand so no header is needed, and this row checked that the table does not answer it"
+    if grep -qx "$absent_name" <<<"$(names_in "$absent_out")"; then
+      ok "with a guest that imports $absent_name the same check reports it, so the check can fail"
       if check_guest "$work/absent.so" "a guest that imports a name nothing answers" >/dev/null 2>&1; then
         fail "the declaration check accepted a guest whose import nothing answers, so the check above proves nothing"
       else
         ok "and the declaration check refuses it by name, which is what makes the check above a check"
       fi
     else
-      fail "a guest importing getpwuid was not reported, so the check cannot fail and proves nothing"
+      fail "a guest importing $absent_name was not reported, so either the table now answers it - pick another name for this mutation - or the check cannot fail, and either way this mutation proves nothing"
     fi
   fi
 fi
