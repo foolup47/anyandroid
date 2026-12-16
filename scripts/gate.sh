@@ -149,11 +149,11 @@ step_linux "builds its fixtures as ELF objects with the host cc" bash scripts/tl
 # point: the arithmetic and the parse are checked where the bundle is cut, and only the %fs base needs Windows.
 step cargo test --manifest-path spike/fsgate/Cargo.toml -- --nocapture
 step_linux "runs a Rust example against an ELF fixture built on Linux" cargo run --manifest-path spike/fsgate/Cargo.toml -- --inspect target/native-fixture/libtlsgate.so
-# The Windows half, compiled where the bundle is cut: `check` does not link, so no MSVC linker is needed, and
-# the fixture job already installs the target. Without this row the first Windows run is where a type error
-# in the loader would be found, and a red row for a reason that is not the gate is the thing this row set
-# exists to prevent (docs/DECISIONS.md entry 113).
-step cargo check --manifest-path spike/fsgate/Cargo.toml --target x86_64-pc-windows-msvc
+# The Windows half, compiled where the bundle is cut: `check` does not link, so no MSVC linker is needed. Without this row
+# the first Windows run is where a type error in the loader would be found, and a red row for a reason that is not the gate
+# is the thing this row set exists to prevent (docs/DECISIONS.md entry 113). It ensures the target itself rather than
+# relying on the row that installs it at 78, because a chunk has to be runnable on its own (docs/DECISIONS.md entry 482).
+step bash scripts/row-fsgate-windows-check.sh
 # A1's acceptance rows (docs/DECISIONS.md entry 121): the object the plan asks for is built here and loaded by
 # the probe beside it, so the four acceptance lines and the widening row are printed into this log rather than
 # asserted somewhere the guard cannot read.
@@ -385,7 +385,7 @@ step_linux "walks the stack across the thunk with _Unwind_Backtrace from the hos
 step bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > target/thunk-cfi-skip.log 2>&1; cat target/thunk-cfi-skip.log; grep -q "this row needs Linux" target/thunk-cfi-skip.log'
 # A Windows build of the probes with warnings as errors: `cargo check` exits 0 with a dead-code warning, which is how the
 # unix-only helper made the Windows tip red (docs/DECISIONS.md entry 436).
-step cargo clippy -q -p anyandroid-native --examples --target x86_64-pc-windows-msvc -- -D warnings
+step bash scripts/row-windows-clippy.sh
 step_linux "raises through libgcc's unwinder and catches in a C++ frame compiled with exceptions" bash scripts/row-thunk-throw.sh
 # The row A4 owes: the guest's own unwinder crossing a thunk whose frame only our FDE describes, with the three facts
 # printed and the control that withholds the registration. Red on Windows until the Linux job's guest is handed to
@@ -433,6 +433,9 @@ step bash scripts/row-gate-skip-count.sh
 # chunk summary names the range, and the merge adds chunks up and refuses a gap, a failure or a log it cannot read - each
 # check proved able to fail by a mutation of the thing it checks.
 step bash scripts/row-gate-chunks.sh
+# The Linux gate has to run in CI on the pushed sha, in chunks, merged, so the Linux half of an entry's claim is produced by
+# a run rather than by a shell (docs/DECISIONS.md entry 482).
+step bash scripts/row-ci-gate-linux.sh
 step bash scripts/row-a5-forwarded.sh
 step bash scripts/row-guest-surface.sh
 step python3 scripts/entry-tree-hash.py

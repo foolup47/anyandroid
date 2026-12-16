@@ -612,3 +612,37 @@ jobs:
           for o in "${{ steps.build_plain.outcome }}" "${{ steps.build_skia.outcome }}" "${{ steps.tests.outcome }}" "${{ steps.javalib.outcome }}" "${{ steps.window.outcome }}" "${{ steps.mouse.outcome }}" "${{ steps.click.outcome }}" "${{ steps.paint.outcome }}" "${{ steps.editor_render.outcome }}" "${{ steps.shot.outcome }}"; do
             [ "$o" = "success" ] || exit 1
           done
+
+  # The full gate on Linux, in CI, on the pushed sha: the Linux half of every entry's claim produced by a run rather than
+  # by a shell (docs/DECISIONS.md entry 482). The gate's own row list is the authority for what runs; this job only chunks
+  # it, logs every row to one file and merges the chunks, and scripts/row-ci-gate-linux.sh reddens if the job stops calling
+  # scripts/gate-ci.sh or if the chunk plan stops covering every row once.
+  gate-linux:
+    runs-on: ubuntu-latest
+    env:
+      GATE_LOG: target/gate-ci.log
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          # Installed here as well as by the row that needs it: the row makes a chunk runnable on its own, this keeps the
+          # job from paying for an install inside a row (docs/DECISIONS.md entry 482).
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries the rows build against
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev
+      - name: Fonts
+        run: bash scripts/fetch-fonts.sh
+      - name: The gate, in chunks, merged
+        run: bash scripts/gate-ci.sh
+      - name: Keep the gate log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-linux-log
+          path: target/gate-ci.log

@@ -14,12 +14,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=x86_64-pc-windows-msvc
-installed=$(rustup target list --installed || true)
-if ! grep -qx "$target" <<< "$installed"; then
-  echo "windows-build: the $target target is not installed, and this row does not skip itself:"
-  echo "windows-build: rustup target add $target"
-  exit 1
-fi
+# The row still does not skip itself: it installs the target when it is missing and fails if the install fails, so a chunk
+# run alone on a clean host reaches the same answer instead of refusing (docs/DECISIONS.md entry 482).
+. scripts/windows-target.sh
+ensure_windows_target "windows-build" || exit 1
 echo "windows-build: rustup target list --installed has $target"
 echo "windows-build: cargo check --workspace --all-targets --target $target: type errors on every target, and this does not assemble"
 cargo check --workspace --all-targets --target "$target"

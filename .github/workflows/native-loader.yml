@@ -89,7 +89,7 @@ jobs:
       - name: The TLS gate's loader plan, printed from the object it will load
         run: bash scripts/ci-log.sh cargo run --manifest-path spike/fsgate/Cargo.toml -- --inspect target/native-fixture/libtlsgate.so
       - name: The TLS gate's Windows half, compiled on the platform that builds the objects
-        run: bash scripts/ci-log.sh cargo check --manifest-path spike/fsgate/Cargo.toml --target x86_64-pc-windows-msvc
+        run: bash scripts/ci-log.sh bash scripts/row-fsgate-windows-check.sh
       # A1's acceptance rows (docs/DECISIONS.md entry 121), in the position scripts/gate.sh gives them: the
       # fixture is built on the platform whose compiler emits ELF, and the probe beside it loads that object and
       # prints the four acceptance lines and the widening row into this job's log.
@@ -359,7 +359,7 @@ jobs:
         run: bash scripts/ci-log.sh bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > target/thunk-cfi-skip.log 2>&1; cat target/thunk-cfi-skip.log; grep -q "this row needs Linux" target/thunk-cfi-skip.log'
       # A Windows build of the probes with warnings as errors (docs/DECISIONS.md entry 436).
       - name: The probes build for Windows with no warnings
-        run: bash scripts/ci-log.sh cargo clippy -q -p anyandroid-native --examples --target x86_64-pc-windows-msvc -- -D warnings
+        run: bash scripts/ci-log.sh bash scripts/row-windows-clippy.sh
       # The throw across the thunk (docs/DECISIONS.md entry 436).
       - name: A throw crosses the thunk and a C++ frame catches it
         run: bash scripts/ci-log.sh bash scripts/row-thunk-throw.sh
@@ -568,6 +568,7 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-unsafe-safety-docs.sh
           bash scripts/ci-log.sh bash scripts/row-gate-skip-count.sh
           bash scripts/ci-log.sh bash scripts/row-gate-chunks.sh
+          bash scripts/ci-log.sh bash scripts/row-ci-gate-linux.sh
           bash scripts/ci-log.sh bash scripts/row-thunk-fde.sh
           bash scripts/ci-log.sh bash scripts/row-guest-imports.sh
           bash scripts/ci-log.sh bash scripts/row-a5-forwarded.sh

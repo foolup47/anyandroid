@@ -25161,3 +25161,74 @@ two in the control, and the three mutation lines), `scripts/row-thunk-raise.sh`,
 gate, the same rows in the same order) and the chunked pass, all green.
 
 Executable tree: `d3e161fb9bea31ee` over 813 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 482. The Linux gate runs in CI, in chunks, on one log, and the row that says so can fail
+
+**Why this is a record fix and not a nicety.** For every bundle before this one the Linux gate line rested on the shell of
+whoever cut the bundle. `gate-windows` runs in CI, the `ci` linux job runs fmt, clippy and the tests, and the fixture job
+runs clippy: the gate itself never ran on Linux in CI, so the Linux half of every entry's claim could only be checked by
+asking the cutter to run it again. 481 made that concrete - its pass was assembled from several chunk logs with two ranges
+filtered out, so a reader could not reconstruct what the merge saw, and the verifier could not check it from the bundle.
+
+**What runs now.** `.github/workflows/ci.yml` gains a `gate-linux` job: checkout, JDK 11, stable Rust with rustfmt and
+clippy, the rust cache, the Skia system libraries, the fonts, then `bash scripts/gate-ci.sh`, and the gate log uploaded as
+an artifact whether the job passes or not. `scripts/gate-ci.sh` reads the row count from `scripts/gate.sh --count` (147
+rows on this tree), splits it into chunks of 25 (`GATE_CI_CHUNK` to change it), runs each chunk with `GATE_LOG` pointing at
+one file so every row lands in the same log in order, and then runs `scripts/gate.sh --merge` on that log. The merge line
+is therefore the line the run printed, and any reader holding the log gets the same line by running the merge themselves.
+
+**The row.** `scripts/row-ci-gate-linux.sh` reads the workflow, takes the `gate-linux` job block, and requires a step whose
+`run:` is `bash scripts/gate-ci.sh`; it requires the chunk plan to tile rows 1..count exactly once each, from the plan the
+script itself prints; and it proves each check able to fail - deleting the job from a copy of the workflow makes the job
+check refuse that copy, and a plan with a gap (`1:5 7:10` over ten rows) makes the tiling check refuse it, while a plan
+that does tile ten rows (`1:5 6:10`) is accepted so the check is not refusing everything. Its green line:
+`ci gate linux: the workflow runs the chunked Linux gate on the pushed sha, its plan covers every row once, and each check
+here refuses what it should`. What it does **not** check is the job's environment or whether the job passes: it reads the
+workflow text and the plan, nothing else, so it was green while the job itself would have failed on a clean runner. The run
+establishes that the job works; this row establishes only that the job is still wired to the script and that the plan still
+covers every row.
+
+**The order dependency the first version of this job would have hit.** The verifier found it before the push: row 17 is the
+fsgate `cargo check --target x86_64-pc-windows-msvc`, and the target was installed by a script that runs at row 78, so a
+chunk that ran the first twenty-five rows alone on a clean runner failed there with `can't find crate for core`. My own
+host had the target, which is why a green local pass could not see it. Two more rows had the same dependency:
+`scripts/windows-build.sh` refused outright (`the x86_64-pc-windows-msvc target is not installed, and this row does not
+skip itself`), and the Windows clippy row would have failed the same way. The fix is at the source rather than in the
+workflow: `scripts/windows-target.sh` holds one idempotent `ensure_windows_target`, every row that compiles for the target
+calls it and prints which path it took, and the rows keep failing if the install fails rather than skipping themselves. The
+`gate-linux` job also installs the target on its toolchain step, which is the cost half and not the correctness half: the
+row makes a chunk runnable on its own, the job keeps CI from paying for an install inside a row.
+
+**Measured on this host, with the target removed.** `rustup target remove x86_64-pc-windows-msvc`, then chunk 1-25 alone:
+`windows-build: x86_64-pc-windows-msvc was not installed on this host, so this row is installing it`, then
+`windows-build: installed x86_64-pc-windows-msvc, and the check below runs against it`, and the chunk ended
+`gate: chunk rows 1-25, all rows passed (25 rows, 0 skipped)`. The fsgate row in that same run printed
+`fsgate windows check: x86_64-pc-windows-msvc was already installed on this host, so this row installed nothing`, because
+windows-build had already installed it. Removed again and the clippy row run alone:
+`windows clippy: x86_64-pc-windows-msvc was not installed on this host, so this row is installing it` ... `windows clippy:
+the native examples type-check for x86_64-pc-windows-msvc with warnings as errors`. This is a host made clean by removing
+one component, not a fresh runner, and the entry says so rather than calling it a clean-host run.
+
+**The two ranges 481's pass dropped, named here.** The 481 pass merged `/tmp/gate481-final.log`, and two ranges were
+filtered out of the input before the merge saw it: rows 1-10, from a chunk run I killed at the call limit, which had left
+its own `1 failed: cargo clippy` line in the log although the replacement chunk 1-24 passed clippy; and rows 144-144, from
+a first record-row run I killed, which left `1 failed` while the second run passed. Neither range was measured twice in the
+line that was quoted - 1-24 and 144-144 each appear once, and both passed - but the filtering is exactly what a later
+reader cannot reconstruct from the bundle, which is the reason this entry exists.
+
+**What this entry does not establish.** That the new job is green on GitHub: it has not run there yet, and its first run is
+the pushed sha's. That the merge line quoted in an entry came from a CI run: it did not, for this entry - the pass over
+this tree was `bash scripts/gate-ci.sh` with `GATE_LOG` at a local log, and that log can be handed to
+`scripts/gate.sh --merge` by anyone; the line itself is not quoted here because it did not exist when this entry was
+written, and the next bundle's entry quotes the pushed run's line instead. That the plan's chunk size is right for a
+runner: 25 rows was chosen on this host, and the record row is the slow one at several minutes. That a row alone on a
+fresh runner is green: the measurement above removes one component from this host rather than starting from a runner, and
+rows needing a toolchain this host lacks still skip with their reasons. That the row in `scripts/row-ci-gate-linux.sh`
+establishes anything about the job's environment: it reads the workflow text and the plan, and the run is what shows the job
+works.
+
+Cold gate: owed - the first run of the new `gate-linux` job on this sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran the same script and its log is `/tmp/gate482-ci.log` on the machine
+that cut the bundle.
+
+Executable tree: `a02c96bd8dd022c8` over 818 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
