@@ -140,11 +140,15 @@ unsafe fn unsigned(s: *const i8, end: *mut *mut i8, base: c_int, max: u64) -> u6
     }
 }
 
-#[allow(clippy::missing_safety_doc)]
+/// # Safety
+/// `s` has to point at a NUL-terminated byte string, and `end`, when it is not null, has to point at a place this
+/// call may write the address of the first byte it did not parse.
 pub unsafe extern "sysv64" fn __isoc23_strtol(s: *const i8, end: *mut *mut i8, base: c_int) -> i64 {
     unsafe { signed(s, end, base, i64::MAX) }
 }
-#[allow(clippy::missing_safety_doc)]
+/// # Safety
+/// `s` has to point at a NUL-terminated byte string, and `end`, when it is not null, has to point at a place this
+/// call may write the address of the first byte it did not parse.
 pub unsafe extern "sysv64" fn __isoc23_strtoul(
     s: *const i8,
     end: *mut *mut i8,
@@ -152,7 +156,9 @@ pub unsafe extern "sysv64" fn __isoc23_strtoul(
 ) -> u64 {
     unsafe { unsigned(s, end, base, u64::MAX) }
 }
-#[allow(clippy::missing_safety_doc)]
+/// # Safety
+/// `s` has to point at a NUL-terminated byte string, and `end`, when it is not null, has to point at a place this
+/// call may write the address of the first byte it did not parse.
 pub unsafe extern "sysv64" fn __isoc23_strtoll(
     s: *const i8,
     end: *mut *mut i8,
@@ -160,7 +166,9 @@ pub unsafe extern "sysv64" fn __isoc23_strtoll(
 ) -> i64 {
     unsafe { signed(s, end, base, i64::MAX) }
 }
-#[allow(clippy::missing_safety_doc)]
+/// # Safety
+/// `s` has to point at a NUL-terminated byte string, and `end`, when it is not null, has to point at a place this
+/// call may write the address of the first byte it did not parse.
 pub unsafe extern "sysv64" fn __isoc23_strtoull(
     s: *const i8,
     end: *mut *mut i8,
@@ -168,7 +176,9 @@ pub unsafe extern "sysv64" fn __isoc23_strtoull(
 ) -> u64 {
     unsafe { unsigned(s, end, base, u64::MAX) }
 }
-#[allow(clippy::missing_safety_doc)]
+/// # Safety
+/// `s` has to point at a NUL-terminated byte string, and `end`, when it is not null, has to point at a place this
+/// call may write the address of the first byte it did not parse.
 pub unsafe extern "sysv64" fn __isoc23_strtoimax(
     s: *const i8,
     end: *mut *mut i8,
@@ -176,7 +186,9 @@ pub unsafe extern "sysv64" fn __isoc23_strtoimax(
 ) -> i64 {
     unsafe { signed(s, end, base, i64::MAX) }
 }
-#[allow(clippy::missing_safety_doc)]
+/// # Safety
+/// `s` has to point at a NUL-terminated byte string, and `end`, when it is not null, has to point at a place this
+/// call may write the address of the first byte it did not parse.
 pub unsafe extern "sysv64" fn __isoc23_strtoumax(
     s: *const i8,
     end: *mut *mut i8,

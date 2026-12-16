@@ -1,0 +1,30 @@
+# Entry fences that quote a line this tree no longer prints, because a later bundle changed the behaviour the line
+# described.
+#
+# Why this file exists (docs/DECISIONS.md entry 474): a log line is not a permanent interface. Entries 102 and 103 quote
+# the widened shim row's `getenv` check and its `checks: 26 of 26 passed`, and entry 473 renamed that check - it now asks
+# for a name the loader seeds, ANDROID_ROOT, instead of the host's PATH - and made the row print 27 checks. A guard that
+# requires every old quote to still appear in a fresh log therefore fails whenever behaviour changes, which is the
+# opposite of what it is for: it is for catching a quote that was never true.
+#
+# What an exception is: one line of one entry, with the reason it is no longer printed. It excuses that line and nothing
+# else - every other line of the block is still checked, and a block whose other lines have gone still fails.
+#
+# What makes the declarations themselves checkable, each refused with its own message:
+#   - an entry number docs/DECISIONS.md does not have;
+#   - an entry above the ceiling below, so this file is not a way to silence a new entry rather than fix it;
+#   - an exception above the ceiling line, or a file with no ceiling at all, or a ceiling that is not an entry;
+#   - a kind other than log, probe-log or probe-guard, because a record quote is checked against the record and not
+#     against a log;
+#   - a line the log this run produced does print, which means the exception is not needed and would silence a quote
+#     that is fine;
+#   - a line the entry's fences of that kind do not carry, which would excuse nothing;
+#   - no reason.
+#
+# The row prints every exception it applies, and how many it declared, applied, did not reach, declared for another
+# kind, and refused.
+#
+# Format, one line per exception, four tab-separated fields: entry, kind, the quoted line, why.
+ceiling 103
+102	log	check: getenv returned the PATH this process was given: ok	superseded by entry 473: the check now asks getenv for ANDROID_ROOT, one of the five names the loader seeds, because a guest must not see the host's environment - which is the property this line's check did not have
+103	log	checks: 26 of 26 passed	superseded by entry 473: the widened shim row now runs 27 checks, so it prints 27 of 27 - the count moved when the host-only check was added

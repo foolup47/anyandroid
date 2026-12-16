@@ -24705,3 +24705,72 @@ Executable tree: `9863661338602955` over 810 files, by `git ls-files -z | xargs 
 Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The pre-push rows and tests that ran over this tree are `cargo clippy -p anyandroid-native --all-targets -D warnings`, `cargo test -p anyandroid-native --lib shim::env` (7 tests), the shimwide example (`checks: 27 of 27 passed`), `scripts/row-guest-imports.sh` and `scripts/native-fixture.sh`, all green.
 
 Executable tree: `c5cae6b9b8ae6f39` over 810 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 474. A quote a later bundle changed is declared, not demanded, and entries 102 and 103 are corrected
+
+**What failed, and why the row was right to fail and wrong in what it asked.** Entry 473 renamed the widened shim row's
+`getenv` check - it now asks for `ANDROID_ROOT`, one of the five names the loader seeds, instead of the host's `PATH` -
+and added the host-only check, so the row prints 27 checks rather than 26. Entries 102 and 103 quote the two lines that
+changed: entry 102's block carries `check: getenv returned the PATH this process was given: ok` and entry 103's carries
+`checks: 26 of 26 passed`. Both were true of the run they describe and neither is printed by any run now, so the log row -
+the one in `scripts/gate.sh` that names entries 93 to 404, and the same row in the fixture job - failed on them.
+
+A guard that requires every old quote to appear in a fresh log is a guard that fails whenever behaviour changes, and
+changing behaviour is what this milestone is for. A log line is not a permanent interface: the check it names is a check
+we intend to keep changing. What the guard is for is catching a quote that was never true, and permanence is a different
+question from truth.
+
+**The fix.** `scripts/entry-block-exceptions.txt` declares them: one line per exception, four tab-separated fields - the
+entry, the kind, the quoted line, and why - with two exceptions today. An exception excuses one line of one entry and
+nothing else: the rest of the block is still checked, and a block whose other lines have gone still fails. The
+declarations are themselves checked, each refusal with its own message - an entry the document does not have; an entry
+above the file's ceiling of 103; a kind other than `log`, `probe-log` or `probe-guard`, because a record quote is checked
+against the record and not against a log; a line the log this run produced does print, which means the exception is not
+needed and would silence a quote that is fine; a line the entry's fences do not carry, which would excuse nothing; and no
+reason. The row prints every exception it applies, with the reason.
+
+The ceiling is what keeps the file from becoming a way to silence a new entry: a bundle that writes an entry above it
+cannot declare its way out of a wrong quote, and raising the ceiling is a visible edit to a checked-in line.
+
+**What the row checks, and what it proves can fail.** `scripts/row-block-exceptions.sh` builds a four-entry tree and a
+one-line log and checks 26 things: a declared exception turns a renamed line green and prints its reason; without it the
+same entries fail on the line nothing prints; an exception excuses one line and not its block; and each of the rules above
+is refused by name, every refusal proved able to fail by a mutation that removes the branch it lives in.
+
+```
+block-exceptions: ok: with no exception declared, entry 1 fails and the failure names the line nothing prints
+block-exceptions: ok: one declared exception turns entry 1 green and the run prints the line and the reason it excused
+block-exceptions: ok: an exception for a line the log prints is refused, so the file cannot silence a quote that is fine
+```
+
+**A red row the gate found, fixed here though it is not this bundle's subject.** Running the gate over this tree
+found `scripts/row-unsafe-safety-docs.sh` red: bundle 471's six `__isoc23_strto*` functions in `crates/native/src/shim/c23.rs` carry
+`#[allow(clippy::missing_safety_doc)]` and no safety contract, so the ratchet counted 6 new findings against a baseline of
+72. Nothing touched either side since - `git log` names `fb80758` as the only commit that has written that file and
+`b5d66b9` as the last that wrote the baseline - so the row has been red since 471, and entry 298's own quoted counts went
+stale with it. The six now carry a `/// # Safety` block naming the pointer contract, `s` a NUL-terminated byte string and
+`end` null or a place to write the address of the first unparsed byte, and the allow is gone because the contract is what
+the lint was asking for. Documentation only: no behaviour changed. It is in this bundle because the pass cannot be green without it and the
+fixture job runs the row, not because the environment decision needed it. The row is green and prints 72 findings,
+all on the baseline of 72, which is the number entry 298 quotes.
+
+**Correction to entries 102 and 103, forward.** The behaviour those entries describe is now wrong on purpose: `getenv`
+answers from the environment the loader owns, five names it seeds, and a variable that exists only in the host's
+environment does not come back at all. That is the right behaviour because a guest that reads the host's environment is a
+guest reading the machine it was handed to - on Windows, an Android app reading the user's `PATH` and whatever else is
+there. Entry 473 is where that change and its two checks are; a reader of 102 or 103 who finds the check renamed should
+read that entry rather than conclude something broke.
+
+**What this entry does not establish.** That the file stays at two exceptions: a later bundle that changes a line an old
+entry quotes will add one, and the checks above are what keep that honest, not a promise. That the block guard now checks
+more than its lists name: an entry in no list is still checked by nothing, and the fence-coverage row is what keeps that
+visible. That the Windows throw row is green: that run is the next thing, it is the parent's to make, and this entry
+claims nothing about it.
+
+Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The
+pre-push rows that ran over this tree are `scripts/row-block-exceptions.sh` (26 checks, 0 failed), `scripts/entry-blocks.py`
+over entries 102 and 103 with and without the declarations, `scripts/row-parity.py` (145 rows in the gate, the same rows in
+the same order) and the chunked pass over this tree, whose merged line is
+`gate: all rows passed (145 rows, 3 skipped: shim windows census, windows guest, thunk cfi), run in 7 chunks: /tmp/gate474.log rows 1-35, /tmp/gate474.log rows 36-70, /tmp/gate474.log rows 71-105, /tmp/gate474.log rows 106-140, /tmp/gate474.log rows 141-142, /tmp/gate474.log rows 144-145, /tmp/gate474.log rows 143-143`, all green.
+
+Executable tree: `b57506688fdc159c` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
