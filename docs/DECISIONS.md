@@ -25365,3 +25365,88 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate-ci.sh` w
 machine that cut the bundle.
 
 Executable tree: `f61674c7110a9397` over 824 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 485. The merge arithmetic had two holes, the job's environment is named with clang, and A5 step 3 has its shim but no load
+
+**The merge printed the request, not the measurement.** `scripts/gate-step.sh` printed `chunk rows ${row_first}-${row_last}`
+from the range it was handed, so a chunk requested as `126:152` on a 151-row gate printed `chunk rows 126-152` beside its
+own count of 26 rows. It now tracks the last ordinal it actually ran and prints that: measured here,
+`gate merge end: a chunk asked for 150-999 on a 151-row gate printed 150-151, the last row it actually ran`, and the same
+question asked of a copy that prints the requested range answers `150-999`, which is the mutation that shows the check
+measures the fix.
+
+**The merge had one more hole: a count that does not match its range.** Ranges that tile and counts that sum can still be a
+lie: `rows 1-5` with six rows and `rows 6-10` with four sums to ten on a ten-row gate and tiles 1..10. The merge now refuses
+a chunk whose count is not `b - a + 1`, and `scripts/row-gate-merge-end.sh` measures it:
+`gate merge end: a chunk whose count does not match its range is refused: gate-merge: chunk 1-5 says it ran 6 row(s) and
+its range covers 5: the count and the range disagree`. The chaining check already caught a hole before the total check did,
+so this is the last of the arithmetic. One consequence worth stating rather than pretending: with the per-chunk count
+check in place, a set whose counts match its ranges sums to its end, so the end check added earlier can no longer fire
+alone - a set that ends past the count is refused by the count check first, and `scripts/row-gate-merge-end.sh` says which
+of the two refused it. The end check stays as the belt to that brace.
+
+**A row in a job that cannot log it, checked rather than remembered.** `scripts/ci-job-logs.py` reads every workflow, every
+job and every step, and requires `GATE_LOG` at job level or on the step that runs a row; `scripts/row-ci-job-logs.sh` runs
+it and refuses a copy of the workflow with the fixture job's job-level log removed, naming its unlogged steps. Its green
+line: `ci job logs: every job that runs a row sets GATE_LOG for it, and a job that stops setting it is refused by name`.
+
+**The merge never checked where the set ended.** `scripts/gate-merge.sh` checked that each chunk starts where the last one
+ended and that the counts sum to the total, and never that the last range ends at the row count: a log whose last line said
+`rows 126-153` with a count of 26 tiled 1..153 and summed to 151, and the merge printed it back. It now refuses that set and
+names both numbers: `gate-merge: the chunks end at row 11 and this gate has 10 rows: the set covers 1 row(s) more than the
+gate has`, measured on a two-chunk synthetic log, with a set that does end at the count accepted beside it. Both checks live
+in `scripts/row-gate-merge-end.sh`.
+
+**The record correction this makes.** 484's merge line was printed by the merge before this check existed, and it overcounts
+its ranges by one at the end: it says `rows 126-152` for a set that ended at row 151. Its `151 rows` is the true row count -
+the counts were summed from what the chunks ran - and the range text was the request. The line stands in the record as it
+was printed, and this entry says what is wrong with it.
+
+**The job's environment, with clang, and the list.** `clang` is now in the `gate-linux` install step: `scripts/elf-cc.sh`,
+`scripts/loader-fixture.sh`, `scripts/build-elf-guest.sh` and the `row-arm64-b*` rows assemble their fixtures with it, and
+the runner image carries it while the job did not ask for it - the same class as the LLVM tools, a green that depends on
+what the image happens to carry. The environment the rows need, as the install step now states it: the Skia libraries for
+the render rows; `llvm` for the rows that read objects with llvm-nm, llvm-objdump and llvm-readelf; `clang` for the rows
+that assemble fixtures; and from the image, the Rust toolchain, JDK 11, python3, curl, git, make, unzip, gcc/g++ and the
+binutils `nm`, `readelf`, `objdump` and `strip`. That list is stated and **not checked**: a row that scans the gate's rows
+for the external commands they invoke and compares them with the install step is owed, and a textual scan is not enough -
+the first attempt here returned `grep`, `awk` and `sed` from prose and comments, which is a list that would grow with the
+prose rather than with the tools.
+
+**Entry 273's first sentence, tightened.** It said the refusal block is row output that reproduces on every host. The
+verifier ran that row on a host without llvm-readelf and the row exited before reaching the probe, so the block does not
+appear there at all: the sentence was stronger than the evidence. It reproduces on a host where the row reaches the probe,
+which is what 484's next sentence already said, and the two now agree.
+
+**Where the four new rows live, and what parity does and does not count.** They were first added to `probe-guard`, which
+runs rows without setting `GATE_LOG`, and `scripts/ci-log.sh` refuses to run without it - a row in a job that cannot log it
+is the same class as a row needing a tool the job does not install. They now sit in the fixture job, which sets `GATE_LOG`
+at job level, immediately after `scripts/row-windows-pdata.sh` (the gate's ordinal 118) and before the tree-hash step, which
+is where the gate's own order puts them (ordinals 139 to 142). `row-parity.py` is not a step of that job at all, and an
+earlier draft of this paragraph said it was. Two things measured on the way, both worth stating rather than assuming:
+`row-parity.py` counts a row only where a job has a `run:` line naming it, so the `gate-linux` job does not satisfy it even
+though it runs every row through `scripts/gate-ci.sh`; and the fixture job's own list is in gate order - checked by mapping
+all 110 of its resolved rows to gate ordinals and finding no inversion - so nothing in it needed reordering and the parity
+rule was not relaxed. Its green line: `row parity: the same rows in the same order`, 152 gate rows against 120 job rows,
+117 compared and 3 declared job-only.
+
+**A5 step 3: the shim exists, the load does not.** The census is 818 names and the shim for the luanti guest builds. Those
+four numbers are now row output rather than a build line: `scripts/shim-versions.py` prints them and every row that runs
+`scripts/build-shim.sh` redirects that output away, so an earlier draft of this entry quoted a line no log carried - the
+484 `gate-linux` log contains `required at LIBC` zero times. `scripts/row-shim-versions-numbers.sh` prints them into the
+gate's own log: `shim versions numbers: guest luanti: build-shim: 378 required at LIBC, implemented 46, forwarded 332,
+trapped 0`. What this bundle does **not** do is load `libluanti.so` against it
+and read which must-work names resolve non-zero. Step 3 is the first step that touches the loader and it is the one most
+likely to find something real, so it is the whole of 486 rather than the tail of this bundle: the four fixes above took the
+run, and a load row written in their shadow would have been the kind of green this stage keeps closing.
+
+**What this entry does not establish.** That the environment list is complete: it is stated, not derived by a check, and the
+row that would derive it is owed. That the `gate-linux` job is green: it has not run since the `llvm` and `clang` installs.
+That A5 step 3 has begun beyond the shim: nothing has been loaded. That 484's printed line can be corrected in place: it
+cannot, and this entry is the correction.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate-ci.sh` with its log at `/tmp/gate485-ci.log` on the
+machine that cut the bundle.
+
+Executable tree: `4f96c085ba0b53f5` over 829 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

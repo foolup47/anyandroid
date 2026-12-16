@@ -24,12 +24,18 @@ if [ -n "${GATE_ROWS:-}" ]; then
 fi
 seen=0
 deferred=0
+# The ordinal of the last row this run actually ran, which is what the summary prints. It used to print the range it was
+# asked for, so a chunk requested as `126:152` on a 151-row gate printed `chunk rows 126-152` beside its own count of 26
+# rows: the summary printed the request rather than the measurement (docs/DECISIONS.md entry 485).
+row_last_ran=0
 # Whether the next row in the script's order is inside the selected range. Every row asks once, so the ordinal cannot
 # drift from the order the rows are written in.
 next_row() {
   seen=$((seen + 1))
   [ "$seen" -ge "$row_first" ] || return 1
-  [ "$row_last" = 0 ] || [ "$seen" -le "$row_last" ]
+  if [ "$row_last" != 0 ] && [ "$seen" -gt "$row_last" ]; then return 1; fi
+  row_last_ran=$seen
+  return 0
 }
 # A count-only run walks the rows without running any of them, so the number a chunk set has to add up to comes from the
 # script rather than from whoever is cutting the bundle (scripts/gate.sh --count).
@@ -162,7 +168,11 @@ gate_summary() {
   # the record this instrument exists to stop making (docs/DECISIONS.md entry 466).
   local chunk=""
   if [ -n "${GATE_ROWS:-}" ]; then
-    chunk="chunk rows ${row_first}-${row_last}, "
+    if [ "$row_last_ran" -gt 0 ]; then
+      chunk="chunk rows ${row_first}-${row_last_ran}, "
+    else
+      chunk="no row in ${row_first}-${row_last} ran, "
+    fi
   fi
   # Into the log as well as to the console: the summary is what a chunk set is merged from, so a run whose summary exists
   # only in a terminal scrollback is a run nothing can add up (docs/DECISIONS.md entry 467).

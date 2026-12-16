@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Every row the gate runs has to be a row a CI job runs, in the same order.
 
+This is an order check between the gate and one job, not a coverage check: it does not say a row is run everywhere it needs
+to be, and a job that runs every row through a script of its own - the `gate-linux` job, which runs `scripts/gate-ci.sh` -
+satisfies nothing here, because this reads `run:` lines that name a row. Relaxing it would make it check nothing at all
+(docs/DECISIONS.md entry 485).
+
     scripts/row-parity.py [scripts/gate.sh] [.github/workflows/native-loader.yml]
 
 Why: an entry quotes the lines a row printed, and the guard (scripts/entry-blocks.py) checks an entry against

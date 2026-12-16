@@ -639,7 +639,7 @@ jobs:
       # job did not, which is how its first real run went red on two rows for a missing tool rather than for the tree
       # (docs/DECISIONS.md entry 484). A tool a row refuses without is part of the job's environment, not of the row.
       - name: "The environment the rows need: Skia's libraries and LLVM's object tools"
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev llvm
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev llvm clang
       - name: Fonts
         run: bash scripts/fetch-fonts.sh
       - name: The gate, in chunks, merged

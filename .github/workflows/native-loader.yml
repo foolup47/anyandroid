@@ -390,6 +390,14 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-windows-pdata.sh
       - name: The gate's rows and this job's rows are the same rows
         run: bash scripts/ci-log.sh python3 scripts/row-parity.py
+      - name: A5 step 1, the pinned Luanti APK and the objects inside it
+        run: bash scripts/ci-log.sh bash scripts/row-a5-luanti-inputs.sh
+      - name: The spike's input table against the pinned APK
+        run: bash scripts/ci-log.sh bash scripts/row-a5-input-table.sh
+      - name: A5 step 2, the census re-derived from the pinned objects
+        run: bash scripts/ci-log.sh bash scripts/row-a5-census.sh
+      - name: A chunk set ends at the row count
+        run: bash scripts/ci-log.sh bash scripts/row-gate-merge-end.sh
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once
       # and will be wrong again (docs/DECISIONS.md entry 425).
       - name: The tree the newest entry names, recomputed
@@ -418,6 +426,10 @@ jobs:
       # Every script that reads a fetched input fetches and verifies it itself (docs/DECISIONS.md entry 307).
       - name: Every row that reads a fetched input fetches it itself
         run: bash scripts/ci-log.sh bash scripts/row-fetch-inputs.sh
+      - name: The shim's four numbers, printed by a row
+        run: bash scripts/ci-log.sh bash scripts/row-shim-versions-numbers.sh
+      - name: Every job that runs a row sets GATE_LOG
+        run: bash scripts/ci-log.sh bash scripts/row-ci-job-logs.sh
       - uses: actions/upload-artifact@v4
         with:
           name: tls-fixture-${{ github.run_attempt }}
@@ -575,12 +587,6 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-guest-imports.sh
           bash scripts/ci-log.sh bash scripts/row-a5-forwarded.sh
           bash scripts/ci-log.sh bash scripts/row-guest-surface.sh
-      - name: A5 step 1, the pinned Luanti APK and the objects inside it
-        run: bash scripts/ci-log.sh bash scripts/row-a5-luanti-inputs.sh
-      - name: The spike's input table against the pinned APK
-        run: bash scripts/ci-log.sh bash scripts/row-a5-input-table.sh
-      - name: A5 step 2, the census re-derived from the pinned objects
-        run: bash scripts/ci-log.sh bash scripts/row-a5-census.sh
       - name: The probe-guard rows' quoted blocks, against this job's log
         env:
           GATE_LOG: probe-log/probe-guard.log

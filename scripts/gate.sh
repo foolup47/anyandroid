@@ -448,6 +448,8 @@ step bash scripts/row-a5-input-table.sh
 # A5 step 2: the census is re-derived from the pinned objects and the document's numbers have to be the ones they give
 # (docs/DECISIONS.md entry 484).
 step bash scripts/row-a5-census.sh
+# A chunk set has to end at the row count, and a chunk summary prints the last row it ran (docs/DECISIONS.md entry 485).
+step bash scripts/row-gate-merge-end.sh
 step bash scripts/row-guest-surface.sh
 step python3 scripts/entry-tree-hash.py
 step python3 scripts/entry-fence-coverage.py --strict
@@ -474,6 +476,10 @@ step python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
 # Every script that reads a fetched input fetches and verifies it itself, so a row cannot pass because of the order the
 # gate happens to run in (docs/DECISIONS.md entry 307).
 step bash scripts/row-fetch-inputs.sh
+# The shim's four numbers are printed by a row, so an entry that quotes them has a log line behind it (entry 485).
+step bash scripts/row-shim-versions-numbers.sh
+# Every CI job that runs a row sets GATE_LOG for it (entry 485).
+step bash scripts/row-ci-job-logs.sh
 if [ "$count_only" = 1 ]; then
   echo "gate: $rows rows"
   exit 0

@@ -111,10 +111,15 @@ if cmp -s scripts/gate-merge.sh "$work/merge-mutant.sh"; then
   fail "the total-check mutation changed nothing, so the gap check is not proved able to fail"
 else
   mutant=$(bash "$work/merge-mutant.sh" --expect 141 "$work/c1.log" "$work/c2.log" 2>&1)
+  # With the end check added in entry 485, a set that sums to fewer rows than it covers is refused by that check as well, so
+  # the mutation no longer produces a complete pass - it produces the end check's refusal, which is the other guard doing its
+  # job. Both refusals name the same defect, and the message here says which one fired.
   if [[ "$mutant" == *"all rows passed (100 rows"* ]]; then
     ok "with the total check mutated away the same two chunks read as a complete pass, so the gap check can fail"
+  elif [[ "$mutant" == *"the chunks end at row 100 and this gate has 141 rows"* ]]; then
+    ok "with the total check mutated away the same two chunks are refused by the end check instead, which names the same gap"
   else
-    fail "the mutated merge still refused the gap: $mutant"
+    fail "the mutated merge refused the gap for a reason this row does not know: $mutant"
   fi
 fi
 # 6. A chunk that failed is refused, with the failed rows' names.

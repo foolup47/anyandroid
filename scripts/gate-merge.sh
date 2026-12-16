@@ -54,6 +54,11 @@ for log in "$@"; do
     else
       fail "$log's chunk line is not a form this script can add up: $line"
     fi
+    # A chunk's own count has to match its range. Ranges that tile and counts that sum can still be a lie: `rows 1-5` with
+    # six rows and `rows 6-10` with four sum to ten on a ten-row gate and tile 1..10 (docs/DECISIONS.md entry 485).
+    if [ "$rows" -ne $((b - a + 1)) ]; then
+      fail "chunk $a-$b says it ran $rows row(s) and its range covers $((b - a + 1)): the count and the range disagree"
+    fi
     # The same range measured twice must have measured the same thing; two runs that disagree are two records, and picking
     # one of them silently is how a red run becomes a green line.
     key="$a-$b"
@@ -92,6 +97,12 @@ while IFS= read -r key; do
 done <<< "$ordered"
 if [ -n "$expect" ] && [ "$total" -ne "$expect" ]; then
   fail "the chunks account for $total rows and this gate has $expect: $((expect - total)) row(s) were not measured by any chunk"
+fi
+# The ranges have to end at the row count, not only add up to it. A log whose last line says `rows 126-153` with a count of
+# 26 tiles 1..153 while its counts sum to 151, and before this check the merge printed that set back as a 151-row pass
+# (docs/DECISIONS.md entry 485).
+if [ -n "$expect" ] && [ "$prev_end" -ne "$expect" ]; then
+  fail "the chunks end at row $prev_end and this gate has $expect rows: the set covers $(($prev_end - expect)) row(s) more than the gate has"
 fi
 chunks=${#seen_range[@]}
 if [ "$failed" -ne 0 ]; then
