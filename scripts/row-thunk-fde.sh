@@ -63,12 +63,24 @@ for i in range(4, 8):
     mutant[i] = "00"
 write(f"{work}/frame-zero.s", cie, mutant)
 PY
+# The readelf half needs an assembler that writes ELF, and a host whose assembler writes another object format cannot run
+# it. That is a property of the host, not of the bytes: on the Windows runner the byte decode above passed and `gcc -c`
+# rejected this file's own `.section .eh_frame,"a",@progbits` with `Error: junk at end of line, first unrecognized character
+# is ','`, and the four decode expectations then failed in turn against an empty readelf output. A row that reddens for
+# the object format its host's assembler speaks is reporting the toolchain, so it says which half ran and skips the other
+# (docs/DECISIONS.md entry 475).
+assembled=0
 if ! gcc -c "$work/frame.s" -o "$work/frame.o" 2>"$work/gcc.err"; then
-  cat "$work/gcc.err"
-  fail "the emitted bytes do not assemble into a .eh_frame section"
+  echo "thunk-fde: this host's assembler did not assemble the frame, and said: $(head -1 "$work/gcc.err")"
+  echo "thunk fde: skipped, the readelf half needs an assembler that assembles ELF and this host's assembler does not, so only the byte decode above ran"
+elif ! python3 -c 'import sys; sys.exit(0 if open(sys.argv[1], "rb").read(4) == b"\x7fELF" else 1)' "$work/frame.o"; then
+  echo "thunk-fde: the frame assembled, and the object this host's assembler wrote is not ELF"
+  echo "thunk fde: skipped, the readelf half needs an ELF object to decode and this host's assembler writes another format, so only the byte decode above ran"
 else
-  ok "the emitted bytes assemble into a .eh_frame section"
+  assembled=1
+  ok "the emitted bytes assemble into an ELF .eh_frame section"
 fi
+if [ "$assembled" = 1 ]; then
 readelf --debug-dump=frames "$work/frame.o" > "$work/readelf.out" 2>&1 || true
 if grep -q 'FDE cie=00000000' "$work/readelf.out"; then
   ok "readelf reads the second record as an FDE and resolves its CIE"
@@ -99,8 +111,40 @@ else
     ok "with the CIE pointer set back to zero readelf no longer reads an FDE, so the check above can fail"
   fi
 fi
+fi
+# The skip path, proved able to happen rather than described: the row is run again with an assembler that writes another
+# object format, and it has to print the skip line and a verdict that does not claim the cross-check ran. Without this, the
+# branch above is a sentence about a host nobody showed it on (docs/DECISIONS.md entry 475).
+if [ -z "${THUNK_FDE_SELFTEST:-}" ]; then
+  mkdir -p "$work/fakebin"
+  cat > "$work/fakebin/gcc" <<'FAKE'
+#!/bin/sh
+prev=""
+out=""
+for a in "$@"; do
+  if [ "$prev" = "-o" ]; then out=$a; fi
+  prev=$a
+done
+case " $* " in
+  *" -c "*) printf 'MZ' > "$out"; exit 0;;
+esac
+exec "$REAL_GCC" "$@"
+FAKE
+  chmod +x "$work/fakebin/gcc"
+  selftest=$(THUNK_FDE_SELFTEST=1 REAL_GCC=$(command -v gcc) PATH="$work/fakebin:$PATH" bash "$0" 2>&1) || true
+  if grep -q 'thunk fde: skipped, the readelf half needs an ELF object to decode' <<<"$selftest" \
+     && grep -q 'the readelf cross-check is the half this host cannot run' <<<"$selftest"; then
+    ok "with an assembler that writes another object format the row skips the readelf half and says so, so the skip path can happen"
+  else
+    fail "the row did not take its skip path with a non-ELF assembler: $(tail -2 <<<"$selftest" | tr '\n' ' ')"
+  fi
+fi
 if [ "$failures" -ne 0 ]; then
   echo "thunk-fde: verdict - $failures check(s) failed"
   exit 1
 fi
-echo "thunk-fde: verdict - the frame this tree emits decodes under readelf as the instructions it meant, and names no register a walker cannot ask for"
+if [ "$assembled" = 1 ]; then
+  echo "thunk-fde: verdict - the frame this tree emits decodes under readelf as the instructions it meant, and names no register a walker cannot ask for"
+else
+  echo "thunk-fde: verdict - the frame this tree emits decoded here as the instructions it meant and names no register a walker cannot ask for, and the readelf cross-check is the half this host cannot run"
+fi

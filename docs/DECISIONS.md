@@ -24774,3 +24774,76 @@ the same order) and the chunked pass over this tree, whose merged line is
 `gate: all rows passed (145 rows, 3 skipped: shim windows census, windows guest, thunk cfi), run in 7 chunks: /tmp/gate474.log rows 1-35, /tmp/gate474.log rows 36-70, /tmp/gate474.log rows 71-105, /tmp/gate474.log rows 106-140, /tmp/gate474.log rows 141-142, /tmp/gate474.log rows 144-145, /tmp/gate474.log rows 143-143`, all green.
 
 Executable tree: `b57506688fdc159c` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 475. The throw path stops standing on printf, the census reads the table the build produces, and two reds are told apart
+
+**What the Windows run measured, and where it stopped.** From the gate-windows job's own log, relayed by the verifier and
+quoted here rather than measured on this host: `thunk-raise: the guest's own _Unwind_Find_FDE for 0x7ff700861020 answered
+0x0`, `thunk-raise: raising through the guest's own unwinder, across the thunk`, `unwind-guest: throw across: catch
+entered`, then `shim: variadic forward: this host's va_list is a pointer into an eight-byte slot array, not the register
+save area the object's convention describes, and building one means knowing every argument's type first: that conversion is
+not in this stage`, and `thunk raise: FAILED: the throw did not finish: status 127, and the output above says where it
+stopped`. They are prose rather than a fence because that job's log is not in this tree, and a fence the guard cannot check
+is a fence that drifts (entry 313).
+
+Three things in that log. The guest loaded and the guest's own `_Unwind_Find_FDE` answered our FDE for a pc inside the
+thunk's frame and null for the first byte past it. The raise went through the guest's own unwinder across the thunk and the
+guest's catch was entered, so the hazard A4 is defined around is demonstrated on the platform that matters. And what ended
+the row is a deliberate refusal with a reason, not a crash: the shim declined to build a `va_list` it cannot build rather
+than forwarding something it cannot describe, which is the right behaviour and the wrong place for this row to stand. The
+control run ends at 127 for the same reason instead of the 134 an uncaught throw gives.
+
+**The throw path no longer prints through printf.** `fixtures/thunk/unwind-guest.cpp` writes the three facts through
+`say_int`, a helper that builds a line - a heading, a hand-formatted decimal, a newline - and hands it to the guest's own
+raw write, the same path the crumbs already use. No format string, no `va_list`, no stdio on the throw path on any host.
+The text is byte-identical to what the row greps, so the row needed no change, and the Linux companion row is green:
+`thunk raise: verdict - 7 check(s) ran, 0 failed`. The guest rebuilt to 171520 bytes, sha256
+`d0f2ce07ab3fc9b50519941b0c8b250e8c571e789c82bd09a0dfb6d06dda896d`. The two other printf calls in that file,
+`guest_throws_caught` and `guest_register_frame`, are left where they are: they are not on the throw path, and they move
+when the printf family does.
+
+**The census reads the table the build produces.** `scripts/row-guest-imports.sh` derived its answer set by searching a
+hand-kept list of shim modules for entry names, and the list named neither `c23.rs` nor `env.rs`. The false report it
+printed is the evidence: `__isoc23_strtoul` and `secure_getenv`, named one by one as unanswered on every host, on a tree
+where 471 and 472 answer both. It was wrong about the tree, which is worse than a guest being wrong about the row. The
+answer set is now the table the build actually produces, read through `crates/native/examples/unanswered.rs`, which asks
+`shim::table()` for its names - the same table the loader resolves against - and the guest is the throw row's guest by the
+throw row's own rule: `THUNK_RAISE_GUEST` when a job handed one over, else the throw row's own path
+`target/thunk/unwind-guest-static.so`, rebuilt on every run with the throw row's flags, because a file left by an earlier
+tree is a different guest with the same name. Both regression names are checked by name so the old shape cannot come back
+quietly, and the mutation is a real build rather than a scan: a guest importing `getpwuid` is reported by the same check
+and refused by the declaration check. The row also stops shelling out to `nm`, so it no longer has a binutils dependency
+on any host.
+
+**Named, and not started: the printf family over a guest's own va_list.** What the refusal actually needs is the printf
+family implemented over the guest's System V `va_list` - a register save area plus an overflow area - with the format
+string parsed so each argument's type is known, instead of a forward to a host whose `va_list` is a different shape. That
+is libc surface, not A4, and it wants its own bundle and its own row; this bundle names it so the gap is on the record
+rather than inside a red row about something else.
+
+**The two other gate-windows reds, told apart.** `row-guest-imports.sh` was red for a host dependency, not for the tree:
+it ran `nm -D` on the guest, and a binutils tool has no ELF guarantee on that runner. That is removed rather than
+declared, which is the better of the two answers, and it is removed by the same change that fixed the census.
+`row-thunk-fde.sh` was the other shape: the substance passed and the cross-check could not run. It printed
+`highest register index named 16` and `ok: every register index the frame names is 17 or below, which is the bound a
+walker enforces`, and then the host's assembler rejected the row's own `frame.s` with `Error: junk at end of line, first
+unrecognized character is ','` - the file is ELF syntax and that assembler was not assembling ELF - after which readelf
+printed nothing for the second record and the four decode expectations failed in turn. So the row now asks the object what
+it is: when the assembler did not produce an ELF object, it prints which half ran and skips the readelf half with that
+reason, keeping the byte decode that passed, and its verdict no longer claims a cross-check that did not happen. The skip
+path is itself checked - the row runs again with an assembler that writes another object format and requires the skip line
+and the honest verdict - so the branch is proved able to happen rather than described. A row that reddens for the object
+format its host's assembler speaks is reporting the toolchain, not the code.
+
+**What this entry does not establish.** That the throw row is green on Windows: that run is the next thing, and what this
+entry has is the guest change that removes the wall it hit, not a run of the changed guest on that host. That the printf
+family is planned in detail: it is named, with what it needs, and not started. That the census would catch a name a guest
+reaches only at run time: a name reached at run time is still an import, and an import is what the row reads.
+
+Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The
+pre-push rows that ran over this tree are `scripts/row-thunk-raise.sh` (7 checks, 0 failed, with the rebuilt guest),
+`scripts/row-guest-imports.sh` (every import answered by the built table, both regression names answered, the getpwuid
+mutation reported and refused), `scripts/row-thunk-fde.sh` (the byte decode, the readelf cross-check and its skip-path
+check), `scripts/row-parity.py` and `scripts/syntax-check.sh`, all green.
+
+Executable tree: `77b35b5532f22cde` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

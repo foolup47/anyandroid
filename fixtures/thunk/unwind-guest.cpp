@@ -175,6 +175,32 @@ extern "C" __attribute__((ms_abi)) void guest_far(void) {
   guest_raise(4242);
 }
 
+// One line built and written by the guest itself: a heading, a decimal number and a tail, through the same raw write the
+// crumbs use.
+//
+// Why not printf: this guest's printf is the shim's stdio, and the shim's variadic forward cannot build a `va_list` of the
+// shape this guest's call site passes on every host - on Windows the call ends the process. A row measuring unwinding
+// across a thunk must not stand on that, so the three facts it reads are written here with no format string at all, which
+// also means the same guest prints them on every host (docs/DECISIONS.md entry 475).
+static void say_int(const char *head, int value, const char *tail) {
+  char line[128];
+  int n = 0;
+  while (*head) line[n++] = *head++;
+  char digits[12];
+  int d = 0;
+  unsigned magnitude = value < 0 ? 0u - static_cast<unsigned>(value) : static_cast<unsigned>(value);
+  do {
+    digits[d++] = static_cast<char>('0' + magnitude % 10u);
+    magnitude /= 10u;
+  } while (magnitude);
+  if (value < 0) line[n++] = '-';
+  while (d > 0) line[n++] = digits[--d];
+  while (*tail) line[n++] = *tail++;
+  line[n++] = '\n';
+  line[n] = '\0';
+  crumb(line);
+}
+
 // Called by the host: a frame with a destructor in it, a call out through the thunk (System V), and a catch. The three
 // facts the row reads are printed here, and only the catch prints the first of them, so a run that never caught cannot
 // print it.
@@ -189,10 +215,9 @@ extern "C" int guest_throw_across(void (*thunk)(void)) {
   } catch (int value) {
     caught = value;
     crumb("unwind-guest: throw across: the catch was entered\n");
-    printf("unwind-guest: throw across: catch entered\n");
+    crumb("unwind-guest: throw across: catch entered\n");
   }
-  printf("unwind-guest: throw across: value crossed %d\n", caught);
-  printf("unwind-guest: throw across: destructors run %d\n", guest_destructors);
-  fflush(stdout);
+  say_int("unwind-guest: throw across: value crossed ", caught, "");
+  say_int("unwind-guest: throw across: destructors run ", guest_destructors, "");
   return caught;
 }

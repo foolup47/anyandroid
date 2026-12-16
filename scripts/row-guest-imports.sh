@@ -3,13 +3,26 @@
 #
 # Why: the throw row was red on Windows at 458 because the guest imported `__isoc23_strtoul@GLIBC_2.38` and nothing on that
 # host answered it, and the answer was found by reading a log rather than by a check. A guest's import list is a property
-# of the guest this tree builds, so it can be listed and each name accounted for: answered by a table compiled on every
-# host, or declared here with the reason it does not need to be.
+# of the guest this tree builds, so it can be listed and each name accounted for: answered by the table this build
+# produces, or declared here with the reason it does not need to be.
+#
+# Where the answer set comes from, and why it is not a scan (docs/DECISIONS.md entry 475). It used to be a hand-kept list
+# of shim modules whose source was searched for entries, and the list did not name `c23.rs` or `env.rs`. So when 471 and
+# 472 implemented `__isoc23_strtoul` and `secure_getenv` on every host, this row went on reporting both unanswered: it was
+# wrong about the tree, which is worse than a guest being wrong about this row. The answer set is now the table the build
+# actually produces, read through `crates/native/examples/unanswered.rs`, which asks `shim::table()` for its names - the
+# same table the loader resolves against. Two names are checked by name at the end so a regression to the old shape cannot
+# come back quietly.
+#
+# Which guest: the one the throw row measures, by the throw row's own rule - `THUNK_RAISE_GUEST` when a job handed one
+# over, else the throw row's own build path with the throw row's own flags. One guest, measured by both rows, so a name
+# this row calls answered is a name that row's guest will ask for.
 #
 # What it does not do: it does not decide whether an answered name behaves correctly - other rows do that - and it does not
 # cover a name a guest only reaches at run time, because a name reached at run time is still an import.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
@@ -23,110 +36,122 @@ ok() {
 declared=crates/native/tests/fixture/guest-imports-declared.txt
 [ -f "$declared" ] || fail "$declared is missing, so every name would have to be answered and the weak artefacts cannot be"
 
-# The guest this row measures: the one handed over by the job that built it where that exists, because a host that cannot
-# build a guest still has to measure one - a census that measures nothing on the host that matters reports green for the
-# wrong reason (docs/DECISIONS.md entry 472). Otherwise it builds the guest with the throw row's own flags.
-guest=${GUEST_IMPORTS_GUEST:-target/handed-over/thunk-guest.so}
-if [ -f "$guest" ]; then
-  ok "measuring the handed-over guest at $guest, $(stat -c %s "$guest" 2>/dev/null || stat -f %z "$guest") byte(s), sha256 $(sha256sum "$guest" | cut -d' ' -f1)"
+# The guest, by the throw row's own rule: the one a job handed over through THUNK_RAISE_GUEST, else the throw row's own
+# build path, built here with the throw row's own flags and rebuilt on every run for the same reason the throw row
+# rebuilds it - a file left from an earlier tree is a different guest with the same name.
+if [ -n "${THUNK_RAISE_GUEST:-}" ]; then
+  guest=$THUNK_RAISE_GUEST
+  if [ ! -f "$guest" ]; then
+    fail "THUNK_RAISE_GUEST names $guest and there is no file there, so nothing is measured"
+    echo "guest imports: verdict - $failures check(s) failed"
+    exit 1
+  fi
+  ok "measuring the handed-over guest the throw row measures, at $guest, $(stat -c %s "$guest" 2>/dev/null || stat -f %z "$guest") byte(s), sha256 $(sha256sum "$guest" | cut -d' ' -f1)"
 else
-  guest="$work/unwind-guest-static.so"
+  guest=target/thunk/unwind-guest-static.so
   if ! command -v g++ >/dev/null 2>&1; then
     echo "guest imports: skipped, there is no handed-over guest and this host has no g++ to build one, so there is nothing to measure"
     exit 0
   fi
+  mkdir -p target/thunk
   if ! g++ -shared -fPIC -static-libstdc++ -static-libgcc -o "$guest" fixtures/thunk/unwind-guest.cpp 2>"$work/gcc.err"; then
     cat "$work/gcc.err"
-    echo "guest imports: FAILED: the fixture guest did not build, so nothing is measured"
+    fail "the fixture guest did not build, so nothing is measured"
+    echo "guest imports: verdict - $failures check(s) failed"
     exit 1
   fi
-  ok "built the fixture guest with the flags the throw row uses"
+  ok "built the guest at the throw row's own path, $guest, with the throw row's flags, $(stat -c %s "$guest") byte(s), sha256 $(sha256sum "$guest" | cut -d' ' -f1)"
 fi
 
-# The names the shim answers from a table compiled on every host: read out of the modules that are not behind a platform
-# condition, so a name that is only answered on one host does not count as answered.
-python3 - "$work" "$declared" "$guest" <<'PY'
-import re, subprocess, sys
-work, declared, guest = sys.argv[1:4]
-always = ["math", "own", "platform", "pthread", "stdio", "syscall", "variadic", "appdep", "atexit", "phdr", "crt", "bionic"]
-answered = set()
-for module in always:
-    try:
-        text = open(f"crates/native/src/shim/{module}.rs", encoding="utf-8").read()
-    except FileNotFoundError:
-        continue
-    answered |= set(re.findall(r'\(\s*"([^"]+)"\s*,', text))
-    answered |= set(re.findall(r'Entry\s*\{\s*name:\s*"([^"]+)"', text))
-    # The entries lists name functions one per line; a name is the function's own name.
-    for name in re.findall(r'^\s{8}([a-z_][a-z0-9_]*),\s*$', text, re.M):
-        answered.add(name)
-declarations = {}
-for line in open(declared, encoding="utf-8"):
-    line = line.strip()
-    if not line or line.startswith("#"):
-        continue
-    name, _, reason = line.partition(" ")
-    declarations[name] = reason.strip()
-out = subprocess.run(["nm", "-D", "--undefined-only", guest], capture_output=True, text=True).stdout
-imports = sorted({line.split()[1].split("@")[0] for line in out.splitlines() if len(line.split()) >= 2})
-open(f"{work}/answered.txt", "w").write("\n".join(sorted(answered)))
-open(f"{work}/imports.txt", "w").write("\n".join(imports))
-for name in imports:
-    if name in answered:
-        print(f"guest imports: ok: {name} is answered by a table compiled on every host")
-    elif name in declarations:
-        print(f"guest imports: ok: {name} is declared: {declarations[name]}")
-    else:
-        print(f"guest imports: FAILED: {name} is imported by the guest and nothing on every host answers it, and it is not declared")
-PY
-# The python above prints its verdicts; this row counts the failures it printed.
-printed=$(bash -c "true")
-fails=$(grep -c 'guest imports: FAILED' <<<"$(python3 - "$work" "$declared" "$guest" <<'PY'
-import re, subprocess, sys
-work, declared, guest = sys.argv[1:4]
-answered = set(open(f"{work}/answered.txt").read().split())
-declarations = {}
-for line in open(declared, encoding="utf-8"):
-    line = line.strip()
-    if not line or line.startswith("#"):
-        continue
-    name, _, reason = line.partition(" ")
-    declarations[name] = reason.strip()
-imports = open(f"{work}/imports.txt").read().split()
-for name in imports:
-    if name not in answered and name not in declarations:
-        print(f"guest imports: FAILED: {name}")
-PY
-)" || true)
-if [ "$fails" -eq 0 ]; then
-  ok "every name the guest imports is answered on every host or declared, and there are $(wc -w < "$work/imports.txt") of them"
-else
-  fail "$fails name(s) the guest imports are neither answered nor declared"
-fi
+# What the example printed, kept so the checks below read one run rather than three.
+example() {
+  cargo run -q -p anyandroid-native --example unanswered -- "$1" 2>&1
+}
+names_in() {
+  # The per-name lines, with the ELF version suffix dropped: a declaration is about the name, not the version.
+  sed -n 's/^unanswered: \(.*\)$/\1/p' <<<"$1" | grep -v ' imports ' | sed 's/@.*$//' | sort -u
+}
+reason_for() {
+  awk -v n="$1" '$1 == n { $1 = ""; sub(/^ /, ""); print; exit }' "$declared"
+}
 
-# The mutation: with one implementation taken out of the tables, the same check has to report that name.
-# malloc is answered in crt.rs, so that is the table the mutation takes it out of.
-sed '/("malloc", malloc, SCALARS),/d' crates/native/src/shim/crt.rs > "$work/crt-mutant.rs"
-if cmp -s crates/native/src/shim/crt.rs "$work/crt-mutant.rs"; then
-  fail "the mutation removed nothing, so the check above is not proved able to fail"
-else
-  mutant=$(python3 - "$work/crt-mutant.rs" "$work/imports.txt" <<'PY'
-import re, sys
-mutant, imports = sys.argv[1:3]
-text = open(mutant, encoding="utf-8").read()
-answered = set(re.findall(r'\(\s*"([^"]+)"\s*,', text)) | set(re.findall(r'^\s{8}([a-z_][a-z0-9_]*),\s*$', text, re.M))
-missing = [n for n in open(imports).read().split() if n not in answered]
-print(" ".join(missing))
-PY
-)
-  if [[ " $mutant " == *" malloc "* ]]; then
-    ok "with malloc taken out of the table the same check reports it, so the check can fail"
+# check_guest <guest> <what>: every name the table this build produces does not answer is declared, and each is printed
+# with its reason. Returns non-zero when one is neither.
+check_guest() {
+  local guest=$1 what=$2 out line name reason rc=0
+  if ! out=$(example "$guest"); then
+    printf '%s\n' "$out" | sed 's/^/  /'
+    fail "the unanswered example did not run for $what, so nothing was measured"
+    return 1
+  fi
+  line=$(grep -m1 ' imports ' <<<"$out" || true)
+  if [ -z "$line" ]; then
+    printf '%s\n' "$out" | sed 's/^/  /'
+    fail "the unanswered example printed no summary line for $what, so the run says nothing about the table"
+    return 1
+  fi
+  echo "guest imports: $what: ${line#unanswered: }"
+  for name in $(names_in "$out"); do
+    reason=$(reason_for "$name")
+    if [ -n "$reason" ]; then
+      echo "guest imports: ok: $name is not answered by a table and is declared: $reason"
+    else
+      echo "guest imports: FAILED: $name is imported and neither answered by the table this build produces nor declared"
+      rc=1
+    fi
+  done
+  return $rc
+}
+
+main_out=$(example "$guest") || {
+  printf '%s\n' "$main_out" | sed 's/^/  /'
+  fail "the unanswered example did not run against the guest, so nothing was measured"
+}
+if [ -n "${main_out:-}" ]; then
+  if check_guest "$guest" "the throw row's guest"; then
+    ok "every name the guest imports is answered by the table this build produces or declared with a reason, and there are $(names_in "$main_out" | wc -w) of them not answered"
   else
-    fail "with malloc taken out of the table the check still passed, so it proves nothing"
+    fail "a name the guest imports is neither answered by the table this build produces nor declared"
+  fi
+  # The two names the module list missed, by name: 471 and 472 answered both on every host, and this row went on saying
+  # they were unanswered because the list it read did not name their modules (docs/DECISIONS.md entry 475).
+  for name in __isoc23_strtoul secure_getenv; do
+    if grep -qx "$name" <<<"$(names_in "$main_out")"; then
+      fail "$name is still unanswered by the table this build produces, which is the regression 471 and 472 fixed"
+    else
+      ok "$name is answered by the table this build produces, which is the answer the hand-kept module list got wrong"
+    fi
+  done
+fi
+
+# The mutation: a guest that imports a name nothing answers has to be reported, and the declaration check has to refuse
+# it. Without this the row would be a sentence about a table nobody showed it disagreeing with.
+if ! command -v g++ >/dev/null 2>&1; then
+  echo "guest imports: the mutation is not run, because this host has no g++ to build the guest that imports a name nothing answers"
+else
+  cat > "$work/absent.cpp" <<'CPP'
+#include <pwd.h>
+extern "C" int guest_wants_an_absent_name(void) { return getpwuid(0) != 0; }
+CPP
+  if ! g++ -shared -fPIC -o "$work/absent.so" "$work/absent.cpp" 2>"$work/absent.err"; then
+    cat "$work/absent.err"
+    fail "the guest that imports a name nothing answers did not build, so the mutation measured nothing"
+  else
+    absent_out=$(example "$work/absent.so") || true
+    if grep -qx "getpwuid" <<<"$(names_in "$absent_out")"; then
+      ok "with a guest that imports getpwuid the same check reports it, so the check can fail"
+      if check_guest "$work/absent.so" "a guest that imports a name nothing answers" >/dev/null 2>&1; then
+        fail "the declaration check accepted a guest whose import nothing answers, so the check above proves nothing"
+      else
+        ok "and the declaration check refuses it by name, which is what makes the check above a check"
+      fi
+    else
+      fail "a guest importing getpwuid was not reported, so the check cannot fail and proves nothing"
+    fi
   fi
 fi
 if [ "$failures" -ne 0 ]; then
   echo "guest imports: verdict - $failures check(s) failed"
   exit 1
 fi
-echo "guest imports: verdict - every symbol the fixture guest imports is answered by a table compiled on every host or declared with a reason, and the check is proved able to fail"
+echo "guest imports: verdict - every symbol the fixture guest imports is answered by the table this build produces or declared with a reason, the two names the hand-kept module list missed are answered, and a guest importing a name nothing answers is reported and refused"
