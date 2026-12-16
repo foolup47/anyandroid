@@ -9,8 +9,15 @@
 # refuse and name a census symbol, and a provider that answers one name with address zero makes the slot read report it.
 #
 # The 184 must-work / 634 resolve-only split the plan states has no list in this tree - entry 273's neighbour says so
-# outright, and nothing has produced one since - so this row does not assert a bucket it cannot name. It measures the
-# stronger thing: all 818 resolve, and it prints which library each one landed in.
+# outright, and nothing has produced one since - so this row does not assert a bucket it cannot name. It measures all
+# 818 and prints which library each one landed in.
+#
+# What that count is not (docs/DECISIONS.md entry 489): the shim's exported set is generated from this same census, so
+# "492 names resolve into the shim" is the generator read back to itself, and 93 of those 492 are trap stubs that would
+# stop a caller with SIGILL. The row therefore reads `crates/shim/build.rs`'s own report - one verdict per name, and the
+# census line it prints - and requires the loader's answer to agree with the intent name by name: an implemented or
+# trapped name resolves into the shim, a guest name into a guest object, a host name into the shim or another library.
+# The count of traps is printed in the row's own output, and a doctored report is refused.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
 require_linux "a5 luanti load" "dlopens an Android ELF object against a Linux .so built by this row"
@@ -67,9 +74,22 @@ done
 ln -s "$zlib" "$nine/libz.so"
 echo "a5 luanti load: the shim answers libc, libm, libdl, liblog, libandroid, libGLESv2, libGLESv1_CM and libOpenSLES; libz.so is $zlib"
 
+# The shim's own account of what it meant to answer. build.rs writes one verdict per census name into the crate's OUT_DIR,
+# so the file is found by the guest it was written for rather than by a path this row would have to keep in step.
+report=""
+for f in $(ls -t target/*/build/anyandroid-shim/*/out/exports-report.txt target/*/*/build/anyandroid-shim/*/out/exports-report.txt 2>/dev/null); do
+  if [ "$(sed -n 2p "$f")" = "census-guest luanti" ]; then report=$f; break; fi
+done
+if [ -z "$report" ]; then
+  fail "the shim's own report for the luanti guest was not found under target/, so the loader's answer cannot be compared with what the shim meant to answer"
+  echo "a5 luanti load: verdict - $failures check(s) failed"
+  exit 1
+fi
+echo "a5 luanti load: the shim's own report is $report, and its census line is: $(head -1 "$report")"
+
 # The load, and the slots the loader filled.
 set +e
-out=$(LD_LIBRARY_PATH="$nine:$objdir/lib/x86_64" python3 scripts/a5-luanti-load.py "$luanti" "$cxx" "$census" 2>&1)
+out=$(LD_LIBRARY_PATH="$nine:$objdir/lib/x86_64" python3 scripts/a5-luanti-load.py "$luanti" "$cxx" "$census" "$so" "$report" 2>&1)
 rc=$?
 set -e
 printf '%s\n' "$out" | sed 's/^/  /'
@@ -78,6 +98,49 @@ if [ "$rc" -ne 0 ]; then
 fi
 expected="a5 luanti load: 818 names in the census, 818 resolved to a non-zero address, 0 to zero, 0 with no relocation, 0 of a kind this script cannot read"
 grep -qxF "$expected" <<<"$out" || fail "the census was not measured name by name: expected \"$expected\""
+grep -qE '^a5 luanti load: [0-9]+ = [0-9]+ implemented \+ [0-9]+ forwarded \+ [0-9]+ trapped$' <<<"$out" ||
+  fail "the shim's answer was not added up as implemented + forwarded + trapped, so the count is not reconciled with what the shim meant to answer"
+grep -qE '^a5 luanti load: [0-9]+ of the [0-9]+ names the shim answers are trap stubs generated from this census$' <<<"$out" ||
+  fail "the row did not say how many of the names the shim answers are traps, which is the number a caller would stop on"
+if grep -q "^a5 luanti load: disagreement:" <<<"$out"; then
+  fail "the loader's answer and the shim's own report disagree about who answers a name"
+fi
+
+# Mutation: one verdict in the shim's report changed, so a name the shim implements is said to be the guest's. The
+# per-name check has to catch it and name the symbol; a check that only counted totals would not.
+python3 - "$report" "$work/doctored-report.txt" <<'INNER'
+import sys
+src, dst = sys.argv[1], sys.argv[2]
+lines = open(src, encoding="utf-8").read().splitlines()
+for index, line in enumerate(lines):
+    if line.startswith("implemented "):
+        lines[index] = "guest " + line.split(" ", 1)[1]
+        name = line.split(" ", 1)[1]
+        break
+else:
+    raise SystemExit("the report states no implemented name")
+open(dst, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+print(name)
+INNER
+doctored=$(python3 - "$report" <<'INNER'
+import sys
+for line in open(sys.argv[1], encoding="utf-8"):
+    if line.startswith("implemented "):
+        print(line.split(" ", 1)[1].strip())
+        break
+INNER
+)
+set +e
+out=$(LD_LIBRARY_PATH="$nine:$objdir/lib/x86_64" python3 scripts/a5-luanti-load.py "$luanti" "$cxx" "$census" "$so" "$work/doctored-report.txt" 2>&1)
+rc=$?
+set -e
+if [ "$rc" -eq 0 ]; then
+  fail "a report calling an implemented name the guest's was accepted, so the per-name check cannot fail for the reason it names"
+elif grep -q "^a5 luanti load: disagreement: the report says guest $doctored " <<<"$out"; then
+  echo "a5 luanti load: mutation - a report calling $doctored the guest's was refused, and the line names it"
+else
+  fail "a doctored report was refused without naming $doctored: $out"
+fi
 
 # Mutation 1: one census name with nothing to answer it. zlib is the only answerer of its twelve names here, so an empty
 # provider named libz.so takes them away; the loader must refuse, and the symbol it names must be one of the census's.
@@ -126,7 +189,7 @@ C
 cc -O2 -fPIC -shared -o "$work/libzeroprov.so" "$work/zero.c"
 set +e
 out=$(LD_PRELOAD="$work/libzeroprov.so" LD_LIBRARY_PATH="$nine:$objdir/lib/x86_64" \
-  python3 scripts/a5-luanti-load.py "$luanti" "$cxx" "$census" 2>&1)
+  python3 scripts/a5-luanti-load.py "$luanti" "$cxx" "$census" "$so" "$report" 2>&1)
 rc=$?
 set -e
 printf '%s\n' "$out" | sed 's/^/  /'
@@ -142,4 +205,4 @@ if [ "$failures" -ne 0 ]; then
   echo "a5 luanti load: verdict - $failures check(s) failed"
   exit 1
 fi
-echo "a5 luanti load: libluanti.so loads against the shim built for its 818-name census, every name resolves to a non-zero address, and a missing name or a zero address is refused"
+echo "a5 luanti load: libluanti.so loads against the shim built for its 818-name census, every name resolves to a non-zero address, the shim's answer is reconciled with the verdicts its own build wrote for those names, and a missing name, a zero address or a doctored verdict is refused"

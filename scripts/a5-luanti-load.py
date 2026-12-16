@@ -14,6 +14,14 @@ itself: for `R_X86_64_GLOB_DAT` and `R_X86_64_JUMP_SLOT` the value written is th
 A zero in a slot is a name the loader resolved to address zero, which is the one way a name can be present in a census
 and still not be there for a caller. This script counts those and prints their names; it does not decide which of them
 matter.
+
+What it does not do on its own is say the shim *meant* to answer a name. The shim's exported set is generated from the
+same census by `crates/shim/build.rs`, so a count of names resolving into the shim is the generator read back to itself:
+a large part of what it answers are trap stubs generated from that same census, and a name that traps has a non-zero
+address like any other. So this reads build.rs's own report - `exports-report.txt`, one verdict per name - and checks the
+loader against it: an `implemented` or `trap` name has to resolve into the shim, a `guest` name into a guest object, and a
+`host` name into the shim (forwarded) or another library. A disagreement is printed with both sides and fails the run
+(docs/DECISIONS.md entry 489).
 """
 import ctypes
 import os
@@ -107,14 +115,37 @@ def base_of(handle, syms, blob, secs):
 
 
 def which_library(addr, dladdr):
+    """The file dladdr puts the address in, as a path, because two sonames can be one file and one file can be nine."""
     info = DlInfo()
     if addr and dladdr(ctypes.c_void_p(addr), ctypes.byref(info)) and info.dli_fname:
-        return os.path.basename(info.dli_fname.decode("utf-8", "replace"))
+        return info.dli_fname.decode("utf-8", "replace")
     return "(no library)"
+
+
+VERDICTS = ("implemented", "guest", "host", "trap")
+
+
+def read_report(path):
+    """build.rs's verdict per name, and its summary line. `host library ...` notes are not verdicts."""
+    verdicts = {}
+    summary = None
+    for line in open(path, encoding="utf-8"):
+        line = line.strip()
+        if summary is None and line.startswith("census "):
+            summary = line
+        word, _, name = line.partition(" ")
+        if word in VERDICTS and name:
+            verdicts[name] = word
+    return verdicts, summary
 
 
 def main():
     luanti_path, cxx_path, census_path = sys.argv[1], sys.argv[2], sys.argv[3]
+    shim_path, report_path = os.path.realpath(sys.argv[4]), sys.argv[5]
+    verdicts, summary = read_report(report_path)
+    if summary is None or not verdicts:
+        print("a5 luanti load: the shim's own report at %s states no census summary or no verdicts" % report_path)
+        return 3
     census = [line.strip() for line in open(census_path, encoding="utf-8") if line.strip() and not line.startswith("#")]
 
     try:
@@ -146,6 +177,7 @@ def main():
           % (os.path.basename(luanti_path), lib_base, lib_name, os.path.basename(cxx_path), cxx_base, cxx_name))
 
     tally = {}
+    resolved = {}
     zeros = []
     unreadable = []
     absent = []
@@ -170,9 +202,18 @@ def main():
             unreadable.append(name)
         elif address == 0:
             zeros.append(name)
+            resolved[name] = ("zero", "address zero")
         else:
-            library = which_library(address, dladdr)
-            tally[library] = tally.get(library, 0) + 1
+            file = which_library(address, dladdr)
+            real = os.path.realpath(file) if file != "(no library)" else file
+            tally[os.path.basename(file)] = tally.get(os.path.basename(file), 0) + 1
+            if real == shim_path:
+                where = "shim"
+            elif real in (os.path.realpath(luanti_path), os.path.realpath(cxx_path)):
+                where = "guest"
+            else:
+                where = "other"
+            resolved[name] = (where, os.path.basename(file))
 
     non_zero = sum(tally.values())
     print("a5 luanti load: %d names in the census, %d resolved to a non-zero address, %d to zero, %d with no relocation, %d of a kind this script cannot read"
@@ -185,7 +226,47 @@ def main():
         print("a5 luanti load: no relocation: %s" % name)
     for name in unreadable:
         print("a5 luanti load: unreadable relocation: %s" % name)
-    return 1 if (zeros or absent or unreadable) else 0
+
+    # What the shim meant to answer, against what the loader says it answered.
+    counts = {"implemented": 0, "guest": 0, "host": 0, "trap": 0}
+    for name in census:
+        if name in verdicts:
+            counts[verdicts[name]] += 1
+    shim_names = sorted(n for n, (where, _) in resolved.items() if where == "shim")
+    guest_names = sorted(n for n, (where, _) in resolved.items() if where == "guest")
+    other_names = sorted(n for n, (where, _) in resolved.items() if where == "other")
+    print("a5 luanti load: the report says implemented %d, guest %d, host %d, trapped %d"
+          % (counts["implemented"], counts["guest"], counts["host"], counts["trap"]))
+    print("a5 luanti load: the shim answers %d, the guest objects answer %d, other libraries answer %d"
+          % (len(shim_names), len(guest_names), len(other_names)))
+    forwarded = counts["host"] - len(other_names)
+    total = counts["implemented"] + forwarded + counts["trap"]
+    if len(shim_names) == total and forwarded >= 0:
+        print("a5 luanti load: %d = %d implemented + %d forwarded + %d trapped"
+              % (len(shim_names), counts["implemented"], forwarded, counts["trap"]))
+    else:
+        print("a5 luanti load: the shim answers %d names and implemented + forwarded + trapped is %d, so the count is not reconciled"
+              % (len(shim_names), total))
+    disagreements = []
+    for name in census:
+        verdict = verdicts.get(name)
+        if verdict is None:
+            disagreements.append((name, "no verdict", "a resolution"))
+            continue
+        if name not in resolved:
+            disagreements.append((name, verdict, "nothing: the loader left it unresolved"))
+            continue
+        where = resolved[name][0]
+        allowed = {"implemented": ("shim",), "trap": ("shim",), "guest": ("guest",), "host": ("shim", "other")}[verdict]
+        if where not in allowed:
+            disagreements.append((name, verdict, resolved[name][1]))
+    for name, verdict, where in disagreements:
+        print("a5 luanti load: disagreement: the report says %s %s and the loader resolved it into %s"
+              % (verdict, name, where))
+    print("a5 luanti load: %d of the %d names the shim answers are trap stubs generated from this census"
+          % (counts["trap"], len(shim_names)))
+    identity = len(shim_names) == total and forwarded >= 0
+    return 1 if (zeros or absent or unreadable or disagreements or not identity) else 0
 
 
 if __name__ == "__main__":

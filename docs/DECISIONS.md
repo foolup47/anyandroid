@@ -25631,3 +25631,57 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate488-final.log` on the machine that cut the bundle.
 
 Executable tree: `b19755c064113367` over 833 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 489. The count that was the generator agreeing with itself, and the 93 names behind the 492
+
+**What 488's sentence claimed, and what is true.** 488's row printed `818 names in the census, 818 resolved to a non-zero
+address` and its entry said it "measures the stronger thing - all 818 names resolve to a non-zero address". The load is
+real: the loader accepts the pinned object and every name has a relocation that resolves. What the number does not show is
+that the shim *means* to answer the 492 names that land in it, because the shim's exported set is generated from this same
+census by `crates/shim/build.rs`: the count is the generator read back to itself, and a name that traps has a non-zero
+address exactly like a name that works.
+
+**The decomposition, measured on this host.** `crates/shim/build.rs` writes its own census line into the crate's `OUT_DIR`,
+and for the luanti guest on this host it reads
+`census 818 names: implemented here 67, provided by the guest 313, left to the host 345, trapped here 93`. The loader's
+answer, from `scripts/a5-luanti-load.py`, is `the shim answers 492, the guest objects answer 313, other libraries answer
+13`, and the row now prints the reconciliation as `492 = 67 implemented + 332 forwarded + 93 trapped`. Both sides close:
+818 = 67 + 313 + 345 + 93, and 492 + 313 + 13 = 818. The 13 outside both are the twelve zlib names answered by
+`/lib/x86_64-linux-gnu/libz.so.1` and one name answered by the host's `libc.so.6`. So 93 of the 492 are trap stubs, and
+`93 of the 492 names the shim answers are trap stubs generated from this census` is now a line in the row's own output
+rather than something a reader has to reconstruct.
+
+**The numbers differ from the ones the plan carried, and the reason is the host.** The brief for this bundle said
+818 = 67 + 313 + 333 + 105 and 492 = 378 + 21 + 93. The 105 is what this census would trap on a host whose tables do not
+answer the twelve zlib names - which is exactly what entry 345 fixed by adding libz to build.rs's candidate list - and 333
+is that host's `left to the host`. On this host the pair is 345 and 93. Both are the same tree: the split is a function of
+the host's symbol tables, which is why the row prints the numbers and asserts their arithmetic rather than the numbers
+themselves, and why it would be wrong to pin 93 into the row (docs/DECISIONS.md entry 344, the row that passed here and
+failed on a runner whose glibc exports `arc4random`).
+
+**The row measures intent now.** `scripts/a5-luanti-load.py` takes the shim's own report beside the object, reads the
+verdict build.rs wrote for each name, and requires the loader to agree name by name: an `implemented` or a `trap` name
+resolves into the shim, a `guest` name into a guest object, a `host` name into the shim (forwarded) or another library.
+Any disagreement is printed with both sides and fails the run, and the arithmetic above is printed only when it holds.
+The mutation is a doctored verdict: the report's first `implemented` name is relabelled `guest`, and the row requires the
+refusal to name it - `a5 luanti load: mutation - a report calling AAssetManager_fromJava the guest's was refused, and the
+line names it`. A check that only added totals would pass that report; the per-name comparison is what catches it.
+
+**What the 93 are.** By prefix they are 76 `gl*`/`egl*` entry points, 11 `ASensor*`, and 6 OpenSLES (`slCreateEngine` and
+the five `SL_IID_*` interface ids), with nothing else in the set: no libc, no libm, no libc++ name is trapped. So a caller
+that reaches one of them stops with `SIGILL`, and every one of them is a graphics, sensor or audio entry point. That is a
+statement about the set, not about reachability: which of them a given code path calls is unmeasured here and is the
+question A5's step 4 and the must-work work have to answer.
+
+**What this entry does not establish.** That any of the 93 is reachable on the path step 4 will exercise: the set is
+classified by prefix and nothing in this bundle runs a call. That the split is the same on a runner: 345 and 93 are this
+host's numbers, and the entry says so rather than presenting them as the tree's. That a trap is a defect: a name trapped
+because the host cannot answer it is the honest answer for a name nothing answers, and the 76 GL names are declared traps
+by design (entry 361). That the shim's report is right about *which* names are the guest's: it is cross-checked against
+the loader for all 818, and both sides agreeing is not the same as both being right about the object.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate489-final.log` on the machine that cut the bundle.
+
+Executable tree: `d6aff0dbb6de6b2d` over 833 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
