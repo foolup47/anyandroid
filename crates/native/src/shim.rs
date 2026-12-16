@@ -18,6 +18,7 @@ pub mod bionic;
 pub mod c23;
 pub mod crt;
 pub mod env;
+pub mod hostforwards;
 pub mod jni;
 pub mod math;
 pub mod own;
@@ -253,6 +254,18 @@ pub fn platform_names() -> Vec<String> {
 pub fn table() -> Host {
     stdio::init();
     let mut host = Host::new();
+    // The names the shim's shared object forwards to the host, so a guest that imports one resolves it through this
+    // table the way it resolves through `dlopen` (docs/DECISIONS.md entry 496). Generated from the shim's own exports
+    // report; a name that does not resolve on this host is skipped rather than added as a zero.
+    // A name this slice implements is never taken from the host, even when the host's tables have it: `malloc` and
+    // `write` are in both columns, and the table's own entry is the one the rows measure. The host column is added for
+    // the names nothing here answers (docs/DECISIONS.md entry 496).
+    let answered: std::collections::BTreeSet<&str> = entries().iter().map(|e| e.name).collect();
+    for (name, addr) in hostforwards::entries() {
+        if addr != 0 && !answered.contains(name) {
+            host.add(name, addr).add_version(name, BIONIC_VERSION, addr);
+        }
+    }
     for e in entries() {
         host.add(e.name, e.addr)
             .add_version(e.name, BIONIC_VERSION, e.addr);

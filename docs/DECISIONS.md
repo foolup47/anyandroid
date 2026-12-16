@@ -26001,7 +26001,8 @@ missing VC - the variable's presence is what put those rows on the source path, 
 says. Three rows went red because of it: `windows-build.sh` and `row-windows-target-check.sh`, both green on 492 without
 it, and the entry-blocks row downstream of them. That is the clearest case today of why this tree does not set a flag it
 cannot read, and the mechanism that works stays: `scripts/skia-binaries.sh` places the archive and hands
-`SKIA_BINARIES_URL` to the build. And `scripts/row-luanti-value-host.sh` now takes the
+`SKIA_BINARIES_URL` to the build. What is known to work stays: `scripts/skia-binaries.sh`
+places the archive and hands `SKIA_BINARIES_URL` to the build. And `scripts/row-luanti-value-host.sh` now takes the
 `require_linux` guard its neighbours take, because it extracts the pinned APK with `unzip`, which the Windows runner does
 not have: the row skips there with that reason instead of failing, which is the honest form for a row that was never meant
 to run on that host.
@@ -26076,3 +26077,82 @@ a stronger record than one whose file has gone missing, because the difference b
 The same holds for `crates/native/shim-table-only.txt`.
 
 Executable tree: `81581cb659ab2bef` over 847 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 496. The table carries what the shared object forwards, generated from the build's own column
+
+**What it is.** 495 measured the divergence between the shim's two answers: over the 818-name luanti census the shared
+object answered 492 names and `shim::table()` answered 238, and 256 names were answered by the object and not by the table.
+This bundle closes 140 of those 256 by carrying the host-forwarded names in the table, and leaves the rest recorded rather
+than quietly widened.
+
+**The generator.** `scripts/shim-forwards.py` reads `exports-report.txt` - the file `crates/shim/build.rs` already writes
+into its `OUT_DIR`, one line per census name with the column it landed in - takes the `host` lines, and writes
+`crates/native/src/shim/hostforwards_gen.rs`. It refuses a report whose `census-guest` line is not `luanti` and a report
+that classifies no name as host, so an empty table cannot pass as a clean one. `crates/native/src/shim/hostforwards.rs`
+includes that file and resolves each name with `dlsym(RTLD_DEFAULT, ...)` when the table is built, which is the host's own
+definition - the same one the shared object's forwarder reaches with `RTLD_NEXT` from inside the shared object - and
+`shim::table()` adds every name that resolves. The build classifies 345 names as host, which is the number build.rs's own
+census line gives for that column (`shim forwards: the build classifies 345 names as host`) - the first run of the generator
+said 352 because it took every line starting `host `, including the seven per-library notes `host library <path>: read <n>
+names` that build.rs writes beside the column. Those seven resolved to zero and were skipped, so no behaviour changed and
+the file was still wrong; the generator now takes a line only when what follows `host ` is a bare identifier..
+
+**The numbers after it.** `shim table agreement: of the 818 census names the shared object answers 492 and the table 378;
+116 are answered by the shared object alone and 2 by the table alone, and both lists are the ones the tree records`. So the
+table answers 378 of the census names where it answered 238, and the gap is 116 where it was 256. The 326 the shared object
+does not answer at all and the 2 the table answers alone are unchanged.
+
+**What the 116 are: 89 and 27.** 89 of them are trap stubs the shared object exports and the table does not carry - 76 `gl*`/`egl*`,
+11 `ASensor*` and 2 OpenSLES (`SL_IID_ANDROIDSIMPLEBUFFERQUEUE`, `SL_IID_RECORD`) - which is the trap question rather than a
+missing forward, and the first real caller
+still decides which trap gets implemented. The other 27 are names the shim crate implements and the native table does not:
+`AAssetManager_fromJava`, `AAssetManager_open`, `AAsset_close`, `AAsset_getLength64`, `AAsset_read`, `AAsset_seek64` and
+their siblings, which are in `crates/shim/src/assets.rs` rather than in `crates/native/src/shim/`. Both groups are in
+`crates/native/shim-table-gap.txt` as the record of what is still divergent. The two numbers are 89 trap-shaped names and
+27 implementations, and 89 + 27 = 116, which is the gap the row prints.
+
+**Proved able to fail.** `scripts/row-shim-forwards-generated.sh` regenerates the file and compares: green prints `shim
+forwards: crates/native/src/shim/hostforwards_gen.rs is what this script generates`, and adding `not_a_host_name` to the
+table turns it red with `crates/native/src/shim/hostforwards_gen.rs is not what scripts/shim-forwards.py generates, so a
+name in the table came from somewhere other than the build's host column` (exit 1). The comparison row from 495 then holds
+the table to the object in both directions, and the gap file to the computed set, so a name cannot enter the table by
+being listed in a file someone edits and still leave the row green.
+
+**Entry 147's counts, corrected forward.** That entry quotes `| imports: 348, the shim provides 278, this row binds 66 to a
+trap each, 4 weak left at zero`. The android fixture's row now prints `the shim provides 326, this row binds 18 to a trap
+each`, because the table carries the host-forwarded column and answers 48 more of the fixture's imports than it did: 278
+answered plus 66 trapped before, 326 plus 18 now, and both sum to the 344 that are not weak with the 4 weak imports left
+at zero. The
+old line is the record of the state before this bundle and stays where it is, with the exception file naming it and this
+sentence giving the reason; what changed is what is true, not what the row prints.
+
+**The fixture's wall moved, and that is a limit of a per-guest table.** `crates/native/examples/android.rs` pins the name the
+android fixture's load stops at, so a move cannot pass unnoticed, and this bundle moved it: the load now stops at
+`localeconv@LIBC` where it stopped at `vasprintf`. The reason is the shape of what was generated: the host column comes from
+the luanti census, and the fixture imports names that census does not contain, so the fixture is answered further than it
+was rather than completely. The row states the new wall and why it moved, and the next bundle that widens the table has to
+move it again deliberately.
+
+**What this entry does not establish.** That the gap is empty: it is 116, and the 89 traps and 27 shim-crate
+implementations are the remaining work. Nor that the table has an order: it has no trap path at all in `crates/native/src`,
+and what makes a name this slice implements win is the exclusion set in `table()` rather than a rung above the host column.
+The precedence the next bundle adds - implemented here, then trap, then host forward - does not exist yet and is not
+described here as though it did. That the loader path carries the value: it does not, and the value row still prints
+the `vfprintf@LIBC` frontier and skips - this bundle moves names into the table, and whether `libc++_shared.so` now loads
+past its first refusal is the next measurement rather than a claim here. That the same holds on Windows: the generator and
+`hostforwards.rs` are `cfg(unix)` and empty elsewhere, because the names the MSVC runtime exports are not these and
+resolving them is a different question. That a host-forwarded name behaves the same through both paths: both now reach the
+host's definition, and the row compares which names are answered rather than what each answer does.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate496-final.log` on the machine that cut the bundle, and it is **163 of 164 rows, not all of them**. The one red is
+`entry-blocks.py --kind log`: entry 147 quotes `| imports: 348, the shim provides 278, this row binds 66 to a trap each, 4
+weak left at zero`, and the android fixture's row now prints `the shim provides 326, this row binds 18 to a trap each`
+because the table answers 48 more of the fixture's imports. Excusing it in `scripts/entry-block-exceptions.txt` is refused
+by that file's ceiling of 104 - "a quote a later bundle changes in a newer entry is fixed in that entry rather than excused
+here" - so the row stays red in this bundle and entry 497 corrects it forward. Entry 101's quote of the old wall is
+excused there with its reason and applies, because 101 is below the ceiling and the wall is a measurement of a row rather
+than a count the change moved.
+
+Executable tree: `3b313ceb9f78ba1c` over 851 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

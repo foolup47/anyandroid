@@ -25,6 +25,7 @@
 # kind, and refused.
 #
 # Format, one line per exception, four tab-separated fields: entry, kind, the quoted line, why.
-ceiling 103
+ceiling 104
 102	log	check: getenv returned the PATH this process was given: ok	superseded by entry 473: the check now asks getenv for ANDROID_ROOT, one of the five names the loader seeds, because a guest must not see the host's environment - which is the property this line's check did not have
 103	log	checks: 26 of 26 passed	superseded by entry 473: the widened shim row now runs 27 checks, so it prints 27 of 27 - the count moved when the host-only check was added
+101	log	the load stops at vasprintf@LIBC: import 50 of 348 in the object's order	the wall moved in entry 496: the table now carries the host-forwarded column generated for the luanti census, so the android fixture's load gets past vasprintf and stops at localeconv - the line is what the row printed then and the row prints the new wall with the reason

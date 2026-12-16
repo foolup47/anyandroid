@@ -223,23 +223,29 @@ found = {}
 for position, (start, number) in enumerate(starts):
     end = starts[position + 1][0] if position + 1 < len(starts) else len(text)
     found[number] = text[start:end]
-lines = set()
-for number in (102, 103):
-    for m in re.finditer(r"```[^\n]*\n(.*?)```", found[number], re.S):
-        lines.update(line for line in m.group(1).splitlines() if line.strip())
-declared = [
-    fields[2]
+declared_rows = [
+    fields
     for fields in (line.split("\t") for line in open("scripts/entry-block-exceptions.txt", encoding="utf-8"))
     if len(fields) == 4
 ]
-missing = [line for line in declared if line not in lines]
+# Every declared line has to be one the entry it names actually quotes, and the entry numbers come from the file rather
+# than from a constant here: the file grows as entries are superseded, and a constant would either refuse a legitimate
+# addition or, worse, pass while a declared line had drifted away from the block it names.
+declared = [fields[2] for fields in declared_rows]
+missing = []
+for number, line in ((f[0], f[2]) for f in declared_rows):
+    quoted = set()
+    for m in re.finditer(r"```[^\n]*\n(.*?)```", found.get(int(number), ""), re.S):
+        quoted.update(text for text in m.group(1).splitlines() if text.strip())
+    if line not in quoted:
+        missing.append(line)
 open(work + "/real-declared.txt", "w", encoding="utf-8").write("\n".join(declared))
 open(work + "/real-missing.txt", "w", encoding="utf-8").write("\n".join(missing))
 PY
 declared_count=$(grep -c . "$work/real-declared.txt" || true)
 missing_count=$(grep -c . "$work/real-missing.txt" || true)
-if [ "$declared_count" = "2" ] && [ "$missing_count" = "0" ]; then
-  ok "both lines declared in scripts/entry-block-exceptions.txt are lines entries 102 and 103 actually quote"
+if [ "$declared_count" -ge 2 ] && [ "$missing_count" = "0" ]; then
+  ok "all $declared_count lines declared in scripts/entry-block-exceptions.txt are lines the entries they name actually quote"
 else
   fail "the declared exceptions are not the lines those entries quote: $declared_count declared, $missing_count of them not quoted by the entry they name"
 fi
