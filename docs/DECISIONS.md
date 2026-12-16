@@ -25834,3 +25834,55 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate492-final.log` on the machine that cut the bundle.
 
 Executable tree: `e69d4bbfed2c9af5` over 836 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 493. The value through this tree's own loader, and the frontier it hits on the first run
+
+**Why this row exists, and why it went first.** A5's value is proven on Linux through `dlopen` and a shim shared object,
+which is a Linux mechanism; the claim A5 makes is about Windows. So the same call has to be made through the loader this
+tree runs there. `crates/native/examples/luanti_value.rs` loads the pinned object with `Image::load_with` - the call
+`windows_guest` already makes for its fixture - resolves its imports from the shim's tables, and calls the object's own
+SHA-1 over its own `.text` as the loader mapped it. `scripts/row-luanti-value-host.sh` drives it on whatever host the gate
+runs on and prints which host loaded the object, which host ran the call and which host computed the oracle.
+
+**The frontier, on the first run.** The object does not load through this loader yet, and the loader says so in its own
+words: `the object did not load: symbol: __gxx_personality_v0 is undefined in the object and neither libz.so,
+libOpenSLES.so, libdl.so, libm.so, libandroid.so, liblog.so, libGLESv2.so, libGLESv1_CM.so, libc++_shared.so, libc.so nor
+the host's table provides it`. That is the finding this bundle was cut to get early: the loader resolves a guest's imports
+from the shim's table and the host's table, and the guest's *own* `libc++_shared.so` is a file beside it rather than part
+of either. Under `dlopen` the loader puts that file in the resolution scope for free; here nothing does, so the first name
+`libc++_shared.so` defines is refused and the load stops.
+
+**What the row does with that, and what it does not do.** A load the tree cannot do yet is not a regression, so the row
+prints the frontier and skips with it rather than failing every day until the loader grows the ability. When the object
+does load, the digest is compared with the oracle computed here from the APK and a mismatch fails. The row says in its own
+header that the comparison is unreached today, because a row that implied a check it never ran is the defect this stage
+has closed four times over.
+
+**The Skia red, and the two defects in it.** A GitHub release answered 504 for the prebuilt Skia archive, and
+`skia-bindings` then fell back to building Skia from source, which for a Windows target on a Linux host needs MSVC and
+cannot work - so the job spent minutes failing into an assertion in a GN file that reads like a problem in our code. Two
+fixes, and the second is the one that matters. The fetch is now retried with the attempt count printed:
+`scripts/skia-binaries.sh` reads the URL out of the build's own log (`  FROM: <url>`, which is where `skia-bindings`
+prints it, so the crate's tag-and-key logic is not duplicated), tries up to three times, and leaves the archive at
+`<mirror>/<tag>/<file>` with the `SKIA_BINARIES_URL` template to point the next build at it. And a path that cannot work
+now says so: when the archive does not arrive the script stops with `a source build is not a fallback on this host - Skia
+from source for a Windows target on a Linux host needs MSVC, which this host does not have`, and `ci.yml` sets
+`FORCE_SKIA_BINARIES_DOWNLOAD: 1` so `skia-bindings` cannot take the fallback at all. `scripts/row-skia-binaries.sh`
+drives all of it with a stub curl - an archive that answers 504 once and then succeeds is fetched on `attempt 2 of 3`, one
+that never answers is refused with the sentence and the attempt count, a log naming no URL is refused for that reason,
+and a copy of the script that tries once cannot fetch an archive that fails first, which is what proves the retry is the
+check.
+
+**What this entry does not establish.** That the value is computed on Windows: nothing is computed yet on either host, and
+the frontier is the measurement. That the frontier is the same on Windows: it was measured on this Linux host, and the
+Windows run is the one that says whether the host's table differs. That the fix is only a resolution scope: the loader
+would have to load the guest's dependency image and put its definitions in the table the object is resolved against, which
+is the next row's work and is not measured here. That the row can fail for the right reason: its digest comparison cannot
+be reached until the load succeeds, and until then the only thing that can redden it is the example neither computing nor
+explaining - which is what the frontier guard checks.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate493-final.log` on the machine that cut the bundle.
+
+Executable tree: `4c665d5b668d20fc` over 840 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

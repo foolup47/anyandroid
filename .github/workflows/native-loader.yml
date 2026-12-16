@@ -402,6 +402,10 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-a5-luanti-sha1.sh
       - name: A5 step 5, the object's SHA-1 over its own .text against an oracle read out of the APK
         run: bash scripts/ci-log.sh bash scripts/row-a5-luanti-own-bytes.sh
+      - name: The same value through this tree's own loader, on this host
+        run: bash scripts/ci-log.sh bash scripts/row-luanti-value-host.sh
+      - name: The Skia archive is retried, and a source build that cannot work is refused
+        run: bash scripts/ci-log.sh bash scripts/row-skia-binaries.sh
       - name: A chunk set ends at the row count
         run: bash scripts/ci-log.sh bash scripts/row-gate-merge-end.sh
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once

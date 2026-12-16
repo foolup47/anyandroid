@@ -457,6 +457,10 @@ step bash scripts/row-a5-luanti-sha1.sh
 # A5 step 5: a value that is the app's own, the object's SHA-1 over its own .text, against an oracle read out of the APK
 # (docs/DECISIONS.md entry 491).
 step bash scripts/row-a5-luanti-own-bytes.sh
+# The same value through this tree's own loader, on whatever host the gate runs on (docs/DECISIONS.md entry 493).
+step bash scripts/row-luanti-value-host.sh
+# The Skia archive is retried, and a source build that cannot work is refused rather than attempted (entry 493).
+step bash scripts/row-skia-binaries.sh
 # A chunk set has to end at the row count, and a chunk summary prints the last row it ran (docs/DECISIONS.md entry 485).
 step bash scripts/row-gate-merge-end.sh
 step bash scripts/row-guest-surface.sh
