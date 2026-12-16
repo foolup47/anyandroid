@@ -136,9 +136,14 @@ else
 extern "C" unsigned long strlcpy(char *dst, const char *src, unsigned long size);
 extern "C" int guest_wants_an_absent_name(void) { return (int)strlcpy(0, 0, 0); }
 CPP
-  if ! g++ -shared -fPIC -o "$work/absent.so" "$work/absent.cpp" 2>"$work/absent.err"; then
+  # Undefined symbols allowed on purpose: a shared object that imports a name nothing defines is exactly what this mutation
+  # is about, and a linker that refuses to leave it undefined would fail the mutation for its own reason instead of
+  # measuring the census (docs/DECISIONS.md entry 477).
+  if ! g++ -shared -fPIC -Wl,--allow-shlib-undefined -o "$work/absent.so" "$work/absent.cpp" 2>"$work/absent.err"; then
     cat "$work/absent.err"
-    fail "the guest that imports a name nothing answers did not build, so the mutation measured nothing"
+    fail "the guest that imports a name nothing answers did not build with undefined symbols allowed, so the mutation measured nothing"
+  elif ! python3 -c 'import sys; sys.exit(0 if open(sys.argv[1], "rb").read(4) == b"\x7fELF" else 1)' "$work/absent.so"; then
+    echo "guest imports: the mutation check: skipped, this host's compiler does not write an ELF object, so a guest it builds cannot be read by this tree's ELF reader and the census cannot be measured on it"
   else
     absent_out=$(example "$work/absent.so") || true
     echo "guest imports: the mutation guest imports $absent_name, a name declared by hand so no header is needed, and this row checked that the table does not answer it"
@@ -153,6 +158,13 @@ CPP
       fail "a guest importing $absent_name was not reported, so either the table now answers it - pick another name for this mutation - or the check cannot fail, and either way this mutation proves nothing"
     fi
   fi
+fi
+# The ELF guard above is what turns a host that cannot build an ELF object into a skip rather than a red row, so it is
+# checked against a file that is not ELF (docs/DECISIONS.md entry 477).
+if ! python3 -c 'import sys; sys.exit(0 if open(sys.argv[1], "rb").read(4) == b"\x7fELF" else 1)' "$declared"; then
+  ok "a file that is not ELF is read as not ELF, so the mutation's skip branch can tell the two apart"
+else
+  fail "a file that is not ELF was read as ELF, so the mutation's skip branch cannot tell them apart"
 fi
 if [ "$failures" -ne 0 ]; then
   echo "guest imports: verdict - $failures check(s) failed"

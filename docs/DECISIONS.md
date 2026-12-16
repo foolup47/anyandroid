@@ -24905,3 +24905,47 @@ the fallback run), `scripts/row-guest-imports.sh` (the strlcpy mutation), `scrip
 `scripts/row-thunk-fde.sh`, `cargo clippy -p anyandroid-native --examples` for the host and for `x86_64-pc-windows-msvc`, `cargo fmt --all -- --check` and the chunked pass, all green.
 
 Executable tree: `fc0daff410a375d5` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 477. The throw row reads what its control shows rather than one host's status, and three rows stop depending on one host
+
+**What the Windows run showed.** The verifier's report of the 476 run: the three facts printed - the catch entered, the
+value crossed 4242, one destructor ran - the guest's own lookup answered our FDE inside the thunk's range and 0x0 past it,
+and the guest wrote five lines through the writer the probe installs. So the unwinding half is measured on that host, and
+what was left was four row defects, none of them the product.
+
+**The control's status.** With the thunk's FDE withheld the run terminates and the guest's catch never runs, which is what
+the control is for; the row required status 134, which is the abort a Linux host gives, and that host ended the same
+control at 127. The check now reads the evidence instead of the number: the terminate line appeared, and neither the catch
+line nor a returned value did. The status is recorded on every run, and the 134 expectation is stated only where the host
+gives it - a check that asserts one platform's exit code on all of them was failing on a correct control.
+
+**The no-writer fallback is a declared skip where a guest's write is not serviced.** The fallback check runs the same
+throw with no writer installed and requires the facts to arrive through the guest's own write syscall. On a host that does
+not service that syscall there is nothing to measure, so the row prints
+`thunk raise: the no-writer fallback: skipped, this host does not service a guest's write(2), so the fallback cannot be
+measured here - the gap is named in entry 476 and belongs to the libc and syscall surface` and stays green. The gap keeps
+its own name in 476; a row that cannot pass until the loader grows a syscall should say so in a skip line rather than fail
+every run. The branch's own decision is checked: an output with no guest line reads as the skip and one with a guest line
+does not.
+
+**The census mutation builds with undefined symbols allowed.** The linker refuses to leave `strlcpy` undefined in a shared
+object, so the mutation failed for the linker's reason rather than measuring the census. It is built with
+`-Wl,--allow-shlib-undefined`, and where the compiler does not write an ELF object the mutation is a declared skip with
+that reason, because a guest this tree's ELF reader cannot read measures nothing. The ELF test itself is checked against a
+file that is not ELF, so the skip cannot be reached by a file that is.
+
+**The exceptions row's path form.** On that host python resolves the `mktemp` path to `C:/Users/RUNNER~1/...` while bash
+holds the MSYS form, so the row compared a summary whose counts were right and whose path was written two ways. Both sides
+are normalised to the same reading now, and a check feeds the same summary in the two spellings the two languages produce
+and requires one reading from both, so a path form cannot be read as a count again.
+
+**What this entry does not establish.** That the row is green on both hosts: that is the next run's to report, and this
+entry has the four changes and their checks, not the run. That a guest's `write(2)` works on Windows: it still does not,
+which is the item 476 names and this bundle leaves named rather than papered over.
+
+Cold gate: owed - the full pass over the pushed sha is the CI run's to report, by run id and the gate line it prints. The
+pre-push rows that ran over this tree are `scripts/row-thunk-raise.sh` (10 checks, 0 failed), `scripts/row-block-exceptions.sh`
+(28 checks), `scripts/row-guest-imports.sh`, `scripts/row-thunk-fde.sh`, `scripts/row-parity.py`, `scripts/syntax-check.sh`
+and the chunked pass, all green.
+
+Executable tree: `896365e02530a8bd` over 812 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

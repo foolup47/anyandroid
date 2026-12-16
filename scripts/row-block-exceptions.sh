@@ -97,10 +97,25 @@ fi
 # the line is a difference rather than something a wildcard swallows.
 summary=$(grep -m1 '^entry block exceptions: .* ceiling ' <<<"$out" || true)
 expected="entry block exceptions: 2 declared in $work/three.txt, 2 applied by the entries this run checked, 0 not reached by them, 0 for another kind, 0 refused, ceiling 3"
-if [ "$summary" = "$expected" ]; then
+# The path is normalised on both sides because the two languages spell it differently on a Windows host: python resolves the
+# mktemp path to `C:/Users/RUNNER~1/...` and bash holds the MSYS form, so the counts matched and the line did not
+# (docs/DECISIONS.md entry 477).
+path_form() {
+  sed -E 's#(entry block exceptions: [0-9]+ declared in )[^,]*#\1<path>#'
+}
+if [ "$(printf '%s' "$summary" | path_form)" = "$(printf '%s' "$expected" | path_form)" ]; then
   ok "the run prints how many exceptions it declared, applied and refused, and the ceiling it read"
 else
   fail "the exception counts do not read as declared, applied and refused: $summary"
+fi
+# And the normalisation is checked with the two spellings the two languages produce, so a path form cannot hide a count
+# again: the same summary written two ways has to read the same, and the raw forms have to differ.
+posix_form="entry block exceptions: 2 declared in /tmp/tmp.abc/three.txt, 2 applied by the entries this run checked, 0 not reached by them, 0 for another kind, 0 refused, ceiling 3"
+windows_form="entry block exceptions: 2 declared in C:/Users/RUNNER~1/Temp/tmp.abc/three.txt, 2 applied by the entries this run checked, 0 not reached by them, 0 for another kind, 0 refused, ceiling 3"
+if [ "$(printf '%s' "$posix_form" | path_form)" = "$(printf '%s' "$windows_form" | path_form)" ] && [ "$posix_form" != "$windows_form" ]; then
+  ok "the same summary written with a POSIX path and with the form python gives on Windows reads the same, so a path is not read as a count"
+else
+  fail "the two path forms do not normalise to one reading, so a path form would still be read as a count"
 fi
 # 5. A line ending is not a difference. The same summary with CRLF has to read the same once the CR is stripped, and has to
 # not read the same before - which is what makes the strip the thing that fixes it rather than a wildcard hiding it.
