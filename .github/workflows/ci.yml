@@ -23,10 +23,6 @@ on:
 env:
   CARGO_TERM_COLOR: never
   RUST_BACKTRACE: 1
-  # A failed download of the prebuilt Skia archive must stop the build, not fall back to compiling Skia from source:
-  # for a Windows target on a Linux host that needs MSVC and cannot work, and the failure it produces reads like a build
-  # problem rather than a transient 504. The retry lives in scripts/skia-binaries.sh (docs/DECISIONS.md entry 493).
-  FORCE_SKIA_BINARIES_DOWNLOAD: 1
 
 
 # Two pushes cannot race this workflow, and a second push to the same ref cancels the run the first one started

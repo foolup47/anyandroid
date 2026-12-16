@@ -408,6 +408,10 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-skia-binaries.sh
       - name: A guest's own dependency image is loaded and in the resolution scope
         run: bash scripts/ci-log.sh bash scripts/row-loader-dependencies.sh
+      - name: The shim's shared object and its Rust table answer the same census names
+        run: bash scripts/ci-log.sh bash scripts/row-shim-table-agreement.sh
+      - name: A chunked gate hands every chunk the same log
+        run: bash scripts/ci-log.sh bash scripts/row-gate-log-shared.sh
       - name: A chunk set ends at the row count
         run: bash scripts/ci-log.sh bash scripts/row-gate-merge-end.sh
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once

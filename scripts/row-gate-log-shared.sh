@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# A chunked gate hands every chunk the same log (docs/DECISIONS.md entry 495).
+#
+# The rows that read the gate log - the entry-blocks rows - are given `$GATE_LOG`. Until this bundle the default was a
+# fresh `mktemp` per invocation, so a chunked run gave those rows a file holding only their own chunk's lines and they
+# reported missing lines for blocks that were in the run all along. That is a check measuring a fragment and reporting on
+# the whole, and it is the reason the 495 gate first read `2 failed` on two rows that pass against one log.
+#
+# What this row measures:
+#   * two invocations with one `GATE_LOG` append to one file, and the second says how many lines were already in it;
+#   * an invocation that starts at the first row starts a new log rather than appending to the old one, so a chunk set
+#     that begins again does not carry the previous run's lines;
+#   * the default, with `GATE_LOG` unset, is `target/gate.log` - one path for every chunk - rather than a fresh file.
+#
+# Proved able to fail: the third check compares the printed default against `target/gate.log`, and the first two fail if
+# the second invocation truncates the file the first wrote.
+set -euo pipefail
+. "$(dirname "$0")/platform.sh"
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+failures=0
+fail() { echo "gate log shared: FAILED: $1"; failures=$((failures + 1)); }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Two chunks, one log: the second appends and prints the count it found.
+GATE_LOG="$work/shared.log" bash scripts/gate.sh --rows 1:1 > "$work/first.txt" 2>&1
+first_lines=$(wc -l < "$work/shared.log")
+GATE_LOG="$work/shared.log" bash scripts/gate.sh --rows 2:2 > "$work/second.txt" 2>&1
+second_lines=$(wc -l < "$work/shared.log")
+echo "gate log shared: the first chunk left $first_lines line(s), the second left $second_lines"
+if [ "$second_lines" -le "$first_lines" ]; then
+  fail "the second chunk did not append to the log the first wrote ($first_lines then $second_lines lines)"
+fi
+if ! grep -q "the log is $work/shared.log ($first_lines line(s) before this run)" "$work/second.txt"; then
+  fail "the second chunk did not say the log it was given already held $first_lines line(s)"
+fi
+if ! grep -qF "$(head -1 "$work/shared.log")" "$work/shared.log" || [ ! -s "$work/shared.log" ]; then
+  fail "the shared log is empty, so appending to it was not measured"
+fi
+
+# A run that starts at the first row starts a new log.
+GATE_LOG="$work/shared.log" bash scripts/gate.sh --rows 1:1 > "$work/again.txt" 2>&1
+if ! grep -q "the log is $work/shared.log (0 line(s) before this run)" "$work/again.txt"; then
+  fail "a chunk starting at the first row did not start a new log, so a second run would read the first run's lines"
+fi
+
+# The default, with GATE_LOG unset, is one path for every chunk.
+env -u GATE_LOG bash scripts/gate.sh --count > "$work/default.txt" 2>&1
+if grep -q "the log is target/gate.log" "$work/default.txt"; then
+  echo "gate log shared: with GATE_LOG unset the default is target/gate.log, the same path for every chunk"
+else
+  fail "the default log is not target/gate.log, so two chunks without GATE_LOG would read two different files: $(grep -m1 'the log is' "$work/default.txt" || echo 'no line naming a log')"
+fi
+
+# A count-only run measures nothing, so it must leave a log a run is in the middle of writing alone.
+printf 'a line a run already wrote\n' > "$work/keep.log"
+GATE_LOG="$work/keep.log" bash scripts/gate.sh --count > /dev/null 2>&1
+if [ "$(cat "$work/keep.log")" = "a line a run already wrote" ]; then
+  echo "gate log shared: a count-only run prints the path and leaves the log alone"
+else
+  fail "a count-only run truncated the log, so a row that counts rows inside a run would wipe the log that run is writing"
+fi
+
+if [ "$failures" -ne 0 ]; then
+  echo "gate log shared: verdict - $failures check(s) failed"
+  exit 1
+fi
+echo "gate log shared: two chunks given one GATE_LOG append to it and the second prints the count it found, a chunk starting at the first row starts a new log, and the default is target/gate.log"

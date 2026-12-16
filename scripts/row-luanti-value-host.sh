@@ -15,6 +15,7 @@
 # unexercised and the row says so rather than implying a check it never ran (docs/DECISIONS.md entry 493).
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
+require_linux "luanti value" "extracts the pinned APK with unzip and loads the object through the Linux loader"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 failures=0

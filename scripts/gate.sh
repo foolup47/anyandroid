@@ -67,8 +67,31 @@ ulimit -c 0 2>/dev/null || true
 # The log this run produces, which the last row reads. Every fenced block in the newest entry of
 # docs/DECISIONS.md has to appear in it (docs/DECISIONS.md entry 97): four entries quoted a block that was
 # shorter than the number beside it, and a reading did not catch any of them.
-GATE_LOG=${GATE_LOG:-$(mktemp -t anyandroid-gate.XXXXXX)}
+# A chunked run has to hand every chunk the same log file. The default used to be a fresh `mktemp` per invocation, so a
+# chunk that ran one of the rows that read the log gave it a file holding only that chunk's lines, and the row reported
+# missing lines for blocks that were in the run all along: a check measuring a fragment and reporting on the whole
+# (docs/DECISIONS.md entry 495). The CI job already sets one `GATE_LOG` for its chunks; this makes the local path the
+# same shape. A run that starts at the first row starts a new log, and a chunk that starts later appends to the one it
+# finds, so `--rows 1:40` then `--rows 41:76` is one log and `--rows 41:76` on its own is a fragment that says so.
+if [ -z "${GATE_LOG:-}" ]; then
+  mkdir -p target
+  GATE_LOG=target/gate.log
+fi
+# The truncation is the same rule whoever supplied the path: a run that starts at the first row is a new run and starts a
+# new log, and a chunk that starts later appends to the one it finds. The CI job's chunks start at row 1 and continue, so
+# this is what it already relied on its own `: >` for.
+# A count-only run measures nothing and writes nothing, so it must not wipe a log a run is in the middle of writing: it
+# prints the path and leaves the file alone.
+if [ "$count_only" = 1 ]; then
+  :
+else
+  case "${GATE_ROWS:-}" in
+    ""|1:*) : > "$GATE_LOG";;
+    *) [ -f "$GATE_LOG" ] || : > "$GATE_LOG";;
+  esac
+fi
 export GATE_LOG
+echo "gate: the log is $GATE_LOG ($(wc -l < "$GATE_LOG" 2>/dev/null || echo 0) line(s) before this run)"
 # The cargo test row links libfreetype and libfontconfig, and a machine with only the runtime packages has no
 # .so for the linker to find. scripts/linklibs.sh makes them linkable; it runs here, before the rows, so a
 # first-time reader meets a gate that works rather than a stop they have to read the README to explain
@@ -463,6 +486,10 @@ step bash scripts/row-luanti-value-host.sh
 step bash scripts/row-skia-binaries.sh
 # A guest's own dependency image is loaded and in the resolution scope (docs/DECISIONS.md entry 494).
 step bash scripts/row-loader-dependencies.sh
+# The shim's shared object and the shim's Rust table answer the same census names (docs/DECISIONS.md entry 495).
+step bash scripts/row-shim-table-agreement.sh
+# A chunked gate hands every chunk the same log (docs/DECISIONS.md entry 495).
+step bash scripts/row-gate-log-shared.sh
 # A chunk set has to end at the row count, and a chunk summary prints the last row it ran (docs/DECISIONS.md entry 485).
 step bash scripts/row-gate-merge-end.sh
 step bash scripts/row-guest-surface.sh

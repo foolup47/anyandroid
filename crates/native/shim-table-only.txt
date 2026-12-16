@@ -1,0 +1,2 @@
+__cxa_pure_virtual
+__cxa_thread_atexit_impl

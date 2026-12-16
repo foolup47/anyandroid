@@ -25944,3 +25944,131 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate494-final.log` on the machine that cut the bundle.
 
 Executable tree: `7053b188d964a9b9` over 842 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 495. The shim answers the same question twice, and the row that compares the answers
+
+**What it is.** The measurement entry 494 ended on: the shim's shared object answers 492 of the census names to `dlopen`,
+and `shim::table()` answers a narrower set to this tree's own loader. Every Linux row that has produced a value so far went
+through the first resolver, and the Windows path has only the second, so until the two agree the Linux evidence does not
+transfer - which is what A5 is supposed to establish. This bundle measures the divergence over the census and records both
+directions of it; it does not close it.
+
+**The row.** `scripts/row-shim-table-agreement.sh` builds the shim's shared object for the luanti guest, reads the names it
+exports with `nm -D --defined-only`, runs `crates/native/examples/shim_table.rs` to print every name the table answers, and
+compares both against `crates/shim/census/luanti.symbols.txt`. Over the 818 census names it prints:
+
+- the shared object answers 492 (`shim table agreement: of the census, the shared object answers 492 names and the table
+  answers 238`), which is the same 492 that step 3 measured from the other side;
+- the table answers 238;
+- 256 names are answered by the shared object and not by the table - the gap;
+- 2 names are answered by the table and not by the shared object: `__cxa_pure_virtual` and `__cxa_thread_atexit_impl`, both
+  of which `crates/native/src/shim.rs` carries in `DEFERRED` as names this slice does not offer, so a guest importing either
+  resolves it through the loader and would not resolve it through the shim's shared object;
+- 326 the shared object does not answer at all, which is 313 names the guest's own objects provide plus 13 the host's
+  libraries do - the decomposition entry 494 printed as `the shim answers 492, the guest objects answer 313, other libraries
+  answer 13`.
+
+**Both directions are recorded in the tree, not waived in the row.** `crates/native/shim-table-gap.txt` holds the 256 names
+and `crates/native/shim-table-only.txt` the 2, and the row requires each computed set to be its file exactly. The effect is
+that the gap can only change by someone changing the record in the same bundle: a name that leaves it has to leave the
+file, and a name that joins it fails the row until it is added. That is the difference between a record and a waiver - the
+row cannot go green while the number in the tree is a different number.
+
+**Proved able to fail, twice.** Adding `not_a_real_symbol` to `crates/native/shim-table-gap.txt` turns the row red with
+`the gap between the shared object and the table is not the one crates/native/shim-table-gap.txt records, so the number in
+the record is not the number in the tree` (exit 1); adding `memcpy` to `crates/native/shim-table-only.txt` turns it red with
+`the names the table answers and the shared object does not are not the ones crates/native/shim-table-only.txt records`
+(exit 1); restoring both returns it to exit 0. Each check is the one its sentence names.
+
+**Why the gap is not closed here.** Closing it means the table carrying the 332 names `crates/shim/build.rs` forwards, and
+those are generated from the census by the build, not written by hand. Adding them by hand to `entries()` in
+`crates/native/src/shim.rs` would make the two agree today and drift the first time the census or the host's libraries
+change, so the change belongs in the generator, and it is the next bundle's. This bundle's contribution is that the size
+and the exact membership of the gap are now a number the gate holds.
+
+**The honest reading of the run from 488 to 494.** Every value this tree has produced - the SHA-1 over `.text` and its
+oracle match included - was computed on a path where the host's `dlopen` resolved the guest's imports against the shim's
+shared object. Those rows measured what they said they measured and none of them claimed otherwise, but the acceptance
+rests on the loader, not on `dlopen`, and the loader has not carried a value yet. So the two are not the same result and
+this entry does not let them read as one: what exists is a value through `dlopen` on Linux, and a loader on Linux that
+stops inside `libc++_shared.so`.
+
+Also from the pushed runs: `FORCE_SKIA_BINARIES_DOWNLOAD: 1` is out of `.github/workflows/ci.yml`. It was added in 493 so
+a failed Skia download would stop the build instead of falling back to a source build; on the ci windows job it produced a
+source build and died on `error STL1000: Unexpected compiler version`, so its observed effect was the opposite of its name
+and it is not a variable this tree sets without being able to read it. What is known to work stays: `scripts/skia-binaries.sh`
+places the archive and hands `SKIA_BINARIES_URL` to the build. And `scripts/row-luanti-value-host.sh` now takes the
+`require_linux` guard its neighbours take, because it extracts the pinned APK with `unzip`, which the Windows runner does
+not have: the row skips there with that reason instead of failing, which is the honest form for a row that was never meant
+to run on that host.
+
+**The two names in the other direction, and what they mean.** `__cxa_pure_virtual` is the C++ ABI's answer to a call
+through a pointer to a pure virtual function - `crates/native/src/shim/own.rs` implements it, and it stops with a message
+naming the call; `__cxa_thread_atexit_impl` is glibc's name for registering a thread-local destructor, implemented in
+`crates/native/src/shim/atexit.rs`. Both are in the census, and `crates/shim/build.rs` leaves both to the guest: the
+guest's own `libc++_shared.so` provides `__cxa_pure_virtual` and `__cxa_thread_atexit`, which is why the shared object
+generates neither a forward nor a trap for them, while the table answers them because the native crate implements them.
+So the difference runs the other way from the gap and is not a missing definition: through the loader a guest importing
+`__cxa_pure_virtual` gets this tree's implementation, and through `dlopen` it gets the guest's own `libc++_shared.so` copy;
+for `__cxa_thread_atexit_impl`, which no guest image provides, the loader gets this tree's and `dlopen` gets glibc's or
+nothing. Whether that is a difference that matters is a question about precedence, not about membership, and the row here
+cannot answer it: it compares which names are answered, not which answer wins when a guest image and the table both have
+one. Entry 494 made `module_named` prefer a module with an image over a host placeholder, so the guest's copy should win
+for `__cxa_pure_virtual` once `libc++_shared.so` is in scope - and that is measured in 496, not assumed here.
+
+**The rule this run produced, because it outlives the day.** `493`'s `ci` run was cancelled: `.github/workflows/ci.yml`
+sets `concurrency: group: ci-${{ github.ref }}` with `cancel-in-progress: true` (lines 31-33, entry 136's mechanism), so the
+push that carried 494 cancelled 493's in-flight run and its `gate-linux` job with it. That sha therefore has no Linux gate
+line at all, and a cancelled job is neither a passed job nor a failed row: the run carried no evidence of the Linux side,
+which is a different statement from saying the Linux side was red. The workflow has no `matrix:` and no `needs:`, so a red
+`windows` job cannot cancel a sibling and the verifier's inference that it did was the reasonable reading of a job list
+without the workflow text in front of it. The discipline changes on this side instead of in the workflow: no push until the
+previous sha's run has reported, with its job list and both merge lines, so every sha whose evidence this document quotes
+has a complete run behind it. That keeps `cancel-in-progress` as entry 136 set it, costs no runner minutes, and does not
+reverse a recorded decision.
+
+**The chunked gate's log, fixed here rather than in a bundle of its own.** `scripts/gate.sh:70` defaulted `GATE_LOG` to a
+fresh `mktemp` per invocation, so a chunked run handed the rows that read the log a file holding only their own chunk's
+lines. That is why this bundle's first gate read `2 failed` on `entry-blocks.py --kind probe-guard` (entries 282, 283, 285)
+and `--kind log`: both rows pass with zero missing lines against the concatenation of the same four chunk logs, which is a
+reconstruction of the run rather than the run's own evidence. The default is now `target/gate.log`, one path for every
+chunk, and the truncation rule is the same whoever supplied the path: a run that starts at the first row starts a new log
+and a chunk that starts later appends to the one it finds, and the run prints `gate: the log is <path> (<n> line(s) before
+this run)` so a reader can see which it was. The CI job already set one `GATE_LOG` for its chunks; this makes the local
+path the same shape instead of the odd one out.
+
+`scripts/row-gate-log-shared.sh` measures it: two invocations given one `GATE_LOG` append to one file and the second prints
+the count it found (`the first chunk left 242 line(s), the second left 244`), a chunk starting at the first row starts a new
+log, and with `GATE_LOG` unset the default is `target/gate.log`. Proved able to fail twice: putting the default back to
+`mktemp` turns it red with `the default log is not target/gate.log, so two chunks without GATE_LOG would read two different
+files: gate: the log is /tmp/anyandroid-gate.u2v0Bq`; making every invocation truncate turns it red with `the second chunk
+did not append to the log the first wrote (242 then 2 lines)`.
+
+**What this entry does not establish.** That the loader path carries the value: it does not, and the row that would say so
+still prints a frontier and skips - the pinned object still stops inside `libc++_shared.so`. That the 238 names the table
+answers are the right 238: the row compares membership, not that each name resolves to the same implementation on both
+paths, and a name the two answer differently - the shared object's forward against the table's own definition - would pass
+it. That the gap closes to zero: 332 forwards and 93 traps are generated for the shared object, and how many of them can be
+carried by a Rust table without a `dlopen` to reach the host through is the question the next bundle answers on Linux,
+where the host's libc is reachable and where the Windows equivalent is not yet measured. That `dlopen`'s 492 and the
+table's 238 describe the same resolution: they are the same names asked of two mechanisms, which is exactly the divergence
+this row exists to keep visible.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate495-final.log` on the machine that cut the bundle.
+
+**The base rule, extended.** A bundle whose base line names an older sha while its tree carries a newer bundle's content is
+the same defect as a check measuring a fragment: 495 was committed on top of a local 494 (`60e40e4`) while `origin/main` had
+the verifier's `db910d8`, so `git merge-base HEAD origin/main` was `45cc781` - 493's sha - and the shortstat against it
+counted both bundles. The rule is now: after the rebase, the base line and the shortstat both come from the rebased commit
+against `origin/main`, and the tarball's tree is the rebased tree. The two commits differ only in the mode bits of
+`scripts/a5-luanti-load.py` and `scripts/a5-luanti-own-symbol.py` (`git diff --stat 60e40e4 origin/main` shows
+`2 files changed, 0 insertions(+), 0 deletions(-)`), which is why the replay onto `db910d8` is clean.
+
+Both records stay checked in when the gap closes. `crates/native/shim-table-gap.txt` is a record of a real state, so 496
+empties it rather than deleting it: a row that compares a computed empty set against an empty file, and prints the zero, is
+a stronger record than one whose file has gone missing, because the difference between "no gap" and "no check" is the file.
+The same holds for `crates/native/shim-table-only.txt`.
+
+Executable tree: `81581cb659ab2bef` over 847 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
