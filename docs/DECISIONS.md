@@ -25729,3 +25729,53 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate490-final.log` on the machine that cut the bundle.
 
 Executable tree: `f88043b0af28cbaa` over 834 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 491. The acceptance restated, the footprint made a check, the names shown to be the object's, and a value that is the app's
+
+**The acceptance, restated rather than argued at the boundary.** A5's definition is one released app whose own x86_64
+native code produces a value Java could not have produced. 490's two digests are SHA-1 of fixed inputs, and SHA-1("abc") is
+a value any implementation produces in a line, so 490 establishes provenance - the app's own code ran and computed
+correctly - and not the content the definition asks for. That is stated here rather than left to a reader: 490 is the
+pipeline proof, and this entry's third part is the first call whose answer belongs to the app.
+
+**Defect 1: the constructor's footprint was printed and never checked.** 490 printed `the constructor wrote the first 92
+bytes of the caller's 512-byte buffer` and nothing looked at it, so the row's only evidence that the object wrote into the
+caller's memory could not be wrong. It is now a check: the number has to be at least one and no larger than the buffer the
+caller gave, and two copies of the driver - one reporting `0` bytes, one reporting `CTX + 1` - have to be refused. Measured
+in `scripts/row-a5-luanti-sha1.sh`: `the constructor's footprint, 92 of 512 bytes, is inside the caller's buffer`, then
+`mutation - a driver reporting a footprint of zero was refused` and `mutation - a driver reporting a footprint of past was
+refused`. The sed that makes each lying copy is checked to have changed the source, so a mutation that changed nothing
+fails the row rather than passing quietly.
+
+**Defect 2: the row assumed where the names resolved; 489 measured it.** `scripts/a5-luanti-own-symbol.py` reads the
+object's own dynamic symbol table, computes the object's load address from one of its definitions, and requires `dlsym` to
+return exactly that definition's address in that file. The row calls four names and now shows all four:
+`_ZN4SHA1C1Ev is the object's own definition, at 0x... = load address 0x... + st_value 0x70dee0, in libluanti.so`, and
+the same for `addBytes`, `getDigest` and the destructor, ending `4 of 4 name(s) are the object's own definitions`. The
+mutation is a name the object only imports: `malloc` is refused, `not defined in libluanti.so, so a call through it would
+reach another object's code`. A host libstdc++ could not answer those mangled names, so the failure was not live - but a
+row that would not notice an interposition is a row whose evidence rests on an assumption, and this one no longer does.
+
+**Step 5: a value that is the app's.** `scripts/row-a5-luanti-own-bytes.sh` has the object's own SHA-1 run over the
+object's own `.text` as the loader mapped it - `the object's .text is 13457338 bytes, mapped at 0x638800 and at file
+offset 0x638800` - and compares it with `hashlib` over the same bytes read out of the pinned APK by Python at that file
+offset. Both sides: `sha1 of the object's own .text: object 60a4c97ab9d04bf6e90230f8d6d72dc05794d8d4`, oracle the same,
+`MATCH`. The value is in no file as a value: it exists only if that object's code runs over that object's bytes, and it
+changes if a single byte of Luanti's compiled code changes. The mutation shifts the window by one byte -
+`object cd4ffcb527a06d064610060d5f6aa3f107098297` against the section's oracle, `MISMATCH` - so the comparison is a check
+and not a print.
+
+**What this entry does not establish.** That the app runs: nothing here initialises Luanti, opens a window or reaches a
+frame, the 93 traps are untouched, and step 5 answering a trap is still ahead of us. That the value is a secret: a Java
+implementation holding the APK could compute the same digest from the same bytes, so what is established is that this
+object's code produced it over this object's bytes, not that nobody else could. That the whole object was hashed: the
+window is `.text`, and the object's data sections are not in it. That the anchor's offset is derived rather than typed:
+`0x70dee0` is `_ZN4SHA1C1Ev`'s `st_value`, written into the driver's command line by the row from a constant, and a reader
+who wants it derived should take it from `scripts/a5-luanti-own-symbol.py`'s output - the two agree today and nothing
+reddens if they drift, which is a gap this entry names rather than hides.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate491-final.log` on the machine that cut the bundle.
+
+Executable tree: `19ed4bc06062c8cd` over 836 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

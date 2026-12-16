@@ -454,6 +454,9 @@ step bash scripts/row-a5-luanti-load.sh
 # A5 step 4: the pinned object's own SHA-1 over fixed inputs, against an oracle computed in the row (docs/DECISIONS.md
 # entry 490).
 step bash scripts/row-a5-luanti-sha1.sh
+# A5 step 5: a value that is the app's own, the object's SHA-1 over its own .text, against an oracle read out of the APK
+# (docs/DECISIONS.md entry 491).
+step bash scripts/row-a5-luanti-own-bytes.sh
 # A chunk set has to end at the row count, and a chunk summary prints the last row it ran (docs/DECISIONS.md entry 485).
 step bash scripts/row-gate-merge-end.sh
 step bash scripts/row-guest-surface.sh

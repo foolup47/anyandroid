@@ -24,6 +24,7 @@ failures=0
 fail() { echo "a5 luanti sha1: FAILED: $1"; failures=$((failures + 1)); }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+root=$PWD
 
 url=${A5_LUANTI_URL:-https://f-droid.org/repo/net.minetest.minetest_5180001.apk}
 apk_sha=6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac
@@ -122,6 +123,29 @@ int main(int argc, char **argv) {
 C
 cc -O2 -o "$work/sha1" "$work/sha1.c" -ldl
 
+# Which object's definition each name is. Step 3 measured where names resolved; this row calls four of them, so it asks
+# the same question of the names it calls rather than assuming they belong to the object (docs/DECISIONS.md entry 491).
+own() {
+  ( cd "$objdir/lib/x86_64" && LD_LIBRARY_PATH="$nine:$objdir/lib/x86_64" \
+      python3 "$root/scripts/a5-luanti-own-symbol.py" "$luanti" "$@" )
+}
+set +e
+out=$(own _ZN4SHA1C1Ev _ZN4SHA18addBytesEPKcj _ZN4SHA19getDigestEPh _ZN4SHA1D1Ev 2>&1)
+rc=$?
+set -e
+printf '%s\n' "$out" | sed 's/^/  /'
+[ "$rc" -eq 0 ] || fail "the names this row calls are not all the object's own definitions, so a call would measure another object's code"
+# Proved able to fail: a name the object only imports is not its own definition, and the check has to say so.
+set +e
+out=$(own malloc 2>&1)
+rc=$?
+set -e
+if [ "$rc" -eq 0 ]; then
+  fail "a name the object only imports passed as the object's own definition, so this check cannot fail for the reason it names"
+else
+  echo "a5 luanti sha1: mutation - malloc, which the object imports and does not define, was refused as the object's own definition"
+fi
+
 oracle() { python3 -c 'import hashlib, sys; print(hashlib.sha1(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 
 # One comparison, used by the two real checks and by the mutation: prints both values, says MATCH or MISMATCH, and its
@@ -159,6 +183,45 @@ million_oracle=$(oracle "$work/million.bin")
 compare "sha1(1e6 x 'a')" "$work/million.bin" "$million_oracle" ||
   fail "the object's own SHA-1 over a million bytes is not the digest computed here"
 
+# The constructor's footprint is a measurement, so it is checked rather than printed: at least one byte, and never past the
+# buffer the caller gave. This is the row's evidence that the object wrote into the caller's memory at all.
+footprint() {
+  local out=$1 n buf
+  n=$(sed -n "s/^a5 luanti sha1: the constructor wrote the first \([0-9]*\) bytes of the caller's \([0-9]*\)-byte buffer$/\1/p" <<<"$out" | tail -1)
+  buf=$(sed -n "s/^a5 luanti sha1: the constructor wrote the first \([0-9]*\) bytes of the caller's \([0-9]*\)-byte buffer$/\2/p" <<<"$out" | tail -1)
+  [ -n "$n" ] && [ -n "$buf" ] || return 1
+  [ "$n" -ge 1 ] && [ "$n" -le "$buf" ] || return 1
+  echo "$n of $buf"
+}
+set +e
+out=$(cd "$objdir/lib/x86_64" && LD_LIBRARY_PATH="$nine:$objdir/lib/x86_64" "$work/sha1" "$luanti" "$work/abc.bin" 'sha1("abc")' 2>&1)
+set -e
+if got=$(footprint "$out"); then
+  echo "a5 luanti sha1: the constructor's footprint, $got bytes, is inside the caller's buffer"
+else
+  fail "the constructor's footprint was not a number between one and the caller's buffer size: $out"
+fi
+# Proved able to fail: two copies of the driver, one reporting no footprint at all and one reporting past the buffer.
+for lie in zero past; do
+  cp "$work/sha1.c" "$work/lying.c"
+  if [ "$lie" = zero ]; then
+    sed -i 's/, touched, CTX);/, (size_t)0, CTX);/' "$work/lying.c"
+  else
+    sed -i 's/, touched, CTX);/, (size_t)CTX + 1, CTX);/' "$work/lying.c"
+  fi
+  grep -q '(size_t)0, CTX);\|(size_t)CTX + 1, CTX);' "$work/lying.c" ||
+    fail "the footprint mutation for $lie did not change the driver's report, so it proves nothing"
+  cc -O2 -o "$work/lying" "$work/lying.c" -ldl
+  set +e
+  out=$(cd "$objdir/lib/x86_64" && LD_LIBRARY_PATH="$nine:$objdir/lib/x86_64" "$work/lying" "$luanti" "$work/abc.bin" "lying $lie" 2>&1)
+  set -e
+  if footprint "$out" >/dev/null; then
+    fail "a driver reporting a footprint of $lie passed the footprint check"
+  else
+    echo "a5 luanti sha1: mutation - a driver reporting a footprint of $lie was refused"
+  fi
+done
+
 # Proved able to fail: the same call over a changed input, compared against the oracle for the original, has to come back
 # MISMATCH. Without this the comparison above is a print, not a check.
 cp "$work/abc.bin" "$work/changed.bin"
@@ -178,4 +241,4 @@ if [ "$failures" -ne 0 ]; then
   echo "a5 luanti sha1: verdict - $failures check(s) failed"
   exit 1
 fi
-echo "a5 luanti sha1: the pinned object's own SHA-1 over two fixed inputs agrees with an oracle computed here, and a changed input is caught"
+echo "a5 luanti sha1: the pinned object's own SHA-1 over two fixed inputs agrees with an oracle computed here, the names called are the object's own definitions, the constructor's footprint is inside the caller's buffer, and a changed input or a false footprint is refused"
