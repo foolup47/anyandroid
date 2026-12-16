@@ -25779,3 +25779,58 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate491-final.log` on the machine that cut the bundle.
 
 Executable tree: `19ed4bc06062c8cd` over 836 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 492. The anchor read out of the object, and the plan for what is left of A5
+
+**The anchor was typed, and now it is read.** 491's own-bytes row computed the object's load address as `dlsym(anchor) -
+st_value`, and the `st_value` was `0x70dee0`, written into the driver's command line by the row. It agreed with
+`_ZN4SHA1C1Ev` in the object's symbol table on the day it was written, and a drift would have reddened the row - but as a
+digest mismatch that says nothing about why, which is the shape 491's entry named before it was fixed. The
+row now asks the object: `scripts/a5-luanti-own-symbol.py --st-value <object> <name>` prints the definition's offset and
+loads nothing, the row prints what it got (`the anchor is _ZN4SHA1C1Ev 0x70dee0, read from the object's own symbol
+table`), and it refuses a name the object does not define. The number is no longer in the row at all.
+
+**And the anchor is now load-bearing, which the constant never was.** A third mutation runs the same call with the anchor
+one byte off: the load address is then one byte off, the window moves, and the digest has to come back `MISMATCH` -
+measured, `object 1ab4e94b7bbddd469b1f88a14e9ab5d957c43129` against the section's oracle
+`60a4c97ab9d04bf6e90230f8d6d72dc05794d8d4`. A number that could not be wrong before now has a check that fails when it
+is.
+
+**What is left of A5, in the order it will be built, and why each is its own row.**
+
+1. *The bridge, on Linux.* `crates/native/src/jnienv.rs` builds a real JNI environment - the `JNIEnv *` layout C compiles
+   against, a table of the JNI 1.6 length with twenty-three entries answering, and the VM's own reference table behind it -
+   and every `Objects` implementation in the tree is a fixture that records: `RecordingHeap` and `MethodHeap` in its tests,
+   `FixtureHeap` in `examples/jni_guest.rs`, `ExampleHeap` in `examples/jni.rs`, `FakeHeap` in `tests/jni_objects.rs`.
+   Nothing implements it over `crates/vm`'s heap, so a String the guest creates through `NewString` lands in a recording
+   fixture and no Java-side caller can receive it. The row is the `Objects` implementation over the real heap, measured
+   where this host can measure it.
+2. *The crossing, on Windows.* `scripts/row-windows-guest.sh` already builds an ELF guest on the Windows host, loads it
+   there and calls into it there, so the loader half is measured on the platform that matters. What is not measured is a
+   run of the VM on Windows: the Windows rows are clippy, the fixture guest, pdata, the PE reader and the target checks,
+   and no row runs the VM there. That is a row of its own because it is the one piece whose only new variable is the host,
+   and because it is the piece this host cannot measure.
+3. *The release row.* The pinned APK's value crossing into a Java-side caller on Windows, with the Linux evidence of
+   steps 4 and 5 beside it, both from runs.
+
+Each is a row of its own because a failure in one has to name which one failed. Joined into one row, a red would say the
+value did not cross and nothing about whether the bridge, the host or the release was at fault - and the piece this host
+cannot measure would be discovered on the platform where iteration costs a round trip.
+
+**What the bridge means for A5's acceptance, said plainly.** Until the value crosses into a Java-side caller, what exists
+is the app's own x86_64 code producing the app's own value on Linux, verified against an oracle computed here. That is
+real, and it is not the app running: nothing initialises Luanti, no window opens, no frame is reached, and the object's 93
+trapped names are untouched. The acceptance sentence A5 was opened with is met when a Java-side caller holds the value,
+and not before.
+
+**What this entry does not establish.** That the bridge is small: the trait has twelve methods with defaults, and how many
+of them the real heap can answer without new VM work is unmeasured. That the VM runs on Windows at all: no row has tried,
+and `crates/vm/src/natives.rs` carrying `#[cfg(windows)]` is a sign of intent rather than a measurement. That the trap the
+release row hits will be answerable: it will be printed with its own name by the first run, and the answer to it is a
+decision for that run rather than for this one.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate492-final.log` on the machine that cut the bundle.
+
+Executable tree: `e69d4bbfed2c9af5` over 836 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

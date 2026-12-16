@@ -126,6 +126,19 @@ int main(int argc, char **argv) {
 C
 cc -O2 -o "$work/own" "$work/own.c" -ldl
 
+# The anchor's offset comes out of the object's own symbol table, not out of this script: the driver needs a definition's
+# st_value to turn a symbol's address into the load address, and a number typed here would agree with the object until the
+# day it did not, and nothing would redden (docs/DECISIONS.md entry 492).
+anchor=$(python3 "$root/scripts/a5-luanti-own-symbol.py" --st-value "$luanti" _ZN4SHA1C1Ev) ||
+  { echo "a5 luanti own bytes: the object does not define _ZN4SHA1C1Ev, so the load address cannot be computed"; exit 1; }
+anchor_value=$(awk '{print $2}' <<<"$anchor")
+case "$anchor_value" in
+  0x0|"") echo "a5 luanti own bytes: the anchor's st_value is '$anchor_value', which cannot locate the object"; exit 1;;
+  0x*) ;;
+  *) echo "a5 luanti own bytes: the anchor's st_value is '$anchor_value', which is not a hex offset"; exit 1;;
+esac
+echo "a5 luanti own bytes: the anchor is $anchor, read from the object's own symbol table"
+
 # The oracle: the same bytes, read out of the APK by Python, hashed by Python. Nothing here is a remembered value.
 oracle=$(python3 - "$luanti" "$text_offset" "$text_size" <<'INNER'
 import hashlib, sys
@@ -136,11 +149,11 @@ INNER
 )
 
 # One comparison, used by the real check and by the mutation.
-compare() {  # compare <label> <vaddr> <size> <expected hex>
-  local label=$1 vaddr=$2 size=$3 want=$4 out got rc
+compare() {  # compare <label> <vaddr> <size> <expected hex> [anchor value]
+  local label=$1 vaddr=$2 size=$3 want=$4 anchor=${5:-$anchor_value} out got rc
   set +e
   out=$(cd "$objdir/lib/x86_64" && LD_LIBRARY_PATH="$nine:$objdir/lib/x86_64" \
-    "$work/own" "$luanti" _ZN4SHA1C1Ev 0x70dee0 "$vaddr" "$size" "$label" 2>&1)
+    "$work/own" "$luanti" _ZN4SHA1C1Ev "$anchor" "$vaddr" "$size" "$label" 2>&1)
   rc=$?
   set -e
   printf '%s\n' "$out" | sed 's/^/  /'
@@ -168,8 +181,17 @@ else
   echo "a5 luanti own bytes: mutation - a window starting one byte later gave a different digest, so a wrong value is caught"
 fi
 
+# Proved able to fail: an anchor one byte off computes a load address one byte off, so the object's own bytes are then read
+# from the wrong place and the digest has to come back MISMATCH. This is what makes the anchor load-bearing rather than
+# decorative, and it is the check the typed constant never had.
+if compare "anchor one byte off" "$text_vaddr" "$text_size" "$oracle" "$((anchor_value + 1))"; then
+  fail "an anchor one byte off still produced the section's digest, so the load address this row computes is not being used"
+else
+  echo "a5 luanti own bytes: mutation - an anchor one byte off moved the window and the digest was refused, so the load address is load-bearing"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "a5 luanti own bytes: verdict - $failures check(s) failed"
   exit 1
 fi
-echo "a5 luanti own bytes: the object's own SHA-1 over its own .text, as mapped, is the digest Python computes over the same bytes of the pinned APK, and a shifted window is caught"
+echo "a5 luanti own bytes: the object's own SHA-1 over its own .text, as mapped, is the digest Python computes over the same bytes of the pinned APK, the anchor comes from the object's own symbol table, and a shifted window or a wrong anchor is caught"

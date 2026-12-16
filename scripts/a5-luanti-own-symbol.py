@@ -2,6 +2,11 @@
 """Which object's definition a name resolves to, for the names a row is about to call.
 
     LD_LIBRARY_PATH=<soname dir>:<object dir> scripts/a5-luanti-own-symbol.py <object> <name>...
+    scripts/a5-luanti-own-symbol.py --st-value <object> <name>...
+
+`--st-value` prints `<name> <hex st_value>` for names the object defines and loads nothing, so a row that needs a
+definition's offset - to compute a load address from, say - reads it out of the object rather than typing it
+(docs/DECISIONS.md entry 492).
 
 Why: `dlsym` answers "what does this name mean in this handle's scope", which is not the same as "the object's own
 definition". A dependency could answer a name the object only imports, and a row that then calls it would be measuring
@@ -51,11 +56,22 @@ def symbols(blob, secs):
 
 
 def main():
-    path = sys.argv[1]
-    wanted = sys.argv[2:]
+    want_values = sys.argv[1] == "--st-value"
+    path = sys.argv[2] if want_values else sys.argv[1]
+    wanted = sys.argv[3:] if want_values else sys.argv[2:]
     blob = open(path, "rb").read()
     secs = sections(blob)
     syms = symbols(blob, secs)
+    if want_values:
+        failures = 0
+        for name in wanted:
+            entry = syms.get(name)
+            if entry is None or entry[0] == 0:
+                print("a5 luanti own symbol: %s is not defined in %s" % (name, os.path.basename(path)))
+                failures += 1
+                continue
+            print("%s %#x" % (name, entry[1]))
+        return 1 if failures else 0
     try:
         libc = ctypes.CDLL(None)
         dladdr = libc.dladdr

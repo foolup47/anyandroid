@@ -204,13 +204,17 @@ fi
 # Proved able to fail: two copies of the driver, one reporting no footprint at all and one reporting past the buffer.
 for lie in zero past; do
   cp "$work/sha1.c" "$work/lying.c"
-  if [ "$lie" = zero ]; then
-    sed -i 's/, touched, CTX);/, (size_t)0, CTX);/' "$work/lying.c"
-  else
-    sed -i 's/, touched, CTX);/, (size_t)CTX + 1, CTX);/' "$work/lying.c"
+  case "$lie" in
+    zero) sed -i 's/, touched, CTX);/, (size_t)0, CTX);/' "$work/lying.c"; want='(size_t)0, CTX);' ;;
+    past) sed -i 's/, touched, CTX);/, (size_t)CTX + 1, CTX);/' "$work/lying.c"; want='(size_t)CTX + 1, CTX);' ;;
+  esac
+  # The guard names the lie it is building, so a sed swapped between the two is caught here rather than by the footprint
+  # check downstream (docs/DECISIONS.md entry 492).
+  grep -qF "$want" "$work/lying.c" ||
+    fail "the footprint mutation for $lie did not put '$want' in the driver, so it proves nothing"
+  if grep -qF "touched, CTX);" "$work/lying.c"; then
+    fail "the driver copy for $lie still reports the real footprint as well, so the lie is not what the check sees"
   fi
-  grep -q '(size_t)0, CTX);\|(size_t)CTX + 1, CTX);' "$work/lying.c" ||
-    fail "the footprint mutation for $lie did not change the driver's report, so it proves nothing"
   cc -O2 -o "$work/lying" "$work/lying.c" -ldl
   set +e
   out=$(cd "$objdir/lib/x86_64" && LD_LIBRARY_PATH="$nine:$objdir/lib/x86_64" "$work/lying" "$luanti" "$work/abc.bin" "lying $lie" 2>&1)
