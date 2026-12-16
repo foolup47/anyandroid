@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""Every job that runs a row through scripts/ci-log.sh has to set GATE_LOG for it.
+"""Every row step in a CI job writes the same log, and it is the log the job keeps.
 
     scripts/ci-job-logs.py .github/workflows
 
-Why: `scripts/ci-log.sh` refuses to run without `GATE_LOG`, so a row placed in a job that does not set it fails the job for
-the wiring rather than for the row - twice in one day, once in `probe-guard` and once in the fixture job's neighbour. A step
-can carry its own `GATE_LOG`, which is enough for that step; what this checks is that no step which runs a row is left
-without one, at job level or on the step itself.
+Why: `scripts/ci-log.sh` refuses to run without `GATE_LOG`, so a row in a job that does not set it fails for the wiring
+rather than for the row - twice in one day. Checking the name is not enough either: a step that overrides `GATE_LOG` to
+`/dev/null` inherits the name and loses the line (docs/DECISIONS.md entry 486). So this reads every workflow, every job and
+every step, resolves each row step's log path (its own `GATE_LOG` if it sets one, otherwise the job's) and requires them all
+to be the same path; and it reports whether the job uploads that path as an artifact, because a log nobody keeps is a run
+nobody can read afterwards.
 """
+import glob
+import os
 import re
 import sys
 
 JOB = re.compile(r"^  ([a-z0-9-]+):$")
+LOG = re.compile(r"^\s+GATE_LOG:\s*(.+?)\s*$")
+PATH = re.compile(r"^\s+path:\s*(.+?)\s*$")
 
 
 def jobs(lines):
@@ -21,58 +27,87 @@ def jobs(lines):
         yield name, lines[at:end]
 
 
+def steps(body):
+    current = []
+    for line in body:
+        if re.match(r"^      - ", line):
+            if current:
+                yield current
+            current = [line]
+        elif current:
+            current.append(line)
+    if current:
+        yield current
+
+
+def job_log(body):
+    for line in body:
+        m = LOG.match(line)
+        if m:
+            return m.group(1).strip()
+    return None
+
+
+def artifacts(body):
+    paths = []
+    for step in steps(body):
+        if not any("upload-artifact" in line for line in step):
+            continue
+        for index, line in enumerate(step):
+            m = PATH.match(line)
+            if not m:
+                continue
+            value = m.group(1).strip()
+            if value in ("|", ">", "|-", ">-"):
+                for follow in step[index + 1 :]:
+                    if follow.strip() and not re.match(r"^\s+[a-z-]+:", follow):
+                        paths.append(follow.strip())
+                    else:
+                        break
+            else:
+                paths.append(value)
+            break
+    return paths
+
+
 def main() -> int:
     directory = sys.argv[1]
-    import glob
-    import os
-
     failures = 0
     checked = 0
     for path in sorted(glob.glob(os.path.join(directory, "*.yml"))):
         lines = open(path, encoding="utf-8").read().split("\n")
         for name, body in jobs(lines):
-            # A job-level env is the lines between `env:` at four spaces and the next key at four spaces or less.
-            job_env = False
-            in_env = False
-            for line in body:
-                if re.match(r"^    env:$", line):
-                    in_env = True
-                    continue
-                if in_env:
-                    if re.match(r"^    \S", line) or re.match(r"^  \S", line):
-                        in_env = False
-                    elif "GATE_LOG" in line:
-                        job_env = True
-            # Each step that runs a row needs the log: at job level, or on the step itself.
-            step_lines = []
-            current = []
-            for line in body:
-                if re.match(r"^      - ", line):
-                    if current:
-                        step_lines.append(current)
-                    current = [line]
-                elif current:
-                    current.append(line)
-            if current:
-                step_lines.append(current)
-            blind = [step for step in step_lines if any("ci-log.sh" in l and not l.lstrip().startswith("#") for l in step)]
-            unlogged = [step for step in blind if not job_env and not any("GATE_LOG" in l for l in step)]
+            inherited = job_log(body)
+            blind = [step for step in steps(body) if any("ci-log.sh" in l and not l.lstrip().startswith("#") for l in step)]
             if not blind:
                 continue
             checked += 1
-            if unlogged:
-                names = [step[0].split("- name:")[-1].strip() or "(unnamed step)" for step in unlogged]
-                print(
-                    f"ci job logs: {os.path.basename(path)} {name}: {len(unlogged)} row step(s) with no GATE_LOG: "
-                    + "; ".join(names)
-                )
+            problems = []
+            used = set()
+            for step in blind:
+                own = None
+                for line in step:
+                    m = LOG.match(line)
+                    if m:
+                        own = m.group(1).strip()
+                effective = own if own is not None else inherited
+                label = step[0].split("- name:")[-1].strip() or "(unnamed step)"
+                if effective is None:
+                    problems.append(f"{label}: no GATE_LOG at all")
+                    continue
+                if inherited is not None and effective != inherited:
+                    problems.append(f"{label}: overrides the job's log with {effective}")
+                used.add(effective)
+            kept = artifacts(body)
+            for target in sorted(used):
+                if not any(target.endswith(k.rstrip("/")) or k.rstrip("/").endswith(target) for k in kept):
+                    problems.append(f"the log {target} is not uploaded as an artifact")
+            if problems:
+                print(f"ci job logs: {os.path.basename(path)} {name}: " + "; ".join(problems))
                 failures += 1
             else:
-                print(
-                    f"ci job logs: {os.path.basename(path)} {name}: {len(blind)} row step(s), every one with GATE_LOG "
-                    f"({'job level' if job_env else 'on the step'})"
-                )
-    print(f"ci job logs: {checked} job(s) run rows, {failures} cannot log them")
+                print(f"ci job logs: {os.path.basename(path)} {name}: {len(blind)} row step(s), all writing {sorted(used)[0]}, uploaded")
+    print(f"ci job logs: {checked} job(s) run rows, {failures} with a wiring problem")
     return 1 if failures else 0
 
 

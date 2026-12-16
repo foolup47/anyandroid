@@ -443,6 +443,13 @@ jobs:
           name: measured-object-${{ github.run_attempt }}
           path: target/android-object/
           if-no-files-found: error
+      # The log the rows wrote, kept so a reader can hand it to the guards (docs/DECISIONS.md entry 486).
+      - name: Keep the job's log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-loader-fixture-log
+          path: ${{ github.workspace }}/native-loader-fixture.log
 
   probe:
     needs: fixture
@@ -600,6 +607,13 @@ jobs:
   # is a platform answer rather than a row written for another operating system.
   #
   # Nothing in this job reads a token, a secret or the environment: it checks out the repository and runs the gate.
+      # The log the rows wrote, kept so a reader can hand it to the guards (docs/DECISIONS.md entry 486).
+      - name: Keep the job's log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-loader-probe-guard-log
+          path: probe-log/probe-guard.log
   gate-windows:
     # It downloads the guest the fixture job builds, so it has to wait for that job rather than start beside it: without
     # this the download ran 108 seconds before the upload existed and the job failed on "Artifact not found for name:
@@ -697,6 +711,13 @@ jobs:
   #
   # What it skips is the gate's own business: rows that need Linux print a skip line with their reason and the
   # gate's last line counts them (docs/DECISIONS.md entry 292), so this job's claim is as wide as that line says.
+      # The log the rows wrote, kept so a reader can hand it to the guards (docs/DECISIONS.md entry 486).
+      - name: Keep the job's log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-loader-gate-windows-log
+          path: ${{ github.workspace }}/native-loader-gate-windows.log
   cold-windows:
     # Nightly, or asked for by hand. A push runs it as skipped, which costs nothing and keeps the push path fast.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

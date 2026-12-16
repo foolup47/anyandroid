@@ -25450,3 +25450,44 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate-ci.sh` w
 machine that cut the bundle.
 
 Executable tree: `4f96c085ba0b53f5` over 829 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 486. The unreachable check deleted, the total message said in both directions, the log checked by path, and a reporting row that runs no real row
+
+**The end check could not fire, and the row said it could.** With the per-chunk count check in place, a set whose counts
+match its ranges sums to its end, so the total check always fires first and the end check at `scripts/gate-merge.sh` was
+unreachable. `scripts/row-gate-merge-end.sh`'s header claimed both checks were "proved able to fail", which was false. The
+unreachable check is deleted, the header says what is checked, and the merge says why in its own comment: a check no input
+can reach is the thing this stage has spent the day removing, and leaving it in invites the next person to believe it.
+
+**The total check's message, both ways.** It printed a negative count when the chunks measured more rows than the gate has:
+`the chunks account for 11 rows and this gate has 10: -1 row(s) were not measured by any chunk`. It now says which side is
+larger and by how much: `the chunks account for 11 rows and this gate has 10: they measure 1 row(s) more than the gate has`,
+and the under-measured direction keeps its own wording. Both are measured in the row, one set per direction.
+
+**The log is checked by path, not by name.** `scripts/ci-job-logs.py` used to accept a `GATE_LOG` wherever it found one, so
+`GATE_LOG: /dev/null` on a step that already inherits the job's log stayed green while the line was lost. It now resolves
+each row step's log path - its own `GATE_LOG` if it sets one, otherwise the job's - requires every row step in a job to
+resolve to the same path, refuses a step that overrides it with anything else, and requires the job to upload that path as
+an artifact. Turning that on found three jobs that never uploaded their logs at all - the fixture job, `probe-guard` and
+`gate-windows` - and each now uploads it with `if: always()`, so a run's log can be read after the fact rather than only
+while it is live. The row's two mutations: removing the fixture job's job-level log is refused, and a step overriding it
+with `/dev/null` is refused for the override.
+
+**A reporting row that runs no real row.** `scripts/row-gate-merge-end.sh` ran gate rows 153 and 154 inside itself to check
+the chunk summary, so it went red whenever those rows failed for their own reasons and could not run at all on a host
+without a toolchain. It now builds a three-row stub gate that sources `scripts/gate-step.sh`, asks it for rows 2-999 and
+requires the summary to say `2-3`, with the request-printing copy of the step script as the mutation. The merge checks run
+on synthetic logs, one per case: a set that ends at the count, a set that ends past it, and a chunk whose count disagrees
+with its range.
+
+**What this entry does not establish.** That the three new upload steps work on a runner: nothing has run them, and a path
+that does not exist at upload time is a job failure with `if-no-files-found` at its default. That a job with no artifact at
+all would be caught: the check requires the log to be uploaded, and a job that uploads nothing now fails it - which is the
+behaviour I want, and it is stated here rather than discovered later. That the merge arithmetic is complete beyond these
+three checks: ranges, counts and the total are checked, and nothing checks that a chunk's rows are the rows its range names.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate-ci.sh` with its log at `/tmp/gate486-ci.log` on the
+machine that cut the bundle.
+
+Executable tree: `171a357b52a6ac98` over 829 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

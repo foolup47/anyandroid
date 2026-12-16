@@ -31,10 +31,35 @@ INNER
 if out=$(python3 scripts/ci-job-logs.py "$work/workflows" 2>&1); then
   fail "a workflow whose fixture job has no GATE_LOG was accepted, so this check cannot fail for the reason it names"
 else
-  if grep -q "fixture: .*row step(s) with no GATE_LOG" <<<"$out"; then
+  if grep -q "fixture: .*no GATE_LOG at all" <<<"$out"; then
     echo "ci job logs: mutation - a copy with the fixture job's GATE_LOG removed is refused, naming its unlogged steps"
   else
     fail "the copy was refused, but not by the job-log check: $out"
+  fi
+fi
+
+# The second mutation: a step that overrides the job's log with /dev/null keeps the name and loses the line, which a
+# name-only check would pass (docs/DECISIONS.md entry 486).
+mkdir -p "$work/override"
+python3 - "$PWD/.github/workflows/native-loader.yml" "$work/override/native-loader.yml" <<'INNER'
+import sys
+src, dst = sys.argv[1], sys.argv[2]
+text = open(src, encoding="utf-8").read()
+good = "      - name: The shim's four numbers, printed by a row\n        run: bash scripts/ci-log.sh bash scripts/row-shim-versions-numbers.sh\n"
+assert text.count(good) == 1
+bad = ("      - name: The shim's four numbers, printed by a row\n"
+       "        env:\n"
+       "          GATE_LOG: /dev/null\n"
+       "        run: bash scripts/ci-log.sh bash scripts/row-shim-versions-numbers.sh\n")
+open(dst, "w", encoding="utf-8").write(text.replace(good, bad, 1))
+INNER
+if out=$(python3 scripts/ci-job-logs.py "$work/override" 2>&1); then
+  fail "a step overriding GATE_LOG with /dev/null was accepted, so this check reads the name and not the path"
+else
+  if grep -q "overrides the job's log with /dev/null" <<<"$out"; then
+    echo "ci job logs: mutation - a step that overrides the job's log with /dev/null is refused, so the path is what is checked"
+  else
+    fail "the overriding step was refused, but not for the override: $out"
   fi
 fi
 

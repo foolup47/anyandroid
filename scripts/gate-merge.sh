@@ -95,14 +95,15 @@ while IFS= read -r key; do
   [ "$a" -eq $((prev_end + 1)) ] || fail "the chunks cover rows up to $prev_end and then jump to row $a: the set has a gap or an overlap"
   prev_end=$b
 done <<< "$ordered"
+# The counts have to add up to the row count, and the message says which side is larger rather than printing a negative
+# number: with the per-chunk count check above, a set whose counts match its ranges sums to its end, so this one check is
+# also the end check, and an end check beside it could never fire (docs/DECISIONS.md entry 486).
 if [ -n "$expect" ] && [ "$total" -ne "$expect" ]; then
-  fail "the chunks account for $total rows and this gate has $expect: $((expect - total)) row(s) were not measured by any chunk"
-fi
-# The ranges have to end at the row count, not only add up to it. A log whose last line says `rows 126-153` with a count of
-# 26 tiles 1..153 while its counts sum to 151, and before this check the merge printed that set back as a 151-row pass
-# (docs/DECISIONS.md entry 485).
-if [ -n "$expect" ] && [ "$prev_end" -ne "$expect" ]; then
-  fail "the chunks end at row $prev_end and this gate has $expect rows: the set covers $(($prev_end - expect)) row(s) more than the gate has"
+  if [ "$total" -lt "$expect" ]; then
+    fail "the chunks account for $total rows and this gate has $expect: $((expect - total)) row(s) were not measured by any chunk"
+  else
+    fail "the chunks account for $total rows and this gate has $expect: they measure $((total - expect)) row(s) more than the gate has"
+  fi
 fi
 chunks=${#seen_range[@]}
 if [ "$failed" -ne 0 ]; then

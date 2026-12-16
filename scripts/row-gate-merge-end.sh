@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # A chunk set has to end at the row count, and a chunk summary has to print the last row it ran (docs/DECISIONS.md entry 485).
 #
-# Two defects the verifier found in the merge arithmetic. `scripts/gate-step.sh` printed `chunk rows A-B` from the range it
-# was asked for, so `126:152` on a 151-row gate printed 126-152 beside its own count of 26 rows. `scripts/gate-merge.sh`
-# checked that the chunks start where the last one ended and that the counts add up, and never that the set ends at the
-# count: a log whose last line said `rows 126-153` with a count of 26 summed to 151 and tiled 1..153, and the merge printed
-# it back. Both are checked here, and both checks are proved able to fail.
+# The merge arithmetic, checked with synthetic logs and a three-row stub gate - no real gate row runs inside this row, so it
+# can be run on a host without a toolchain (docs/DECISIONS.md entry 486).
+#
+# What is checked: a chunk's count matches its range; the counts add up to the row count in both directions, with the
+# message saying which side is larger; and a chunk summary prints the last row it actually ran rather than the range it was
+# asked for.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 failures=0
@@ -60,17 +61,26 @@ else
   fi
 fi
 
-# The summary prints the last row it ran: a chunk asked for 150-152 on this gate runs two rows and has to say so.
-count=$(GATE_COUNT_ONLY=1 bash scripts/gate.sh --count | sed -n 's/^gate: \([0-9][0-9]*\) rows$/\1/p')
-last=$((count - 1))
-line=$(GATE_LOG=$work/chunk.log bash scripts/gate.sh --rows "$last:999" 2>&1 | sed -n 's/^gate: chunk rows \([0-9]*-[0-9]*\), .*/\1/p' | tail -1)
-if [ "$line" = "$last-$count" ]; then
-  echo "gate merge end: a chunk asked for $last-999 on a $count-row gate printed $line, the last row it actually ran"
+# The summary prints the last row it ran. A three-row stub gate, so this row does not depend on any real row: asked for
+# rows 2-999 it runs rows 2 and 3 and has to say `2-3`.
+cat > "$work/tiny-gate.sh" <<INNER
+#!/bin/bash
+set -euo pipefail
+cd "$PWD"
+. scripts/gate-step.sh
+step true
+step true
+step true
+gate_summary
+INNER
+chmod +x "$work/tiny-gate.sh"
+line=$(GATE_ROWS=2:999 GATE_LOG=$work/tiny.log bash "$work/tiny-gate.sh" 2>&1 | sed -n 's/^gate: chunk rows \([0-9]*-[0-9]*\), .*/\1/p' | tail -1)
+if [ "$line" = "2-3" ]; then
+  echo "gate merge end: a stub gate asked for rows 2-999 printed 2-3, the last row it actually ran"
 else
-  fail "a chunk asked for $last-999 on a $count-row gate printed '$line' instead of '$last-$count'"
+  fail "a stub gate asked for rows 2-999 printed '$line' instead of '2-3'"
 fi
-# Proved able to fail: the same run against a step script that prints the requested range. The copy is put in place and
-# taken out again inside this row, and the trap restores it if anything fails in between.
+# Proved able to fail: the same question asked of a copy of the step script that prints the requested range.
 cp scripts/gate-step.sh "$work/gate-step.sh.good"
 python3 - "$PWD/scripts/gate-step.sh" "$work/gate-step.sh.request" <<'INNER'
 import sys
@@ -81,12 +91,12 @@ assert text.count(good) == 1
 open(dst, "w", encoding="utf-8").write(text.replace(good, 'chunk="chunk rows ${row_first}-${row_last}, "'))
 INNER
 cp "$work/gate-step.sh.request" scripts/gate-step.sh
-line=$(GATE_LOG=$work/chunk2.log bash scripts/gate.sh --rows "$last:999" 2>&1 | sed -n 's/^gate: chunk rows \([0-9]*-[0-9]*\), .*/\1/p' | tail -1)
+line=$(GATE_ROWS=2:999 GATE_LOG=$work/tiny2.log bash "$work/tiny-gate.sh" 2>&1 | sed -n 's/^gate: chunk rows \([0-9]*-[0-9]*\), .*/\1/p' | tail -1)
 cp "$work/gate-step.sh.good" scripts/gate-step.sh
-if [ "$line" = "$last-999" ]; then
-  echo "gate merge end: mutation - a step script that prints the requested range says $line, so the check above measures the fix"
+if [ "$line" = "2-999" ]; then
+  echo "gate merge end: mutation - a step script that prints the requested range says 2-999, so the check above measures the fix"
 else
-  fail "the mutated step script printed '$line' instead of '$last-999', so the mutation did not show what it claims"
+  fail "the mutated step script printed '$line' instead of '2-999', so the mutation did not show what it claims"
 fi
 
 if [ "$failures" -ne 0 ]; then
