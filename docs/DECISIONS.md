@@ -25995,9 +25995,13 @@ stops inside `libc++_shared.so`.
 
 Also from the pushed runs: `FORCE_SKIA_BINARIES_DOWNLOAD: 1` is out of `.github/workflows/ci.yml`. It was added in 493 so
 a failed Skia download would stop the build instead of falling back to a source build; on the ci windows job it produced a
-source build and died on `error STL1000: Unexpected compiler version`, so its observed effect was the opposite of its name
-and it is not a variable this tree sets without being able to read it. What is known to work stays: `scripts/skia-binaries.sh`
-places the archive and hands `SKIA_BINARIES_URL` to the build. And `scripts/row-luanti-value-host.sh` now takes the
+source build and died on `error STL1000: Unexpected compiler version`. 494's Linux gate log shows what it did line by line:
+`cargo:rerun-if-env-changed=FORCE_SKIA_BINARIES_DOWNLOAD`, then `STARTING A FULL BUILD`, then the GN assertion about a
+missing VC - the variable's presence is what put those rows on the source path, which is the opposite of what its name
+says. Three rows went red because of it: `windows-build.sh` and `row-windows-target-check.sh`, both green on 492 without
+it, and the entry-blocks row downstream of them. That is the clearest case today of why this tree does not set a flag it
+cannot read, and the mechanism that works stays: `scripts/skia-binaries.sh` places the archive and hands
+`SKIA_BINARIES_URL` to the build. And `scripts/row-luanti-value-host.sh` now takes the
 `require_linux` guard its neighbours take, because it extracts the pinned APK with `unzip`, which the Windows runner does
 not have: the row skips there with that reason instead of failing, which is the honest form for a row that was never meant
 to run on that host.
