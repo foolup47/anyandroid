@@ -492,6 +492,10 @@ step bash scripts/row-shim-table-agreement.sh
 step bash scripts/row-gate-log-shared.sh
 # The host-forwarded names in the table are the build's, not a list someone edits (docs/DECISIONS.md entry 496).
 step bash scripts/row-shim-forwards-generated.sh
+# The table's trap column is the build's, generated (docs/DECISIONS.md entry 497).
+step bash scripts/row-shim-traps-generated.sh
+# A name this slice implements is never answered by a lower rung (docs/DECISIONS.md entry 497).
+step bash scripts/row-shim-table-precedence.sh
 # A chunk set has to end at the row count, and a chunk summary prints the last row it ran (docs/DECISIONS.md entry 485).
 step bash scripts/row-gate-merge-end.sh
 step bash scripts/row-guest-surface.sh

@@ -26156,3 +26156,87 @@ excused there with its reason and applies, because 101 is below the ceiling and 
 than a count the change moved.
 
 Executable tree: `3b313ceb9f78ba1c` over 851 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 497. Three rungs in the table, the trap column carried, and a row that proves the first rung wins
+
+**What it is.** 496 gave the table the host-forwarded column and left 116 census names unanswered. This bundle answers 89 of
+them by carrying the shim's trap column and leaves 27 - the names the shim crate implements and the native table does not -
+with the reason it cannot take them yet, and it replaces the exclusion set that happened to work with three named rungs and
+a row that holds them.
+
+**The trap column.** `scripts/shim-traps.py` reads the `trap` lines of the shim's own `exports-report.txt` and writes one
+stopping function per name into `crates/native/src/shim/traps_gen.rs`, each calling `crate::shim::trap::name` with its own
+name, which writes `anyandroid: this object called <name>, which this shim does not provide` and aborts. The build classifies
+`93` names as traps (`shim traps: the build classifies 93 names as traps`), the file holds 93, and `traps.rs` hands the
+table a list of name-and-address pairs generated together, so a table cannot pair a name with another name's function. A
+name in this column now loads and tells the caller what it needs, where before the load was refused outright - on Windows
+that is the difference between an app that starts and says what is missing and one that does not start.
+
+**The three rungs, and the row that holds them.** `shim::table()` adds, in this order, what `entries()` implements, then the
+trap column, then the host column, and each rung skips a name a higher rung answered. The exclusion set is still the
+mechanism; what changed is that it is now named per rung rather than one set doing two jobs. `scripts/row-shim-table-precedence.sh`
+takes every name that sits on both the implemented rung and the generated host column - 333 of them - and requires the
+table's answer to be the implemented one:
+`shim table precedence: 333 name(s) sit on both the implemented rung and the generated host column`, then
+`every one of the 333 names answered by the rung that implements it`. It also asks one host-only name and one trapped name,
+so all three rungs are exercised: `vfprintf` answers the host's own address and `glClear` answers the trap rung. Proved able
+to fail: removing the exclusion from the host rung shadows 193 names and the row says so -
+`shim precedence: write: table 0x7f4dda1148f0, this slice 0x55d002f3ff70, host 0x7f4dda1148f0, SHADOWED by the host` and
+`verdict - 193 name(s) answered by a lower rung than the one that implements them`.
+
+**The numbers.** `shim table agreement: of the 818 census names the shared object answers 492 and the table 467; 27 are
+answered by the shared object alone and 2 by the table alone`. The table answered 378 before this bundle, so 89 moved - the
+trap column - and `crates/native/shim-table-gap.txt` is now the 27. The 2 the table answers alone are unchanged.
+
+**Entry 82's boundary, read before deciding anything about the 27.** That entry's reason is in its first paragraph:
+"`crates/native` is a new workspace member with no dependencies: no Skia, no VM, no product code, and nothing in the product
+path calls it", and its second: deleting `crates/native`, `scripts/native-fixture.sh` and
+`.github/workflows/native-loader.yml` removes the increment in one commit. So the rule is about the crate being a standalone,
+deletable increment rather than about product code alone, and a dependency on `anyandroid-shim` would bend it: the crate
+would no longer stand alone, though it would still delete in one commit. The route that respects the reason instead of
+testing it is the one 494 already taught the loader for a guest's dependency - load the shim's own shared object as a module,
+resolve its imports against the host table, and register its exports in the resolution scope - which leaves one
+implementation of the shim surface, makes the comparison row a check of the object's own exports rather than of two lists,
+and holds on Windows with a DLL instead of a shared object. This entry takes neither route: the 27 stay in the gap, named,
+for the bundle that builds the module path.
+
+**The 27, and why they are not in this bundle.** They are the names the shim crate implements and the native table does not:
+`AAssetManager_fromJava`, `AAssetManager_open`, `AAsset_close`, `AAsset_getLength64`, `AAsset_read`, `AAsset_seek64` and
+their siblings, all of them in `implemented.txt`. Their code is in `crates/shim/src/`, which builds as `staticlib` and
+`rlib`, so the table could carry their addresses if `anyandroid-native` depended on `anyandroid-shim` - and that dependency
+is what entry 82's rule forbids: "No dependencies on purpose: this crate maps an ELF image with the platform's own calls
+and calls into it. No Skia, no VM, no product code." Whether that rule was about product code and Skia rather than about
+this crate's own shim, and whether the dependency is worth the gap closing, is a decision this bundle does not take.
+
+**Entry 147, corrected forward.** That entry quotes `| imports: 348, the shim provides 278, this row binds 66 to a trap each,
+4 weak left at zero`. The android fixture's row prints `the shim provides 326, this row binds 18 to a trap each`, because
+496's host column answers 48 more of the fixture's imports: 278 + 66 = 326 + 18 = 344, and the 4 weak imports stay at zero.
+And the location sentence in 496's "What the 116 are" says the 27 are in `crates/shim/src/assets.rs`; that is true of 17 of
+them, and the other ten - `__FD_SET_chk`, `__strlcpy_chk`, `__system_property_get`, `android_set_abort_message`,
+`arc4random`, `arc4random_buf`, `fprintf`, `strlcat`, `strlcpy`, `wcslcat`, `wcslcpy` - are in `implemented.txt` with no
+`.rs` text of their own.
+
+**The frontier moved, and the gap and the frontier are now the same list.** 496's Linux gate did not stop where 496's entry
+said it would: `vfprintf@LIBC` is behind the loader, because the host-forwarded column answers it, and the wall is now
+`android_set_abort_message@LIBC`. 496 did not claim that and this entry records it as measured rather than inferred - the
+host column is what got the object past its first refusal. That name is also one of the 27 in
+`crates/native/shim-table-gap.txt`, so for the first time the loader's refusal and the gap are the same list: closing the
+gap closes the frontier, and the value row's next run will name whichever of the 27 comes first.
+
+**The cost of 496's declared red, stated because "declared" is not "contained".** The entry-147 quote is checked on the
+Windows side too, and there it failed the fixture job, which skipped `gate-windows`, `probe` and `probe-guard`. So 496's
+sha carries no Windows gate evidence at all, and a red declared honestly still took two hosts' worth of measurement with it.
+The next bundle that declares a red names what it takes down.
+
+**What this entry does not establish.** That the gap is empty: it is 27. That a trap is a definition: a call to a trapped
+name stops with the name, which is a load that succeeds and a call that says what is missing, not an implementation, and the
+first real caller still decides which one gets one. That the precedence row covers every shadow: it compares addresses for
+names on two rungs, and a name answered by a rung that gives the same address as another - which cannot happen here because
+the rungs are disjoint by construction - would pass it. That the value computes through the loader: it does not, and the
+value row stops at `android_set_abort_message@LIBC` and skips, which is the next measurement.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate497-final.log` on the machine that cut the bundle.
+
+Executable tree: `d087b81d30a6a3b2` over 858 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

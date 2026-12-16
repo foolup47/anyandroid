@@ -28,6 +28,8 @@ pub mod pthread;
 pub mod refuse;
 pub mod stdio;
 pub mod syscall;
+pub mod trap;
+pub mod traps;
 pub mod variadic;
 
 #[cfg(unix)]
@@ -257,12 +259,20 @@ pub fn table() -> Host {
     // The names the shim's shared object forwards to the host, so a guest that imports one resolves it through this
     // table the way it resolves through `dlopen` (docs/DECISIONS.md entry 496). Generated from the shim's own exports
     // report; a name that does not resolve on this host is skipped rather than added as a zero.
-    // A name this slice implements is never taken from the host, even when the host's tables have it: `malloc` and
-    // `write` are in both columns, and the table's own entry is the one the rows measure. The host column is added for
-    // the names nothing here answers (docs/DECISIONS.md entry 496).
-    let answered: std::collections::BTreeSet<&str> = entries().iter().map(|e| e.name).collect();
+    // Three rungs, in this order: what this slice implements, then the trap column, then the host's own names. The
+    // exclusion sets are what make the order hold - a name a higher rung answers is never taken from a lower one, so a
+    // table cannot silently hand a guest the host's `malloc` when this slice has its own (docs/DECISIONS.md entry 497).
+    let implemented: std::collections::BTreeSet<&str> = entries().iter().map(|e| e.name).collect();
+    let mut trapped: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    for (name, addr) in traps::entries() {
+        if implemented.contains(name) {
+            continue;
+        }
+        trapped.insert(name);
+        host.add(name, addr).add_version(name, BIONIC_VERSION, addr);
+    }
     for (name, addr) in hostforwards::entries() {
-        if addr != 0 && !answered.contains(name) {
+        if addr != 0 && !implemented.contains(name) && !trapped.contains(name) {
             host.add(name, addr).add_version(name, BIONIC_VERSION, addr);
         }
     }
