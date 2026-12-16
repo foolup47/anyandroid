@@ -398,6 +398,8 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-a5-census.sh
       - name: A5 step 3, the real libluanti.so loaded against the shim built for its census
         run: bash scripts/ci-log.sh bash scripts/row-a5-luanti-load.sh
+      - name: A5 step 4, the object's own SHA-1 against an oracle computed in the row
+        run: bash scripts/ci-log.sh bash scripts/row-a5-luanti-sha1.sh
       - name: A chunk set ends at the row count
         run: bash scripts/ci-log.sh bash scripts/row-gate-merge-end.sh
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once

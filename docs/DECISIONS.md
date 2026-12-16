@@ -25685,3 +25685,47 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate489-final.log` on the machine that cut the bundle.
 
 Executable tree: `d6aff0dbb6de6b2d` over 833 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 490. A5's step 4: the object's own SHA-1, and an oracle computed in the row
+
+**The step, and the function chosen for it.** A5's fourth step is that a released app's own x86_64 native code produces a
+value Java could not have produced. The pinned `libluanti.so` exports `_ZN4SHA1C1Ev`, `_ZN4SHA18addBytesEPKcj`,
+`_ZN4SHA19getDigestEPh` and `_ZN4SHA1D1Ev`, and the row calls those three inside the loaded object over two fixed inputs.
+The alternative was the app's own init, and it is the wrong first call: the object's 93 trapped names are 76 graphics, 11
+sensor and 6 audio entry points, and `porting::osSpecificInit` is where a real app starts asking for them, so a step 4
+built on init would have spent itself implementing 87 traps that have no caller yet (docs/DECISIONS.md entry 489). A hash
+exercises none of them, and it is arithmetic over the object's own code, which is what the step is about.
+
+**Measured, by `scripts/row-a5-luanti-sha1.sh`, on this host.** The driver dlopens the pinned object with `RTLD_NOW`,
+resolves the three names, constructs a `SHA1` in a 512-byte buffer of the caller's, feeds the input in three pieces so the
+object's own buffer boundary is crossed, and prints the digest. The object's answer and the oracle are printed side by
+side, and the oracle is Python's `hashlib` over the same bytes - computed in the row, not remembered:
+
+- `a5 luanti sha1: sha1("abc"): object a9993e364706816aba3e25717850c26c9cd0d89d`, oracle the same, `MATCH`;
+- `a5 luanti sha1: sha1(1e6 x 'a'): object 34aa973cd4c4daa4f61eeb2bdbad27316534016f`, oracle the same, `MATCH`.
+
+The buffer is measured rather than assumed: `the constructor wrote the first 92 bytes of the caller's 512-byte buffer`, by
+filling the buffer with a pattern before the call and counting what the object changed. A struct definition read off a
+header would be a claim about the object; this is the object.
+
+**The mutation.** The same comparison, over an input with its first byte flipped, against the oracle for the original:
+`sha1(one byte changed): object 885e43e86d71878441d4f5bbb98feba890c007be`, oracle
+`a9993e364706816aba3e25717850c26c9cd0d89d`, `MISMATCH`, and the row requires that mismatch before it passes. The comparison
+is one function used by both real checks and by the mutation, so what the mutation proves is that this row can tell a right
+digest from a wrong one - without it the two `MATCH` lines above would be a print rather than a check.
+
+**What this entry does not establish.** That the app runs: nothing here initialises Luanti, opens a window, or reaches a
+frame, and the 93 traps are untouched - Luanti's own init, its GL context and its sensor and audio paths still stop with
+`SIGILL` if called, which is step 5's problem and not a measurement this step makes. That the call is how the app itself
+would call it: the caller here is C, resolving mangled names and treating the object as an opaque buffer, which works for
+these three because they take a pointer, a byte count and a buffer and no by-value C++ type - a function taking a
+`std::string_view` would need a caller built against the guest's own libc++ ABI, and that is not exercised here. That the
+digest is bionic's SHA-1 rather than the same arithmetic any implementation would do: SHA-1 is fixed by its definition, so
+the oracle proves the call carries the computation, not that the guest's environment is bionic. That the two vectors cover
+the object's other code paths: they cover `addBytes`, `getDigest` and the buffer boundary between them.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate490-final.log` on the machine that cut the bundle.
+
+Executable tree: `f88043b0af28cbaa` over 834 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
