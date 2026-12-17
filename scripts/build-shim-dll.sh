@@ -17,10 +17,12 @@ guest=${SHIM_GUEST:-luanti}
 export SHIM_GUEST="$guest"
 # `--` before `--crate-type`: cargo rustc passes only what follows it to rustc, and without the separator cargo reads
 # --crate-type as its own flag and refuses (docs/DECISIONS.md entry 511).
-cargo rustc -q -p anyandroid-shim --target "$target" -- --crate-type cdylib
-dll=target/$target/debug/anyandroid_shim.dll
-[ -f "$dll" ] || {
-  echo "build-shim-dll: cargo produced no $dll for $target" >&2
+# The path comes from cargo's own report, not from a guess: with `staticlib` declared in the manifest, a `--crate-type cdylib`
+# override is reported under the target's deps directory, and the promoted path does not exist. scripts/cargo-artifact.py is the
+# one way this tree finds artifacts (docs/DECISIONS.md entry 513).
+dll=$(python3 scripts/cargo-artifact.py --kind cdylib --extension .dll -- \
+  cargo rustc -q -p anyandroid-shim --target "$target" -- --crate-type cdylib) || {
+  echo "build-shim-dll: cargo built nothing this script could name as a DLL for $target" >&2
   exit 1
 }
 echo "$dll"

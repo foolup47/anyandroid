@@ -27186,3 +27186,44 @@ Executable tree: `8f4fc44e9c16a335` over 864 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 513. The DLL is where cargo says it is, not where the script assumed
+
+**1. The Windows build succeeded and the script could not find what it built.** 512's failure text was cargo's own:
+"cargo produced no target/x86_64-pc-windows-msvc/debug/anyandroid_shim.dll", with cargo having returned zero. The invocation is
+right and the crate compiles for PE; the path was wrong. With `staticlib` declared in `crates/shim/Cargo.toml`, a `--crate-type
+cdylib` override is reported under the target's `deps` directory and the promoted path does not exist. `scripts/build-shim-dll.sh`
+now asks cargo instead of assuming: `scripts/cargo-artifact.py --kind cdylib --extension .dll -- cargo rustc ...`, the same call
+`scripts/build-shim.sh` already makes for the Linux staticlib. There is one way of finding an artifact in this tree, and the
+script that was guessing now uses it. The mechanism is measured on this host for the staticlib - the same command prints
+`/downloads/repo/target/debug/libanyandroid_shim.a` - and the `.dll` case runs on the Windows runner.
+
+**2. What the next Windows run measures, and what each outcome means.** With the DLL found, the row runs the whole Windows half:
+the export check against the built image (75 names from `crates/shim/implemented.txt`), the object load through this tree's
+loader, the 332 names the loader binds against host modules with the host-process and unresolved counts printed, the counts round
+trip, the oracle, and the digest. On every Linux host that printed k the guard sat at the image's own end - offset 0x148d000,
+exactly the image size, k=0 - and the patched digest was `1cb83e1c261b45004ae0e8a84fe236a6474174d4`. So a Windows run that prints
+the same offset and the same digest is A5's sentence: the same object, the same value, through this tree's own loader, on the
+platform the project exists for. A run that prints a different offset will compute a different digest for a reason we can name,
+and that is a fact about the placement rather than a failure of the object. A run that fails at the export check or the load is
+the measurement too, and it comes back as it is rather than being worked around in the same bundle.
+
+**2. The helper's own flag went to the wrong side of the separator.** `scripts/cargo-artifact.py` appended
+`--message-format=json` to the end of the command it was given, so a caller with rustc arguments after `--` had the flag land on
+rustc's side, where it is not a flag rustc accepts, and the build failed before cargo reported anything. The helper now inserts it
+before the command's own `--` and keeps the rest after. The Linux staticlib call was unaffected because its command carries no
+separator, which is why "the same call `build-shim.sh` already makes" was true of that call and not of this one. Measured on this
+host: the staticlib call still prints `/downloads/repo/target/debug/libanyandroid_shim.a`, and the separator-bearing call now
+reaches cargo and gets cargo's report instead of a rustc complaint. The rule: a helper that appends its own flag to a command it
+did not build has to know where that command's separator is. This is the second flag on the wrong side of something tonight - the
+first was `--crate-type` with no `--` at all, in `build-shim-dll.sh` - and both were found by a run, not by reading.
+
+**What this entry does not establish.** That the DLL is found on Windows: the lookup is measured for the staticlib on this host and
+for the `.dll` nowhere. That the Windows half passes: it has never run past the build. The per-image guard, the k line on every
+run, the re-fencing of the digest lines and the triage of the 53 shell-capture sites are 514's, on the instruction that the Windows
+value comes first.
+
+Executable tree: `313496c96d750472` over 864 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

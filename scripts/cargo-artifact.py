@@ -45,7 +45,14 @@ def main(argv):
     if not command:
         raise SystemExit("cargo-artifact.py: there is no cargo command after --")
 
-    result = subprocess.run(command + ["--message-format=json"], capture_output=True, text=True)
+    # The flag goes before the command's own `--` separator, or rustc receives it instead of cargo and rejects it: a caller
+    # with rustc arguments after `--` is exactly the case this helper has to support (docs/DECISIONS.md entry 513).
+    if "--" in command:
+        split_at = command.index("--")
+        full = command[:split_at] + ["--message-format=json"] + command[split_at:]
+    else:
+        full = command + ["--message-format=json"]
+    result = subprocess.run(full, capture_output=True, text=True)
     artifacts, out_dirs, success = [], {}, None
     for line in result.stdout.splitlines():
         line = line.strip()
