@@ -27376,3 +27376,44 @@ Executable tree: `744355d76dd76fa3` over 866 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 518. The option is spelled so the shell cannot rewrite it
+
+**1. 517's channel answered both open questions, and the answer was not the list.** The Windows run's note carries the linker's
+own sentence: rustc hands link.exe its own `/DEF:` for the crate's cdylib alongside ours, so a second `/DEF` is accepted and
+516's question is settled. The link died before it read either list, on `LNK1104: cannot open file 'C:\Program Files\Git\DEF;C:\Users\RUNNER~1\AppData\Local\Temp\anyandroid-shim-exports.def'`.
+MSYS rewrites an argument that begins with `/` into a path under its own root - here Git's install directory - and the `;` then
+splits that from the file that was meant. The list was never the problem and the argument's spelling was.
+
+**2. Two defences, because this argument has cost three cycles.** `scripts/build-shim-dll.sh` now spells the option `-DEF:`,
+which link.exe accepts and which has no leading slash for the rewrite to find, and hands the file over as a Windows path from
+`cygpath -w`, so nothing POSIX is left in the argument for the rewrite to touch. Either alone would probably do; both are in
+because the cost of being wrong again is another cycle. The same conversion is applied to the C object's path, which is the
+same class of argument - a POSIX path inside `-C link-arg=` - and which nothing had converted.
+
+**3. The script names the case it is in rather than assuming one.** On a host without `cygpath` it prints that every path is
+passed unconverted, and that this is a no-op off MSYS rather than an assumption that the runner is MSYS. Measured here, in a run
+of `bash scripts/build-shim-dll.sh` on this host, which has no cygpath: the line it printed was
+`build-shim-dll: no cygpath on PATH, so every path handed to the linker is passed unconverted - a no-op off MSYS, not an assumption that the runner is MSYS`,
+and the argument string it printed was `-C link-arg=/tmp/anyandroid-shim-strings.obj -C link-arg=-DEF:/tmp/anyandroid-shim-exports.def`.
+In a second run of the same script with a stub `cygpath` on PATH, the same line reported the conversion as done and the argument
+string came out as `-C link-arg=C:\Users\RUNNER~1\AppData\Local\Temp\anyandroid-shim-strings.obj -C link-arg=-DEF:C:\Users\RUNNER~1\AppData\Local\Temp\anyandroid-shim-exports.def`.
+The argument string is printed by the script itself, so the next run's note can be compared against what this script intended
+rather than reconstructed from link.exe's complaint. Both runs reached the linker step and failed there for this host's own
+reason (`error: could not exec the linker \`link.exe\``, permission denied), which is the same wall every run on this host hits.
+
+**4. The rest of the tree has no argument of this class left.** Every `-C link-arg=` in `scripts/` is now one of these two, and
+`.cargo/config.toml`'s `rustflags` carry `-L native=target/linklibs`, which begins with no slash. Two `/`-leading arguments
+remain in this script and neither passes through cargo or the linker: `dumpbin //symbols`, already doubled for this reason, and
+`cl /nologo /c "/Fo..."`, which reaches cl directly and demonstrably arrived there, since the runner's log has said the C side
+compiled on both 516 and 517.
+
+**What this entry does not establish.** That link.exe accepts `-DEF:` on that runner: the argument's form is what this entry
+changes, and the run's log is what settles it. That the link then succeeds: if it fails again the note will name a symbol, an
+option or a path, and only then is `/EXPORT:` per name the next shape. That a Windows path containing a space survives the
+handover intact: the stub above produced a path with no spaces, and the runner's temp path has none either.
+
+Executable tree: `2819204b8d3aff29` over 866 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

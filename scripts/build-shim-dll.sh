@@ -23,6 +23,19 @@ export SHIM_GUEST="$guest"
 # The shim's own portable C, compiled into the DLL. The crate alone cannot carry strlcpy, wcslcpy, wcslcat and the rest, because
 # they are C in this tree and not Rust: the export check found 72 of 75 on Windows and named exactly those
 # (docs/DECISIONS.md entry 515).
+# MSYS rewrites an argument that begins with `/` into a path under its own root, and a `;` inside such an argument splits it:
+# 516's `/DEF:` reached link.exe as `C:\Program Files\Git\DEF;C:\Users\...\Temp\anyandroid-shim-exports.def` and the
+# link died on LNK1104 before it read the list. Two independent defences, because this argument has cost three cycles: the
+# hyphen spelling `-DEF:`, which link.exe accepts and which has no leading slash for the rewrite to find, and a Windows path
+# from `cygpath -w`, so nothing POSIX is left in the argument for the rewrite to touch (docs/DECISIONS.md entry 518).
+win_path() {
+  if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi
+}
+if command -v cygpath >/dev/null 2>&1; then
+  echo "build-shim-dll: cygpath is on PATH, so every path handed to the linker is converted to Windows form"
+else
+  echo "build-shim-dll: no cygpath on PATH, so every path handed to the linker is passed unconverted - a no-op off MSYS, not an assumption that the runner is MSYS"
+fi
 c_obj=""
 link_args=""
 if [ -f crates/shim/c/strings.c ]; then
@@ -35,7 +48,7 @@ if [ -f crates/shim/c/strings.c ]; then
     echo "build-shim-dll: no C compiler on PATH, so the DLL will lack the shim's own C implementations" >&2
   fi
   if [ -n "$c_obj" ] && [ -f "$c_obj" ]; then
-    link_args="-C link-arg=$c_obj"
+    link_args="-C link-arg=$(win_path "$c_obj")"
     echo "build-shim-dll: the shim's C side is compiled into the DLL from crates/shim/c/strings.c ($c_obj)"
   fi
 fi
@@ -50,7 +63,10 @@ def_file=${TMPDIR:-/tmp}/anyandroid-shim-exports.def
   sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*$/\1/p' crates/shim/implemented.txt
 } > "$def_file"
 echo "build-shim-dll: the export list is $(grep -c . "$def_file") line(s) from crates/shim/implemented.txt, at $def_file"
-link_args="$link_args -C link-arg=/DEF:$def_file"
+link_args="$link_args -C link-arg=-DEF:$(win_path "$def_file")"
+# The exact string that goes to cargo, printed so the next run's note can be compared against what this script
+# intended rather than reconstructed from link.exe's complaint (docs/DECISIONS.md entry 518).
+echo "build-shim-dll: the link arguments handed over, verbatim: $link_args"
 
 dll_rc=0
 # shellcheck disable=SC2086
