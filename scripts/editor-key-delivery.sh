@@ -24,7 +24,18 @@
 # the two frames are identical: at that point the app drew text and the capture did not see it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
 BIN=${ANYANDROID_BIN:-target/debug/anyandroid}
+# A row that measures a binary builds that binary. Without this the row measured whatever was in target/, and a parallel
+# chunk's feature-less build of anyandroid-cli left behind a binary with no view tree, so the row failed on a binary it never
+# built (docs/DECISIONS.md entry 509). A build the caller states is a caller's claim: it is printed as stated and not re-made.
+if [ -z "${ANYANDROID_BUILD:-}" ]; then
+  build_out=$(cargo build -p anyandroid-cli --features render 2>&1) || {
+    echo "editor-key-delivery: cargo build -p anyandroid-cli --features render failed: $(tail -1 <<<"$build_out")" >&2
+    exit 1
+  }
+  ANYANDROID_BUILD="built by this row: cargo build -p anyandroid-cli --features render"
+fi
 [ -x "$BIN" ] || {
   echo "editor-key-delivery: no binary at $BIN (cargo build -p anyandroid-cli --features render)" >&2
   exit 1

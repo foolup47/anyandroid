@@ -16,11 +16,15 @@
 # (docs/DECISIONS.md entries 493 and 506).
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-# The reason names what is actually true at this point: the extraction is portable now (python's zipfile), and what keeps this
-# row off Windows is the loader half - the shim is linked as a shared object with a Linux link line, and the canary patch
-# that Windows needs has no patched-oracle path yet. It becomes a branch that prints which half ran in the next bundle
-# (docs/DECISIONS.md entry 508).
-require_linux "luanti value" "links the shim as a shared object with a Linux link line and has no patched-oracle path for the canary rewrite Windows needs"
+# The row branches on which half it can run and prints which, before it measures anything. The extraction and the oracle are
+# portable (python's zipfile and hashlib); what the Windows half still needs is a link line that puts the shim into a PE object
+# and the patched-oracle path for the canary rewrite, and this tree has neither yet, so a non-Linux host prints that and stops
+# rather than skipping in silence (docs/DECISIONS.md entry 509).
+if [ "$platform" != "Linux" ]; then
+  echo "luanti value: host $platform, the Windows half of this row is not written yet - the extraction, the oracle and the patched-oracle route are portable now, and what is still missing is a PE DLL for the shim: 378 names are required at LIBC, 46 the crate implements and 332 it forwards to the host, and a PE image has no version nodes and no equivalent of the ELF jmp-to-host that carries the forwarded names (scripts/shim-versions.py's report, docs/DECISIONS.md entry 509)"
+  exit 0
+fi
+echo "luanti value: host $platform, running the Linux half; patch state - off for the first two runs and on for the third; routes - the object's mapped text hashed twice (unpatched, then patched) and the oracle applied to the file's own bytes, rewritten from the loader's own site list; the site counts this row asserts on are printed where they are measured, before any digest is compared"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 failures=0
@@ -209,6 +213,68 @@ shim_got=$got
 # resolution scope - and the row says that rather than reporting the frontier twice as if it had measured two things.
 if [ -n "$guest_frontier" ] && [ "$guest_frontier" = "$shim_frontier" ]; then
   fail "the run with the shim stopped at the same words as the run without it ($guest_frontier), so the shim did not reach the loader"
+fi
+
+# The patched-oracle route, measured here rather than argued: the canary patch applied, every site written out by the loader,
+# and the oracle rewritten with the same transform at the same offsets. This is the route Windows will use, and this is the
+# only host where it can be measured today (docs/DECISIONS.md entry 509).
+sites=$work/patch-sites.txt
+patched_rc=0
+# ANYANDROID_NO_CANARY is exported above for the unpatched runs; this run is the one that patches, so it is unset for it.
+patched_out=$(env -u ANYANDROID_NO_CANARY ANYANDROID_SHIM="$shim" ANYANDROID_ZLIB="$zlib" ANYANDROID_PATCH_SITES_FILE="$sites" \
+  cargo run -q -p anyandroid-native --example luanti_value -- "$luanti" "$text_vaddr" "$text_size" 2>&1) || patched_rc=$?
+patched_digest=$(sed -n 's/^luanti-value: host [a-z]* computed \([0-9a-f]\{40\}\)$/\1/p' <<<"$patched_out" | tail -1)
+# The tautology this catches: if the patch did not happen, the mapped text and the file's own bytes agree for a reason that has
+# nothing to do with the loader. Both counts are printed, and either one being zero - or the two differing - is a failure
+# before any digest is compared (docs/DECISIONS.md entry 509).
+recorded=0
+if [ -f "$sites" ]; then recorded=$(grep -c '^0x' "$sites" || true); fi
+patched=$(sed -n 's/^luanti-value: canary patch: [0-9]* sites, \([0-9]*\) patched,.*$/\1/p' <<<"$patched_out" | tail -1)
+echo "luanti value: the patched run recorded $recorded site(s) in its list and reports ${patched:-no} patched"
+if [ -z "$patched_digest" ]; then
+  # Not a skip: on this host the patch is on, so a run that computed nothing means the route Windows will use went untested,
+  # and a row that passes while saying that is the failure mode this entry is about (docs/DECISIONS.md entry 509).
+  fail "the patched run computed no digest (exit $patched_rc), so the patched-oracle route - the one Windows will use - went untested on this host: $(tail -1 <<<"$patched_out")"
+elif [ "${recorded:-0}" -eq 0 ] || [ "${patched:-0}" -eq 0 ]; then
+  fail "the patched run recorded ${recorded:-0} site(s) and patched ${patched:-0}, so the two digests would agree whether or not the loader patched anything"
+elif [ "$recorded" != "$patched" ]; then
+  fail "the loader recorded $recorded site(s) and reports $patched patched, so its list does not describe what it did"
+else
+  echo "luanti value: the loader recorded and patched the same $recorded site(s)"
+  patched_oracle=$(python3 - "$luanti" "$text_vaddr" "$text_offset" "$text_size" "$sites" <<'INNER'
+import hashlib, struct, sys
+obj, vaddr, offset, size, sites = sys.argv[1], int(sys.argv[2], 0), int(sys.argv[3], 0), int(sys.argv[4], 0), sys.argv[5]
+blob = bytearray(open(obj, "rb").read())
+guard = base = None
+sites_at = []
+for line in open(sites):
+    fields = line.split()
+    if fields[0] == "guard":
+        guard = int(fields[1], 0)
+    elif fields[0] == "base":
+        base = int(fields[1], 0)
+    else:
+        sites_at.append((int(fields[0], 0), int(fields[1])))
+if guard is None or base is None:
+    sys.exit("the site list carries no guard or no base, so the transform cannot be reproduced")
+for at, length in sites_at:
+    file_at = offset + (at - base - vaddr)
+    b = blob[file_at:file_at + length]
+    d = struct.pack("<i", guard - (at + 7))
+    if length == 9:
+        reg = (b[3] >> 3) & 7
+        blob[file_at:file_at + 9] = bytes([b[1], b[2], (reg << 3) | 0x05]) + d + b"\x90\x90"
+    else:
+        blob[file_at:file_at + 8] = bytes([b[1], b[2], b[3]]) + d + b"\x90"
+print(hashlib.sha1(blob[offset:offset + size]).hexdigest())
+INNER
+)
+  echo "luanti value: the patched run computed $patched_digest, and the oracle rewritten with the loader's own $recorded site(s) is $patched_oracle"
+  if [ "$patched_digest" = "$patched_oracle" ]; then
+    echo "luanti value: the patched-oracle route agrees on this host, which is the route Windows will use"
+  else
+    fail "the patched digest and the oracle rewritten with the same transform disagree, so the route Windows will use is not sound"
+  fi
 fi
 
 # The leak check's two halves, on the real object (docs/DECISIONS.md entry 505): nothing in the guest's scope comes from

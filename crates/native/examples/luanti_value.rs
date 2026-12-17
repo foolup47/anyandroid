@@ -262,6 +262,30 @@ fn main() {
     if image.canary.is_none() {
         println!("luanti-value: the canary patch was not applied (ANYANDROID_NO_CANARY), so the text is the file's own bytes");
     }
+    if let Some(path) = std::env::var_os("ANYANDROID_PATCH_SITES_FILE") {
+        // The transform, written out so an oracle can apply it to the file's own bytes: the guard, the image base, and every
+        // site with its instruction length (docs/DECISIONS.md entry 509).
+        if let Some(report) = &image.canary {
+            use std::io::Write;
+            match std::fs::File::create(&path) {
+                Ok(mut file) => {
+                    let _ = writeln!(file, "guard 0x{:x}", report.guard);
+                    let _ = writeln!(file, "base 0x{:x}", image.base);
+                    for (at, len) in &report.sites_at {
+                        let _ = writeln!(file, "0x{at:x} {len}");
+                    }
+                    println!(
+                        "luanti-value: {} patch sites written to {}",
+                        report.sites_at.len(),
+                        path.to_string_lossy()
+                    );
+                }
+                Err(e) => {
+                    println!("luanti-value: the patch sites could not be written to {path:?}: {e}")
+                }
+            }
+        }
+    }
     if let Some(report) = &image.canary {
         println!(
             "luanti-value: canary patch: {} sites, {} patched, {} already patched, {} refused",

@@ -50,6 +50,9 @@ pub struct PatchReport {
     pub disp32: usize,
     /// Sites left alone, each with its reason.
     pub refused: Vec<String>,
+    /// Every guard read this image carries, as (address, instruction length), in the order the scan found them. The list
+    /// an oracle needs to apply the same rewrite to the file's own bytes (docs/DECISIONS.md entry 509).
+    pub sites_at: Vec<(usize, usize)>,
     /// The guard's address, or 0 where no guard could be placed.
     pub guard: usize,
     /// The guard's value, for the row to print so a reader can see it is not a constant.
@@ -111,6 +114,7 @@ pub fn patch(image: &Image) -> PatchReport {
         sib: 0,
         disp32: 0,
         refused: Vec::new(),
+        sites_at: Vec::new(),
         guard: 0,
         guard_value: 0,
         random: false,
@@ -118,6 +122,10 @@ pub fn patch(image: &Image) -> PatchReport {
     };
     let sites = find(image);
     report.sites = sites.len();
+    // Every site, by address and instruction length, so a reader - or an oracle - can apply the same rewrite to the file's
+    // own bytes at the same offsets. A digest over patched text is only comparable with a digest over the file if the
+    // transform can be reproduced, and this is the list that makes it reproducible (docs/DECISIONS.md entry 509).
+    report.sites_at = sites.iter().map(|site| (site.at, site.len)).collect();
     report.sib = sites.iter().filter(|s| s.len == 9).count();
     report.disp32 = report.sites - report.sib;
     if sites.is_empty() {

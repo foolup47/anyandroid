@@ -93,8 +93,24 @@ def main(argv):
         print("entry citations: %d citation(s) resolve to nothing" % len(bad))
         return 1
     if declared:
-        print("entry citations: %d declared gap(s) in scripts/entry-citation-exceptions.txt are not resolved by this row"
-              % len(declared))
+        # A declared gap is an exemption, and an exemption nobody re-checks only grows. Each one is still needed only when
+        # the file still cites that entry and that entry is still undefined: a citation removed, or an entry written that
+        # fills the hole, makes the declaration a claim about a tree that no longer exists
+        # (docs/DECISIONS.md entry 509).
+        stale = []
+        still_cited = {(path, n) for path, _lineno, n in citations(root)}
+        for number, path, _why in declared:
+            if number in have:
+                stale.append((number, path, "docs/DECISIONS.md defines entry %d now" % number))
+            elif (path, number) not in still_cited:
+                stale.append((number, path, "%s no longer cites entry %d" % (path, number)))
+        for number, path, why in stale:
+            print("entry citations: scripts/entry-citation-exceptions.txt declares entry %d in %s, and %s - so the "
+                  "exemption is not needed and is a claim about a tree that no longer exists" % (number, path, why))
+        if stale:
+            return 1
+        print("entry citations: %d declared gap(s) in scripts/entry-citation-exceptions.txt are still needed and still "
+              "unresolvable" % len(declared))
     print("entry citations: %d citations resolve to entries in docs/DECISIONS.md" % cited)
     return 0
 

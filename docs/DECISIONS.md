@@ -26862,3 +26862,114 @@ run id and the gate line each prints; the pre-push pass over this tree ran `bash
 at `/tmp/gate508-final.log` on the machine that cut the bundle, and those chunk names are this host's own.
 
 Executable tree: `dcb39653951c6c4f` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 509. The row branches, the loader names every site it patched, and an oracle covers the same bytes
+
+**1. 508's fence reason was wrong, and the alternative it did not take is named.** 508 said the forced empty-capture line is
+prose because "that line only prints on a host where the object does not load, so a gate log from this host cannot contain
+it". The conclusion was right and the reason was not: the row has switches already (`ANYANDROID_SHIM`, `ANYANDROID_ZLIB`,
+`ANYANDROID_NO_CANARY`, `ANYANDROID_PLATFORM`), so one more - a switch that clears the capture before the leak block - would
+make the row print that line on this host, and the gate could fence it. Prose is still the choice, and the reason is the one
+that survives: the line's text is the skip message, and a run that reaches it by forcing an empty capture is a second path
+printing the same words, not the run the sentence describes. The alternative not taken is that switch
+(`ANYANDROID_FORCE_EMPTY_CAPTURE`), and it was not taken because a switch whose only job is to make a log line quotable
+measures nothing.
+
+**2. The row branches on which half ran, and prints which before it decides anything.** `require_linux` is gone from this
+row. A non-Linux host prints which half it is not running and why, and exits 0; a Linux host prints, before any run, the host,
+the patch state and the route - "luanti value: host Linux, running the Linux half; patch state - off for the first two runs and
+on for the third; routes - the object's mapped text hashed twice (unpatched, then patched) and the oracle applied to the file's
+own bytes, rewritten from the loader's own site list; the site counts this row asserts on are printed where they are measured,
+before any digest is compared". Forced rather than reasoned about:
+`ANYANDROID_PLATFORM=Darwin bash scripts/row-luanti-value-host.sh` prints the non-Linux line and exits 0. The line describing
+the run is printed before the run, so a failure has a description above it. The site count cannot be known before the loader
+runs, so the count line is printed the moment the loader reports it and before any digest is compared.
+
+**3. The site list is the loader's own, and nothing else computes it.** `canary::PatchReport` carries `sites_at`, every guard
+read as (address, instruction length), filled in `canary::patch` from the same `find` scan whose result is the patch list - the
+list the patching loop consumes, not a second scan with the same rule. The example writes it out when
+`ANYANDROID_PATCH_SITES_FILE` is set: the guard's address, the image base, and one line per site, because the guard's address is
+the one input the file cannot supply. The oracle in the row reads those offsets and lengths and applies the transform to the
+file's bytes at them; it does not scan for sites, so a MATCH is not two implementations of one rule agreeing.
+
+**4. The digest is over the mapped text, and the oracle reproduces it from the file.** That choice is made here rather than
+inherited: the number the row compares is the one computed over the text that actually ran, which is the stronger claim and the
+one A5 is about. The oracle does not hash the file as it stands - it applies the loader's recorded list to the file's bytes and
+hashes the result, so the comparison says the loader's own record, applied to the file, reproduces the bytes it ran. What that
+does not prove is that the patched mapping and the rewritten file are byte-identical outside the patched sites: the oracle
+rewrites a copy of the file, not the mapping. On the pinned object the row prints "luanti value: the patched run recorded 20393
+site(s) in its list and reports 20393 patched", "luanti value: the loader recorded and patched the same 20393 site(s)", and then
+"luanti value: the patched run computed 1cb83e1c261b45004ae0e8a84fe236a6474174d4, and the oracle rewritten with the loader's own
+20393 site(s) is 1cb83e1c261b45004ae0e8a84fe236a6474174d4". The unpatched route is unchanged and still reads
+`60a4c97ab9d04bf6e90230f8d6d72dc05794d8d4` on both sides, which is what the record has carried since the value was first
+computed.
+
+**5. A run that patched nothing cannot pass.** The tautology this is written against: with the patch off, hashing the mapped
+text and hashing the file's own bytes agree for a reason that has nothing to do with the loader. The row prints the loader's
+recorded count from the list it wrote and its patched count from the run's own "canary patch: N sites, P patched" line - two
+different sources - and fails before comparing digests when the patched run computed no digest at all, when either count is
+zero, or when they differ. Observed in situ rather than argued: with `env -u ANYANDROID_NO_CANARY` removed from the patched run
+so the patch stayed off and no site list was written, the live row printed "luanti value: the patched run recorded 0 site(s) in
+its list and reports no patched" and then "luanti value: FAILED: the patched run recorded 0 site(s) and patched 0, so the two
+digests would agree whether or not the loader patched anything", and exited 1. Restored, it is green. The first attempt at this
+mutation was run against a stale copy of the row and still crashed with the `FileNotFoundError` the guard exists to replace;
+that crash is what the guard's shape fixes.
+
+**6. The patched-oracle guard's other red path.** Dropping the two padding bytes from the 9-byte form in the oracle makes it
+compute `4c8522e82729dc6df87fbb2092c31dc274f1f20e` against the patched run's `1cb83e1c...`, and the row fails with "the patched
+digest and the oracle rewritten with the same transform disagree, so the route Windows will use is not sound". Restored, it is
+green.
+
+**7. A declared citation gap is now re-checked instead of printed, and the one on file was already dead.** The exception file
+held one line: entry 59, file `crates/vm/src/host.rs`, reason that `docs/DECISIONS.md` has a hole at 59 - the numbering skips
+it - and the entry the comment meant cannot be recovered from the tree. It was informational: the row printed "1 declared
+gap(s) ... are not resolved by this row" and exited 0, so an exemption that stopped being needed would sit there forever. It is
+a gate now: each declared gap must still be needed - the file must still cite that entry, and the entry must still be undefined -
+and one that is not is named and reddens the row. The first run of that check found the file's only line dead: commit `48e0c84`
+("vm: a comment cited an entry that does not exist, and the entry that says it is 60") had already corrected that comment to
+entry 60, which `docs/DECISIONS.md` defines, and the exemption was left behind. `crates/vm/src/host.rs` now contains no "59" at
+all, so the line is deleted and the file carries only its own format comment. Mutated before the deletion: the exemption moved
+to entry 61, which `docs/DECISIONS.md` defines, and the row exits 1. So the gap was real when it was written (the numbering does
+skip 59), the entry it described is recoverable - it is 60 - and the exemption should not have outlived that; the row now
+refuses any exemption that outlives its reason.
+
+**8. The Windows half is not written, and the reason is not the version node.** The premise this was going to stop on was
+wrong: a PE image has no version nodes at all, so nothing carries bionic's `LIBC` node into a PE object and there is nothing to
+measure about whether it survives. The question is whether a versioned guest import binds to an unversioned shim export, and the
+loader already answers it and records the answer - 505's `localeconv@LIBC` bound to an unversioned shim export with the version
+recorded as not honoured. What actually stops the DLL is the shim's symbol set, from `scripts/shim-versions.py`'s own report for
+the `luanti` guest: "required at LIBC 378: implemented 46, forwarded 332, trapped 0". On Linux the 46 implemented names are the
+crate's own exports and the 332 forwarded ones are carried by the generated C aliases, `jmp name@PLT`, which the ELF dynamic
+linker binds to the host process. A PE image has no version nodes and no equivalent of that jump: a DLL cannot reach another
+module's exports without an import library at link time or `GetProcAddress` at run time, so the DLL route is not a link line but
+332 forwarding stubs, or a decision that the loader binds those names to host modules itself and the DLL carries only the 46.
+Which of those is right is a design decision, not a measurement this host can make, and writing 332 stubs on a guess would be the
+workaround this project's rule is against. The row's non-Linux line now says that, in those numbers.
+
+**9. The platform asymmetry is a decision: on Windows the forwards are the loader's.** PE has no version nodes and no PLT, so
+the `LIBC` node is dropped deliberately and the 332 names the ELF aliases forward with `jmp name@PLT` are bound by the loader
+instead, through the same host-symbol path that already answers 428 of the shim's own resolutions from the host process on the
+Linux runner. The reason is the record's: a forwarding stub inside the DLL would put those answers' origin at the DLL, the
+host-process count would be 0 by construction on Windows, and the structurally-zero defect this stretch spent three bundles
+removing from Linux would be rebuilt on the platform that matters most. The DLL carries the 46 the crate implements; the loader
+carries the 332; the row must print, on Windows, how many of the 332 the loader answered from the host process and how many it
+could not, fail when a name the Linux path answers goes unanswered, say who forwarded rather than only that a name was
+forwarded, and check the 46 as exports of the built DLL rather than assuming them from the crate. That half is not written yet.
+
+**10. A row that measures a binary builds that binary.** The editor row failed in a four-chunk pass with "no window is attached:
+the host has not created a view tree" and passed alone, because a chunk's `cargo build -p anyandroid-cli` without the render
+feature overwrote `target/debug/anyandroid` between the build row and the editor row - the row measured a binary it did not
+build. Chunking was a speed device of the cutting host's, not a gate feature, and it changed what a row measured; the gate runs
+as one serial pass. The general fix is in the row, not in the gate: `scripts/editor-key-delivery.sh` now runs
+`cargo build -p anyandroid-cli --features render` itself when the caller states no build, and prints "build (stated by the
+caller): built by this row: ..." - a no-op when the binary is current, a rebuild only when something changed it. A per-chunk
+`CARGO_TARGET_DIR` was the alternative and does not work here: rows name `target/...` paths directly (`target/debug/anyandroid`,
+`target/editor/key.log`), so a redirected target directory would break them all rather than isolate them.
+
+**What this entry does not establish.** That the value computes on Windows: nothing in it ran on Windows, the row's Windows half
+is unwritten, and the patched-oracle route is measured on Linux only. That the 20393 is stable: it is this object's count,
+printed by this row on this host. That the gate is green only in the sense stated: one serial pass of all 168 rows, nothing else running, printed "gate: all rows passed (168 rows, 3 skipped: shim windows census, windows guest, thunk cfi)". The two reds the double-run produced were re-run alone and are green - `scripts/row-a1-relocations.sh` exits 0 with "a1 relocations: the kinds the pinned object carries that the fixture does not: R_X86_64_64, R_X86_64_JUMP_SLOT", and `scripts/row-gate-row-budget.sh` exits 0, its "FAILED (row budget 1s)" line being the self-test's own evidence rather than a row failure. That contention was diagnosed rather than assumed: the editor row failed in a four-chunk pass with "vm error: uncaught java.lang.IllegalStateException: no window is attached: the host has not created a view tree" and passed alone once the binary it uses had been rebuilt with the render feature, because parallel chunks sharing one `target/` let a feature-less build of `anyandroid-cli` overwrite it.
+
+Executable tree: `0349769f8d57e4a5` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
