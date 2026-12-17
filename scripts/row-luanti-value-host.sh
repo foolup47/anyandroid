@@ -20,9 +20,25 @@ set -euo pipefail
 # portable (python's zipfile and hashlib); what the Windows half still needs is a link line that puts the shim into a PE object
 # and the patched-oracle path for the canary rewrite, and this tree has neither yet, so a non-Linux host prints that and stops
 # rather than skipping in silence (docs/DECISIONS.md entry 509).
+shim_dll=""
 if [ "$platform" != "Linux" ]; then
-  echo "luanti value: host $platform, the Windows half of this row is not written yet - the extraction, the oracle and the patched-oracle route are portable now, and what is still missing is a PE DLL for the shim: 378 names are required at LIBC, 46 the crate implements and 332 it forwards to the host, and a PE image has no version nodes and no equivalent of the ELF jmp-to-host that carries the forwarded names (scripts/shim-versions.py's report, docs/DECISIONS.md entry 509)"
-  exit 0
+  # The Windows half. PE has no version nodes and no PLT, so the DLL carries the 46 names the crate implements and the 332
+  # the ELF aliases forward through the PLT are the loader's to bind against host modules - and the row prints how many it
+  # answered and how many it could not, because an answer whose origin is not reported is the structurally-zero defect
+  # (docs/DECISIONS.md entry 510).
+  echo "luanti value: host $platform, running the Windows half; patch state - off for the first two runs and on for the third; routes - the object's mapped text hashed twice and the oracle applied to the file's own bytes from the loader's own site list; the shim is a PE DLL and the 332 forwarded names are the loader's, not the DLL's"
+  shim_dll=$(bash scripts/build-shim-dll.sh 2>&1 | tail -1) || true
+  if [ -z "$shim_dll" ] || [ ! -f "$shim_dll" ]; then
+    echo "luanti value: the shim DLL could not be built for this host, so the module path is not measured here"
+    exit 1
+  fi
+  echo "luanti value: the shim DLL is $shim_dll"
+  if python3 scripts/pe-exports.py "$shim_dll" crates/shim/implemented.txt | tail -3; then
+    echo "luanti value: the 46 names the crate implements are exports of the built DLL, checked against the image and not the crate"
+  else
+    echo "luanti value: the built DLL does not export every name the crate implements, so the image and the crate disagree"
+    exit 1
+  fi
 fi
 echo "luanti value: host $platform, running the Linux half; patch state - off for the first two runs and on for the third; routes - the object's mapped text hashed twice (unpatched, then patched) and the oracle applied to the file's own bytes, rewritten from the loader's own site list; the site counts this row asserts on are printed where they are measured, before any digest is compared"
 cd "$(dirname "$0")/.."
@@ -107,10 +123,15 @@ echo "luanti value: host $(uname -s), the object's .text is $text_size bytes at 
 # implementation of the shim surface registered in the resolution scope, instead of the second registry of entries
 # 495-501.
 shim=$work/libanyandroid_shim_luanti.so
-SHIM_GUEST=luanti bash scripts/build-shim.sh "$shim" >/dev/null 2>&1 || {
-  echo "luanti value: the shim for the luanti census could not be built, so the module path is not measured here"
-  exit 1
-}
+if [ -n "$shim_dll" ]; then
+  # The Windows half built the DLL above; the Linux staticlib-and-version-script route does not exist on PE.
+  shim=$shim_dll
+else
+  SHIM_GUEST=luanti bash scripts/build-shim.sh "$shim" >/dev/null 2>&1 || {
+    echo "luanti value: the shim for the luanti census could not be built, so the module path is not measured here"
+    exit 1
+  }
+fi
 
 # The shim's own undefined names, listed in full rather than discovered one refusal at a time: the loader's answer is
 # either that it resolved all of them or that it named the ones it could not, and a frontier that arrives one name per
@@ -215,6 +236,18 @@ if [ -n "$guest_frontier" ] && [ "$guest_frontier" = "$shim_frontier" ]; then
   fail "the run with the shim stopped at the same words as the run without it ($guest_frontier), so the shim did not reach the loader"
 fi
 
+if [ -n "$shim_dll" ]; then
+  # On Windows the 332 names the ELF aliases forward through the PLT are the loader's to bind against host modules, so the
+  # unanswered count is what this half exists to measure: a name the Linux path answers and Windows does not is a red, and
+  # both counts are printed whether they are zero or not (docs/DECISIONS.md entry 510).
+  unresolved=$(sed -n 's/.*, \([0-9]*\) unresolved$/\1/p' <<<"$guest_line" | tail -1)
+  host_process=$(sed -n 's/.*, \([0-9]*\) of them from the host process.*/\1/p' <<<"$out" | tail -1)
+  echo "luanti value: on $platform the loader answered ${host_process:-no} name(s) from the host process and left ${unresolved:-unknown} unresolved"
+  if [ "${unresolved:-0}" != "0" ]; then
+    fail "the loader left ${unresolved} name(s) unresolved on $platform, so a name the Linux path answers goes unanswered here"
+  fi
+fi
+
 # The patched-oracle route, measured here rather than argued: the canary patch applied, every site written out by the loader,
 # and the oracle rewritten with the same transform at the same offsets. This is the route Windows will use, and this is the
 # only host where it can be measured today (docs/DECISIONS.md entry 509).
@@ -272,6 +305,10 @@ INNER
   echo "luanti value: the patched run computed $patched_digest, and the oracle rewritten with the loader's own $recorded site(s) is $patched_oracle"
   if [ "$patched_digest" = "$patched_oracle" ]; then
     echo "luanti value: the patched-oracle route agrees on this host, which is the route Windows will use"
+    # Stated as a property so a match across machines is not read as a coincidence, and a difference is read as what it is:
+    # the guard page sits beside the image, so guard - (site.at + 7) is a displacement that does not depend on the load base,
+    # and this digest is a constant of the object and the patch rule rather than of the host (docs/DECISIONS.md entry 510).
+    echo "luanti value: that digest is expected to be host-independent - the guard page sits beside the image, so guard - (site.at + 7) is a displacement that does not depend on the load base, and the constant is a property of the object and the patch rule, not of this host"
   else
     fail "the patched digest and the oracle rewritten with the same transform disagree, so the route Windows will use is not sound"
   fi

@@ -572,10 +572,11 @@ jobs:
         timeout-minutes: 20
         run: |
           set -o pipefail
-          # Reuses the renderer build the step above made, so this step adds no build time.
-          if [ ! -x target/key-render/debug/anyandroid.exe ]; then
-            CARGO_TARGET_DIR=target/key-render cargo build -p anyandroid-cli --features render
-          fi
+          # Builds what it measures, unconditionally: the existence test meant that with a warm cache no build happened
+          # this run and the step still stated one, which is the stale-binary class the row itself no longer has. A current
+          # binary makes this a no-op, so the cost is the cargo fingerprint check and nothing else
+          # (docs/DECISIONS.md entry 510).
+          CARGO_TARGET_DIR=target/key-render cargo build -p anyandroid-cli --features render
           ANYANDROID_BIN="$PWD/target/key-render/debug/anyandroid.exe" \
           ANYANDROID_BUILD="cargo build -p anyandroid-cli --features render, CARGO_TARGET_DIR=target/key-render, built by the key-delivery step above" \
             bash scripts/editor-frame-bands.sh

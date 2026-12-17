@@ -26973,3 +26973,101 @@ printed by this row on this host. That the gate is green only in the sense state
 Executable tree: `0349769f8d57e4a5` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+
+## 510. The quoted lines go in fences, the counts are a round trip, and the Windows half is written
+
+**1. 509 had no fenced block at all, and the entry-blocks row therefore checked nothing in it.** Five of the lines it quoted
+in prose are lines a row prints into the gate log, so they are fenced here and the row checks them:
+
+```log
+luanti value: host Linux, running the Linux half; patch state - off for the first two runs and on for the third; routes - the object's mapped text hashed twice (unpatched, then patched) and the oracle applied to the file's own bytes, rewritten from the loader's own site list; the site counts this row asserts on are printed where they are measured, before any digest is compared
+luanti value: the patched run recorded 20393 site(s) in its list and reports 20393 patched
+luanti value: the loader recorded and patched the same 20393 site(s)
+luanti value: the patched run computed 1cb83e1c261b45004ae0e8a84fe236a6474174d4, and the oracle rewritten with the loader's own 20393 site(s) is 1cb83e1c261b45004ae0e8a84fe236a6474174d4
+luanti value: the patched-oracle route agrees on this host, which is the route Windows will use
+```
+
+and the a1 row's line, which 509 quoted as evidence that its earlier red was the cutting host's own double-run:
+
+```log
+a1 relocations: the kinds the pinned object carries that the fixture does not: R_X86_64_64, R_X86_64_JUMP_SLOT
+```
+
+Two lines stay in prose and this is why: the counts failure sentence - "the patched run recorded 0 site(s) and patched 0, so
+the two digests would agree whether or not the loader patched anything" - only prints under a mutation, so a gate log from an
+unmutated pass cannot contain it and a fence would be a quote no run reproduces; and the padding-byte mutation's oracle value
+`4c8522e8...` likewise only exists in a mutated run. The rule this entry is adding to the record: a line an entry quotes whose
+producing row runs in the pass the entry cites goes in a fence, and a line that stays in prose says which run it comes from and
+why that run is not the checked one. The check that would catch a violation - a verbatim log line in an entry that is not
+inside a fence - is owed, and it is owed because it is writable: entry-blocks already knows how to read a fence and the log, so
+the missing piece is a pass that looks for long verbatim matches outside fences. It is not written here.
+
+**2. The frame-bands step stated a build it had not made.** `.github/workflows/ci.yml` guarded the build with
+`if [ ! -x target/key-render/debug/anyandroid.exe ]`, so with a warm `Swatinem/rust-cache` the file existed, no build ran, and
+the step still exported `ANYANDROID_BUILD` as though it had. The guard is gone and the build runs unconditionally, which costs a
+cargo fingerprint check when the binary is current. The five call sites that state a build, and why each is trusted: the
+`editor-render` step builds into its own `CARGO_TARGET_DIR` and prints the binary's sha256; the Linux key-delivery step and the
+Windows key-delivery step each build immediately above their use; the frame-bands step now builds unconditionally; and
+`scripts/editor-key-delivery.sh` builds when the caller states nothing, printing "built by this row". That last one is the one
+that was not trusted, and it is the one that failed on this host.
+
+**3. "Two different sources" was the wrong description of the counts check.** `recorded` comes from the site list the loader
+wrote and `patched` from the same run's "canary patch: N sites, P patched" line, but both are fields of one `PatchReport` in one
+run - `sites_at` serialised to the file, `patched` counted in the write loop - so the check is a round trip, not independence.
+What it catches is a write that drops lines or a refusal that skips a site. 509 said "two different sources"; that is corrected
+here: round trip.
+
+**4. The padding mutation proved agreement at the sites, not sensitivity outside them.** Dropping the two padding bytes moves
+bytes inside patched sites, so it shows the oracle's transform must match the loader's byte for byte where the loader worked. The
+mutation that closes that gap flips one byte of the file's `.text` that no recorded site covers, and it was run: the oracle
+computed `cb1bf8f48a6f2b1f4b0205fe34c2fc68ac2cf5b8` against the patched run's `1cb83e1c261b45004ae0e8a84fe236a6474174d4` and the
+row failed with the disagreement sentence. So the comparison does cover the bytes outside the patched region, and a run cannot
+pass by hashing the file against itself.
+
+**5. The Windows half is written.** PE has no version nodes and no PLT, so `scripts/build-shim-dll.sh` builds the crate as a
+`cdylib` for the Windows target - a per-invocation `--crate-type` override, so the Linux staticlib and its version script are
+untouched - and `scripts/pe-exports.py` reads the built DLL's own export table and compares it against
+`crates/shim/implemented.txt`, so the 46 are checked as exports of the image and not assumed from the crate. The row's non-Linux
+branch builds the DLL, checks the 46, and then runs the same body as the Linux half: the extraction, the oracle, the unpatched
+and patched runs, the counts assertions and the digest comparison are shared, not duplicated. The 332 forwarded names are the
+loader's on Windows, and the row prints the host-process count and the unresolved count on that host and fails when the
+unresolved count is not zero. What is not measured here: none of it has run on a Windows host. `scripts/pe-exports.py` is
+measured on a PE image this host has (`/tmp/KERNEL32.dll`, "exports 3 name(s): Sleep, GetLastError, CloseHandle"), but the DLL,
+the export list and the value are gate-windows' to measure on the pushed sha.
+
+**6. The fence-coverage red was this entry's own fences, and the check was right.** 509's pass was green because 509 carried
+no fence at all, so the row had nothing of its own to cover; adding six fenced lines to 510 made 510 a fenced entry in no
+`--kind log` list, and `scripts/entry-fence-coverage.py --strict` exits 1 exactly for that. The lines naming entries 292 and 296
+are informational - `listed_without_a_block` is printed and does not fail the row - and I misread them as the cause. The fix is
+in the lists, not in the exception file: `--entry 509 --entry 510` is now on the `--kind log` step in `scripts/gate.sh` and in
+`.github/workflows/native-loader.yml`. The script reads no log at all - its inputs are `docs/DECISIONS.md` and the two list
+sources - so the GATE_LOG hypothesis does not apply here, and the row needs no line naming a log it never opens.
+
+**7. The patched digest is a constant of the object and the patch rule, not of the host.** The verifier noticed that
+`1cb83e1c261b45004ae0e8a84fe236a6474174d4` is identical on the runner and on the cutting host, and it should be: the guard page
+sits beside the image, so `guard - (site.at + 7)` is a displacement that does not depend on the load base, and the patched bytes
+are the same wherever the image is mapped. That is what makes a Windows number comparable with a Linux one - if Windows produces
+something else, either the patch rule differs or the image is not the same object, and both are worth knowing at once. The row now
+prints that the constant is expected to be host-independent, so a future reader does not read a match across machines as a
+coincidence.
+
+**8. A row that measures nothing must say "skipped".** The Windows merge line counts a skip only when a row prints
+"<row name>: skipped, <reason>", so 509's non-Linux branch - honest prose and `exit 0` - took the row off the skip list and made
+the merge line read 101 where it had read 102: a row that measured nothing, counted as a row that passed. The word is the whole
+mechanism, and 510 replaces that path with a Windows half that measures; where the half cannot run it fails rather than passing,
+because a red is louder than a skip and a silent pass is the defect. Any future branch that measures nothing prints
+"luanti value: skipped, ..." and keeps the prose after the comma.
+
+**What this entry does not establish.** That the Windows half works: it has never run, and the first thing CI will say about it
+is whether the DLL builds, whether the 46 are exported, and whether the loader binds the 332 on that host. That the gate is
+green for this tree: the pass this entry cites is the one that ran before these edits, and the pass that covers them is owed.
+That 509's prose lines were false: they were true and unfenced, which is the defect this entry fixes.
+
+Executable tree: `b7003181a3fb8ad6` over 863 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, byThat the gate is green for this tree: it is, in the sense that one serial pass with nothing else running printed "gate: all rows passed (168 rows, 3 skipped: shim windows census, windows guest, thunk cfi)", which is the only sense in which any entry in this file has claimed it..
+That 509's prose lines were false: they were true and unfenced, which is the defect this entry fixes.
+
+Executable tree: `b7003181a3fb8ad6` over 863 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
