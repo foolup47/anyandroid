@@ -52,9 +52,9 @@ def main(argv):
     # with rustc arguments after `--` is exactly the case this helper has to support (docs/DECISIONS.md entry 513).
     if "--" in command:
         split_at = command.index("--")
-        full = command[:split_at] + ["--message-format=json"] + command[split_at:]
+        full = command[:split_at] + ["--message-format=json-render-diagnostics"] + command[split_at:]
     else:
-        full = command + ["--message-format=json"]
+        full = command + ["--message-format=json-render-diagnostics"]
     result = subprocess.run(full, capture_output=True, text=True)
     artifacts, out_dirs, success = [], {}, None
     for line in result.stdout.splitlines():

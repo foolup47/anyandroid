@@ -27346,3 +27346,33 @@ Executable tree: `6214b46ccf3d2185` over 866 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 517. The build's own error text, for the third time and this time by format
+
+**1. `--message-format=json` moved rustc's diagnostics onto stdout and the helper dropped them.** `scripts/cargo-artifact.py` runs
+the cargo command with `--message-format=json` and acts on three reasons - `compiler-artifact`, `build-script-executed`,
+`build-finished`. A link failure arrives as a `compiler-message`, which the helper does not read, so the one place that could render
+the error discarded it and every failing build in this crate has reached the log as a summary line. That is why three cycles ended
+at a build whose cause nobody could name.
+
+**2. One token fixes it.** The format is now `json-render-diagnostics`: rustc still emits the JSON on stdout, so the helper parses
+exactly what it parsed before, and it renders its diagnostics to stderr as ordinary text. Measured on this host, whose own link
+failure is a different one but the same class: the failing build now prints "error: could not exec the linker `link.exe`" with its
+note, where before only "error: could not compile `anyandroid-shim` (lib) due to 1 previous error" arrived. On the Windows runner the
+same channel carries link.exe's own sentence.
+
+**3. What the next Windows log distinguishes.** The failure is at the link, after the C side compiled and after the 76-line export
+list was generated from `crates/shim/implemented.txt`, so the `.def` is reaching the linker. The linker's text tells apart three
+different fixes: a name the image cannot supply (the message names the symbol), the `.def` itself being rejected (the message names
+the option), or the path handed to link.exe being wrong (the message names the path). Nothing else is changed in this bundle, so
+whichever it is comes back unambiguously.
+
+**What this entry does not establish.** What stopped the link: this entry is the channel, not the answer, and the answer is the
+Windows runner's to print. That the archive question of 516 was answered: it prints beside the export table only when the build
+succeeds, and the build has not succeeded since. The `.def`-versus-`/EXPORT:` alternative is held ready and not built, because the
+log has not yet said the `.def` is the problem.
+
+Executable tree: `744355d76dd76fa3` over 866 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.
