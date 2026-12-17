@@ -26549,3 +26549,48 @@ run id and the gate line each prints; the pre-push pass over this tree ran `bash
 `/tmp/gate503-final.log` on the machine that cut the bundle.
 
 Executable tree: `6072afee9baa27c7` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 504. The supersession row measures the checker, not the host, and its counts are counted
+
+**What this bundle does.** Two things in `scripts/row-entry-block-supersessions.sh` and one in `scripts/entry-blocks.py`.
+Cases 1-4 read a log the row builds - `$work/logic.log`, holding the producing row's own `====` header and the correction -
+instead of the host's gate log, so they test the checker's logic on either host rather than measuring four things on Linux
+and four absences on Windows. The applied count is counted where a declaration is applied rather than derived by
+subtracting the not-judged count from the number of superseded entries, which are different things: two declarations for
+one entry subtracted to `1 declared, -1 applied in this pass`. And case 11 is that shape, with the row refusing a negative
+count outright:
+
+```log
+entry block supersessions: the superseded line is excused and the correction is applied, counted as applied
+```
+
+**Why it was needed.** A logic test that depends on what the host happens to have run is the defect this project keeps
+finding in another form - a green that rests on the host. The checker's four rules are about lines and entries; nothing in
+them needs a gate log, and constructing the log loses nothing because the real file against the real log is measured by
+the gate's own log pass over entry 147, on both hosts.
+
+**The negative count, and what I did not build.** The obvious guard - a checker that refuses a count below zero - was
+written and then removed: with the applied count counted, every declaration lands in exactly one bucket, so
+`applied + not_judged` can never exceed `declared` and no input can reach the guard. A check no input can reach is not a
+belt to a brace, it is a sentence nobody measures. The refusal therefore lives where it can fire: case 11 declares two
+supersessions for one entry in a log whose producing row skipped, and requires the summary to read "2 declared, 0 applied
+in this pass, 2 not judged" and to carry no negative number. With the old subtraction put back, the row exits 1 and prints
+"the summary prints a negative count, which a reader cannot add up: ... 2 declared, -1 applied in this pass ...".
+
+**Both hosts, once, for the reason and not for the exit status.** The row was run on Linux against this tree's gate log
+and on a host told it is Windows (`ANYANDROID_PLATFORM=Windows`) with a log built by the gate's own `step_linux` in which
+both the producing row and a fixture row skipped. Both runs exit 0 with no failed check, and the Windows-shaped run prints
+case 11's "2 declared, 0 applied in this pass, 2 not judged" and case 9's not-judged line, so the green is the checker
+behaving the same way rather than the checks falling away.
+
+**What this entry does not establish.** That the `gate-windows` job is green on this tree: that is the next CI run's to
+report, and a host told it is Windows is not the Windows runner. That the constructed log is equivalent to a gate log for
+anything but these four rules: it is a log this row builds, and a row that builds its own evidence can build it wrong, which
+is why the real file against the real log stays in the gate's log pass rather than moving here. That the counts are the only
+numbers in this mechanism that could go negative: the exception counts are counted the same way and were not swept here.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+run id and the gate line each prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate504-final.log` on the machine that cut the bundle.
+
+Executable tree: `6bc29170001715ab` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

@@ -61,35 +61,46 @@ run() {  # run <supersessions file> <log> <entry...>
   python3 scripts/entry-blocks.py docs/DECISIONS.md "$lg" --kind log --supersessions "$file" "${args[@]}" 2>&1
 }
 
-# 1. The real file.
-if out=$(run scripts/entry-block-supersessions.txt "$log" 147); then
-  grep -q "blocks with a line missing from the log: 0" <<<"$out" \
-    && echo "entry block supersessions: entry 147's superseded line is excused and the rest of its block is in the log" \
-    || fail "entry 147 still reports a missing line with the real supersession file: $out"
-else
-  fail "the real supersession file does not pass: $out"
-fi
-
 old_line="  | imports: 348, the shim provides 278, this row binds 66 to a trap each, 4 weak left at zero"
 new_line="  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 4 weak left at zero"
 
+# Cases 1-4 test the checker's logic, so they read a log this row builds rather than the host's gate log. A logic test
+# that depends on what the host happens to have run is four checks on one host and four absences on another, and the
+# checker's rules are worth measuring on both (docs/DECISIONS.md entry 504). The log holds the producing row's own
+# `====` header, so the row is present and did not skip, and the correction, so the supersession can be judged. That the
+# real file passes against the real log is measured by the gate's own log pass over entry 147, not here.
+logic=$work/logic.log
+{
+  echo "==== cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so"
+  printf '%s\n' "$new_line"
+} > "$logic"
+
+# 1. The real file, on a log that can hold the correction: the superseded line is excused, the correction is found, and
+# the pass says it applied it rather than deriving a count it cannot show.
+out=$(run scripts/entry-block-supersessions.txt "$logic" 147) || true
+if grep -q "1 declared, 1 applied in this pass, 0 not judged" <<<"$out" && grep -q "0 refused" <<<"$out"; then
+  echo "entry block supersessions: the superseded line is excused and the correction is applied, counted as applied"
+else
+  fail "the real supersession file was not applied against a log that holds the correction: $out"
+fi
+
 # 2. A successor that does not quote the correction.
 sed 's/\t497\t/\t404\t/' scripts/entry-block-supersessions.txt > "$work/wrong-successor.txt"
-out=$(run "$work/wrong-successor.txt" "$log" 147) || true
+out=$(run "$work/wrong-successor.txt" "$logic" 147) || true
 grep -q "does not quote the correction" <<<"$out" \
   && echo "entry block supersessions: a successor that does not quote the correction is refused" \
   || fail "a supersession naming a successor that does not quote the correction was accepted: $out"
 
 # 3. A supersession for a line the log does print.
 printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 4 weak left at zero" "$new_line" > "$work/present.txt"
-out=$(run "$work/present.txt" "$log" 147) || true
+out=$(run "$work/present.txt" "$logic" 147) || true
 grep -q "the supersession is unnecessary" <<<"$out" \
   && echo "entry block supersessions: a supersession for a line the log prints is refused as unnecessary" \
   || fail "a supersession for a line the log prints was accepted: $out"
 
 # 4. A correction that is not in the log.
 printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "$old_line" "  | imports: 348, the shim provides 999, this row binds 0 to a trap each, 4 weak left at zero" > "$work/notinlog.txt"
-out=$(run "$work/notinlog.txt" "$log" 147) || true
+out=$(run "$work/notinlog.txt" "$logic" 147) || true
 grep -q "is not in the log" <<<"$out" \
   && echo "entry block supersessions: a correction the log does not print is refused" \
   || fail "a supersession whose correction is not in the log was accepted: $out"
@@ -184,6 +195,26 @@ if grep -q "a declaration needs five tab-separated fields" <<<"$out" && [ "$rc" 
   echo "entry block supersessions: a four-field declaration is refused by name and the run exits $rc"
 else
   fail "a four-field declaration was not refused, or the run still exited 0 (status $rc): $out"
+fi
+
+# 11. A count that cannot be added up is refused rather than printed. Two declarations for one entry that are both not
+# judged used to subtract to "1 declared, -1 applied in this pass", because the applied count was the number of superseded
+# entries minus the number of declarations and those are different things (docs/DECISIONS.md entry 504). The counts are
+# counted now, and this case is the shape that used to go negative.
+{
+  printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "$old_line" "$new_line"
+  printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "  | property value: obtained" "$new_line"
+} > "$work/two-declarations.txt"
+out=$(run "$work/two-declarations.txt" "$winlog" 147) || true
+summary=$(grep '^entry block supersessions: [0-9][0-9]* declared' <<<"$out" | tail -1)
+if [ -z "$summary" ]; then
+  fail "two declarations in a log whose producing row skipped printed no summary line: $out"
+elif grep -q -- '-[0-9]' <<<"$summary"; then
+  fail "the summary prints a negative count, which a reader cannot add up: $summary"
+elif grep -q '2 declared, 0 applied in this pass, 2 not judged' <<<"$summary"; then
+  echo "entry block supersessions: two declarations, none judged, and the summary counts them as $summary"
+else
+  fail "the summary does not count two declarations as two: $summary"
 fi
 
 if [ "$failures" -ne 0 ]; then

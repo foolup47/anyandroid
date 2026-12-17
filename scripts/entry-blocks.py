@@ -152,7 +152,7 @@ SUPERSESSIONS = "scripts/entry-block-supersessions.txt"
 
 
 def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wanted: list = None) -> tuple:
-    """(by_entry, declared, applied_here, defects) read from scripts/entry-block-supersessions.txt.
+    """(by_entry, declared, defects, not_judged, applied) read from scripts/entry-block-supersessions.txt.
 
     A supersession says a quoted line a later entry records as superseded can no longer be in the log, and names the line it
     moved to. Everything about it is checked here rather than trusted: the successor has to exist and be newer, the old line
@@ -170,6 +170,10 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
     declared = 0
     defects = 0
     not_judged = 0
+    # Counted, not derived. The summary used to subtract the not-judged count from the number of superseded entries, which
+    # are different things - two declarations for one entry subtract to -1 - and a summary a reader cannot add up is a
+    # summary they stop reading (docs/DECISIONS.md entry 504).
+    applied = 0
     if kind != "log":
         # A supersession is judged only in the pass whose log could contain the correction: the log pass. The probe-guard
         # and record passes read different files, and asking them to reproduce a gate line fails a job for a mechanism it
@@ -182,12 +186,12 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
             )
         except (OSError, ValueError):
             declared = 0
-        return by_entry, declared, 0, declared
+        return by_entry, declared, 0, declared, 0
     try:
         text = open(path, encoding="utf-8").read()
     except (OSError, ValueError):
         print("entry block supersessions: {} cannot be read, so no line is superseded".format(path))
-        return by_entry, declared, 1, 0
+        return by_entry, declared, 1, 0, 0
     present = set(log_lines)
     for line in text.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
@@ -245,7 +249,8 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
             defects += 1
             continue
         by_entry.setdefault(old_n, {})[old_line] = new_line
-    return by_entry, declared, defects, not_judged
+        applied += 1
+    return by_entry, declared, defects, not_judged, applied
 
 
 def read_exceptions(path: str, found: dict, log_lines: list, kind: str, superseded: dict = None) -> tuple:
@@ -532,21 +537,21 @@ def main() -> int:
     # The supersessions first: an exception above the ceiling is allowed only when a newer entry records the line as
     # superseded, so the ceiling rule needs to know about supersessions before it judges an exception
     # (docs/DECISIONS.md entry 498).
-    superseded, superseded_here, supersession_defects, supersession_unjudged = read_supersessions(
+    superseded, superseded_here, supersession_defects, supersession_unjudged, supersession_applied = read_supersessions(
         supersessions_path or SUPERSESSIONS, found, log_lines, kind, wanted
     )
     defects = supersession_defects
     if superseded_here:
-        reason = (
-            "this pass's log is not the one the correction is reproduced in"
-            if kind != "log"
-            else "the row that reproduces the correction skipped in this log"
+        summary = "entry block supersessions: {} declared, {} applied in this pass, {} not judged".format(
+            superseded_here, supersession_applied, supersession_unjudged
         )
-        print(
-            "entry block supersessions: {} declared, {} applied in this pass, {} not judged because {}".format(
-                superseded_here, len(superseded) - supersession_unjudged, supersession_unjudged, reason
+        if supersession_unjudged:
+            summary += " because " + (
+                "this pass's log is not the one the correction is reproduced in"
+                if kind != "log"
+                else "the row that reproduces the correction skipped in this log"
             )
-        )
+        print(summary)
     excepted, declared_here, other_kind, defects_here, ceiling = read_exceptions(
         exceptions_path, found, log_lines, kind, superseded
     )
