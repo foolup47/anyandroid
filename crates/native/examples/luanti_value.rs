@@ -68,6 +68,7 @@ fn main() {
     // The shim's own shared object as a module, before the guest (docs/DECISIONS.md entry 502): one implementation of the
     // shim surface, registered in the resolution scope, instead of a second registry kept in step with the object the
     // system loader would have used. `ANYANDROID_SHIM` names the file; without it this is the 501 behaviour.
+    let mut shim_image: Option<Image> = None;
     if let Ok(shim_path) = std::env::var("ANYANDROID_SHIM") {
         let shim_data = match std::fs::read(&shim_path) {
             Ok(bytes) => bytes,
@@ -116,7 +117,7 @@ fn main() {
             // The guest's `DT_NEEDED` names the device's sonames. On a device those are bionic and there is nothing here to
             // forward them to, so the shim is what answers them: the same image under each soname, which is the mapping the
             // dlopen path uses (docs/DECISIONS.md entries 489 and 505).
-            Ok(ref module) => {
+            Ok(module) => {
                 for name in BIONIC_SONAMES {
                     alias_module(&module.info, name);
                 }
@@ -127,6 +128,7 @@ fn main() {
                     module.base,
                     BIONIC_SONAMES.len()
                 );
+                shim_image = Some(module);
             }
             Err(e) => {
                 println!("luanti-value: the shim module {shim_path} did not load: {e}");
@@ -173,18 +175,45 @@ fn main() {
         .iter()
         .filter(|r| r.contains("<- the host's libz.so"))
         .count();
-    let from_host_process = image
-        .resolutions
-        .iter()
-        .filter(|r| r.contains("<- the host process"))
-        .count();
+    // The shim's own resolutions, where `<- the host process` is a real place: its imports are the host's C library. Printing
+    // that count is what makes the guest's zero a measurement rather than a sentence about code that cannot reach the string
+    // (docs/DECISIONS.md entry 506).
+    let (shim_resolutions, shim_host_process) = match &shim_image {
+        Some(shim) => (
+            shim.resolutions.len(),
+            shim.resolutions
+                .iter()
+                .filter(|r| r.contains("<- the host process"))
+                .count(),
+        ),
+        None => (0, 0),
+    };
+    println!(
+        "luanti-value: the shim's own {shim_resolutions} resolutions, {shim_host_process} of them from the host process"
+    );
+    // Every answer the guest got, by the place it came from. A place this list does not allow is the leak: the guest taking
+    // the host's answer because the host happens to provide the name (docs/DECISIONS.md entry 506).
+    let mut outside = 0;
+    for line in &image.resolutions {
+        let allowed = line.contains("<- the object's own definition")
+            || line.contains("(a host image)")
+            || line.contains("<- the host's libz.so")
+            || line.contains("<- module ")
+            || line.contains("<- the loader's own __tls_get_addr")
+            || line.contains("<- unresolved:");
+        if !allowed {
+            outside += 1;
+            println!("luanti-value: the guest's answer came from a place this row does not allow: {line}");
+        }
+    }
+    let from_host_process = outside;
     let from_table = image
         .resolutions
         .iter()
         .filter(|r| r.contains("<- the host table"))
         .count();
     println!(
-        "luanti-value: the guest's {} resolutions: {} from a host image, {} from the host's libz.so, {} from the host table, {} from the host process itself",
+        "luanti-value: the guest's {} resolutions: {} from a host image, {} from the host's libz.so, {} from the host table, {} from a place this row does not allow",
         image.resolutions.len(),
         from_host_image,
         from_host_library,

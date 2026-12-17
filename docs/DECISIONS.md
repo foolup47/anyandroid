@@ -26664,3 +26664,85 @@ run id and the gate line each prints; the pre-push pass over this tree ran `bash
 `/tmp/gate505-final.log` on the machine that cut the bundle.
 
 Executable tree: `fb37be840c682862` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 506. Six corrections to 505, and the Windows oracle decided
+
+**What this bundle does.** It corrects six things in 505, all found by the verifier, and it writes down the choice the
+Windows value needs. Nothing in 505 is amended; this is the record moving forward.
+
+**1. The leak check could not fail where the entry said it could.** The only code that prints `<- the host process` sits in
+the `Kind::Host` branch, so a guest's resolution list can never contain it and `0 from the host process` was structurally
+zero. It is a measurement now: the example prints the shim's own list, where that place is real - "the shim's own 1135
+resolutions, 426 of them from the host process" - and classifies every one of the guest's answers by the place it came
+from, counting the ones no rule allows:
+
+```log
+  luanti-value: the guest's 26904 resolutions: 33 from a host image, 12 from the host's libz.so, 0 from the host table, 0 from a place this row does not allow
+```
+
+The row fails on any answer from an unlisted place, and fails when the shim's own list shows no host-process resolution -
+because then the guest's zero would be a sentence about code again. The teeth the recorded failing run actually exercised
+were the first half and the `malloc` line, and the entry for 505 says so where it says the count was zero.
+
+**2. 505's entry contradicts the tree on `refuse.rs`.** It says `localeconv` and `android_set_abort_message` "are removed
+from that group, with the reason written into it". They are not removed: the bundle does not touch `refuse.rs` and both
+names are still there. That sentence was wrong when it was written, and the entry's other sentence - "it stays as written" -
+is the true one. The edit was made and reverted in the same run, after the android row showed that the list is the loader's
+forwarding policy rather than the shim's implementation list, and the entry kept the earlier sentence by mistake.
+
+**3. The eighteen names, in full.** 505's parenthetical list was wrong and omitted `__FD_SET_chk`. The eighteen are
+`__FD_SET_chk`, `fileno`, `fprintf`, `freelocale`, `newlocale`, `uselocale`, `pthread_mutex_init`, `pthread_mutex_destroy`,
+`pthread_mutex_lock`, `pthread_mutex_trylock`, `pthread_mutex_unlock`, `pthread_mutexattr_init`, `pthread_mutexattr_destroy`,
+`pthread_mutexattr_settype`, `pthread_cond_broadcast`, `pthread_cond_destroy`, `pthread_cond_signal`, `pthread_cond_wait`.
+
+**4. A stale header.** `scripts/row-luanti-value-host.sh` still said the digest path was unexercised and the comparison was
+not reached, citing entry 493. It reaches the comparison now and the header says so.
+
+**5. A `set -euo pipefail` hazard in the new block.** `guest_line=$(grep ... | tail -1)` with no guard kills the row on a
+host where the object does not load - grep exits 1 - before the skip branch and before any FAILED line. The capture is
+guarded and the absence is reported as the frontier it is: "the object did not load, so there are no resolution lines to
+check and the frontier above is the measurement".
+
+**6. The extraction comment described something else.** Extracting `lib/x86_64/*.so` instead of two named files is a no-op
+for this APK - it carries `libc++_shared.so` and `libluanti.so`, two objects either way - so the comment now says what the
+change buys (an APK with more objects needs no edit, and the count is printed rather than assumed) instead of claiming it
+moved a frontier.
+
+**7 and 8. The shim's undefined names, counted on two hosts.** The row prints "the shim's own undefined names, 434 of them"
+on the runner, and the example prints "the shim imports 434 names and the host process does not provide 4 of them". The four
+are `__gmon_start__`, `posix_spawn_file_actions_addchdir`, `_ITM_deregisterTMCloneTable` and `_ITM_registerTMCloneTable` -
+the last three weak or optional, which is why the load succeeds with them unprovided rather than stopping at one. On the
+cutting host the same two figures are 435 and 6: the shim's undefined set depends on the host its C library headers are, so
+the number is a property of the build and not of the object, and the record's figure is the runner's. 505's report to main
+said 435 and 6, which was the cutting host's count quoted as though it were the object's.
+
+**The Windows oracle: the patched-oracle route, and why.** On Windows the canary patch is applied - 20393 guard reads
+rewritten in the text - so the mapped text will not equal the file's bytes and a digest over it will not match the oracle
+computed from the file. The route chosen is to apply the same transform to the oracle at the same offsets: the loader
+records the offset and the encoding of every site it patched, the row rewrites the file's own `.text` with that list before
+hashing it, and the two digests are then of the same bytes. The reason it is this route rather than a window the patch does
+not touch: a window measures the patch's absence, not the object, and a window chosen because it is clean is a window chosen
+by the thing under test. The patched route also makes the patch part of the evidence - the offsets are printed, so a reader
+can check that the rewrite the oracle applied is the rewrite the loader did. It is not built here: the loader does not
+record its patch offsets yet, and nothing in this bundle measures Windows. 507 builds it and prints which route ran, so a
+Windows number can never quietly compare patched text against an unpatched oracle.
+
+**What the row needs before Windows can measure anything.** On this tree the row skips on Windows with its own line, "this
+row needs Linux", because `require_linux` is the first thing it calls - so Windows has no value measurement by construction,
+and the canary choice above is moot until the row runs there at all. Four things stop it, named rather than summarised: the
+APK extraction uses `unzip`, which the Windows job does not carry, and `python3 -m zipfile -e` is the portable spelling the
+other rows already use; the shim is built by `scripts/build-shim.sh` as a shared object with a Linux link line, and Windows
+needs a DLL from the same crate - which the shim already supports at the source level, since it has `winrefuse.rs` and a
+platform split; the loader's Windows half of `host_symbol` and `load_host_library` is written and unmeasured; and the digest
+needs the patched-oracle route above. The first two are build plumbing and belong in one bundle; the third and fourth are the
+measurement itself and belong in the next.
+
+**What this entry does not establish.** That the Windows value exists: the route is chosen and not built. That the guest's
+26904 answers are each of the right symbol: they are classified by place, not by name. That `refuse.rs` has no stale entry
+after all: the check that would say so compares it with the table's implemented set, not the shim's, and it is still owed.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+run id and the gate line each prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate506-final.log` on the machine that cut the bundle.
+
+Executable tree: `04bc45ec58a1a2d2` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

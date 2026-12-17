@@ -11,8 +11,9 @@
 # is printed as the frontier and the row skips with it - a load the tree cannot do yet is not a regression, and a row that
 # called it a failure would be red every day until the loader grows the ability, which teaches nobody anything.
 #
-# What it does not do yet: reach the comparison. On this tree the loader refuses the object, so the digest path is
-# unexercised and the row says so rather than implying a check it never ran (docs/DECISIONS.md entry 493).
+# What it does now: reaches the comparison. The object loads through this tree's own loader and the digest is compared with
+# the oracle computed here from the APK; a mismatch is a failure, and the frontier is printed only when the load is refused
+# (docs/DECISIONS.md entries 493 and 506).
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
 require_linux "luanti value" "extracts the pinned APK with unzip and loads the object through the Linux loader"
@@ -42,9 +43,9 @@ fi
 
 objdir=$work/obj
 mkdir -p "$objdir"
-# Every x86_64 object the APK carries, not only the two the value needs: the object's DT_NEEDED names libz.so, libOpenSLES.so
-# and the rest, and a dependency with a file beside the object is loaded as a module of its own. Extracting two of them
-# left the load stopping at the first name a missing dependency would have answered (docs/DECISIONS.md entry 505).
+# Every x86_64 object the APK carries rather than two named ones. For this APK that is the same two files, so the change buys
+# nothing here and the row says how many it found rather than implying it found more; it is written this way so that an APK
+# carrying more objects needs no edit, and so the count is printed instead of assumed (docs/DECISIONS.md entry 506).
 unzip -o -q "$apk" 'lib/x86_64/*.so' -d "$objdir"
 echo "luanti value: the APK's x86_64 objects, $(ls "$objdir/lib/x86_64"/*.so | wc -l) of them: $(cd "$objdir/lib/x86_64" && ls *.so | tr '\n' ' ')"
 luanti=$objdir/lib/x86_64/libluanti.so
@@ -172,11 +173,25 @@ fi
 # the host process itself, and a name the shim implements and the host also provides - malloc - is answered by the shim's
 # own code rather than by the host's. Both were measured to fail: with the ownership check removed from the mapping,
 # malloc resolved as "malloc@LIBC <- the host's libz.so, version not honoured".
-guest_line=$(grep "the guest's .* resolutions:" <<<"$out" | tail -1)
-if [ -n "$guest_line" ]; then
-  grep -q "0 from the host process itself" <<<"$guest_line" \
-    && echo "luanti value: no guest import came from the host process itself: $guest_line" \
-    || fail "a guest import was answered by the host process itself: $guest_line"
+# A host that cannot load the object prints no resolution line at all, and under `set -e` an unguarded substitution would
+# kill the row before the skip branch below - the same shape as 504's `out=$(...)` lesson. The capture is guarded and the
+# absence is reported as the frontier it is (docs/DECISIONS.md entry 506).
+guest_rc=0
+guest_line=$(grep "the guest's .* resolutions:" <<<"$out" | tail -1) || guest_rc=$?
+if [ -z "$guest_line" ]; then
+  echo "luanti value: the object did not load, so there are no resolution lines to check and the frontier above is the measurement"
+elif [ -n "$guest_line" ]; then
+  grep -q "0 from a place this row does not allow" <<<"$guest_line" \
+    && echo "luanti value: every guest answer came from a place this row allows: $guest_line" \
+    || fail "a guest import was answered from a place this row does not allow, which is the leak: $guest_line"
+  shim_line=$(grep "the shim's own .* resolutions" <<<"$out" | tail -1)
+  if [ -z "$shim_line" ]; then
+    fail "the shim's own resolution list was not printed, so the guest's zero is a sentence about code rather than a measurement"
+  elif grep -q ", 0 of them from the host process" <<<"$shim_line"; then
+    fail "the shim's own list shows no host-process resolution either, so the marker the guest's zero relies on is unreachable: $shim_line"
+  else
+    echo "luanti value: the shim's own imports do come from the host process, so the guest's zero is a measurement: $shim_line"
+  fi
   malloc_line=$(sed -n 's/^luanti-value: \(malloc@[^ ]* <- .*\)$/\1/p' <<<"$out" | tail -1)
   if [ -z "$malloc_line" ]; then
     fail "the guest imported malloc and no resolution line for it was printed, so the precedence half measured nothing"
