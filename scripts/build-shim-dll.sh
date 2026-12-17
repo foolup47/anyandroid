@@ -20,11 +20,44 @@ export SHIM_GUEST="$guest"
 # The diagnostic, then the path. Two questions this has to answer on a host that fails: did the override produce a .dll at all,
 # and if it did, did cargo's report name it. The manifest declares staticlib, so a command-line `--crate-type cdylib` may produce
 # an artifact cargo reports under the manifest's kinds - or produce one it does not report at all (docs/DECISIONS.md entry 514).
+# The shim's own portable C, compiled into the DLL. The crate alone cannot carry strlcpy, wcslcpy, wcslcat and the rest, because
+# they are C in this tree and not Rust: the export check found 72 of 75 on Windows and named exactly those
+# (docs/DECISIONS.md entry 515).
+c_obj=""
+link_args=""
+if [ -f crates/shim/c/strings.c ]; then
+  c_obj=${TMPDIR:-/tmp}/anyandroid-shim-strings.obj
+  if command -v cc >/dev/null 2>&1; then
+    cc -c -o "$c_obj" crates/shim/c/strings.c || { echo "build-shim-dll: strings.c did not compile with cc" >&2; exit 1; }
+  elif command -v cl >/dev/null 2>&1; then
+    cl /nologo /c "/Fo$c_obj" crates/shim/c/strings.c >/dev/null || { echo "build-shim-dll: strings.c did not compile with cl" >&2; exit 1; }
+  else
+    echo "build-shim-dll: no C compiler on PATH, so the DLL will lack the shim's own C implementations" >&2
+  fi
+  if [ -n "$c_obj" ] && [ -f "$c_obj" ]; then
+    link_args="-C link-arg=$c_obj"
+    echo "build-shim-dll: the shim's C side is compiled into the DLL from crates/shim/c/strings.c ($c_obj)"
+  fi
+fi
+
 dll_rc=0
+# shellcheck disable=SC2086
 list=$(python3 scripts/cargo-artifact.py --list -- \
-  cargo rustc -q -p anyandroid-shim --target "$target" -- --crate-type cdylib) || dll_rc=$?
-echo "build-shim-dll: cargo's own artifact list for $target:"
-printf '%s\n' "$list"
+  cargo rustc -q -p anyandroid-shim --target "$target" -- --crate-type cdylib $link_args) || dll_rc=$?
+echo "build-shim-dll: cargo's own artifact list for $target, with the size and mtime of every path it names:"
+printf '%s\n' "$list" | python3 -c '
+import os, sys, time
+for line in sys.stdin:
+    line = line.rstrip("\n")
+    print(line)
+    for path in line.split(" -> ", 1)[-1].split("; "):
+        path = path.strip()
+        if path and os.path.exists(path):
+            st = os.stat(path)
+            print("    %s bytes, mtime %s" % (st.st_size, time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(st.st_mtime))))
+        elif path:
+            print("    not a file on this host")
+' 
 if [ "$dll_rc" -ne 0 ]; then
   echo "build-shim-dll: the build itself failed (exit $dll_rc)"
   exit 1

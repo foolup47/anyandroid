@@ -11,6 +11,11 @@
 #include <errno.h>
 #include <stddef.h>
 
+/* The portable half, in its own file so the Windows link can carry it: it is included here rather than compiled
+ * separately, because a symbol defined in another object changes which version node it lands on and moved six of the
+ * guest's answers from the object to a host image (docs/DECISIONS.md entry 515). */
+#include "strings.c"
+
 /* __errno is the thread's errno pointer, and the host already has exactly that behind __errno_location(). It is the
  * cheapest high-value implementation in the set: nearly every failure path in the guest asks for it. */
 int *__errno(void) {
@@ -54,35 +59,9 @@ char *__strchr_chk(const char *s, int c, size_t bound) {
     return c == 0 ? (char *)s : NULL;
 }
 
-size_t __strlen_chk(const char *s, size_t bound) {
-    size_t n = 0;
-    while (s[n] && n < bound) n++;
-    return n;
-}
 
-size_t strlcpy(char *d, const char *s, size_t n) {
-    size_t len = 0;
-    while (s[len]) len++;
-    if (n) {
-        size_t copy = len < n - 1 ? len : n - 1;
-        for (size_t i = 0; i < copy; i++) d[i] = s[i];
-        d[copy] = 0;
-    }
-    return len;
-}
 
-size_t strlcat(char *d, const char *s, size_t n) {
-    size_t dl = 0, sl = 0;
-    while (d[dl] && dl < n) dl++;
-    while (s[sl]) sl++;
-    if (dl < n - 1) strlcpy(d + dl, s, n - dl);
-    return dl + sl;
-}
 
-size_t __strlcpy_chk(char *d, const char *s, size_t n, size_t bound) {
-    if (n > bound) n = bound;
-    return strlcpy(d, s, n);
-}
 
 __asm__(".symver __errno,__errno@LIBC");
 __asm__(".symver __cxa_atexit,__cxa_atexit@LIBC");
@@ -236,24 +215,7 @@ void __FD_SET_chk(int fd, void *set, size_t set_size) {
     ((unsigned char *)set)[fd / 8] |= (unsigned char)(1u << (fd % 8));
 }
 
-size_t wcslcpy(int *d, const int *s, size_t n) {
-    size_t len = 0;
-    while (s[len]) len++;
-    if (n) {
-        size_t copy = len < n - 1 ? len : n - 1;
-        for (size_t i = 0; i < copy; i++) d[i] = s[i];
-        d[copy] = 0;
-    }
-    return len;
-}
 
-size_t wcslcat(int *d, const int *s, size_t n) {
-    size_t dl = 0, sl = 0;
-    while (d[dl] && dl < n) dl++;
-    while (s[sl]) sl++;
-    if (dl < n - 1) wcslcpy(d + dl, s, n - dl);
-    return dl + sl;
-}
 
 /* bionic's abort message is a log line before the abort; the host has no equivalent, so it is written and dropped. */
 void android_set_abort_message(const char *msg) {

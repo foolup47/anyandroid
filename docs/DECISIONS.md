@@ -27274,3 +27274,43 @@ Executable tree: `aa6a5efc55be461b` over 865 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+## 515. The diagnostic prints when the build works, and the shim's own C is in the DLL
+
+**1. The diagnostic was invisible in the case it was built for.** `build-shim-dll.sh`'s output was captured into `dll_out` and
+printed only on a non-zero exit, so on the successful Windows build the artifact list and the `.dll` search were discarded and only
+the last line reached the row - zero lines in the log matched either. The row now prints the build's whole output on success as
+well, because the listing is what says where the DLL came from, and a capture that prints only on failure hides exactly the success
+a reader is inspecting.
+
+**2. The three names the export check could not find are C in this tree.** The Windows DLL carried 72 of the 75 names in
+`crates/shim/implemented.txt` and named `strlcpy`, `wcslcpy` and `wcslcat`. Those are implementations in `crates/shim/c/versions.c`,
+which the Linux link compiles and links through `build-shim.sh`; a DLL built from the Rust crate alone cannot carry them, so the
+image and the crate disagreed for a reason that has nothing to do with the loader. They are now in `crates/shim/c/strings.c` - the
+portable half, with no `dlsym` and no version nodes, which stay in `versions.c` where they belong because a PE image has none.
+`versions.c` includes `strings.c` rather than the two being compiled as separate objects, and that is the second attempt: the first
+moved them into their own object and the Linux shim's own rows caught it, because a symbol defined in a different object lands on a
+different version node and six of the guest's answers moved from the object's own definition to a host image - 33 became 39 in the
+frontier, and entry 506's fenced line stopped reproducing. With the include, the Linux object is built from the same text it always
+was (measured: the frontier is back to "the guest's 26904 resolutions: 33 from a host image, 12 from the host's libz.so" and the
+row is green), and `build-shim-dll.sh` compiles `strings.c` on its own for the Windows target and passes the object to the link
+with `-C link-arg`. The export list is not narrowed: the check exists to catch
+a DLL that does not carry what the guest needs, and shrinking the claim would move the discovery to load time on Windows.
+
+**3. Where the DLL came from is not yet known, and the entry says so.** The Windows run reported the artifact at
+`target/x86_64-pc-windows-msvc/debug/build/anyandroid-shim/b6bf44f1983f7aa0/out/anyandroid_shim-b6bf44f1983f7aa0.dll` - but that
+path came from the `.dll` search printing find's first match, not from cargo's report, which named only the build-script executable
+and the `.lib`. `crates/shim/build.rs` mentions no DLL at all: it writes `traps.rs` and `exports-report.txt` into `OUT_DIR` and
+nothing else. So this tree contains no evidence of what produced that file, and the Windows half now depends on it being the shim.
+The listing is what settles it, and it prints on the success path from this bundle on: cargo's full artifact list with the size and
+mtime of every path it names, then every `.dll` under the target directory with its size and mtime. A `.dll` that appears in
+neither list is one whose producer nobody can name, and that is the first thing the next Windows run will say.
+
+**What this entry does not establish.** That the DLL now carries all 75 names: the C side is compiled into it on the next Windows
+run and that run's export check is the measurement. That the C compile works on the Windows runner: `cc` and `cl` are both looked
+for and neither has run there yet. The load, the 332 counts, the guard, the oracle and the digest are still unmeasured, and they
+are one successful export check away.
+
+Executable tree: `eb55a7a58221710d` over 866 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

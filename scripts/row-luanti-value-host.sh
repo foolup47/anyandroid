@@ -39,6 +39,9 @@ if [ "$platform" != "Linux" ]; then
     printf '%s\n' "$dll_out" | tail -20
     exit 1
   fi
+  # The diagnostic prints on success too: the artifact list and the .dll search are what say where the DLL came from, and a
+  # capture that prints only on failure hides exactly the success a reader is inspecting (docs/DECISIONS.md entry 515).
+  printf '%s\n' "$dll_out"
   shim_dll=$(printf '%s\n' "$dll_out" | tail -1)
   if [ ! -f "$shim_dll" ]; then
     echo "luanti value: the build succeeded and named $shim_dll, which is not a file; the build said:"
