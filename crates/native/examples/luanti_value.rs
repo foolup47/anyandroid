@@ -191,20 +191,50 @@ fn main() {
     println!(
         "luanti-value: the shim's own {shim_resolutions} resolutions, {shim_host_process} of them from the host process"
     );
-    // Every answer the guest got, by the place it came from. A place this list does not allow is the leak: the guest taking
-    // the host's answer because the host happens to provide the name (docs/DECISIONS.md entry 506).
+    // Every answer the guest got, by the place it came from, with the count for each place - including the ones that are
+    // allowed but empty, so a reader can see what the zero is over rather than inferring it from four numbers that do not
+    // add up to the total. A place no rule allows is the leak: the guest taking the host's answer because the host happens
+    // to provide the name (docs/DECISIONS.md entries 506 and 507).
+    //
+    // `<- the host table` is allowed and is the tree's own implementations: a guest name answered by the census table is the
+    // design, not a leak. It was missing from this list, which would have called the first legitimate table answer a leak.
+    let places: [(&str, &str); 7] = [
+        (
+            "<- the object's own definition",
+            "the object's own definition",
+        ),
+        ("<- module ", "a module"),
+        ("(a host image)", "a host image"),
+        (
+            "<- the host's libz.so",
+            "the host's libz.so, a soname the mapping hands to the host",
+        ),
+        (
+            "<- the host table",
+            "the census table, which is this tree's own implementations",
+        ),
+        (
+            "<- the loader's own __tls_get_addr",
+            "the loader's own __tls_get_addr",
+        ),
+        ("<- unresolved:", "unresolved, a weak import left at zero"),
+    ];
+    let mut counted = vec![0usize; places.len()];
     let mut outside = 0;
     for line in &image.resolutions {
-        let allowed = line.contains("<- the object's own definition")
-            || line.contains("(a host image)")
-            || line.contains("<- the host's libz.so")
-            || line.contains("<- module ")
-            || line.contains("<- the loader's own __tls_get_addr")
-            || line.contains("<- unresolved:");
-        if !allowed {
-            outside += 1;
-            println!("luanti-value: the guest's answer came from a place this row does not allow: {line}");
+        match places.iter().position(|(marker, _)| line.contains(marker)) {
+            Some(index) => counted[index] += 1,
+            None => {
+                outside += 1;
+                println!("luanti-value: the guest's answer came from a place this row does not allow: {line}");
+            }
         }
+    }
+    for (index, (_, what)) in places.iter().enumerate() {
+        println!(
+            "luanti-value: the guest's answers from {what}: {}",
+            counted[index]
+        );
     }
     let from_host_process = outside;
     let from_table = image

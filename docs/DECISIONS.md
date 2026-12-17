@@ -26746,3 +26746,54 @@ run id and the gate line each prints; the pre-push pass over this tree ran `bash
 `/tmp/gate506-final.log` on the machine that cut the bundle.
 
 Executable tree: `04bc45ec58a1a2d2` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 507. The Windows compile made a gate, and the row's own defects fixed
+
+**1. The leak classification's allow-list was unfaithful.** `<- the host table` was not on it, so a guest name answered by
+the census table - this tree's own implementations, which is the design - would have been counted as a place no rule allows,
+and the row would have called the first legitimate table answer a leak. It is allowed now, with the reason written beside it.
+And the line printed four places while six were allowed, leaving 26859 answers neither counted nor named: every place is now
+printed with its count, including the ones that are allowed and empty, so a reader can see what the zero is over instead of
+subtracting.
+
+**2. The `set -e` guard was half done.** `shim_line=$(grep ... | tail -1)` was unguarded under `set -euo pipefail`, two lines
+above an `if [ -z "$shim_line" ]` that could therefore never print - dead code that was unreachable only because the same run
+happens to print both lines. Both captures are guarded now and both statuses are read: the skip line says "the guest capture
+exited $guest_rc, the shim capture $shim_rc".
+
+**3. The Windows compile is a gate that can fail.** `cargo test --all --target x86_64-pc-windows-msvc` carried
+`continue-on-error: true` and nothing later asserted on it, and no crate depends on `anyandroid-native`, so the gated builds
+never compiled it - which means the Windows half of `host_symbol` and `load_host_library`, written in 505, may never have been
+compiled at all. The step can fail the job now. What that measured here: `cargo check -p anyandroid-native --target
+x86_64-pc-windows-msvc` passes on this tree, so the Windows halves do compile, and the job's own verdict is the next CI run's
+to print.
+
+**4. The shim DLL, and what the version node costs.** The shared object is linked by `cc -shared` with
+`--version-script=crates/shim/c/libc.map`, because a Rust cdylib passes its own script and a second one from the crate does
+not apply. A PE image has no version nodes, so a DLL cannot carry bionic's `LIBC` node: the node does not survive. What that
+costs is nothing this loader cannot already answer, and that is not a hope - it is the rule 505 measured, where the shim
+exported `localeconv` unversioned and the guest imported `localeconv@LIBC`, and the loader bound the versioned reference to
+the unversioned definition and recorded the version as not honoured. So a Windows shim exports its names unversioned and the
+guest's versioned imports bind to them. The DLL's own link line is owed to 508 with the row, because writing one that has
+never been run on a Windows host would be plumbing asserted rather than measured.
+
+**5. Two blockers that would have stopped the row before it loaded anything.** zlib was found with `ldconfig -p` and two
+Linux paths; it is found with `ctypes.util.find_library("z")` first now, and the row prints which spelling found it. The
+shim's undefined names were read with `nm -D --undefined-only`, which LLVM's nm does not take; the row tries that spelling,
+then `llvm-nm --undefined-only`, and prints which one ran - and fails by name when neither does.
+
+**6. Portable extraction, and the sentence about it corrected.** 506's entry said the portable spelling was `python3 -m
+zipfile -e`; nothing in the tree uses that. What the tree uses is Python's `zipfile` module opened from a `-c` or a heredoc -
+`scripts/android-object.sh` and `scripts/b7-prep.sh` both - and the row now extracts the way those do, so the sentence and
+the code agree.
+
+**What this entry does not establish.** That the row runs on Windows: it still calls `require_linux`, and making that a branch
+that prints which half ran is 508's, together with the DLL link line and the patched oracle. That the Windows tests pass: the
+step can fail now, and the next CI run is what says whether it does. That the DLL builds: no Windows link line has been run.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+run id and the gate line each prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in local chunks with its log
+at `/tmp/gate507-final.log` on the machine that cut the bundle, and the chunk names in that line are this host's own, not the
+tree's.
+
+Executable tree: `6f034d7339337f18` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

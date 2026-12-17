@@ -43,10 +43,19 @@ fi
 
 objdir=$work/obj
 mkdir -p "$objdir"
-# Every x86_64 object the APK carries rather than two named ones. For this APK that is the same two files, so the change buys
-# nothing here and the row says how many it found rather than implying it found more; it is written this way so that an APK
-# carrying more objects needs no edit, and so the count is printed instead of assumed (docs/DECISIONS.md entry 506).
-unzip -o -q "$apk" 'lib/x86_64/*.so' -d "$objdir"
+# Every x86_64 object the APK carries rather than two named ones, extracted with the spelling the tree already uses -
+# `scripts/android-object.sh` and `scripts/b7-prep.sh` both open the APK with Python's `zipfile` module - rather than `unzip`,
+# which the Windows job does not carry. For this APK that is the same two files, so the change buys nothing here and the row
+# says how many it found rather than implying it found more (docs/DECISIONS.md entries 506 and 507).
+python3 - "$apk" "$objdir" <<'INNER'
+import sys, zipfile, os
+apk, out = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(apk) as archive:
+    wanted = [n for n in archive.namelist() if n.startswith("lib/x86_64/") and n.endswith(".so")]
+    for name in wanted:
+        archive.extract(name, out)
+print("luanti value: extracted %d object(s) from the APK with python's zipfile" % len(wanted))
+INNER
 echo "luanti value: the APK's x86_64 objects, $(ls "$objdir/lib/x86_64"/*.so | wc -l) of them: $(cd "$objdir/lib/x86_64" && ls *.so | tr '\n' ' ')"
 luanti=$objdir/lib/x86_64/libluanti.so
 [ "$(stat -c%s "$luanti")" = "$luanti_size" ] || { echo "luanti value: libluanti.so is $(stat -c%s "$luanti") bytes, the pin says $luanti_size"; exit 1; }
@@ -98,7 +107,19 @@ SHIM_GUEST=luanti bash scripts/build-shim.sh "$shim" >/dev/null 2>&1 || {
 # The shim's own undefined names, listed in full rather than discovered one refusal at a time: the loader's answer is
 # either that it resolved all of them or that it named the ones it could not, and a frontier that arrives one name per
 # bundle is the slowest way to learn a list that can be read (docs/DECISIONS.md entry 505).
-nm -D --undefined-only "$shim" 2>/dev/null | awk '{print $NF}' | sed 's/@.*//' | sort -u > "$work/shim-undefined.txt"
+# The undefined names, with a spelling that exists on both hosts and a line saying which one ran: GNU nm spells it
+# `nm -D --undefined-only`, LLVM's does not take -D, and the Windows job carries the LLVM one (docs/DECISIONS.md entry 507).
+nm_spelling=""
+if nm -D --undefined-only "$shim" > "$work/shim-nm.txt" 2>/dev/null; then
+  nm_spelling="nm -D --undefined-only"
+elif llvm-nm --undefined-only "$shim" > "$work/shim-nm.txt" 2>/dev/null; then
+  nm_spelling="llvm-nm --undefined-only"
+else
+  echo "luanti value: FAILED: neither 'nm -D --undefined-only' nor 'llvm-nm --undefined-only' read $shim, so the shim's undefined names could not be listed and the row would not know what the host has to answer"
+  exit 1
+fi
+echo "luanti value: the shim's undefined names read with $nm_spelling"
+awk '{print $NF}' "$work/shim-nm.txt" | sed 's/@.*//' | sort -u > "$work/shim-undefined.txt"
 shim_undefined=$(wc -l < "$work/shim-undefined.txt")
 if [ "$shim_undefined" -eq 0 ]; then
   echo "luanti value: FAILED: the shim's own undefined names could not be read from $shim with nm, so this row would not know what the host has to answer"
@@ -112,10 +133,16 @@ sed 's/^/  /' "$work/shim-undefined.txt"
 for n in libc libm libdl liblog libandroid libGLESv2 libGLESv1_CM libOpenSLES; do
   echo "luanti value: soname $n.so -> the shim module"
 done
+# zlib, found with a spelling that exists on both hosts: `ctypes.util.find_library` asks the platform, where `ldconfig -p`
+# and two Linux paths ask only Linux (docs/DECISIONS.md entry 507).
 zlib=""
-for c in "$(ldconfig -p 2>/dev/null | awk '/libz\.so\.1 /{print $NF; exit}')" /lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libz.so.1; do
-  if [ -n "$c" ] && [ -f "$c" ]; then zlib=$c; break; fi
+zlib_from=""
+for c in "$(python3 -c 'import ctypes.util; print(ctypes.util.find_library("z") or "")' 2>/dev/null)" \
+         "$(ldconfig -p 2>/dev/null | awk '/libz\.so\.1 /{print $NF; exit}')" \
+         /lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libz.so.1; do
+  if [ -n "$c" ] && [ -f "$c" ]; then zlib=$c; zlib_from="ctypes.util.find_library or ldconfig"; break; fi
 done
+[ -n "$zlib" ] && echo "luanti value: zlib found as $zlib ($zlib_from)"
 [ -n "$zlib" ] || { echo "luanti value: FAILED: this host has no zlib and libluanti.so asks for libz.so, so the load would stop at a dependency this row could not answer"; exit 1; }
 echo "luanti value: soname libz.so -> the host's zlib at $zlib"
 export ANYANDROID_ZLIB=$zlib
@@ -179,12 +206,16 @@ fi
 guest_rc=0
 guest_line=$(grep "the guest's .* resolutions:" <<<"$out" | tail -1) || guest_rc=$?
 if [ -z "$guest_line" ]; then
-  echo "luanti value: the object did not load, so there are no resolution lines to check and the frontier above is the measurement"
+  echo "luanti value: the object did not load, so there are no resolution lines to check and the frontier above is the measurement (the guest capture exited $guest_rc, the shim capture $shim_rc)"
 elif [ -n "$guest_line" ]; then
   grep -q "0 from a place this row does not allow" <<<"$guest_line" \
     && echo "luanti value: every guest answer came from a place this row allows: $guest_line" \
     || fail "a guest import was answered from a place this row does not allow, which is the leak: $guest_line"
-  shim_line=$(grep "the shim's own .* resolutions" <<<"$out" | tail -1)
+  # Guarded the same way as the guest capture two lines up: an unguarded substitution under `set -euo pipefail` kills the row
+  # before the branch below can print why, which is what makes that branch dead code rather than a check
+  # (docs/DECISIONS.md entry 507).
+  shim_rc=0
+  shim_line=$(grep "the shim's own .* resolutions" <<<"$out" | tail -1) || shim_rc=$?
   if [ -z "$shim_line" ]; then
     fail "the shim's own resolution list was not printed, so the guest's zero is a sentence about code rather than a measurement"
   elif grep -q ", 0 of them from the host process" <<<"$shim_line"; then

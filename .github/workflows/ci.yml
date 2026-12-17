@@ -250,7 +250,10 @@ jobs:
 
       - name: Tests (whole workspace, includes Skia rendering tests)
         id: tests
-        continue-on-error: true
+        # Not continue-on-error: with it, and with nothing later asserting on the outcome, this job could be
+        # green while the workspace did not compile for Windows at all. No crate depends on anyandroid-native,
+        # so the other builds here never compile it - and its Windows half (host_symbol, load_host_library) was
+        # written and never built. A failure here is the finding, not a note (docs/DECISIONS.md entry 507).
         run: cargo test --all --target x86_64-pc-windows-msvc
 
       - name: Font probe (output uncaptured, it is the evidence)
