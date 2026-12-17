@@ -26355,3 +26355,44 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate499-final.log` on the machine that cut the bundle.
 
 Executable tree: `a5ad90cc5923473a` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 500. The guard on the guard, and the sweep behind it
+
+**What the verifier's sweep found.** 499's fix was verified on three cases - `GATE_LOG` naming the gate's log, `GATE_LOG`
+set but empty, and no gate log at all - and the verifier then looked for a fourth green resting on something the cutting host
+happens to have, and found none. What it checked, recorded here so the sweep is evidence rather than an assertion: every row
+that reads a file the gate writes, every row that reads `target/`, every row whose behaviour depends on an installed target
+or an installed tool, and the two rows that were already fixed for that reason. The class is not exhausted by that list - a
+row can still depend on something nobody thought of - but the sweep was done and this entry says what it covered.
+
+**Three defects in the rows 499 added, all the same class, all fixed here.**
+
+`scripts/row-gate-log-readers.sh` excluded the checker by pattern, `case "$path" in scripts/entry-blocks*)`. A future
+`scripts/entry-blocks-helper.sh` that does read a log would have been excluded silently, which is the silence the row exists
+to prevent. The exclusion is now by identity - `scripts/entry-blocks.py` and `scripts/entry-blocks-a5.sh`, named once - so a
+new file with a similar name is caught rather than waved through.
+
+Its mutation did not exercise the rule. It wrote a copy under `$work` and grepped the copy for `GATE_LOG`, which proves the
+`sed` ran and not that a reader is refused; the verifier had to demonstrate the rule by adding a fake reader to `scripts/`
+itself. The mutation is now that fake reader, in `scripts/`, where the loop looks: `a fake reader in scripts/ that names no
+GATE_LOG is refused by name, so the rule is load-bearing`, with the nested run marked so it does not build a mutant of its
+own and the file removed either way.
+
+The fallback in `scripts/row-entry-block-supersessions.sh` could not answer the question it was asked. With no gate log it
+gathered rows that do not print entry 147's lines, so on such a host it still ended at "the correction is not in the log"
+after saying it had gathered its own. It now refuses to judge and says what it needs:
+`skipped, there is no gate log on this host (GATE_LOG is unset and target/gate.log does not exist), so this row would have to
+judge the corrections against a file it built itself; it needs the gate's own log from rows 152-168`. A skip is the honest
+form for a row whose input is absent: the gate counts it as skipped, the merge says where it was measured, and no number in
+this document rests on it.
+
+**What this entry does not establish.** That the class is closed: a lint and three fixes name the shapes that broke, and the
+only proof that a row does not rest on the cutting host is a run on a host that lacks what it has - which is the CI run's to
+report, by run id. That the skip is harmless: a host with no gate log now measures nothing here, and a gate line that reports
+`4 skipped` on such a host is a gate line with one fewer measurement, not a green one.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate500-final.log` on the machine that cut the bundle.
+
+Executable tree: `6520809924121d14` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

@@ -39,10 +39,12 @@ elif [ -s target/gate.log ]; then
   log=target/gate.log
   echo "entry block supersessions: reading the gate's log at $log ($(wc -l < "$log") lines, the gate's default)"
 else
-  log="$work/log.txt"
-  bash scripts/row-shim-table-agreement.sh > "$log" 2>&1 || true
-  bash scripts/row-a5-luanti-own-bytes.sh >> "$log" 2>&1 || true
-  echo "entry block supersessions: no gate log on this host, so this row gathered its own at $log ($(wc -l < "$log") lines) from the rows that print the lines these entries quote"
+  # No gate log at all. This row cannot answer its question from rows it picks itself - the lines it checks are printed by
+  # the gate's own rows, and a hand-picked set that happens to miss them reports "the correction is not in the log" about a
+  # log that never had a chance to hold it, which is the failure 499 exists to stop. So it says what it would need and does
+  # not judge (docs/DECISIONS.md entry 500).
+  echo "entry block supersessions: skipped, there is no gate log on this host (GATE_LOG is unset and target/gate.log does not exist), so this row would have to judge the corrections against a file it built itself; it needs the gate's own log from rows 152-168"
+  exit 0
 fi
 # What the log has to be: a gate log carries the gate's own lines. A file without them is not this row's input, and saying
 # so is the difference between "the log does not contain this line" and "this is not the log".
