@@ -27137,3 +27137,52 @@ Executable tree: `34f526ba9d704f81` over 863 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 512. The Windows build's own words, and the withdrawn sentence out of the row
+
+**1. The row swallowed the reason the DLL build failed.** The first Windows run of the row reddened at the DLL build and the log
+carried only this row's own sentence, because the build was run as `shim_dll=$(bash scripts/build-shim-dll.sh 2>&1 | tail -1) ||
+true`: the output went into a variable, the failure was discarded, and the paraphrase was all a reader got. A failure path that
+cannot say why is the same family as a check that cannot fail for the reason it names. The row now runs the build, captures its
+output, and on a non-zero exit prints the build's own last twenty lines and then fails; on success it takes the path from the last
+line and, if that path is not a file, prints the same twenty lines rather than a sentence of its own. The next Windows run will
+say whether it was the target, the crate type, the linker or a missing symbol, in cargo's words.
+
+**2. The withdrawn host-independence sentence is out of the row.** 511 withdrew the claim that the patched digest is
+host-independent, and the row was still printing it on every successful patched run, with a comment citing entry 510 as its
+authority - the tree asserting what the record withdraws, in the log later entries quote. Both the sentence and the comment are
+gone. What the row prints about the guard is a fact about the run it is in: the guard's address, the base, and the offset between
+them.
+
+**3. The Windows half ran, and that is a result even though it failed.** The gate's skip count on Windows dropped from 102 to 101
+when this row stopped skipping itself, and on the pushed 511 the row attempted the Windows half and failed at the DLL build rather
+than declaring itself unable. That is further than this project has been on that platform: the row reached the build, and the
+build is where the next cycle starts. The reason is owed and change 1 is what gets it.
+
+**4. The capture is guarded, and the hazard is now a rule with four instances named.** The first form of change 1 was
+`dll_out=$(bash scripts/build-shim-dll.sh 2>&1)` followed by `dll_rc=$?`, which under `set -e` exits the shell before the status
+is read, so the twenty lines could never print. It is now `dll_rc=0` and `dll_out=$(...) || dll_rc=$?` on the same line. This is
+the fourth instance of the same hazard in this tree: 504's `out=$(...)`, 506's `guest_line`, 507's `shim_line`, and now the fix
+for the third. The rule, written here so it is not rediscovered: a command substitution whose failure you handle is
+`|| rc=$?` on the assignment line, and a bare `x=$(...)` followed by `rc=$?` is a bug. `scripts/shell-status-capture.py` is the
+check for the shape; it is written and it is not wired into the gate yet, because it finds 53 sites in this tree and triaging them
+- which are bugs, which are deliberately fatal, which read the status for another reason - is a pass of its own. That triage is
+513's, and until it happens the rule carries it.
+
+**5. The reverted guard work left a sentence behind, and it is out.** The guard line still ended "there is no search and no k, so
+the patched digest is a property of the object and the patch rule", while `canary.rs` in this bundle is byte-identical to
+origin/main and still carries `GUARD_AT`, the sixteen candidates and the fallback: the row would have asserted a determinism the
+loader does not have, on every Linux run, after a host had already produced a different digest. The line now prints the address,
+the base and the offset and says that is what this run measured and nothing more. 513 carries the per-image guard that would make
+the stronger sentence true.
+
+**What this entry does not establish.** That the DLL builds on Windows: it does not, on the one sha where it was tried, and this
+entry does not diagnose it. That the guard belongs to any particular image: the runner's guard offset was 0x148d000 above the
+guest's base on two hosts, which is the guest image's own size, and three hosts now agree at k=0 with `1cb83e1c`; the one host that
+differed never printed its k. The per-image guard, the deterministic placement and the re-fencing of the digest lines are 513's,
+on the instruction that this bundle stay small enough to bring the Windows error text back first.
+
+Executable tree: `8f4fc44e9c16a335` over 864 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

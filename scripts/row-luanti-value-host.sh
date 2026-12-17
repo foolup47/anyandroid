@@ -27,9 +27,22 @@ if [ "$platform" != "Linux" ]; then
   # answered and how many it could not, because an answer whose origin is not reported is the structurally-zero defect
   # (docs/DECISIONS.md entry 510).
   echo "luanti value: host $platform, running the Windows half; patch state - off for the first two runs and on for the third; routes - the object's mapped text hashed twice and the oracle applied to the file's own bytes from the loader's own site list; the shim is a PE DLL and the 332 forwarded names are the loader's, not the DLL's"
-  shim_dll=$(bash scripts/build-shim-dll.sh 2>&1 | tail -1) || true
-  if [ -z "$shim_dll" ] || [ ! -f "$shim_dll" ]; then
-    echo "luanti value: the shim DLL could not be built for this host, so the module path is not measured here"
+  # The build's own words, not a paraphrase: the first Windows run reddened here and the log carried only this row's sentence,
+  # so the one line that would say whether it was the target, the crate type, the linker or a missing symbol never arrived
+  # (docs/DECISIONS.md entry 512).
+  # `|| dll_rc=$?` on the same line: a bare `x=$(...)` under `set -e` exits the shell before the status is read, which is the
+  # fourth time this shape has bitten this tree (docs/DECISIONS.md entry 512).
+  dll_rc=0
+  dll_out=$(bash scripts/build-shim-dll.sh 2>&1) || dll_rc=$?
+  if [ "$dll_rc" -ne 0 ]; then
+    echo "luanti value: the shim DLL could not be built for this host; the build said, in its own words:"
+    printf '%s\n' "$dll_out" | tail -20
+    exit 1
+  fi
+  shim_dll=$(printf '%s\n' "$dll_out" | tail -1)
+  if [ ! -f "$shim_dll" ]; then
+    echo "luanti value: the build succeeded and named $shim_dll, which is not a file; the build said:"
+    printf '%s\n' "$dll_out" | tail -20
     exit 1
   fi
   echo "luanti value: the shim DLL is $shim_dll"
@@ -270,7 +283,7 @@ if [ -f "$sites" ]; then
   guard_at=$(sed -n 's/^guard 0x//p' "$sites" | tail -1)
   base_at=$(sed -n 's/^base 0x//p' "$sites" | tail -1)
   if [ -n "$guard_at" ] && [ -n "$base_at" ]; then
-    echo "luanti value: the guard is at 0x$guard_at, base 0x$base_at, which is 0x$(printf '%x' $((0x$guard_at - 0x$base_at))) above the image's base - k is that offset minus align_up(image size) in pages, and the patched digest is a function of the object, the patch rule and k"
+    echo "luanti value: the guard is at 0x$guard_at, base 0x$base_at, which is 0x$(printf '%x' $((0x$guard_at - 0x$base_at))) above the image's base, which is what this run measured and nothing more"
   fi
 fi
 if [ -z "$patched_digest" ]; then
@@ -314,10 +327,6 @@ INNER
   echo "luanti value: the patched run computed $patched_digest, and the oracle rewritten with the loader's own $recorded site(s) is $patched_oracle"
   if [ "$patched_digest" = "$patched_oracle" ]; then
     echo "luanti value: the patched-oracle route agrees on this host, which is the route Windows will use"
-    # Stated as a property so a match across machines is not read as a coincidence, and a difference is read as what it is:
-    # the guard page sits beside the image, so guard - (site.at + 7) is a displacement that does not depend on the load base,
-    # and this digest is a constant of the object and the patch rule rather than of the host (docs/DECISIONS.md entry 510).
-    echo "luanti value: that digest is expected to be host-independent - the guard page sits beside the image, so guard - (site.at + 7) is a displacement that does not depend on the load base, and the constant is a property of the object and the patch rule, not of this host"
   else
     fail "the patched digest and the oracle rewritten with the same transform disagree, so the route Windows will use is not sound"
   fi
