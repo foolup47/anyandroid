@@ -159,6 +159,12 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
     has to be absent from the log, the new line has to be in it, and the successor has to quote the new line. A declaration
     that fails any of those is a defect and the row exits non-zero, so this cannot be used to excuse a line that is simply
     missing (docs/DECISIONS.md entry 498).
+
+    A declaration also names the row that reproduces the correction, and it is judged only when that row ran in this log.
+    A pass can be a log pass whose producing row cannot run on that platform - gate-windows is one, and the row that prints
+    entry 147's correction is Linux-only - and a log that never had a chance to hold the correction is not evidence about
+    it. The evidence that the row ran is the skip line the gate prints for it (`<name>: skipped, ...`), which is why the
+    declaration names the row by that name rather than by its command (docs/DECISIONS.md entry 503).
     """
     by_entry = {}
     declared = 0
@@ -172,7 +178,7 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
         try:
             declared = sum(
                 1 for line in open(path, encoding="utf-8").read().splitlines()
-                if line.strip() and not line.lstrip().startswith("#") and len(line.split("\t")) == 4
+                if line.strip() and not line.lstrip().startswith("#") and len(line.split("\t")) == 5
             )
         except (OSError, ValueError):
             declared = 0
@@ -187,11 +193,16 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         fields = line.split("\t")
-        if len(fields) not in (4,):
-            print("entry block supersessions: {}: a declaration needs four tab-separated fields, not {}".format(path, len(fields)))
+        if len(fields) != 5:
+            print(
+                "entry block supersessions: {}: a declaration needs five tab-separated fields - the superseded entry, the "
+                "successor entry, the row that reproduces the correction, the old line and the new line - not {}".format(
+                    path, len(fields)
+                )
+            )
             defects += 1
             continue
-        old_entry, new_entry, old_line, new_line = fields
+        old_entry, new_entry, row_name, old_line, new_line = fields
         if not old_entry.isdigit() or not new_entry.isdigit():
             print("entry block supersessions: {}: the two entry numbers have to be numbers, not {!r} and {!r}".format(path, old_entry, new_entry))
             defects += 1
@@ -206,6 +217,21 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
             print("entry block supersessions: entry {} is named as the successor of {} and is not newer".format(new_n, old_n))
             defects += 1
             continue
+        # The row that reproduces the correction has to have run here. Gate-windows is a log pass whose producing row is
+        # Linux-only: it skips there, so its log cannot hold the correction and the absence is not a defect. Judging it
+        # anyway is what made gate-windows red on 502 (docs/DECISIONS.md entry 503).
+        skip_line = next((one for one in log_lines if one.startswith(row_name + ": skipped,")), None)
+        if skip_line is not None:
+            not_judged += 1
+            print(
+                "entry block supersessions: the supersession for entry {} is not judged because the row that reproduces "
+                "the correction ({}) skipped in this log: {}".format(old_n, row_name, skip_line)
+            )
+            # The line is still excused here: this pass cannot decide it, and a line left to read as missing would refuse
+            # the exception above the ceiling and redden a job for a correction its log could never hold. The count says
+            # it was not judged, so the excuse is visible rather than silent.
+            by_entry.setdefault(old_n, {})[old_line] = new_line
+            continue
         if old_line in present:
             print("entry block supersessions: the line declared superseded in entry {} is in the log, so the supersession is unnecessary".format(old_n))
             defects += 1
@@ -219,7 +245,7 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
             defects += 1
             continue
         by_entry.setdefault(old_n, {})[old_line] = new_line
-    return by_entry, declared, defects, 0
+    return by_entry, declared, defects, not_judged
 
 
 def read_exceptions(path: str, found: dict, log_lines: list, kind: str, superseded: dict = None) -> tuple:
@@ -511,10 +537,14 @@ def main() -> int:
     )
     defects = supersession_defects
     if superseded_here:
+        reason = (
+            "this pass's log is not the one the correction is reproduced in"
+            if kind != "log"
+            else "the row that reproduces the correction skipped in this log"
+        )
         print(
-            "entry block supersessions: {} declared, {} applied in this pass, {} not judged because this pass's log is not "
-            "the one the correction is reproduced in".format(
-                superseded_here, len(superseded), supersession_unjudged
+            "entry block supersessions: {} declared, {} applied in this pass, {} not judged because {}".format(
+                superseded_here, len(superseded) - supersession_unjudged, supersession_unjudged, reason
             )
         )
     excepted, declared_here, other_kind, defects_here, ceiling = read_exceptions(

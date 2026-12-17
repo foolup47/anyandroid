@@ -81,14 +81,14 @@ grep -q "does not quote the correction" <<<"$out" \
   || fail "a supersession naming a successor that does not quote the correction was accepted: $out"
 
 # 3. A supersession for a line the log does print.
-printf '147\t497\t%s\t%s\n' "  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 4 weak left at zero" "$new_line" > "$work/present.txt"
+printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 4 weak left at zero" "$new_line" > "$work/present.txt"
 out=$(run "$work/present.txt" "$log" 147) || true
 grep -q "the supersession is unnecessary" <<<"$out" \
   && echo "entry block supersessions: a supersession for a line the log prints is refused as unnecessary" \
   || fail "a supersession for a line the log prints was accepted: $out"
 
 # 4. A correction that is not in the log.
-printf '147\t497\t%s\t%s\n' "$old_line" "  | imports: 348, the shim provides 999, this row binds 0 to a trap each, 4 weak left at zero" > "$work/notinlog.txt"
+printf '147\t497\t%s\t%s\t%s\n' "cargo example jni" "$old_line" "  | imports: 348, the shim provides 999, this row binds 0 to a trap each, 4 weak left at zero" > "$work/notinlog.txt"
 out=$(run "$work/notinlog.txt" "$log" 147) || true
 grep -q "is not in the log" <<<"$out" \
   && echo "entry block supersessions: a correction the log does not print is refused" \
@@ -148,8 +148,46 @@ else
   fail "the capture is not exercised: an empty log did not produce a non-zero pass with the not-judged line (status $rc): $out"
 fi
 
+# 9. A log whose producing row skipped does not judge the supersession. Gate-windows is a log pass, and the row that
+# prints entry 147's correction is Linux-only, so its log cannot hold the correction - the absence is not a defect
+# (docs/DECISIONS.md entry 503). The skip line is produced by the gate's own step function with the host told it is
+# Windows, not written here: a log this row made up would prove nothing about the gate.
+row_name=$(awk -F'\t' '!/^#/ && NF {print $3; exit}' scripts/entry-block-supersessions.txt)
+if [ -z "$row_name" ]; then
+  fail "the supersessions file names no row to reproduce the correction, so this check would be about nothing"
+fi
+winlog=$work/gate-windows.log
+(
+  export GATE_LOG=$winlog ANYANDROID_PLATFORM=Windows
+  . scripts/gate-step.sh
+  step_linux "runs a Rust example against an ELF fixture built on Linux, with the example's own stub table" cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so
+) >/dev/null 2>&1 || true
+if grep -q "^$row_name: skipped," "$winlog" 2>/dev/null; then
+  echo "entry block supersessions: the gate's own step function, told the host is Windows, printed: $(grep "^$row_name: skipped," "$winlog" | head -1)"
+  out=$(run scripts/entry-block-supersessions.txt "$winlog" 147) || true
+  if grep -q "not judged because the row that reproduces the correction ($row_name) skipped in this log" <<<"$out" \
+    && grep -q "0 refused" <<<"$out"; then
+    echo "entry block supersessions: a log whose producing row skipped does not judge the supersession, and refuses nothing"
+  else
+    fail "a supersession was judged against a log in which its producing row skipped: $out"
+  fi
+else
+  fail "the gate's step function did not print a skip line for $row_name on a host told it is Windows, so this check measured nothing: $(tail -2 "$winlog" 2>/dev/null)"
+fi
+
+# 10. The fifth field is not optional: a declaration with four fields would silently be read as one that skips the row
+# condition, so it is refused by name and the run exits non-zero.
+printf '147\t497\t%s\t%s\n' "$old_line" "$new_line" > "$work/four-fields.txt"
+rc=0
+out=$(run "$work/four-fields.txt" "$log" 147) || rc=$?
+if grep -q "a declaration needs five tab-separated fields" <<<"$out" && [ "$rc" -ne 0 ]; then
+  echo "entry block supersessions: a four-field declaration is refused by name and the run exits $rc"
+else
+  fail "a four-field declaration was not refused, or the run still exited 0 (status $rc): $out"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "entry block supersessions: verdict - $failures check(s) failed"
   exit 1
 fi
-echo "entry block supersessions: a superseded line is excused only when a newer entry quotes the correction and the log prints it, and nothing else in the block is excused"
+echo "entry block supersessions: a superseded line is excused only when a newer entry quotes the correction, the log prints it, and the row that prints it ran, and nothing else in the block is excused"

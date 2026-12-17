@@ -9,11 +9,16 @@
 #   * the old line is NOT in the log - if it is, the supersession is unnecessary and is refused, the same way an exception
 #     for a line the log prints is refused;
 #   * the new line IS in the log, so the correction is reproduced by a row rather than asserted;
-#   * the successor entry quotes the new line, so a reader who follows the number finds the correction where it was made.
+#   * the successor entry quotes the new line, so a reader who follows the number finds the correction where it was made;
+#   * the row that reproduces the correction ran in this log. A pass can be a log pass whose producing row cannot run on
+#     that platform - gate-windows is one, and the row that prints entry 147's correction is Linux-only - so a log that
+#     never had a chance to hold the correction is not evidence about it, and the checker says it did not judge rather than
+#     reporting a correction that is not there (docs/DECISIONS.md entry 503).
 #
 # A supersession excuses exactly the one line it names: every other line of the block still has to be in the log, which is
 # what keeps this from becoming a way to hide a missing line. Unlike scripts/entry-block-exceptions.txt there is no ceiling,
 # because a supersession is not a silence - it is a correction with a successor, and the successor is checked.
 #
-# Format, one line per supersession, four tab-separated fields: superseded entry, successor entry, the old line, the new line.
-147	497	  | imports: 348, the shim provides 278, this row binds 66 to a trap each, 4 weak left at zero	  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 4 weak left at zero
+# Format, one line per supersession, five tab-separated fields: superseded entry, successor entry, the row that reproduces
+# the correction as the gate names it in that row's own skip line (`cargo example jni`), the old line, the new line.
+147	497	cargo example jni	  | imports: 348, the shim provides 278, this row binds 66 to a trap each, 4 weak left at zero	  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 4 weak left at zero

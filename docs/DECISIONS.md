@@ -26503,3 +26503,49 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate502-final.log` on the machine that cut the bundle.
 
 Executable tree: `57f16fedabda64f2` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 503. A supersession is judged only by a log whose producing row ran
+
+**What this bundle does.** The supersession record now names the row that reproduces the correction, and the checker judges a
+declaration only when that row ran in the log it was given. The name is the one the gate prints in the row's own skip line -
+`cargo example jni` for entry 147's imports line - and the evidence is that line: if `<row>: skipped, ...` is in the log, the
+checker prints
+
+```log
+entry block supersessions: a log whose producing row skipped does not judge the supersession, and refuses nothing
+```
+
+and, for the declaration itself, "the supersession for entry 147 is not judged because the row that reproduces the correction
+(cargo example jni) skipped in this log: cargo example jni: skipped, runs a Rust example against an ELF fixture built on Linux,
+with the example's own stub table - this step needs Linux". The pass summary reads "1 declared, 0 applied in this pass, 1 not
+judged because the row that reproduces the correction skipped in this log", and the old line stays excused in that pass:
+leaving it to read as missing would refuse the exception above the ceiling and redden a job for a correction its log could
+never hold. The probe-guard pass keeps its own sentence, "not judged because this pass's log is not the one the correction is
+reproduced in", unchanged.
+
+**Why it was needed.** `gate-windows` is a log pass, and the row that prints entry 147's correction is a `step_linux`, so on
+the Windows runner it skips and its log cannot contain the correction. The absence is not a defect, and 502's push reported
+it as one: the mechanism was right about the excuse and wrong about which logs can decide it, one condition deeper than 501.
+
+**Which of the two approaches this is.** The conditional one: the checker still decides which passes may judge a
+supersession, and the condition it decides on is now the producing row's own skip line rather than the pass's name. The
+declarative alternative - marking a fence historical in the record, with the successor named, and stopping the pass-by-pass
+judgement - was not built. If this needs another condition, that is the shape to change to.
+
+**The checks, and the mutations behind them.** Case 9 builds the Windows-shaped log from the gate's own `step_linux`, with
+`ANYANDROID_PLATFORM=Windows`, rather than writing a skip line here: a log this row made up would prove nothing about the
+gate. Case 10 refuses a four-field declaration by name and requires a non-zero exit, so the fifth field cannot be dropped
+silently. With the new condition disabled the row exits 1 and prints "a supersession was judged against a log in which its
+producing row skipped"; with it, the row's ten checks pass. The row reads the producing row's name out of the supersessions
+file for case 9, so a typo there reddens case 9 instead of quietly naming a row nothing prints.
+
+**What this entry does not establish.** That `gate-windows` is green on this tree: that is the next CI run's to report.
+That a row's skip line is the only way a row can fail to produce a correction: a row that fails rather than skips still
+leaves its line absent, and this pass reports that absence as a defect, which is the right answer for a red row and is not
+measured here. That the declarative alternative is worse: it was not built, and nothing here compares the two.
+
+Cold gate: owed - the next run of the `gate-linux` and `gate-windows` jobs on the pushed sha is the CI run's to report, by
+run id and the gate line each prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate503-final.log` on the machine that cut the bundle.
+
+Executable tree: `6072afee9baa27c7` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
