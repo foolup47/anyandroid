@@ -26208,9 +26208,15 @@ is what entry 82's rule forbids: "No dependencies on purpose: this crate maps an
 and calls into it. No Skia, no VM, no product code." Whether that rule was about product code and Skia rather than about
 this crate's own shim, and whether the dependency is worth the gap closing, is a decision this bundle does not take.
 
-**Entry 147, corrected forward.** That entry quotes `| imports: 348, the shim provides 278, this row binds 66 to a trap each,
-4 weak left at zero`. The android fixture's row prints `the shim provides 326, this row binds 18 to a trap each`, because
-496's host column answers 48 more of the fixture's imports: 278 + 66 = 326 + 18 = 344, and the 4 weak imports stay at zero.
+**Entry 147, corrected forward.** That entry quotes a line this row can no longer print. The android fixture's row prints, in place of it:
+
+```
+  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 4 weak left at zero
+```
+
+because 496's host column answers 48 more of the fixture's imports: 278 + 66 = 326 + 18 = 344, and the 4 weak imports stay
+at zero. The old line is declared superseded in `scripts/entry-block-supersessions.txt` with this entry as its successor, and
+that file is checked rather than trusted (below).
 And the location sentence in 496's "What the 116 are" says the 27 are in `crates/shim/src/assets.rs`; that is true of 17 of
 them, and the other ten - `__FD_SET_chk`, `__strlcpy_chk`, `__system_property_get`, `android_set_abort_message`,
 `arc4random`, `arc4random_buf`, `fprintf`, `strlcat`, `strlcpy`, `wcslcat`, `wcslcpy` - are in `implemented.txt` with no
@@ -26240,3 +26246,70 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate497-final.log` on the machine that cut the bundle.
 
 Executable tree: `d087b81d30a6a3b2` over 858 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 498. A superseded quote, checked rather than trusted
+
+**The problem this fixes.** Entry 147 quotes the android fixture's counts as they were before 496 answered 48 more of its
+imports. That line can never appear in a log again, and `scripts/entry-block-exceptions.txt` refuses to excuse it because
+entry 147 sits above that file's ceiling of 104 - "a quote a later bundle changes in a newer entry is fixed in that entry
+rather than excused here". So `entry-blocks.py --kind log` had no way to pass entry 147 on any tree, which meant every sha
+carried a permanently red row; and on the Windows side a red row takes the whole job down, so 496 and 497 both lost their
+Windows gate evidence to a quote that is simply out of date. A red that cannot go green is not a measurement, it is a
+standing failure, and the gate stops being read.
+
+**The mechanism, and the ceiling stops being a number.** `scripts/entry-block-supersessions.txt` declares that a quoted line
+is superseded and names the line it moved to: four tab-separated fields, the superseded entry, the successor entry, the old
+line, the new line. `entry-blocks.py` reads it in its log pass and excuses exactly the one line named, and checks four things
+about every declaration before it excuses anything:
+
+  * the successor entry exists and is newer than the entry it supersedes;
+  * the old line is **not** in the log - if it is, the supersession is unnecessary and is refused, the way an exception for a
+    line the log prints is refused, so this cannot be used where nothing moved;
+  * the new line **is** in the log, so the correction is reproduced by a row rather than asserted in prose;
+  * the successor entry quotes the new line, so a reader who follows the number finds the correction where it was made.
+
+And the ceiling in `scripts/entry-block-exceptions.txt` no longer decides on its own. `104` stays as the number above which
+an exception is not allowed by itself, but an exception above it is now allowed when a newer entry records that exact line as
+superseded with a quote of what it moved to - so the rule reads "no exception without a superseding entry", and the excuse
+and the correction are the same fact rather than two files agreeing by luck. Entry 147's exception is above the ceiling and is
+allowed on exactly that ground: the supersession names 497, and 497 quotes the line the fixture's row prints now. Raising the
+ceiling to 147 would have left the file with no rule above whatever number was last edited, which is the state the ceiling
+exists to prevent. There is no ceiling on the supersessions file itself, and that is deliberate: a supersession is the
+opposite of a silence - it names a successor, and the successor's quote is checked against the same log. What it cannot do is
+excuse a line that is merely missing: it excuses exactly the line it names, so every other line of the block still has to be
+in the log.
+
+**The five checks, each proved able to fail by the mutation beside it.** `scripts/row-entry-block-supersessions.sh` prints:
+`entry 147's superseded line is excused and the rest of its block is in the log`; `a successor that does not quote the
+correction is refused` (the successor number changed to 404); `a supersession for a line the log prints is refused as
+unnecessary`; `a correction the log does not print is refused`; and `with a second line of the block missing from the log,
+the row still fails`, which is the one that keeps the mechanism from becoming a way to hide a missing line. Its verdict:
+`a superseded line is excused only when a newer entry quotes the correction and the log prints it, and nothing else in the
+block is excused`.
+
+**The ways round are closed, and that is worth recording.** Dropping 147 from the `--entry` list does not silence the red:
+`entry-fence-coverage.py --strict` names an entry whose fence is not checked, so the red moves rather than disappears. The
+exception file refuses the line with its own message unless a supersession names it. And the quoted line itself cannot
+reappear, because the fixture's counts moved when the table started answering 48 more of its imports. The three together are
+why the mechanism had to be a supersession rather than a wider list or a quieter row.
+
+**The traps, 6 OpenSLES and not 2.** The gap showed 2 OpenSLES names because the other four are answered by the native table
+already: the trap column is 6 - `slCreateEngine` and five `SL_IID_*` - and 89 of the 93 were in the gap, so the composition
+is 76 `gl*`/`egl*`, 11 `ASensor*` and 2 OpenSLES in the gap, with 4 of the trap column answered elsewhere.
+
+**The row that was red now passes.** `entry-blocks.py --kind log` over all 100 entries against the gate log reports
+`blocks with a line missing from the log: 0` for entry 147 and `3 applied` exceptions, with `0 refused` - the first time that
+row has been green since 496 moved the fixture's counts.
+
+**What this entry does not establish.** That a supersession is the right correction: the file records that a later entry says
+so, and the successor's quote is checked against the log, but nothing here judges whether the new line is the true one - that
+is the successor entry's own claim, measured by the row that prints it. That the Windows job goes green: a red row took it
+down, and whether the fixture job now passes is the CI run's to report, by run id. That a log produced by a chunk is
+complete: this row reads whatever log it is given, and a chunk that omits a row's output would refuse a correction that a
+full run prints.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate498-final.log` on the machine that cut the bundle.
+
+Executable tree: `37eaf0fc523060a3` over 860 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

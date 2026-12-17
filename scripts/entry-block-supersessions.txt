@@ -1,0 +1,19 @@
+# A quoted line that a later entry records as superseded, and what it moved to.
+#
+# A fenced block in an entry is the record of what a row printed when the entry was written. When a later bundle changes the
+# thing that row prints, the old line can never appear in a log again, and the correction lives in the newer entry - so the
+# check needs to know that the older line is superseded rather than missing. This file is where that is declared, and the
+# row enforces four things about every declaration (docs/DECISIONS.md entry 498):
+#
+#   * the successor entry exists and is newer than the entry it supersedes;
+#   * the old line is NOT in the log - if it is, the supersession is unnecessary and is refused, the same way an exception
+#     for a line the log prints is refused;
+#   * the new line IS in the log, so the correction is reproduced by a row rather than asserted;
+#   * the successor entry quotes the new line, so a reader who follows the number finds the correction where it was made.
+#
+# A supersession excuses exactly the one line it names: every other line of the block still has to be in the log, which is
+# what keeps this from becoming a way to hide a missing line. Unlike scripts/entry-block-exceptions.txt there is no ceiling,
+# because a supersession is not a silence - it is a correction with a successor, and the successor is checked.
+#
+# Format, one line per supersession, four tab-separated fields: superseded entry, successor entry, the old line, the new line.
+147	497	  | imports: 348, the shim provides 278, this row binds 66 to a trap each, 4 weak left at zero	  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 4 weak left at zero

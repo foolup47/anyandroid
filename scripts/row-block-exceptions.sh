@@ -65,7 +65,11 @@ run() {
   # The CR is stripped here because the guard's output arrives with CRLF on a Windows host, and a line compared whole then
   # ends in a byte the expected line does not have - which is how this row printed the right counts and read them as a
   # mismatch on that host (docs/DECISIONS.md entry 476).
-  out=$(python3 scripts/entry-blocks.py "$work/docs/DECISIONS.md" "$work/log.txt" --kind log --exceptions "$exceptions" "$@" 2>&1 | strip_cr)
+  # The supersessions file is the real one by default, and it names entries in the real document: this row runs the guard
+  # against a synthetic document, so it passes an empty supersessions file and the ceiling rule is the one under test
+  # (docs/DECISIONS.md entry 498).
+  : > "$work/no-supersessions.txt"
+  out=$(python3 scripts/entry-blocks.py "$work/docs/DECISIONS.md" "$work/log.txt" --kind log --exceptions "$exceptions" --supersessions "$work/no-supersessions.txt" "$@" 2>&1 | strip_cr)
   rc=$?
 }
 
@@ -293,7 +297,8 @@ proves() {  # proves <guard> <the refusal its check greps for> <exceptions file>
     return
   fi
   local mutant_out mutant_rc
-  mutant_out=$(python3 "$work/mutant-$guard.py" "$work/docs/DECISIONS.md" "$work/log.txt" --kind log --exceptions "$exceptions" "$@" 2>&1)
+  : > "$work/no-supersessions.txt"
+  mutant_out=$(python3 "$work/mutant-$guard.py" "$work/docs/DECISIONS.md" "$work/log.txt" --kind log --exceptions "$exceptions" --supersessions "$work/no-supersessions.txt" "$@" 2>&1)
   mutant_rc=$?
   if [[ "$mutant_out" == *"$message"* ]]; then
     fail "with the $guard branch removed the same run still printed that refusal, so the check on it is not proved able to fail"

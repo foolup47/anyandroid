@@ -63,6 +63,13 @@ def parse_arguments() -> tuple:
     entries = []
     allow_missing_repo = False
     exceptions = None
+    supersessions = None
+    while "--supersessions" in arguments:
+        at = arguments.index("--supersessions")
+        if at + 1 >= len(arguments):
+            break
+        supersessions = arguments[at + 1]
+        del arguments[at : at + 2]
     while "--exceptions" in arguments:
         at = arguments.index("--exceptions")
         if at + 1 >= len(arguments):
@@ -82,7 +89,7 @@ def parse_arguments() -> tuple:
     if len(arguments) != 2 or kind not in ("log", "probe-log", "probe-guard", "record"):
         print(
             "usage: entry-blocks.py docs/DECISIONS.md <log> --kind log|probe-log|probe-guard|record [--entry N ...] "
-            "[--exceptions PATH] (the kind is required)"
+            "[--exceptions PATH] [--supersessions PATH] (the kind is required)"
         )
         sys.exit(2)
     for entry in entries:
@@ -91,7 +98,7 @@ def parse_arguments() -> tuple:
             sys.exit(2)
     if exceptions is None:
         exceptions = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry-block-exceptions.txt")
-    return arguments[0], arguments[1], kind, entries, not os.environ.get("CI"), exceptions
+    return arguments[0], arguments[1], kind, entries, not os.environ.get("CI"), exceptions, supersessions
 
 
 def entries_in(text: str) -> dict:
@@ -141,7 +148,72 @@ def kind_of(info: str) -> str:
 EXCEPTION_KINDS = ("log", "probe-log", "probe-guard")
 
 
-def read_exceptions(path: str, found: dict, log_lines: list, kind: str) -> tuple:
+SUPERSESSIONS = "scripts/entry-block-supersessions.txt"
+
+
+def read_supersessions(path: str, found: dict, log_lines: list, kind: str) -> tuple:
+    """(by_entry, declared, applied_here, defects) read from scripts/entry-block-supersessions.txt.
+
+    A supersession says a quoted line a later entry records as superseded can no longer be in the log, and names the line it
+    moved to. Everything about it is checked here rather than trusted: the successor has to exist and be newer, the old line
+    has to be absent from the log, the new line has to be in it, and the successor has to quote the new line. A declaration
+    that fails any of those is a defect and the row exits non-zero, so this cannot be used to excuse a line that is simply
+    missing (docs/DECISIONS.md entry 498).
+    """
+    by_entry = {}
+    declared = 0
+    defects = 0
+    if kind == "record":
+        # A record quote is checked against the record, not the log, and the ceiling rule is about log fences: nothing to
+        # read here. Every other kind reads the file so the ceiling rule can see which lines a newer entry superseded
+        # (docs/DECISIONS.md entry 498).
+        return by_entry, declared, defects
+    try:
+        text = open(path, encoding="utf-8").read()
+    except (OSError, ValueError):
+        print("entry block supersessions: {} cannot be read, so no line is superseded".format(path))
+        return by_entry, declared, 1
+    present = set(log_lines)
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        fields = line.split("\t")
+        if len(fields) not in (4,):
+            print("entry block supersessions: {}: a declaration needs four tab-separated fields, not {}".format(path, len(fields)))
+            defects += 1
+            continue
+        old_entry, new_entry, old_line, new_line = fields
+        if not old_entry.isdigit() or not new_entry.isdigit():
+            print("entry block supersessions: {}: the two entry numbers have to be numbers, not {!r} and {!r}".format(path, old_entry, new_entry))
+            defects += 1
+            continue
+        declared += 1
+        old_n, new_n = int(old_entry), int(new_entry)
+        if new_n not in found:
+            print("entry block supersessions: entry {} is named as the successor of {} and docs/DECISIONS.md does not define it".format(new_n, old_n))
+            defects += 1
+            continue
+        if new_n <= old_n:
+            print("entry block supersessions: entry {} is named as the successor of {} and is not newer".format(new_n, old_n))
+            defects += 1
+            continue
+        if old_line in present:
+            print("entry block supersessions: the line declared superseded in entry {} is in the log, so the supersession is unnecessary".format(old_n))
+            defects += 1
+            continue
+        if new_line not in present:
+            print("entry block supersessions: the correction entry {} names for entry {} is not in the log, so it is not reproduced by a row".format(new_n, old_n))
+            defects += 1
+            continue
+        if new_line not in found[new_n]:
+            print("entry block supersessions: entry {} does not quote the correction it is named as the successor for, so a reader following the number finds nothing".format(new_n))
+            defects += 1
+            continue
+        by_entry.setdefault(old_n, {})[old_line] = new_line
+    return by_entry, declared, defects
+
+
+def read_exceptions(path: str, found: dict, log_lines: list, kind: str, superseded: dict = None) -> tuple:
     """(by_entry, declared_here, other_kind, defects, ceiling) read from scripts/entry-block-exceptions.txt.
 
     `by_entry` maps an entry number to the lines this file excuses in it, so a check can skip those and check the rest.
@@ -151,6 +223,7 @@ def read_exceptions(path: str, found: dict, log_lines: list, kind: str) -> tuple
     by_entry = {}
     declared_here = 0
     other_kind = 0
+    above_ceiling_superseded = 0
     defects = 0
     try:
         text = open(path, encoding="utf-8").read()
@@ -200,6 +273,7 @@ def read_exceptions(path: str, found: dict, log_lines: list, kind: str) -> tuple
             defects += 1
             continue
         entry_field, exception_kind, quoted, reason = fields
+        exception_line = quoted
         entry_field = entry_field.strip()
         exception_kind = exception_kind.strip()
         reason = reason.strip()
@@ -219,15 +293,6 @@ def read_exceptions(path: str, found: dict, log_lines: list, kind: str) -> tuple
             )
             defects += 1
             continue
-        if ceiling is not None and entry_number > ceiling:
-            print(
-                "entry block exceptions: {} line {}: entry {} is above this file's ceiling of {}, so a quote a later "
-                "bundle changes in a newer entry is fixed in that entry rather than excused here".format(
-                    path, number, entry_number, ceiling
-                )
-            )
-            defects += 1
-            continue
         if exception_kind not in EXCEPTION_KINDS:
             print(
                 "entry block exceptions: {} line {}: the kind is {!r}, and this file excuses lines checked against a "
@@ -237,6 +302,9 @@ def read_exceptions(path: str, found: dict, log_lines: list, kind: str) -> tuple
             )
             defects += 1
             continue
+        if exception_kind != kind:
+            other_kind += 1
+            continue
         if not reason:
             print(
                 "entry block exceptions: {} line {}: the exception for entry {} carries no reason, and a line with no "
@@ -244,9 +312,22 @@ def read_exceptions(path: str, found: dict, log_lines: list, kind: str) -> tuple
             )
             defects += 1
             continue
-        if exception_kind != kind:
-            other_kind += 1
-            continue
+        if ceiling is not None and entry_number > ceiling:
+            # Above the ceiling, and the ceiling is no longer a number that decides on its own: an exception up here is
+            # allowed only when a newer entry records this exact line as superseded and quotes the line it moved to, which
+            # read_supersessions has already checked against the log. The rule is "no exception without a superseding
+            # entry", so the excuse and the correction are the same fact rather than two files agreeing by luck
+            # (docs/DECISIONS.md entry 498).
+            if superseded and exception_line in superseded.get(entry_number, {}):
+                above_ceiling_superseded += 1
+            else:
+                print(
+                    "entry block exceptions: {} line {}: entry {} is above this file's ceiling of {}, and no newer entry "
+                    "records that line as superseded with a quote of what it moved to - so a quote a later bundle changes "
+                    "is fixed in that entry rather than excused here".format(path, number, entry_number, ceiling)
+                )
+                defects += 1
+                continue
         carried = set()
         for _, info, body in blocks_in(found[entry_number], entry_number):
             if kind_of(info) == kind:
@@ -275,7 +356,7 @@ def read_exceptions(path: str, found: dict, log_lines: list, kind: str) -> tuple
     return by_entry, declared_here, other_kind, defects, ceiling
 
 
-def check_log(entry: str, number: int, kind: str, log_lines: list, excepted: dict = None) -> tuple:
+def check_log(entry: str, number: int, kind: str, log_lines: list, excepted: dict = None, superseded: dict = None) -> tuple:
     """(lines missing from the log, lines excused) for this entry, and one printed line per entry."""
     blocks = [(line, body) for line, info, body in blocks_in(entry, number) if kind_of(info) == kind]
     other = sum(1 for _, info, _ in blocks_in(entry, number) if kind_of(info) != kind)
@@ -289,6 +370,7 @@ def check_log(entry: str, number: int, kind: str, log_lines: list, excepted: dic
         positions.setdefault(line, []).append(position)
     missing = 0
     excused = 0
+    superseded_lines = 0
     for line_number, body in blocks:
         if not "\n".join(body).strip():
             continue
@@ -297,6 +379,11 @@ def check_log(entry: str, number: int, kind: str, log_lines: list, excepted: dic
         for offset, line in enumerate(block_lines):
             if excepted and line in excepted:
                 excused += 1
+                continue
+            # A line a later entry records as superseded: excused here, with the correction checked by
+            # read_supersessions before this pass runs, so this cannot hide a line that is merely missing.
+            if superseded and line in superseded:
+                superseded_lines += 1
                 continue
             # Bisect rather than a scan: a line that appears thousands of times made this quadratic, and the row spent
             # minutes of CPU instead of printing a verdict, which cost two whole gate runs before it was measured
@@ -388,7 +475,7 @@ def check_record(entry: str, number: int, root: str, repo: bool, allow_missing: 
 
 
 def main() -> int:
-    decisions_path, log_path, kind, wanted, allow_missing, exceptions_path = parse_arguments()
+    decisions_path, log_path, kind, wanted, allow_missing, exceptions_path, supersessions_path = parse_arguments()
     text = open(decisions_path, encoding="utf-8").read()
     found = entries_in(text)
     if not found:
@@ -407,9 +494,17 @@ def main() -> int:
     # The declared exceptions, read before anything is checked so a declaration that excuses nothing is refused here
     # rather than passing as a green run. `defects` is added to the exit status: an exception file that does not hold
     # what it says is a hole in this guard, whatever the fences do.
-    excepted, declared_here, other_kind, defects, ceiling = read_exceptions(
-        exceptions_path, found, log_lines, kind
+    # The supersessions first: an exception above the ceiling is allowed only when a newer entry records the line as
+    # superseded, so the ceiling rule needs to know about supersessions before it judges an exception
+    # (docs/DECISIONS.md entry 498).
+    superseded, superseded_here, supersession_defects = read_supersessions(
+        supersessions_path or SUPERSESSIONS, found, log_lines, kind
     )
+    defects = supersession_defects
+    excepted, declared_here, other_kind, defects_here, ceiling = read_exceptions(
+        exceptions_path, found, log_lines, kind, superseded
+    )
+    defects += defects_here
 
     missing = 0
     skipped = 0
@@ -426,7 +521,9 @@ def main() -> int:
             missing += miss
             skipped += skip
         else:
-            miss, excused = check_log(entry, int(number), kind, log_lines, excepted.get(int(number)))
+            miss, excused = check_log(
+                entry, int(number), kind, log_lines, excepted.get(int(number)), superseded.get(int(number))
+            )
             missing += miss
             applied += excused
     if kind == "record":
