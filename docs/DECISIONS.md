@@ -27208,7 +27208,7 @@ platform the project exists for. A run that prints a different offset will compu
 and that is a fact about the placement rather than a failure of the object. A run that fails at the export check or the load is
 the measurement too, and it comes back as it is rather than being worked around in the same bundle.
 
-**2. The helper's own flag went to the wrong side of the separator.** `scripts/cargo-artifact.py` appended
+**3. The helper's own flag went to the wrong side of the separator.** `scripts/cargo-artifact.py` appended
 `--message-format=json` to the end of the command it was given, so a caller with rustc arguments after `--` had the flag land on
 rustc's side, where it is not a flag rustc accepts, and the build failed before cargo reported anything. The helper now inserts it
 before the command's own `--` and keeps the rest after. The Linux staticlib call was unaffected because its command carries no
@@ -27224,6 +27224,53 @@ run, the re-fencing of the digest lines and the triage of the 53 shell-capture s
 value comes first.
 
 Executable tree: `313496c96d750472` over 864 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.
+## 514. What the Windows build actually produced, asked in the two ways that tell the explanations apart
+
+**1. The log's own words, and what they do not say.** The Windows run of 513 reported cargo's artifacts as
+"custom-build build-script-build -> ...\build_script_build.exe" and
+"staticlib,rlib anyandroid_shim -> D:\a\anyandroid\anyandroid\target\x86_64-pc-windows-msvc\debug\anyandroid_shim.lib". Two
+artifacts, the shim under the manifest's kinds, and no `.dll` path anywhere in the report. That is not enough to say the override
+failed: cargo may list only the artifacts the manifest declares and still have written a `.dll` that nothing named.
+
+**2. The diagnostic that separates the two explanations.** `scripts/cargo-artifact.py --list` now prints every artifact cargo
+reported, with its kinds, its name and its filenames, and `scripts/build-shim-dll.sh` prints that list and then every `.dll` under
+`target/<triple>` with its size and modification time. If the override worked, the `.dll` appears in the listing with a fresh
+mtime and the next bundle points the helper at it by extension, which is a small change. If the listing says "none: no .dll exists
+anywhere under target/<triple>", the override produced nothing and the DLL has to come from somewhere else. Both are measured on
+this host for the shape - the list prints the same two artifacts the Windows log showed, and the `.dll` search prints its "none"
+line - and the content is the Windows runner's to produce.
+
+**3. If the override produced nothing, the `.def` route is the one I would take.** A second crate that depends on the shim and is
+declared `cdylib` would carry the 46 implemented names, and then fail or force at link time over the 332 forwarded names, which
+have no definition in the DLL by design. A `.def` file says which names the image exports and leaves the rest undefined, which is
+exactly the shape the decision in 509 section 9 needs: the DLL carries the 46, the loader binds the 332. So the choice, if it comes
+to it, is the staticlib linked with an explicit export list rather than a second crate - and the reason is the 332, not the 46.
+
+**4. Two fixes to the record from the last cycle.** Entry 513 carried two sections numbered 2, and the duplicate was the
+separator section - it is now 3, so 513's sections read 1, 2, 3 in the order they appear in the document: where the DLL was
+looked for, what the next Windows run measures, and the separator fix. And the separator-bearing call's link failure on this host
+is now recorded rather than only reported: the cdylib needs the C objects and
+the version script `build-shim.sh` supplies, so cargo's report carries no cdylib artifact here, and that failure is the one this
+host always had.
+
+**5. A bundle of this cycle rewrote two past entries' tree lines, and this is the incident.** The Executable tree line was
+stamped with a `sed` matching every entry's line, so a bundle that changed the tree rewrote the numbers of past entries: 512's
+`8f4fc44e9c16a335` and 513's `313496c96d750472` both became that bundle's `8c70b08bff189e8d`. 512's number was verified when it
+landed and 513's reproduced in a fresh clone of `d049322`, so both were true and both were made false by a writer that had no
+business touching them. Nothing caught it because `scripts/entry-tree-hash.py` reads only the newest entry. The held bundle was
+discarded rather than pushed; `scripts/entry-stamp-hash.py` now stamps the last Executable tree line only, refuses when that line
+is not inside the newest entry, and prints how many older lines it left alone; and the check that would have caught the rewrite is
+owed for 515 - either each entry's line compared against the tree of the commit that introduced it, or the cheaper one: a bundle
+may not change any line of any entry other than the one it adds, which the gate can test by diffing `docs/DECISIONS.md` against
+the base sha.
+
+**What this entry does not establish.** Which explanation is true: nothing in it ran on Windows, and the diagnostic's content is the
+next Windows run's. That a PE DLL can carry the shim: it has not been produced yet, and nothing here says it cannot be.
+
+Executable tree: `aa6a5efc55be461b` over 865 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.

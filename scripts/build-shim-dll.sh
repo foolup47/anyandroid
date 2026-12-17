@@ -17,12 +17,30 @@ guest=${SHIM_GUEST:-luanti}
 export SHIM_GUEST="$guest"
 # `--` before `--crate-type`: cargo rustc passes only what follows it to rustc, and without the separator cargo reads
 # --crate-type as its own flag and refuses (docs/DECISIONS.md entry 511).
-# The path comes from cargo's own report, not from a guess: with `staticlib` declared in the manifest, a `--crate-type cdylib`
-# override is reported under the target's deps directory, and the promoted path does not exist. scripts/cargo-artifact.py is the
-# one way this tree finds artifacts (docs/DECISIONS.md entry 513).
-dll=$(python3 scripts/cargo-artifact.py --kind cdylib --extension .dll -- \
-  cargo rustc -q -p anyandroid-shim --target "$target" -- --crate-type cdylib) || {
-  echo "build-shim-dll: cargo built nothing this script could name as a DLL for $target" >&2
+# The diagnostic, then the path. Two questions this has to answer on a host that fails: did the override produce a .dll at all,
+# and if it did, did cargo's report name it. The manifest declares staticlib, so a command-line `--crate-type cdylib` may produce
+# an artifact cargo reports under the manifest's kinds - or produce one it does not report at all (docs/DECISIONS.md entry 514).
+dll_rc=0
+list=$(python3 scripts/cargo-artifact.py --list -- \
+  cargo rustc -q -p anyandroid-shim --target "$target" -- --crate-type cdylib) || dll_rc=$?
+echo "build-shim-dll: cargo's own artifact list for $target:"
+printf '%s\n' "$list"
+if [ "$dll_rc" -ne 0 ]; then
+  echo "build-shim-dll: the build itself failed (exit $dll_rc)"
   exit 1
-}
+fi
+echo "build-shim-dll: every .dll under target/$target, with its size and its modification time:"
+found=0
+while IFS= read -r file; do
+  found=1
+  printf '  %s %s bytes %s\n' "$file" "$(wc -c < "$file" | tr -d ' ')" "$(date -r "$file" '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || echo 'mtime not readable')"
+done < <(find "target/$target" -name '*.dll' -type f 2>/dev/null | head -20)
+if [ "$found" -eq 0 ]; then
+  echo "  none: no .dll exists anywhere under target/$target, so the override produced nothing"
+fi
+dll=$(find "target/$target" -name 'anyandroid_shim*.dll' -type f 2>/dev/null | head -1)
+if [ -z "$dll" ]; then
+  echo "build-shim-dll: no anyandroid_shim*.dll was produced, so there is nothing to point the row at"
+  exit 1
+fi
 echo "$dll"

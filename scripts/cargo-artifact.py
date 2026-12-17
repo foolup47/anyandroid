@@ -24,6 +24,7 @@ def main(argv):
     kinds = []
     extension = None
     want_executable = False
+    want_list = False
     out_dir_for = None
     if "--" not in argv:
         raise SystemExit("usage: cargo-artifact.py [filters] -- <cargo command>")
@@ -38,6 +39,8 @@ def main(argv):
             extension = filters[index + 1]; index += 2
         elif flag == "--executable":
             want_executable = True; index += 1
+        elif flag == "--list":
+            want_list = True; index += 1
         elif flag == "--out-dir":
             out_dir_for = filters[index + 1]; index += 2
         else:
@@ -72,6 +75,15 @@ def main(argv):
         sys.stderr.write("cargo-artifact.py: the cargo command failed (%d):\n%s\n"
                          % (result.returncode, result.stderr.strip()[:2000]))
         return 1
+
+    if want_list:
+        # Everything cargo reported, in its own words: the diagnostic that tells "the artifact is there and nothing named it"
+        # from "the artifact was never produced" (docs/DECISIONS.md entry 514).
+        for kind_list, name, executable, filenames in artifacts:
+            print("%s %s -> %s" % (",".join(kind_list), name, "; ".join(filenames) or "(no filename reported)"))
+        if not artifacts:
+            print("cargo reported no artifact at all")
+        return 0
 
     if out_dir_for is not None:
         for package, path in out_dirs.items():
