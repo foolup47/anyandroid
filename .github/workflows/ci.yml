@@ -250,10 +250,12 @@ jobs:
 
       - name: Tests (whole workspace, includes Skia rendering tests)
         id: tests
-        # Not continue-on-error: with it, and with nothing later asserting on the outcome, this job could be
-        # green while the workspace did not compile for Windows at all. No crate depends on anyandroid-native,
-        # so the other builds here never compile it - and its Windows half (host_symbol, load_host_library) was
-        # written and never built. A failure here is the finding, not a note (docs/DECISIONS.md entry 507).
+        # continue-on-error so every probe behind this step still runs and is reported: the api-usage check, the
+        # signature audit and the Java library tests are not `if: always()`, so a failing suite here would skip them
+        # rather than fail beside them. The job is not green on a red suite: the re-raise step at the end of this job
+        # reads `steps.tests.outcome` and exits 1 unless it is success, and has done since before entry 505
+        # (docs/DECISIONS.md entry 508).
+        continue-on-error: true
         run: cargo test --all --target x86_64-pc-windows-msvc
 
       - name: Font probe (output uncaptured, it is the evidence)

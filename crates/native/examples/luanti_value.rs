@@ -198,13 +198,16 @@ fn main() {
     //
     // `<- the host table` is allowed and is the tree's own implementations: a guest name answered by the census table is the
     // design, not a leak. It was missing from this list, which would have called the first legitimate table answer a leak.
+    // The order matters: a host-image answer reads `<- module libc.so (a host image) through its gnu hash`, which contains
+    // both markers, so the narrower one is matched first or the 33 host-image answers land in the module bucket and the
+    // labels disagree with the summary line (docs/DECISIONS.md entry 508).
     let places: [(&str, &str); 7] = [
         (
             "<- the object's own definition",
             "the object's own definition",
         ),
-        ("<- module ", "a module"),
         ("(a host image)", "a host image"),
+        ("<- module ", "a module"),
         (
             "<- the host's libz.so",
             "the host's libz.so, a soname the mapping hands to the host",

@@ -16,7 +16,11 @@
 # (docs/DECISIONS.md entries 493 and 506).
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-require_linux "luanti value" "extracts the pinned APK with unzip and loads the object through the Linux loader"
+# The reason names what is actually true at this point: the extraction is portable now (python's zipfile), and what keeps this
+# row off Windows is the loader half - the shim is linked as a shared object with a Linux link line, and the canary patch
+# that Windows needs has no patched-oracle path yet. It becomes a branch that prints which half ran in the next bundle
+# (docs/DECISIONS.md entry 508).
+require_linux "luanti value" "links the shim as a shared object with a Linux link line and has no patched-oracle path for the canary rewrite Windows needs"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 failures=0
@@ -135,16 +139,27 @@ for n in libc libm libdl liblog libandroid libGLESv2 libGLESv1_CM libOpenSLES; d
 done
 # zlib, found with a spelling that exists on both hosts: `ctypes.util.find_library` asks the platform, where `ldconfig -p`
 # and two Linux paths ask only Linux (docs/DECISIONS.md entry 507).
+# A candidate counts when the host's own loader can load it, not when it is a file: `ctypes.util.find_library` returns a
+# soname (`libz.so.1` on Linux, a bare DLL name on Windows) and `os.path.isfile` on that is false, which is why the first
+# candidate never matched and the row reported no zlib on a host that has one. The winner is printed as what it is - a path
+# or a name the loader resolves - rather than as a description of the strategy (docs/DECISIONS.md entry 508).
 zlib=""
-zlib_from=""
+zlib_kind=""
 for c in "$(python3 -c 'import ctypes.util; print(ctypes.util.find_library("z") or "")' 2>/dev/null)" \
          "$(ldconfig -p 2>/dev/null | awk '/libz\.so\.1 /{print $NF; exit}')" \
          /lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libz.so.1; do
-  if [ -n "$c" ] && [ -f "$c" ]; then zlib=$c; zlib_from="ctypes.util.find_library or ldconfig"; break; fi
+  [ -n "$c" ] || continue
+  if [ -f "$c" ]; then zlib=$c; zlib_kind="a path"; break; fi
+  if python3 -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$c" 2>/dev/null; then
+    zlib=$c; zlib_kind="a name the host loader resolves"; break
+  fi
 done
-[ -n "$zlib" ] && echo "luanti value: zlib found as $zlib ($zlib_from)"
-[ -n "$zlib" ] || { echo "luanti value: FAILED: this host has no zlib and libluanti.so asks for libz.so, so the load would stop at a dependency this row could not answer"; exit 1; }
-echo "luanti value: soname libz.so -> the host's zlib at $zlib"
+if [ -z "$zlib" ]; then
+  echo "luanti value: FAILED: this host has no zlib that its own loader can load, and libluanti.so asks for libz.so, so the load would stop at a dependency this row could not answer"
+  exit 1
+fi
+echo "luanti value: zlib is $zlib, $zlib_kind"
+echo "luanti value: soname libz.so -> the host's zlib ($zlib)"
 export ANYANDROID_ZLIB=$zlib
 
 # run_example <label> <shim file, empty for none>
@@ -203,7 +218,12 @@ fi
 # A host that cannot load the object prints no resolution line at all, and under `set -e` an unguarded substitution would
 # kill the row before the skip branch below - the same shape as 504's `out=$(...)` lesson. The capture is guarded and the
 # absence is reported as the frontier it is (docs/DECISIONS.md entry 506).
+# Both statuses are initialised before either is read: `shim_rc` used to be assigned only inside the branch that runs when a
+# guest line exists and read in the branch that runs when it does not, which under `set -u` is an unbound variable - so the
+# path this block was added for died with "shim_rc: unbound variable" instead of printing the frontier
+# (docs/DECISIONS.md entry 508).
 guest_rc=0
+shim_rc=0
 guest_line=$(grep "the guest's .* resolutions:" <<<"$out" | tail -1) || guest_rc=$?
 if [ -z "$guest_line" ]; then
   echo "luanti value: the object did not load, so there are no resolution lines to check and the frontier above is the measurement (the guest capture exited $guest_rc, the shim capture $shim_rc)"
@@ -211,10 +231,21 @@ elif [ -n "$guest_line" ]; then
   grep -q "0 from a place this row does not allow" <<<"$guest_line" \
     && echo "luanti value: every guest answer came from a place this row allows: $guest_line" \
     || fail "a guest import was answered from a place this row does not allow, which is the leak: $guest_line"
+  # The per-place line and the summary line are two statements about the same run, so they have to agree: a bucket that
+  # shadows another makes the sum right and the labels wrong, which is worse than no per-place line
+  # (docs/DECISIONS.md entry 508).
+  host_image_place=$(sed -n "s/^luanti-value: the guest's answers from a host image: \([0-9]*\)$/\1/p" <<<"$out" | tail -1)
+  host_image_summary=$(sed -n "s/.*resolutions: \([0-9]*\) from a host image,.*/\1/p" <<<"$guest_line" | tail -1)
+  if [ -z "$host_image_place" ] || [ -z "$host_image_summary" ]; then
+    fail "the per-place line or the summary line is missing, so the two cannot be compared: place '$host_image_place' summary '$host_image_summary'"
+  elif [ "$host_image_place" != "$host_image_summary" ]; then
+    fail "the per-place line says $host_image_place answers from a host image and the summary line says $host_image_summary, so a bucket is shadowing another"
+  else
+    echo "luanti value: the per-place line and the summary line agree on $host_image_place host-image answers"
+  fi
   # Guarded the same way as the guest capture two lines up: an unguarded substitution under `set -euo pipefail` kills the row
   # before the branch below can print why, which is what makes that branch dead code rather than a check
   # (docs/DECISIONS.md entry 507).
-  shim_rc=0
   shim_line=$(grep "the shim's own .* resolutions" <<<"$out" | tail -1) || shim_rc=$?
   if [ -z "$shim_line" ]; then
     fail "the shim's own resolution list was not printed, so the guest's zero is a sentence about code rather than a measurement"

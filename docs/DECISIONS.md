@@ -26797,3 +26797,68 @@ at `/tmp/gate507-final.log` on the machine that cut the bundle, and the chunk na
 tree's.
 
 Executable tree: `6f034d7339337f18` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 508. 507's compile gate reverted, 506's false sentence corrected, and the row's own defects
+
+**0a. The Windows compile gate already existed, and 507 removed a flag for nothing.** `ci.yml`'s windows job has carried a
+re-raise step since before 505 - `if: always()`, reading `steps.tests.outcome`, exiting 1 unless it is success - so
+`cargo test --all --target x86_64-pc-windows-msvc` failing has failed that job all along, and the Windows halves of
+`host_symbol` and `load_host_library` have been compiled and their tests run on every push, including 505 and 506. 507's run
+is the measurement: on that sha the tests step and the re-raise step are both success, so it is a test build and not a check.
+`continue-on-error` is back on that step, because it is there so the probes behind it still run - api-usage on the fixture
+APK, the signature audit, the Java library tests - and those steps are not `if: always()`, so with the flag gone a failing
+suite would skip them instead of failing beside them. A change that costs evidence and buys nothing is worse than no change.
+
+**0b. 506's entry was false about that, and it was false the same way six others were.** It said the Windows halves may never
+have been compiled. They were. The sentence was written from reading a workflow file rather than from what the build did, and
+it is the seventh instance today of the same defect class: a conclusion drawn from the record instead of the measurement. The
+run that settles it is 507's, where the step and the re-raise are both success.
+
+**1. The row died on the path 507 opened.** `shim_rc` was assigned inside the branch that runs when a guest line exists and
+read in the branch that runs when it does not, so on a host where the object does not load the row exited with "shim_rc:
+unbound variable" under `set -u` - the exact path 506 opened, dying instead of skipping. Both statuses are initialised before
+either branch. Forced rather than reasoned about: the block run on its own with an empty capture printed, in one line, that the object did
+not load, that there are no resolution lines to check, that the frontier above is the measurement, and the two capture
+statuses - "(the guest capture exited 1, the shim capture 0)" - and exited 0. It is prose here rather than a fenced block
+because that line only prints on a host where the object does not load, so a gate log from this host cannot contain it and a
+fence would be a quote no run reproduces.
+
+**2. The buckets shadowed each other.** A host-image answer reads `<- module libc.so (a host image) through its gnu hash`,
+which contains both markers, and the match took the first - so the 33 host-image answers would have been counted under "a
+module" and the per-place line would have printed 0 while the summary line beside it printed 33. The narrower marker is
+matched first, and the row now compares the two lines on the same run: "the per-place line and the summary line agree on 33
+host-image answers". The seven places and their counts, from that run: 23779 from the object's own definition, 33 from a host
+image, 3080 from a module, 12 from the host's libz.so, 0 from the census table, 0 from the loader's own `__tls_get_addr`, 0
+unresolved - 26904 in all, which is the total the summary line reports.
+
+**3. zlib was not fixed.** `ctypes.util.find_library("z")` returns a soname and not a path, so `-f` on it was false, the first
+candidate never matched, and the printed provenance was a constant describing the strategy rather than the winner. A
+candidate now counts when the host's own loader can load it, and the row prints what it is: "zlib is libz.so.1, a name the
+host loader resolves". On Windows the same call returns a bare DLL name, which that test accepts for the same reason.
+
+**4. Two sentences in 507 were one notch stronger than the evidence.** "so the Windows halves do compile" rests on `cargo
+check`, which type-checks and does not link: they type-check, and the job's own verdict is what upgrades that. And "the cost
+is nothing" read as measured when what 505 measured was one name's binding on Linux - `localeconv@LIBC` to an unversioned
+shim export, recorded as not honoured. The Windows path that would do the same thing, `find_for(name, None)` against a host
+image on Windows, has never run.
+
+**5. The 426 was a host's number stated as a measurement.** The runner printed 428 of 1135; the shim is rebuilt per host, so
+the count moves with that host's headers, exactly as 434 and 4 do. Quoted from here on as the property the run prints - a
+large, non-zero share of the shim's imports come from the host process - rather than as a number, unless it is named as the
+runner's.
+
+**6. The skip reason was stale, and it is the line a reader of the Windows gate sees.** It said the row "extracts the pinned
+APK with unzip and loads the object through the Linux loader"; the extraction is python's `zipfile` now, so `unzip` has not
+been part of the reason for two bundles. The reason names what is true at this point - the shim is linked as a shared object
+with a Linux link line, and there is no patched-oracle path for the canary rewrite Windows needs - because a stale reason on
+the one row that matters decides whether a skip or a red is honest.
+
+**What this entry does not establish.** That anything runs on Windows: the row still calls `require_linux`, and the branch
+that prints which half ran, the DLL link line, the loader's patch offsets, the patched oracle and the value there are 509's.
+That the counts above are stable: they are one host's, and the property is what travels.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+run id and the gate line each prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in local chunks with its log
+at `/tmp/gate508-final.log` on the machine that cut the bundle, and those chunk names are this host's own.
+
+Executable tree: `dcb39653951c6c4f` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
