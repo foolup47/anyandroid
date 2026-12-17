@@ -22,14 +22,35 @@ fail() { echo "entry block supersessions: FAILED: $1"; failures=$((failures + 1)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# A log the tree can produce, from the rows that print the lines these entries quote: the gate's own log if it is there,
-# otherwise the two rows' output gathered here.
-if [ -s target/gate.log ]; then
-  cp target/gate.log "$work/log.txt"
+# The log this row reads, named rather than assumed. Under the gate that is `$GATE_LOG`, which the CI job sets to
+# `target/gate-ci.log` and which the gate itself defaults to `target/gate.log` - so a row that hard-codes one of those
+# reads nothing on the other, and reports "the correction is not in the log" when the log never had a chance to contain it.
+# That is exactly what happened to 498 on the runner: green on the host that had `target/gate.log`, red everywhere the gate
+# wrote somewhere else (docs/DECISIONS.md entry 499).
+#
+# So: take `$GATE_LOG` when it is set, otherwise the gate's own default. Then check that what was read is a log at all -
+# a file with the gate's own lines in it - and fail naming the path and its size rather than judging content from a file
+# that is not the gate's log. Only when no gate log exists at all does the row gather the rows that print the lines these
+# entries quote, and it says so.
+if [ -n "${GATE_LOG:-}" ]; then
+  log="$GATE_LOG"
+  echo "entry block supersessions: reading the gate's log at $log ($(if [ -f "$log" ]; then wc -l < "$log"; else echo 0; fi) lines, GATE_LOG)"
+elif [ -s target/gate.log ]; then
+  log=target/gate.log
+  echo "entry block supersessions: reading the gate's log at $log ($(wc -l < "$log") lines, the gate's default)"
 else
-  bash scripts/row-shim-table-agreement.sh > "$work/log.txt" 2>&1 || true
+  log="$work/log.txt"
+  bash scripts/row-shim-table-agreement.sh > "$log" 2>&1 || true
+  bash scripts/row-a5-luanti-own-bytes.sh >> "$log" 2>&1 || true
+  echo "entry block supersessions: no gate log on this host, so this row gathered its own at $log ($(wc -l < "$log") lines) from the rows that print the lines these entries quote"
 fi
-log="$work/log.txt"
+# What the log has to be: a gate log carries the gate's own lines. A file without them is not this row's input, and saying
+# so is the difference between "the log does not contain this line" and "this is not the log".
+if ! grep -q "^gate: \|^==== " "$log"; then
+  echo "entry block supersessions: FAILED: $log holds no gate lines, so it is not a gate log and this row would be judging content from the wrong file"
+  exit 1
+fi
+echo "entry block supersessions: the log holds $(grep -c '^gate: \|^==== ' "$log") gate lines"
 
 run() {  # run <supersessions file> <log> <entry...>
   local file=$1 lg=$2; shift 2

@@ -26313,3 +26313,45 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate498-final.log` on the machine that cut the bundle.
 
 Executable tree: `37eaf0fc523060a3` over 860 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 499. The log a row reads is the log the gate wrote
+
+**What failed, and it was not the mechanism.** 498's supersession design is sound and was measured against a synthetic log;
+its row was not. `scripts/row-entry-block-supersessions.sh` looked for `target/gate.log` and, when that file was absent,
+gathered the output of one row that prints none of the lines entry 147 quotes. On the machine that cut 498 `target/gate.log`
+existed from an earlier run, so the row read a real gate log and passed. On the runner the gate's log is
+`target/gate-ci.log`, exported as `GATE_LOG`, so `target/gate.log` did not exist, the fallback gathered a file with none of
+the quoted lines, and the row reported `the correction entry 497 names for entry 147 is not in the log` - a content failure
+about a log it had never read. The fixture job died on it and took `gate-windows`, `probe` and `probe-guard` with it, which
+is the third time this week a green rested on a file the cutting host happened to have: `target/` existing, the Windows
+target being installed, and now this.
+
+**The fix in the row.** It takes `$GATE_LOG` when the gate exports one, otherwise the gate's own default `target/gate.log`,
+and it prints which file it read and how many lines were in it -
+`entry block supersessions: reading the gate's log at /tmp/ci-shaped.log (6478 lines, GATE_LOG)` - so a wrong-log read names
+itself instead of reporting a content failure. It then refuses a file that is not a gate log:
+`FAILED: /tmp/not-a-gate.log holds no gate lines, so it is not a gate log and this row would be judging content from the
+wrong file`. A `GATE_LOG` that is set but empty is read anyway and refused by that same check, rather than silently falling
+back to a path that may hold another run's lines. Only when no gate log exists at all does it gather its own, from the rows
+that actually print the lines these entries quote, and it says so with the path and the line count.
+
+**The general form.** `scripts/row-gate-log-readers.sh` finds every script that hands a log to the entry-block checker -
+excluding the checker itself and the self-test that builds a synthetic log under `$work` - and requires each to name
+`GATE_LOG`. Two do: `scripts/gate.sh` and `scripts/row-entry-block-supersessions.sh`
+(`every script that hands the gate's log to the entry-block checker takes it from GATE_LOG, so the runner's log and the
+host's log are the same path`). Proved able to fail: the same reader with `GATE_LOG` replaced by a hard-coded path is
+refused by the same rule. This is a lint rather than a measurement, and the entry says so: it catches the shape that broke
+498, not every way a row can read the wrong file.
+
+**What this entry does not establish.** That the runner's gate is green: that is the CI run's to report, by run id, and this
+bundle is the first one whose rows read the log the runner writes. That a lint is enough: a row can read the right file and
+still misjudge it, and the only proof of the class is a run on a host that does not have what the cutting host has. That the
+supersession mechanism needed changing: it did not, and the distinction matters - a design measured against a synthetic log
+passed there and failed on a runner because of the plumbing around it, and the entry records that as the plumbing's fault
+rather than the design's.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate499-final.log` on the machine that cut the bundle.
+
+Executable tree: `a5ad90cc5923473a` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

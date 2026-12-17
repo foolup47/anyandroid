@@ -498,6 +498,8 @@ step bash scripts/row-shim-traps-generated.sh
 step bash scripts/row-shim-table-precedence.sh
 # A quoted line a later entry records as superseded, checked rather than trusted (docs/DECISIONS.md entry 498).
 step bash scripts/row-entry-block-supersessions.sh
+# A row that reads the gate's log takes the path the gate wrote (docs/DECISIONS.md entry 499).
+step bash scripts/row-gate-log-readers.sh
 # A chunk set has to end at the row count, and a chunk summary prints the last row it ran (docs/DECISIONS.md entry 485).
 step bash scripts/row-gate-merge-end.sh
 step bash scripts/row-guest-surface.sh

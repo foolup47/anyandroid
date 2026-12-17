@@ -420,6 +420,8 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-shim-table-precedence.sh
       - name: A superseded quote is checked rather than trusted
         run: bash scripts/ci-log.sh bash scripts/row-entry-block-supersessions.sh
+      - name: A row that reads the gate's log takes the path the gate wrote
+        run: bash scripts/ci-log.sh bash scripts/row-gate-log-readers.sh
       - name: A chunk set ends at the row count
         run: bash scripts/ci-log.sh bash scripts/row-gate-merge-end.sh
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once
