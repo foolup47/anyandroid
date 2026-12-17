@@ -130,6 +130,26 @@ struct HostEntry {
     addr: usize,
 }
 
+/// Which kind of image the loader is holding, because the two resolve their imports in different places.
+///
+/// A guest image is an Android object: its undefined names are answered by the census table and by the modules it names in
+/// `DT_NEEDED`. A host image is our own shim, compiled for the host: its undefined names are the host's C library, and
+/// under `dlopen` the system loader would have answered them from the process's own tables. So a host image resolves
+/// against the host process and never against the census table - widening the census to cover the shim's imports would make
+/// the two lists lie about each other again, which is the duplication entries 496-501 removed (docs/DECISIONS.md entry 505).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    #[default]
+    Guest,
+    Host,
+}
+
+/// Whether the host process itself provides `name`, which is the question a host image's imports are answered with
+/// (docs/DECISIONS.md entry 505).
+pub fn host_provides(name: &str) -> bool {
+    sys::host_symbol(name).is_some()
+}
+
 /// The symbols the host provides to an object it loads (docs/DECISIONS.md entries 85 and 87).
 ///
 /// This is the whole of the host half of the resolution policy: a name is looked up here or in the
@@ -210,6 +230,20 @@ pub struct TlsIndex {
 /// `__tls_get_addr` and a module name for `DT_NEEDED` are two names for one thing.
 static MODULES: Mutex<Vec<Module>> = Mutex::new(Vec::new());
 
+/// The modules loaded as host images - our own shim, compiled for this host - whose exports are in the resolution scope of
+/// every image loaded after them.
+///
+/// This is what makes the shim one implementation of the surface rather than a second registry beside it: a guest's
+/// undefined name is looked for in the shim's own exported definitions before the census table is consulted, so a name the
+/// shim implements is answered by the shim's own code and a name it does not is still the table's (docs/DECISIONS.md
+/// entry 505).
+static HOST_IMAGES: Mutex<Vec<Module>> = Mutex::new(Vec::new());
+
+/// The host images loaded so far, oldest first.
+fn host_images() -> Vec<Module> {
+    HOST_IMAGES.lock().map(|m| m.clone()).unwrap_or_default()
+}
+
 /// The dependency images being loaded right now, so a cycle in the graph stops instead of recursing forever. A file in
 /// this set is treated as absent for the load that is already reading it, which is what the system loader does with a
 /// cycle: the second reference finds the module it is already loading rather than a new copy of it.
@@ -286,6 +320,48 @@ fn module_named(name: &str) -> Option<Module> {
         .filter(|m| m.name == name)
         .max_by_key(|m| if m.base == 0 { 0 } else { 1 })
         .cloned()
+}
+
+/// The sonames this process answers from its own libraries rather than from an image, with the path each one is.
+///
+/// On a device `libz.so` is zlib, and on this host it is the host's zlib: the mapping entry 489 recorded for the dlopen
+/// path. Loading the host's libz as a module of ours is not the same thing - a glibc-built library carries IRELATIVE
+/// relocations for its ifunc resolvers, which this loader does not run - so the mapping is declared here instead and the
+/// guest's imports of that soname are answered by the host process, which is the library the mapping names
+/// (docs/DECISIONS.md entry 505).
+static HOST_LIBRARIES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// Declare that `soname` is the host's own library at `path`, so a guest's imports of that soname are answered by the host
+/// process.
+pub fn register_host_library(soname: &str, path: &str) -> Result<(), String> {
+    sys::load_host_library(path)?;
+    if let Ok(mut libraries) = HOST_LIBRARIES.lock() {
+        libraries.push((soname.to_string(), path.to_string()));
+    }
+    Ok(())
+}
+
+/// The path this process answers `soname` with, when it is a host library rather than an image.
+pub fn host_library_path(soname: &str) -> Option<String> {
+    HOST_LIBRARIES
+        .lock()
+        .ok()?
+        .iter()
+        .find(|(name, _)| name == soname)
+        .map(|(_, path)| path.clone())
+}
+
+/// Register a loaded image under another name, for a guest whose `DT_NEEDED` names a soname this image answers.
+///
+/// On a device the eight bionic sonames - libc.so, libm.so, libdl.so, liblog.so, libandroid.so, libGLESv2.so,
+/// libGLESv1_CM.so, libOpenSLES.so - are bionic, and there is nothing on this host to forward them to; the shim is what
+/// answers them. Registering the shim's own module under each soname is that mapping, and the image behind every alias is
+/// the one image, so there is still one implementation of the surface rather than one per soname
+/// (docs/DECISIONS.md entry 505).
+pub fn alias_module(module: &Module, name: &str) {
+    let mut copy = module.clone();
+    copy.name = name.to_string();
+    register_module(copy);
 }
 
 /// The names of the modules that are registered, for a message that has to say what was there.
@@ -413,6 +489,8 @@ pub struct Image {
     pub canary: Option<canary::PatchReport>,
     /// The id this load wrote into every `DTPMOD64` slot, which is what `__tls_get_addr` is asked for.
     pub module: u64,
+    /// Whether this is a guest image or a host image, which is what decides where its undefined names are answered.
+    pub kind: Kind,
     /// This object as the resolver sees it: its symbol table, hash table and version tables.
     pub info: Module,
     /// The dynamic section's virtual address, and the values read from it, for the report.
@@ -464,6 +542,20 @@ impl Image {
     /// Load `data` and map it, resolving undefined symbols against the modules it names and then
     /// against `host` (docs/DECISIONS.md entries 85 and 87).
     pub fn load_with(path: &str, data: Vec<u8>, host: &Host) -> Result<Image, LoadError> {
+        Image::load_as(path, data, host, Kind::Guest)
+    }
+
+    /// Load a host image: our own shim, compiled for this host, whose imports are the host's C library and are answered by
+    /// the host process rather than by the census table (docs/DECISIONS.md entry 505).
+    ///
+    /// The `DT_NEEDED` names a host image declares are still registered as host placeholders by the caller, so a name in
+    /// `DT_NEEDED` that nothing behind it defines falls through to the host process instead of failing as an unknown
+    /// module.
+    pub fn load_host_module(path: &str, data: Vec<u8>) -> Result<Image, LoadError> {
+        Image::load_as(path, data, &Host::new(), Kind::Host)
+    }
+
+    fn load_as(path: &str, data: Vec<u8>, host: &Host, kind: Kind) -> Result<Image, LoadError> {
         let bytes = data.len();
         let (phoff, phnum) = check_header(&data)?;
         let mut loads: Vec<(u32, u64, u64, u64, u64, u64)> = Vec::new(); // flags, off, vaddr, filesz, memsz, align
@@ -555,6 +647,7 @@ impl Image {
             tls_tp: 0,
             canary: None,
             module: 0,
+            kind,
             info: Module {
                 id: 0,
                 name: String::new(),
@@ -678,7 +771,15 @@ impl Image {
         // The canary patch, before anything of the object's runs: every guard read in the text becomes a
         // `%rip`-relative read of one process-wide value, because a host that does not keep `%fs` for a guest
         // faults at that read (entries 153, 159, 161 and 163).
-        image.canary = Some(canary::patch(&image));
+        // A host that does not keep `%fs` for a guest faults at the first guard read, so the read is rewritten to a
+        // process-wide value. A host that does keep it does not need the patch, and a caller measuring the object's own
+        // bytes must not have them rewritten under it: `ANYANDROID_NO_CANARY` says so, and the report says it was not
+        // applied rather than leaving a reader to assume a patch happened (docs/DECISIONS.md entry 505).
+        image.canary = if std::env::var_os("ANYANDROID_NO_CANARY").is_some() {
+            None
+        } else {
+            Some(canary::patch(&image))
+        };
 
         // The read-only part of the data segment, and then the object's own start-up code. A real
         // loader does these in this order: every slot is written, the page the GOT lives in is made
@@ -688,6 +789,11 @@ impl Image {
 
         // Registered last, so a load that fails leaves nothing behind to resolve against.
         register_module(image.info.clone());
+        if kind == Kind::Host {
+            if let Ok(mut images) = HOST_IMAGES.lock() {
+                images.push(image.info.clone());
+            }
+        }
         Ok(image)
     }
 
@@ -981,7 +1087,40 @@ impl Image {
                 .push(format!("{asked} <- the object's own definition"));
             return Ok(addr);
         }
+        // An unversioned reference to a name this image defines at some version binds to its own definition. The shim
+        // defines `wcslcpy` at bionic's `LIBC` version - a version of its own, not the host's - and calls it without one;
+        // under dlopen the system loader binds that call to the definition in the same image, and this loader has to do
+        // the same rather than treating the versioned definition as absent (docs/DECISIONS.md entry 505).
+        if version.is_none() {
+            if let Some(found) = self.info.find_any(name) {
+                let addr = if found.ty == STT_TLS {
+                    self.tls_block + found.value as usize
+                } else {
+                    self.base + found.value as usize
+                };
+                self.resolutions.push(format!(
+                    "{asked} <- the object's own definition at its own version"
+                ));
+                return Ok(addr);
+            }
+        }
         for needed in self.needed.clone() {
+            // A soname this host answers with its own library: the import is the host's, because the mapping says that
+            // library is what the guest asked for (docs/DECISIONS.md entries 489 and 505).
+            if let Some(library) = host_library_path(&needed) {
+                // Only the library's own names: an address the host resolves for a name this library does not define is
+                // some other library's, and answering a guest's import with it would be the leak this mapping must not
+                // become (docs/DECISIONS.md entry 505).
+                if let Some(addr) =
+                    sys::host_symbol(name).filter(|addr| sys::address_belongs_to(*addr, &library))
+                {
+                    self.resolutions.push(match version {
+                        Some(_) => format!("{asked} <- the host's {needed}, version not honoured"),
+                        None => format!("{asked} <- the host's {needed}"),
+                    });
+                    return Ok(addr);
+                }
+            }
             let Some(module) = module_named(&needed) else {
                 continue;
             };
@@ -996,6 +1135,54 @@ impl Image {
                     module.name,
                     module.hash.kind()
                 ));
+                return Ok(addr);
+            }
+        }
+        // A host image's own exports are in this image's resolution scope: the shim is one implementation of the surface,
+        // and a name it defines is answered by its code before the census table is asked (docs/DECISIONS.md entry 505).
+        if self.kind == Kind::Guest {
+            for module in host_images() {
+                // A versioned reference whose name the shim defines without a version is the same symbol: the version the
+                // reference carries is bionic's, and the shim's own export is the definition. Recorded as not honoured
+                // rather than made a refusal, the same way the host table's unversioned names answer a versioned
+                // reference (docs/DECISIONS.md entry 505).
+                let found = module.find_for(name, version).or_else(|| {
+                    if version.is_some() {
+                        module.find_for(name, None)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(found) = found {
+                    let addr = if found.ty == STT_TLS {
+                        module.tls_block + found.value as usize
+                    } else {
+                        module.base + found.value as usize
+                    };
+                    self.resolutions.push(match version {
+                        Some(_) => format!(
+                            "{asked} <- module {} (a host image), version not honoured",
+                            module.name
+                        ),
+                        None => format!(
+                            "{asked} <- module {} (a host image) through its {}",
+                            module.name,
+                            module.hash.kind()
+                        ),
+                    });
+                    return Ok(addr);
+                }
+            }
+        }
+        if self.kind == Kind::Host {
+            // A host image's imports are the host's C library. The version is the one the host's own headers stamped on the
+            // reference (`chmod@GLIBC_2.2.5`), and the host process is what defines it, so the name is asked for and the
+            // version recorded as not honoured rather than made a refusal.
+            if let Some(addr) = sys::host_symbol(name) {
+                self.resolutions.push(match version {
+                    Some(_) => format!("{asked} <- the host process, version not honoured"),
+                    None => format!("{asked} <- the host process"),
+                });
                 return Ok(addr);
             }
         }
@@ -1032,6 +1219,12 @@ impl Image {
                 None => " (the name is known only at a version this reference does not ask for)"
                     .to_string(),
             };
+        }
+        if self.kind == Kind::Host {
+            return Err(LoadError::Symbol(format!(
+                "{asked} is undefined in the object and the host process does not provide it{hint} (in {})",
+                self.path
+            )));
         }
         Err(LoadError::Symbol(if self.needed.is_empty() {
             format!(

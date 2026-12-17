@@ -9,7 +9,20 @@
 //! It runs on any host, and the row that drives it prints which host loaded the object, which host ran the call and which
 //! host computed the oracle, so a log never leaves a reader guessing (docs/DECISIONS.md entry 493).
 
-use anyandroid_native::{inspect, register_host_module, shim, Image};
+const BIONIC_SONAMES: [&str; 8] = [
+    "libc.so",
+    "libm.so",
+    "libdl.so",
+    "liblog.so",
+    "libandroid.so",
+    "libGLESv2.so",
+    "libGLESv1_CM.so",
+    "libOpenSLES.so",
+];
+
+use anyandroid_native::{
+    alias_module, host_provides, inspect, register_host_library, register_host_module, shim, Image,
+};
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -70,19 +83,66 @@ fn main() {
                 for name in &shim_facts.needed {
                     register_host_module(name);
                 }
+                // The whole of what the host has to answer for this image, asked before the load rather than discovered
+                // one refusal at a time: the load either resolves all of it or this list names what it could not
+                // (docs/DECISIONS.md entry 505).
+                let unprovided: Vec<&String> = shim_facts
+                    .imports
+                    .iter()
+                    .filter(|asked| {
+                        let name = asked.split('@').next().unwrap_or(asked.as_str());
+                        !host_provides(name)
+                    })
+                    .collect();
+                println!(
+                    "luanti-value: the shim imports {} names and the host process does not provide {} of them",
+                    shim_facts.imports.len(),
+                    unprovided.len()
+                );
+                for asked in &unprovided {
+                    println!("luanti-value: the host does not provide {asked}");
+                }
             }
             Err(e) => {
                 println!("luanti-value: the shim module {shim_path} is not an ELF object this loader reads: {e}");
                 std::process::exit(2);
             }
         }
-        match Image::load_with(&shim_path, shim_data, &shim::table()) {
-            Ok(module) => println!(
-                "luanti-value: the shim module loaded as module {}, {} bytes, base {:#x}",
-                module.info.id, module.size, module.base
-            ),
+        // A host image: the shim is our code compiled for this host, its imports are the host's C library, and the host
+        // process is what answers them - the same answer the system loader would have given under dlopen. The census
+        // table is not consulted for it, because the census is a statement about the guest's needs
+        // (docs/DECISIONS.md entry 505).
+        match Image::load_host_module(&shim_path, shim_data) {
+            // The guest's `DT_NEEDED` names the device's sonames. On a device those are bionic and there is nothing here to
+            // forward them to, so the shim is what answers them: the same image under each soname, which is the mapping the
+            // dlopen path uses (docs/DECISIONS.md entries 489 and 505).
+            Ok(ref module) => {
+                for name in BIONIC_SONAMES {
+                    alias_module(&module.info, name);
+                }
+                println!(
+                    "luanti-value: the shim module loaded as module {}, {} bytes, base {:#x}, answering {} sonames",
+                    module.info.id,
+                    module.size,
+                    module.base,
+                    BIONIC_SONAMES.len()
+                );
+            }
             Err(e) => {
                 println!("luanti-value: the shim module {shim_path} did not load: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
+    // `libz.so` is zlib, which this host has, so it is answered by the host's own - loaded as a host image and
+    // registered under the soname the guest asks for (docs/DECISIONS.md entry 489).
+    if let Ok(zlib_path) = std::env::var("ANYANDROID_ZLIB") {
+        match register_host_library("libz.so", &zlib_path) {
+            Ok(()) => println!(
+                "luanti-value: libz.so is the host's {zlib_path}, loaded into this process"
+            ),
+            Err(e) => {
+                println!("luanti-value: {e}");
                 std::process::exit(2);
             }
         }
@@ -100,6 +160,55 @@ fn main() {
         image.base,
         image.resolutions.len()
     );
+    // Where the guest's imports were answered, counted by place. The two halves of the leak check: a name the shim implements
+    // and the host also provides is answered by the shim's own code, and nothing in the guest's scope comes from the host
+    // process except the sonames the mapping hands to the host (docs/DECISIONS.md entry 505).
+    let from_host_image = image
+        .resolutions
+        .iter()
+        .filter(|r| r.contains("(a host image)"))
+        .count();
+    let from_host_library = image
+        .resolutions
+        .iter()
+        .filter(|r| r.contains("<- the host's libz.so"))
+        .count();
+    let from_host_process = image
+        .resolutions
+        .iter()
+        .filter(|r| r.contains("<- the host process"))
+        .count();
+    let from_table = image
+        .resolutions
+        .iter()
+        .filter(|r| r.contains("<- the host table"))
+        .count();
+    println!(
+        "luanti-value: the guest's {} resolutions: {} from a host image, {} from the host's libz.so, {} from the host table, {} from the host process itself",
+        image.resolutions.len(),
+        from_host_image,
+        from_host_library,
+        from_table,
+        from_host_process
+    );
+    for line in image.resolutions.iter().filter(|r| r.starts_with("malloc")) {
+        println!("luanti-value: {line}");
+    }
+
+    // What the loader did to the text before hashing it. A digest over the mapped text is a digest over these bytes, and a
+    // patch that rewrote a guard read is the difference between it and the file's own digest (docs/DECISIONS.md entry 505).
+    if image.canary.is_none() {
+        println!("luanti-value: the canary patch was not applied (ANYANDROID_NO_CANARY), so the text is the file's own bytes");
+    }
+    if let Some(report) = &image.canary {
+        println!(
+            "luanti-value: canary patch: {} sites, {} patched, {} already patched, {} refused",
+            report.sites,
+            report.patched,
+            report.already,
+            report.refused.len()
+        );
+    }
     let ctor = match image.symbol("_ZN4SHA1C1Ev") {
         Ok(symbol) => symbol.0,
         Err(e) => {

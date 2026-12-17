@@ -342,6 +342,19 @@ impl Module {
         None
     }
 
+    /// The definition of `name` at any version, default or not.
+    ///
+    /// An object's own reference binds to its own definition even when that definition carries a non-default version,
+    /// which is what a version script produces for a symbol the image exports at one hidden version and calls itself: the
+    /// shim defines `wcslcpy@LIBC` and calls `wcslcpy`. `find` answers the unversioned or default definition, which is the
+    /// right question for another object asking, and the wrong one for the image asking about itself
+    /// (docs/DECISIONS.md entry 505).
+    pub fn find_any(&self, name: &str) -> Option<Found> {
+        self.candidates(name)
+            .first()
+            .map(|index| self.found(*index))
+    }
+
     /// Whether this module defines `name` at any version, for the message when a version is missing.
     pub fn knows(&self, name: &str) -> bool {
         !self.candidates(name).is_empty()

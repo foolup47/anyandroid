@@ -287,6 +287,189 @@ pub fn protection_of(addr: usize) -> Option<(u32, String)> {
 }
 
 /// Round `v` up to a multiple of `a`, which must not be zero.
+/// The address of `name` in the host process itself, or nothing.
+///
+/// A host image - our own shim, compiled for this host - imports the host's C library, and under `dlopen` the system
+/// loader would answer those imports from the process's own tables. Loading such an image as a module has to do the same
+/// thing, and this is that question asked of the platform: `dlsym(RTLD_DEFAULT, ...)` on a Unix host, `GetProcAddress`
+/// over the modules the process already holds on Windows. A guest image never reaches this function: its imports are the
+/// census table's and its own `DT_NEEDED` (docs/DECISIONS.md entry 505).
+#[cfg(unix)]
+pub fn host_symbol(name: &str) -> Option<usize> {
+    use core::ffi::{c_char, c_void};
+    use std::ffi::CString;
+    extern "C" {
+        fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    let asked = CString::new(name).ok()?;
+    // RTLD_DEFAULT is the null handle on every libc this crate runs on, and it means "the process and everything it has
+    // loaded", which is the scope the system loader would have searched.
+    let found = unsafe { dlsym(core::ptr::null_mut(), asked.as_ptr()) };
+    if found.is_null() {
+        None
+    } else {
+        Some(found as usize)
+    }
+}
+
+/// Load a host library into this process, so its symbols answer `host_symbol` from then on.
+///
+/// A soname the mapping hands to the host - `libz.so` is the host's zlib - is only answerable if the process actually has
+/// that library: `dlsym(RTLD_DEFAULT, ...)` sees what is loaded, not what is on disk. This is the system loader doing the
+/// loading, which is the same thing the dlopen path did (docs/DECISIONS.md entries 489 and 505).
+#[cfg(unix)]
+pub fn load_host_library(path: &str) -> Result<(), String> {
+    use core::ffi::{c_char, c_void};
+    use std::ffi::CString;
+    extern "C" {
+        fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
+        fn dlerror() -> *mut c_char;
+    }
+    let asked = CString::new(path).map_err(|e| format!("{path} is not a path: {e}"))?;
+    // RTLD_NOW | RTLD_GLOBAL: every symbol resolved now, and the library's names in the process's global scope.
+    let handle = unsafe { dlopen(asked.as_ptr(), 2 | 0x100) };
+    if handle.is_null() {
+        let why = unsafe {
+            let error = dlerror();
+            if error.is_null() {
+                "no reason given".to_string()
+            } else {
+                std::ffi::CStr::from_ptr(error)
+                    .to_string_lossy()
+                    .into_owned()
+            }
+        };
+        return Err(format!(
+            "{path} could not be loaded into this process: {why}"
+        ));
+    }
+    Ok(())
+}
+
+/// The Windows half of `load_host_library`: `LoadLibraryA`, which puts the DLL's exports in the process.
+#[cfg(windows)]
+pub fn load_host_library(path: &str) -> Result<(), String> {
+    use core::ffi::c_void;
+    use std::ffi::CString;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryA(name: *const u8) -> *mut c_void;
+    }
+    let asked = CString::new(path).map_err(|e| format!("{path} is not a path: {e}"))?;
+    let module = unsafe { LoadLibraryA(asked.as_ptr() as *const u8) };
+    if module.is_null() {
+        Err(format!("{path} could not be loaded into this process"))
+    } else {
+        Ok(())
+    }
+}
+
+/// Whether `addr` belongs to the library at `path` rather than to anything else the process has loaded.
+///
+/// This is what keeps a host library from answering names that are not its own: `dlsym(RTLD_DEFAULT, "malloc")` finds the C
+/// library's `malloc` whatever library the caller meant, so a guest's `malloc` would be answered by the host's through a
+/// soname mapping meant for zlib. `dladdr` says which file an address came from, and only that file's own names are
+/// answered (docs/DECISIONS.md entry 505).
+#[cfg(unix)]
+pub fn address_belongs_to(addr: usize, path: &str) -> bool {
+    use core::ffi::{c_char, c_void};
+    #[repr(C)]
+    struct DlInfo {
+        dli_fname: *const c_char,
+        dli_fbase: *mut c_void,
+        dli_sname: *const c_char,
+        dli_saddr: *mut c_void,
+    }
+    #[cfg(unix)]
+    extern "C" {
+        fn dladdr(addr: *const c_void, info: *mut DlInfo) -> i32;
+    }
+    let mut info = DlInfo {
+        dli_fname: core::ptr::null(),
+        dli_fbase: core::ptr::null_mut(),
+        dli_sname: core::ptr::null(),
+        dli_saddr: core::ptr::null_mut(),
+    };
+    let found = unsafe { dladdr(addr as *const c_void, &mut info) };
+    if found == 0 || info.dli_fname.is_null() {
+        return false;
+    }
+    let file = unsafe { std::ffi::CStr::from_ptr(info.dli_fname) }.to_string_lossy();
+    // The paths differ in their leading directories on some hosts, so the comparison is on the file's own name.
+    let wanted = std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string());
+    file.ends_with(&wanted)
+}
+
+/// The Windows half: the module an address belongs to, compared with the module the path names.
+#[cfg(windows)]
+pub fn address_belongs_to(addr: usize, path: &str) -> bool {
+    use core::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetModuleHandleExA(flags: u32, name: *const u8, module: *mut *mut c_void) -> i32;
+        fn GetModuleFileNameA(module: *mut c_void, buffer: *mut u8, size: u32) -> u32;
+    }
+    const FROM_ADDRESS: u32 = 0x4;
+    const UNCHANGED_REFCOUNT: u32 = 0x2;
+    let mut owner: *mut c_void = core::ptr::null_mut();
+    let ok = unsafe {
+        GetModuleHandleExA(
+            FROM_ADDRESS | UNCHANGED_REFCOUNT,
+            addr as *const u8,
+            &mut owner,
+        )
+    };
+    if ok == 0 || owner.is_null() {
+        return false;
+    }
+    let mut buffer = [0u8; 1024];
+    let len =
+        unsafe { GetModuleFileNameA(owner, buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    let file = String::from_utf8_lossy(&buffer[..len.min(buffer.len())]).to_string();
+    let wanted = std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string());
+    file.ends_with(&wanted)
+}
+
+/// The Windows half of `host_symbol`: the executable's own module first, then the C runtime the process links, because a
+/// host image's imports are `malloc` and `memcpy` rather than anything the executable exports.
+#[cfg(windows)]
+pub fn host_symbol(name: &str) -> Option<usize> {
+    use core::ffi::c_void;
+    use std::ffi::CString;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetModuleHandleA(name: *const u8) -> *mut c_void;
+        fn LoadLibraryA(name: *const u8) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+    }
+    let asked = CString::new(name).ok()?;
+    let mut modules: Vec<*mut c_void> = vec![unsafe { GetModuleHandleA(core::ptr::null()) }];
+    for library in ["ucrtbase.dll", "msvcrt.dll", "kernel32.dll"] {
+        if let Ok(lib) = CString::new(library) {
+            let module = unsafe { LoadLibraryA(lib.as_ptr() as *const u8) };
+            if !module.is_null() {
+                modules.push(module);
+            }
+        }
+    }
+    for module in modules {
+        if module.is_null() {
+            continue;
+        }
+        let found = unsafe { GetProcAddress(module, asked.as_ptr() as *const u8) };
+        if !found.is_null() {
+            return Some(found as usize);
+        }
+    }
+    None
+}
+
 pub fn align_up(v: usize, a: usize) -> usize {
     let a = a.max(1);
     v.div_ceil(a) * a

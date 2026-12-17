@@ -42,7 +42,11 @@ fi
 
 objdir=$work/obj
 mkdir -p "$objdir"
-unzip -o -q "$apk" 'lib/x86_64/libluanti.so' 'lib/x86_64/libc++_shared.so' -d "$objdir"
+# Every x86_64 object the APK carries, not only the two the value needs: the object's DT_NEEDED names libz.so, libOpenSLES.so
+# and the rest, and a dependency with a file beside the object is loaded as a module of its own. Extracting two of them
+# left the load stopping at the first name a missing dependency would have answered (docs/DECISIONS.md entry 505).
+unzip -o -q "$apk" 'lib/x86_64/*.so' -d "$objdir"
+echo "luanti value: the APK's x86_64 objects, $(ls "$objdir/lib/x86_64"/*.so | wc -l) of them: $(cd "$objdir/lib/x86_64" && ls *.so | tr '\n' ' ')"
 luanti=$objdir/lib/x86_64/libluanti.so
 [ "$(stat -c%s "$luanti")" = "$luanti_size" ] || { echo "luanti value: libluanti.so is $(stat -c%s "$luanti") bytes, the pin says $luanti_size"; exit 1; }
 [ "$(sha256sum "$luanti" | cut -d' ' -f1)" = "$luanti_sha" ] || { echo "luanti value: libluanti.so does not match its pin"; exit 1; }
@@ -90,6 +94,31 @@ SHIM_GUEST=luanti bash scripts/build-shim.sh "$shim" >/dev/null 2>&1 || {
   exit 1
 }
 
+# The shim's own undefined names, listed in full rather than discovered one refusal at a time: the loader's answer is
+# either that it resolved all of them or that it named the ones it could not, and a frontier that arrives one name per
+# bundle is the slowest way to learn a list that can be read (docs/DECISIONS.md entry 505).
+nm -D --undefined-only "$shim" 2>/dev/null | awk '{print $NF}' | sed 's/@.*//' | sort -u > "$work/shim-undefined.txt"
+shim_undefined=$(wc -l < "$work/shim-undefined.txt")
+if [ "$shim_undefined" -eq 0 ]; then
+  echo "luanti value: FAILED: the shim's own undefined names could not be read from $shim with nm, so this row would not know what the host has to answer"
+  exit 1
+fi
+echo "luanti value: the shim's own undefined names, $shim_undefined of them, the whole list:"
+sed 's/^/  /' "$work/shim-undefined.txt"
+
+# The soname map, printed name by name: the guest's DT_NEEDED names the device's sonames, the eight bionic ones are the
+# shim, and libz.so is the host's zlib. The same mapping the dlopen path uses (docs/DECISIONS.md entries 489 and 505).
+for n in libc libm libdl liblog libandroid libGLESv2 libGLESv1_CM libOpenSLES; do
+  echo "luanti value: soname $n.so -> the shim module"
+done
+zlib=""
+for c in "$(ldconfig -p 2>/dev/null | awk '/libz\.so\.1 /{print $NF; exit}')" /lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libz.so.1; do
+  if [ -n "$c" ] && [ -f "$c" ]; then zlib=$c; break; fi
+done
+[ -n "$zlib" ] || { echo "luanti value: FAILED: this host has no zlib and libluanti.so asks for libz.so, so the load would stop at a dependency this row could not answer"; exit 1; }
+echo "luanti value: soname libz.so -> the host's zlib at $zlib"
+export ANYANDROID_ZLIB=$zlib
+
 # run_example <label> <shim file, empty for none>
 # Prints the example's own lines indented and sets $rc, $out, $got and $frontier for the caller. The status is captured
 # with `|| rc=$?` so it is this function's value rather than a side effect of a shell option, and a run that neither
@@ -120,6 +149,11 @@ run_example() {
   fi
 }
 
+# The canary patch rewrites guard reads in the text, so the bytes the object hashes would not be the file's. On this host
+# `%fs` is kept, so the patch is not needed for the object to run, and the measurement is of the object's own bytes
+# (docs/DECISIONS.md entry 505).
+export ANYANDROID_NO_CANARY=1
+
 run_example "guest-only" ""
 guest_frontier=$frontier
 guest_got=$got
@@ -132,6 +166,26 @@ shim_got=$got
 # resolution scope - and the row says that rather than reporting the frontier twice as if it had measured two things.
 if [ -n "$guest_frontier" ] && [ "$guest_frontier" = "$shim_frontier" ]; then
   fail "the run with the shim stopped at the same words as the run without it ($guest_frontier), so the shim did not reach the loader"
+fi
+
+# The leak check's two halves, on the real object (docs/DECISIONS.md entry 505): nothing in the guest's scope comes from
+# the host process itself, and a name the shim implements and the host also provides - malloc - is answered by the shim's
+# own code rather than by the host's. Both were measured to fail: with the ownership check removed from the mapping,
+# malloc resolved as "malloc@LIBC <- the host's libz.so, version not honoured".
+guest_line=$(grep "the guest's .* resolutions:" <<<"$out" | tail -1)
+if [ -n "$guest_line" ]; then
+  grep -q "0 from the host process itself" <<<"$guest_line" \
+    && echo "luanti value: no guest import came from the host process itself: $guest_line" \
+    || fail "a guest import was answered by the host process itself: $guest_line"
+  malloc_line=$(sed -n 's/^luanti-value: \(malloc@[^ ]* <- .*\)$/\1/p' <<<"$out" | tail -1)
+  if [ -z "$malloc_line" ]; then
+    fail "the guest imported malloc and no resolution line for it was printed, so the precedence half measured nothing"
+  else
+    case "$malloc_line" in
+      *"<- module "*) echo "luanti value: malloc is answered by the shim's own code: $malloc_line" ;;
+      *) fail "malloc was not answered by a module, so the host's own malloc could have reached the guest: $malloc_line" ;;
+    esac
+  fi
 fi
 
 echo "luanti value: guest-only frontier: ${guest_frontier:-none, the object loaded}"

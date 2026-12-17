@@ -26594,3 +26594,73 @@ run id and the gate line each prints; the pre-push pass over this tree ran `bash
 `/tmp/gate504-final.log` on the machine that cut the bundle.
 
 Executable tree: `6bc29170001715ab` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 505. The host-resolution decision, and the value through this tree's own loader on Linux
+
+**The decision, in the model rather than as a workaround.** The loader now knows which kind of image it holds. A guest
+image resolves its undefined names against the census table and its own `DT_NEEDED`; a host image - our own shim, compiled
+for this host - resolves them against the host process, through `dlsym(RTLD_DEFAULT, ...)` on a Unix host and
+`GetProcAddress` over the executable and the CRT on Windows. `Image::load_host_module` is the host path; `Image::load_with`
+is the guest path and is unchanged. The census is a statement about what the guest needs, so it is not widened to cover what
+our shim needs - that was the duplication entries 496 to 501 removed.
+
+**The value, measured on Linux.** With the shim handed over and the mapping below in place:
+
+```log
+luanti value: MATCH - host Linux computed the object's own value through this tree's own loader (with the shim run)
+```
+
+The object loads through this tree's own loader on Linux and the SHA-1 over its own `.text` matches the oracle computed from
+the APK: `60a4c97ab9d04bf6e90230f8d6d72dc05794d8d4`, over 13457338 bytes at `0x638800`. Guest-alone still stops at
+`android_set_abort_message@LIBC`, so the value comes through the shim route.
+
+**The frontiers, in the order they fell today.** `chmod@GLIBC_2.2.5` (answered by the host process: that was 502's
+frontier); `wcslcpy` (an image's own reference to a name it defines at a non-default version - the shim defines
+`wcslcpy@LIBC` and calls `wcslcpy`); `android_set_abort_message@LIBC` and `localeconv@LIBC` (the shim's exports in the
+guest's resolution scope, plus a versioned reference binding to an unversioned shim export); `deflateInit2_` (the soname
+mapping); and then the digest itself, which was `1cb83e1c261b45004ae0e8a84fe236a6474174d4` until the canary patch was
+accounted for.
+
+**The soname mapping, name by name, and it is the one entry 489 recorded.** The guest's `DT_NEEDED` names the device's
+sonames: libc.so, libm.so, libdl.so, liblog.so, libandroid.so, libGLESv2.so, libGLESv1_CM.so and libOpenSLES.so are the shim
+- the same image registered under each, so there is one implementation of the surface rather than one per soname - and
+libz.so is the host's zlib at `/lib/x86_64-linux-gnu/libz.so.1`, loaded into the process and answered from there. Loading the
+host's libz as a module of ours was tried first and refused: a glibc-built library carries IRELATIVE relocations for its
+ifunc resolvers, which this loader does not run.
+
+**The leak check, both halves, measured on the real object.** The guest's 26904 resolutions: 33 from a host image, 12 from
+the host's libz.so, 0 from the host table, 0 from the host process itself. And a name the shim implements that the host also
+provides is answered by the shim's own code: `malloc@LIBC <- module libOpenSLES.so through its gnu hash`. Both can fail: with
+the ownership check removed from the mapping, the same run printed `malloc@LIBC <- the host's libz.so, version not honoured`,
+which is the host's `malloc` reaching the guest through a soname mapping meant for zlib. The mapping now answers only names
+the mapped library itself defines, by asking `dladdr` which file an address belongs to.
+
+**The canary patch, and why 20393 guard reads are rewritten.** The loader rewrites every `%fs`-relative guard read in the
+text to a read of one process-wide value, because a host that does not keep `%fs` for a guest - the Windows TLS model, which
+was measured in December - faults at the first one. On the pinned object that is 20393 sites, 20393 patched, 0 refused, and
+it is why the digest was wrong: the object hashed patched bytes. With `ANYANDROID_NO_CANARY` the patch is not applied on this
+host, which keeps `%fs`, so the bytes hashed are the file's own. The Linux value in this entry is therefore a value over
+unpatched text, and the Windows value will not be: the Windows row must either hash the mapped text and apply the same
+transform to the oracle at the same offsets - which needs the loader to print its patch offsets - or hash a window the patch
+does not touch. 506 decides which, and says why.
+
+**The lesson, in my own words.** I read the group a name sat in and not what the build did with it: `localeconv` is in
+`refuse.rs`'s struct group and the shim implements it, so I reported a frontier as a deliberate refusal for an hour. That is
+the same shape as every red this week - a conclusion drawn from the record rather than from the measurement - and the fix is
+the same: ask the build, which prints `implemented localeconv`. `localeconv` and `android_set_abort_message` are removed from
+that group, with the reason written into it. A check that no refused name is one the shim implements was written and is not
+in this bundle: it finds eighteen more names (`fprintf`, `fileno`, the pthread mutex and cond family, `uselocale` and the
+locale functions), and those are not the same question - the group's reason is that the host's answer must not be forwarded,
+which stays true whether or not the shim implements its own. Which reading of that list is right is 506's.
+
+**What this entry does not establish.** That the value holds on Windows: only Linux is measured, and the canary paragraph
+says how the two differ. That the guest's dependencies are complete: libz.so is mapped and the rest of the device's system
+libraries are answered by the shim's exports, which the load demonstrates but this entry does not enumerate. That the shim's
+table and the shim's module agree about every name: the module route answers from the shim's own exports, the table from the
+census, and the 33 host-image resolutions above are the names where the module was asked.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+run id and the gate line each prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate505-final.log` on the machine that cut the bundle.
+
+Executable tree: `fb37be840c682862` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
