@@ -52,6 +52,41 @@ fn main() {
     for name in &facts.needed {
         register_host_module(name);
     }
+    // The shim's own shared object as a module, before the guest (docs/DECISIONS.md entry 502): one implementation of the
+    // shim surface, registered in the resolution scope, instead of a second registry kept in step with the object the
+    // system loader would have used. `ANYANDROID_SHIM` names the file; without it this is the 501 behaviour.
+    if let Ok(shim_path) = std::env::var("ANYANDROID_SHIM") {
+        let shim_data = match std::fs::read(&shim_path) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                println!("luanti-value: the shim module {shim_path} could not be read: {e}");
+                std::process::exit(2);
+            }
+        };
+        // The shim's own `DT_NEEDED` entries are the host's libraries - libc, libm, libgcc_s - and a name with no module
+        // behind it is a refusal in this loader, so they are declared the host's exactly as the guest's are.
+        match inspect(&shim_data) {
+            Ok(shim_facts) => {
+                for name in &shim_facts.needed {
+                    register_host_module(name);
+                }
+            }
+            Err(e) => {
+                println!("luanti-value: the shim module {shim_path} is not an ELF object this loader reads: {e}");
+                std::process::exit(2);
+            }
+        }
+        match Image::load_with(&shim_path, shim_data, &shim::table()) {
+            Ok(module) => println!(
+                "luanti-value: the shim module loaded as module {}, {} bytes, base {:#x}",
+                module.info.id, module.size, module.base
+            ),
+            Err(e) => {
+                println!("luanti-value: the shim module {shim_path} did not load: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
     let image = match Image::load_with(&object, data, &shim::table()) {
         Ok(image) => image,
         Err(e) => {

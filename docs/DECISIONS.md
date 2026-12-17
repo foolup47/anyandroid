@@ -26436,3 +26436,70 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate501-final.log` on the machine that cut the bundle.
 
 Executable tree: `99ae9ddac85ab7b8` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 502. The shim as a module: the first measurement, and the frontier it names
+
+**What this bundle does.** The module route, first step. `crates/native/examples/luanti_value.rs` loads the shim's own
+shared object as a module - through `Image::load_with`, with the shim's `DT_NEEDED` entries declared the host's exactly as
+the guest's are - before it loads the guest, so the shim's exports are registered in the resolution scope and the guest's
+imports are looked for in one implementation of the shim surface rather than in a second registry kept in step with it.
+`scripts/row-luanti-value-host.sh` builds the shim for the luanti census and hands it over in `ANYANDROID_SHIM`, so the
+measurement is the gate's and not a hand-run.
+
+**What it measured, and it is not the value.** The shim module's own dependencies resolve - `libm.so.6`, `libgcc_s.so.1`,
+`libc.so.6`, `ld-linux-x86-64.so.2`, all declared the host's - and then the load stops inside the shim:
+`symbol: chmod@GLIBC_2.2.5 is undefined in the object and neither libm.so.6, libgcc_s.so.1, libc.so.6, ld-linux-x86-64.so.2
+nor the host's table provides it (in .../libanyandroid_shim_luanti.so)`. That is the frontier, and it is a different one from
+`android_set_abort_message@LIBC`: the shim is a host object, its imports are the host's C library, and the table it is being
+resolved against carries the 345 names the *guest's* census left to the host. `chmod` is not among them, because no guest
+imports it. So the module route needs one more decision - what resolves a host image's own imports - and this bundle stops
+at naming it rather than answering it by widening the table until the shim happens to load.
+
+**Both frontiers, measured, in one row.** `scripts/row-luanti-value-host.sh` now runs the example twice - once with no
+shim handed over, once with `ANYANDROID_SHIM` - and prints each run's own words, so the guest-alone frontier is a
+measurement rather than a sentence about the code. Without the shim the loader stops at
+`symbol: android_set_abort_message@LIBC is undefined in the object and neither libc.so, libm.so, libdl.so nor the host's
+table provides it (in <work>/obj/lib/x86_64/libc++_shared.so)`, and with it at the `chmod` line above. Both were printed by
+that row on host Linux; the `<work>` is the row's `mktemp -d` and changes every run, which is why these two lines are prose
+here rather than a checked block. The row also fails when the two runs stop at the same words, because that would mean the
+shim never reached the loader, and the capture it uses for each run's status is `|| rc=$?` with the status printed.
+
+**The two measurements the stage is for, and where they stand.** The value through our loader: not computed, because the
+shim module does not load yet; the row still skips and says so. Precedence in its real form - a name the shim implements
+answered by the shim's own code rather than the host's - not measured, because it needs the shim loaded; the 501 precedence
+row still measures the table's three rungs, which is a different question and is named as such.
+
+**The rule this week produced, recorded as a rule rather than an incident.** A check that targets a line by string has to
+keep naming one thing: two `except OSError:` branches in `entry-blocks.py` made the block-exceptions self-test's mutation
+move to the wrong branch and read as though the rule was not load-bearing, and the fix was to make the second branch
+`except (OSError, ValueError)` so the string is unique. Any mutation that names a string should fail when the string appears
+more than once, rather than silently mutating the first one it finds.
+
+**A row that died on a status it never read.** `scripts/row-entry-block-supersessions.sh` case 7 assigned the probe-guard
+pass's output with no guard. On the Windows fixture host that pass exits 1 - those rows do not run in that job - and under
+`set -euo pipefail` the failed assignment killed the row before it could read the words the pass had already printed, which
+is why nothing after case 6 appeared there and the fixture job went red. The capture is now `|| rc=$?` with the status
+printed beside the words, and case 8 makes that capture load-bearing rather than tidy: the same pass on an empty log exits
+non-zero and prints the same line, and the row goes on to read it.
+
+```log
+entry block supersessions: a pass that exits 1 still has its words read, which is the capture the fixture host needed
+```
+
+With the capture removed, the row dies at case 8 before that line: run here, the mutant row exited 1 and its output ends at
+case 7's success line. And giving entry 502 a checked block made `scripts/row-parity.py` red - "the fixture job runs a row
+the gate does not" - because the fixture job carries its own copy of that log pass in `.github/workflows/native-loader.yml`;
+the workflow line got the same `--entry 502`, and the row now prints "the same rows in the same order". The row's other command substitutions were swept for the same shape - the ones in cases 2-6 already
+carry `|| true`, and case 1's is an `if` condition - so case 7 was the only one of this shape.
+
+**What this entry does not establish.** That the module route works: one step of it is measured and it stops at the shim's
+own imports. That the shim's imports are a small set: `chmod` is the first one this host reached and there may be many
+behind it, which is why the next bundle lists the shim's undefined symbols rather than discovering them one refusal at a
+time. That the guest's load is unchanged beyond the frontier quoted above: the guest-alone run reaches the same refusal it
+reached before this bundle, and nothing here measures what the guest would do once it gets past it.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate502-final.log` on the machine that cut the bundle.
+
+Executable tree: `57f16fedabda64f2` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

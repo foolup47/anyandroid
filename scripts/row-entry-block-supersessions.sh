@@ -121,12 +121,31 @@ fi
 
 # 7. A pass whose log cannot hold the correction does not judge it, and says so: the probe-guard pass reads a different
 # log, and a supersession judged there fails a job for a mechanism it never ran (docs/DECISIONS.md entry 501).
-out=$(python3 scripts/entry-blocks.py docs/DECISIONS.md "$log" --kind probe-guard --entry 282 --entry 283 --entry 285 2>&1)
+#
+# The invocation's status is captured with `|| rc=$?` rather than left to `set -e`. On the Windows fixture host the pass
+# exits 1 because those rows do not run in that job, and an unguarded assignment killed this row before it could read the
+# words the pass had already printed - the row went red for a status it never looked at (docs/DECISIONS.md entry 502).
+rc=0
+out=$(python3 scripts/entry-blocks.py docs/DECISIONS.md "$log" --kind probe-guard --entry 282 --entry 283 --entry 285 2>&1) || rc=$?
+echo "entry block supersessions: the probe-guard pass on the gate's log exited $rc; the status is not this row's to judge, the words are"
 if grep -q "not judged because this pass's log is not the one the correction is reproduced in" <<<"$out" \
   && grep -q "0 refused" <<<"$out"; then
   echo "entry block supersessions: a pass whose log cannot hold the correction reports that it did not judge it, and refuses nothing"
 else
   fail "the probe-guard pass judged a supersession its log cannot reproduce: $out"
+fi
+
+# 8. That capture is load-bearing, and here is the run that proves it: the same pass on a log that cannot hold the
+# correction exits non-zero and prints the same line, and this row goes on to read it. Without the capture the assignment
+# would kill the row at this point, which is what happened on the fixture host.
+: > "$work/empty.log"
+rc=0
+out=$(python3 scripts/entry-blocks.py docs/DECISIONS.md "$work/empty.log" --kind probe-guard --entry 282 --entry 283 --entry 285 2>&1) || rc=$?
+if [ "$rc" -ne 0 ] \
+  && grep -q "not judged because this pass's log is not the one the correction is reproduced in" <<<"$out"; then
+  echo "entry block supersessions: a pass that exits $rc still has its words read, which is the capture the fixture host needed"
+else
+  fail "the capture is not exercised: an empty log did not produce a non-zero pass with the not-judged line (status $rc): $out"
 fi
 
 if [ "$failures" -ne 0 ]; then

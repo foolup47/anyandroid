@@ -76,33 +76,87 @@ INNER
 )
 echo "luanti value: host $(uname -s), the object's .text is $text_size bytes at $text_vaddr, and the oracle from the APK is $oracle"
 
-set +e
-out=$(cargo run -q -p anyandroid-native --example luanti_value -- "$luanti" "$text_vaddr" "$text_size" 2>&1)
-rc=$?
-set -e
-printf '%s\n' "$out" | sed 's/^/  /'
+# Two runs, because the shim moves the frontier and the entry says so (docs/DECISIONS.md entry 502). The first hands no
+# shim over and is the guest alone; the second hands the shim's own shared object over as a module. A row that only ran
+# the second leaves the entry's sentence about the guest-alone frontier a sentence about the code rather than a
+# measurement, which is what the parent caught on 502's first cut.
+#
+# The shim is built here rather than assumed, and the row prints the module's own load beside the guest's: one
+# implementation of the shim surface registered in the resolution scope, instead of the second registry of entries
+# 495-501.
+shim=$work/libanyandroid_shim_luanti.so
+SHIM_GUEST=luanti bash scripts/build-shim.sh "$shim" >/dev/null 2>&1 || {
+  echo "luanti value: the shim for the luanti census could not be built, so the module path is not measured here"
+  exit 1
+}
 
-if [ "$rc" -ne 0 ] || ! grep -q "^luanti-value: host [a-z]* computed [0-9a-f]\{40\}$" <<<"$out"; then
-  # Not a failure: the frontier. The loader's own words are what a reader needs, and the row must not invent a sentence
-  # where the example printed none.
-  frontier=$(sed -n 's/^luanti-value: the object did not load: //p' <<<"$out" | tail -1)
-  if [ -z "$frontier" ]; then
-    frontier=$(sed -n 's/^luanti-value: //p' <<<"$out" | tail -1)
+# run_example <label> <shim file, empty for none>
+# Prints the example's own lines indented and sets $rc, $out, $got and $frontier for the caller. The status is captured
+# with `|| rc=$?` so it is this function's value rather than a side effect of a shell option, and a run that neither
+# computed a digest nor printed the loader's own words fails here instead of being reported as a frontier.
+run_example() {
+  local label=$1 shimfile=$2
+  rc=0
+  if [ -n "$shimfile" ]; then
+    out=$(ANYANDROID_SHIM="$shimfile" cargo run -q -p anyandroid-native --example luanti_value -- "$luanti" "$text_vaddr" "$text_size" 2>&1) || rc=$?
+  else
+    out=$(cargo run -q -p anyandroid-native --example luanti_value -- "$luanti" "$text_vaddr" "$text_size" 2>&1) || rc=$?
   fi
-  [ -n "$frontier" ] || { echo "luanti value: FAILED: the example neither computed a digest nor said why"; exit 1; }
-  echo "luanti value: the object does not load through this tree's loader on this host yet, and the loader's own words are: $frontier"
-  echo "luanti value: skipped, the loader refused the pinned object on host $(uname -s), so the value was not computed through it - the frontier is the measurement"
+  echo "luanti value: the $label run exited $rc"
+  printf '%s\n' "$out" | sed 's/^/  /'
+  got=$(sed -n 's/^luanti-value: host [a-z]* computed \([0-9a-f]\{40\}\)$/\1/p' <<<"$out" | tail -1)
+  frontier=
+  if [ "$rc" -ne 0 ] || [ -z "$got" ]; then
+    # The frontier, in the loader's own words. Not a failure on its own: a load the tree cannot do yet is not a
+    # regression, and a row that called it one would be red every day until the loader grows the ability.
+    frontier=$(sed -n 's/^luanti-value: the object did not load: //p' <<<"$out" | tail -1)
+    if [ -z "$frontier" ]; then
+      frontier=$(sed -n 's/^luanti-value: //p' <<<"$out" | tail -1)
+    fi
+    if [ -z "$frontier" ]; then
+      echo "luanti value: FAILED: the $label run exited $rc and neither computed a digest nor said why"
+      exit 1
+    fi
+  fi
+}
+
+run_example "guest-only" ""
+guest_frontier=$frontier
+guest_got=$got
+run_example "with the shim" "$shim"
+shim_frontier=$frontier
+shim_got=$got
+
+# The two runs have to be two measurements, not one printed twice. If the shim run stops at the same words as the
+# guest-only run, the shim did not reach the loader - the variable is not being handed over, or the module is not in the
+# resolution scope - and the row says that rather than reporting the frontier twice as if it had measured two things.
+if [ -n "$guest_frontier" ] && [ "$guest_frontier" = "$shim_frontier" ]; then
+  fail "the run with the shim stopped at the same words as the run without it ($guest_frontier), so the shim did not reach the loader"
+fi
+
+echo "luanti value: guest-only frontier: ${guest_frontier:-none, the object loaded}"
+echo "luanti value: with the shim, frontier: ${shim_frontier:-none, the object loaded}"
+
+if [ -z "$guest_got" ] && [ -z "$shim_got" ]; then
+  echo "luanti value: skipped, the loader refused the pinned object on host $(uname -s) in both runs, so the value was not computed through it - the two frontiers are the measurement"
+  [ "$failures" -ne 0 ] && { echo "luanti value: verdict - $failures check(s) failed"; exit 1; }
   exit 0
 fi
 
-got=$(sed -n 's/^luanti-value: host [a-z]* computed \([0-9a-f]\{40\}\)$/\1/p' <<<"$out" | tail -1)
-echo "luanti value: object $got"
-echo "luanti value: oracle $oracle"
-if [ "$got" = "$oracle" ]; then
-  echo "luanti value: MATCH - host $(uname -s) computed the object's own value through this tree's own loader"
-else
-  fail "the object's own value through this tree's loader is not the digest computed here from the APK"
-fi
+# Whichever run computed a digest is compared with the oracle computed here from the APK. Both computing is the case the
+# stage is for; one computing is still a value through this tree's loader and is compared the same way.
+for pair in "guest-only:$guest_got" "with the shim:$shim_got"; do
+  label=${pair%%:*}
+  value=${pair#*:}
+  [ -n "$value" ] || continue
+  echo "luanti value: object $value ($label run)"
+  echo "luanti value: oracle $oracle"
+  if [ "$value" = "$oracle" ]; then
+    echo "luanti value: MATCH - host $(uname -s) computed the object's own value through this tree's own loader ($label run)"
+  else
+    fail "the object's own value through this tree's loader is not the digest computed here from the APK ($label run)"
+  fi
+done
 
 if [ "$failures" -ne 0 ]; then
   echo "luanti value: verdict - $failures check(s) failed"
