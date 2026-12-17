@@ -151,7 +151,7 @@ EXCEPTION_KINDS = ("log", "probe-log", "probe-guard")
 SUPERSESSIONS = "scripts/entry-block-supersessions.txt"
 
 
-def read_supersessions(path: str, found: dict, log_lines: list, kind: str) -> tuple:
+def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wanted: list = None) -> tuple:
     """(by_entry, declared, applied_here, defects) read from scripts/entry-block-supersessions.txt.
 
     A supersession says a quoted line a later entry records as superseded can no longer be in the log, and names the line it
@@ -163,16 +163,25 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str) -> tu
     by_entry = {}
     declared = 0
     defects = 0
-    if kind == "record":
-        # A record quote is checked against the record, not the log, and the ceiling rule is about log fences: nothing to
-        # read here. Every other kind reads the file so the ceiling rule can see which lines a newer entry superseded
-        # (docs/DECISIONS.md entry 498).
-        return by_entry, declared, defects
+    not_judged = 0
+    if kind != "log":
+        # A supersession is judged only in the pass whose log could contain the correction: the log pass. The probe-guard
+        # and record passes read different files, and asking them to reproduce a gate line fails a job for a mechanism it
+        # never ran - which is what happened to 499 on the probe-guard job (docs/DECISIONS.md entry 501). The count is
+        # returned so the pass can say it did not judge rather than leaving the reader to assume it passed.
+        try:
+            declared = sum(
+                1 for line in open(path, encoding="utf-8").read().splitlines()
+                if line.strip() and not line.lstrip().startswith("#") and len(line.split("\t")) == 4
+            )
+        except (OSError, ValueError):
+            declared = 0
+        return by_entry, declared, 0, declared
     try:
         text = open(path, encoding="utf-8").read()
     except (OSError, ValueError):
         print("entry block supersessions: {} cannot be read, so no line is superseded".format(path))
-        return by_entry, declared, 1
+        return by_entry, declared, 1, 0
     present = set(log_lines)
     for line in text.splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
@@ -210,7 +219,7 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str) -> tu
             defects += 1
             continue
         by_entry.setdefault(old_n, {})[old_line] = new_line
-    return by_entry, declared, defects
+    return by_entry, declared, defects, 0
 
 
 def read_exceptions(path: str, found: dict, log_lines: list, kind: str, superseded: dict = None) -> tuple:
@@ -497,10 +506,17 @@ def main() -> int:
     # The supersessions first: an exception above the ceiling is allowed only when a newer entry records the line as
     # superseded, so the ceiling rule needs to know about supersessions before it judges an exception
     # (docs/DECISIONS.md entry 498).
-    superseded, superseded_here, supersession_defects = read_supersessions(
-        supersessions_path or SUPERSESSIONS, found, log_lines, kind
+    superseded, superseded_here, supersession_defects, supersession_unjudged = read_supersessions(
+        supersessions_path or SUPERSESSIONS, found, log_lines, kind, wanted
     )
     defects = supersession_defects
+    if superseded_here:
+        print(
+            "entry block supersessions: {} declared, {} applied in this pass, {} not judged because this pass's log is not "
+            "the one the correction is reproduced in".format(
+                superseded_here, len(superseded), supersession_unjudged
+            )
+        )
     excepted, declared_here, other_kind, defects_here, ceiling = read_exceptions(
         exceptions_path, found, log_lines, kind, superseded
     )

@@ -26396,3 +26396,43 @@ line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in c
 `/tmp/gate500-final.log` on the machine that cut the bundle.
 
 Executable tree: `6520809924121d14` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+## 501. A supersession is judged in the pass that can see it
+
+**What was red, and it was 498's design showing through.** `entry-blocks.py` read the supersessions file in every pass and
+checked all four conditions against whatever log that pass was given. The probe-guard job hands it
+`probe-log/probe-guard.log`, which cannot contain the android fixture's counts, so the supersession was refused and the job
+failed - on 499 and on every sha after it, while the same pass was green on `gate-linux` because its log is the gate's own.
+The mechanism was right about the excuse and wrong about which passes get to judge it, and that is the same class as
+everything else this week one level up: a mechanism measured in the pass that could see it, and a red in the pass that could
+not.
+
+**The rule now.** A supersession is judged only in the pass whose log could contain the correction - the log pass. Every
+other pass counts the declarations and returns without judging, and says so:
+`entry block supersessions: 1 declared, 0 applied in this pass, 1 not judged because this pass's log is not the one the
+correction is reproduced in`. In the log pass the same line reads `1 declared, 1 applied in this pass, 0 not judged`. A
+reader of the probe-guard log therefore learns that the mechanism was not applied there rather than being left to assume it
+passed, and the exception file's ceiling rule still sees the supersession in the log pass, which is the only pass where it
+can be satisfied.
+
+**The mutant's cleanup.** `scripts/row-gate-log-readers.sh` removed the fake reader with a plain `rm -f` after the nested run,
+so a row killed in between would leave a fake reader in `scripts/` for the next scan to find. The file is named once and
+removed by the trap, which runs on any exit.
+
+**Proved.** `scripts/row-entry-block-supersessions.sh` adds a seventh check: the probe-guard pass reports
+`not judged because this pass's log is not the one the correction is reproduced in` and refuses nothing
+(`a pass whose log cannot hold the correction reports that it did not judge it, and refuses nothing`), while the log pass
+still applies it. `scripts/row-block-exceptions.sh` is green with all 28 checks, which is what caught the second
+`except OSError:` this change introduced - a branch mutation that names a string has to keep naming one branch, and a
+duplicate silently moves the target.
+
+**What this entry does not establish.** That every pass is now right about which log it judges against: two are, and the rule
+is written in the reader rather than in each caller, but a third pass added later would inherit it only if it goes through
+the same function. That the Windows side is green: 499's runs were - fixture, probe and gate-linux on 168 rows - and 500 and
+501 have their own runs to report.
+
+Cold gate: owed - the next run of the `gate-linux` job on the pushed sha is the CI run's to report, by run id and the gate
+line it prints; the pre-push pass over this tree ran `bash scripts/gate.sh` in chunks with its log at
+`/tmp/gate501-final.log` on the machine that cut the bundle.
+
+Executable tree: `99ae9ddac85ab7b8` over 861 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.

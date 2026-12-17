@@ -119,6 +119,16 @@ else
   fail "the exception above the ceiling was refused even with its supersession: $out"
 fi
 
+# 7. A pass whose log cannot hold the correction does not judge it, and says so: the probe-guard pass reads a different
+# log, and a supersession judged there fails a job for a mechanism it never ran (docs/DECISIONS.md entry 501).
+out=$(python3 scripts/entry-blocks.py docs/DECISIONS.md "$log" --kind probe-guard --entry 282 --entry 283 --entry 285 2>&1)
+if grep -q "not judged because this pass's log is not the one the correction is reproduced in" <<<"$out" \
+  && grep -q "0 refused" <<<"$out"; then
+  echo "entry block supersessions: a pass whose log cannot hold the correction reports that it did not judge it, and refuses nothing"
+else
+  fail "the probe-guard pass judged a supersession its log cannot reproduce: $out"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "entry block supersessions: verdict - $failures check(s) failed"
   exit 1

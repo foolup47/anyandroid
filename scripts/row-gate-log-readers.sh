@@ -16,7 +16,11 @@ cd "$(dirname "$0")/.."
 failures=0
 fail() { echo "gate log readers: FAILED: $1"; failures=$((failures + 1)); }
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# The mutant is a file in scripts/ itself, so it is cleaned up by the trap rather than after the nested run: a row killed
+# between writing it and removing it would leave a fake reader where the next scan of the tree would find it
+# (docs/DECISIONS.md entry 501).
+fake=scripts/row-gate-log-readers-mutant.sh
+trap 'rm -f "$fake"; rm -rf "$work"' EXIT
 
 # Every script that hands a log to the entry-block checker, except the checker itself and any script that builds its own
 # synthetic log for a self-test (an invocation whose log path is under $work).
@@ -51,7 +55,6 @@ done
 # never names GATE_LOG. A copy under $work would prove only that a copy was written, because the loop never looks there. The
 # nested run is marked so it does not build a mutant of its own, and the file is removed either way.
 if [ -z "${GATE_LOG_READERS_NESTED:-}" ]; then
-  fake=scripts/row-gate-log-readers-mutant.sh
   cat > "$fake" <<'FAKE'
 #!/usr/bin/env bash
 # A reader that hands the checker a log it chose for itself: the shape this row refuses.
