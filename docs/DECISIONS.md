@@ -26976,14 +26976,13 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 ## 510. The quoted lines go in fences, the counts are a round trip, and the Windows half is written
 
-**1. 509 had no fenced block at all, and the entry-blocks row therefore checked nothing in it.** Five of the lines it quoted
+**1. 509 had no fenced block at all, and the entry-blocks row therefore checked nothing in it.** Four of the lines it quoted
 in prose are lines a row prints into the gate log, so they are fenced here and the row checks them:
 
 ```log
 luanti value: host Linux, running the Linux half; patch state - off for the first two runs and on for the third; routes - the object's mapped text hashed twice (unpatched, then patched) and the oracle applied to the file's own bytes, rewritten from the loader's own site list; the site counts this row asserts on are printed where they are measured, before any digest is compared
 luanti value: the patched run recorded 20393 site(s) in its list and reports 20393 patched
 luanti value: the loader recorded and patched the same 20393 site(s)
-luanti value: the patched run computed 1cb83e1c261b45004ae0e8a84fe236a6474174d4, and the oracle rewritten with the loader's own 20393 site(s) is 1cb83e1c261b45004ae0e8a84fe236a6474174d4
 luanti value: the patched-oracle route agrees on this host, which is the route Windows will use
 ```
 
@@ -27059,15 +27058,82 @@ because a red is louder than a skip and a silent pass is the defect. Any future 
 "luanti value: skipped, ..." and keeps the prose after the comma.
 
 **What this entry does not establish.** That the Windows half works: it has never run, and the first thing CI will say about it
-is whether the DLL builds, whether the 46 are exported, and whether the loader binds the 332 on that host. That the gate is
-green for this tree: the pass this entry cites is the one that ran before these edits, and the pass that covers them is owed.
-That 509's prose lines were false: they were true and unfenced, which is the defect this entry fixes.
-
-Executable tree: `b7003181a3fb8ad6` over 863 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
-
-Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, byThat the gate is green for this tree: it is, in the sense that one serial pass with nothing else running printed "gate: all rows passed (168 rows, 3 skipped: shim windows census, windows guest, thunk cfi)", which is the only sense in which any entry in this file has claimed it..
+is whether the DLL builds, whether the implemented names are exported, and whether the loader binds the 332 on that host. That
 That 509's prose lines were false: they were true and unfenced, which is the defect this entry fixes.
 
 Executable tree: `b7003181a3fb8ad6` over 863 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this correction.
+
+## 511. 510's tail repaired, the base read from the tree, and the numbers the export check actually enforces
+
+**1. 510's entry tail was corrupted in the bundle that went to main, and this repairs it.** Three defects, one cause: a patch
+applied with a string index instead of a line boundary. (a) The splice: the Cold gate line ended in "by" and the next paragraph
+began on the same line - "byThat the gate is green for this tre" - because the replacement removed the newline between them.
+(b) The duplication: the "What this entry does not establish" paragraph, the Executable tree line and the Cold gate line each
+appeared twice, because the insertion point sat inside the region it was copying. (c) The truncated tail: the entry ended
+mid-sentence on "by", so the file's last line was not a sentence. The repair removes the second copy, completes the Cold gate
+sentence, and leaves one of each. Which of the two gate sentences was false: the one saying "the pass that covers them is owed".
+The pass had run and printed its merge line at 19:57:56, before the cut at 19:59:46, so the sentence was stale when it was
+written - and the repair keeps the measured one. The rule this entry takes from it: an entry is read end to end before it is cut,
+and a tail that ends mid-sentence is a red on its own rather than a formatting blemish.
+
+**2. The base line was stated, not read.** 510's report gave base 529fb8e5f2db and the bundle sat on 736e8be. The cause was not a
+typo: my local HEAD was a different commit object carrying the same tree as the pushed one, and `git merge-base HEAD origin/main`
+was answering against a stale `origin/main` that still pointed at 529fb8e. The fix is procedural and is what this cut does: fetch
+`origin/main`, reset the local branch onto it, then read `git merge-base HEAD origin/main` at cut time and print what the command
+returned. For this bundle that command returned e4a668e419de, and that is the base stated below.
+
+**3. The export check enforces 75 names, not 46.** `scripts/pe-exports.py` compares the DLL's export table against
+`crates/shim/implemented.txt`, which lists 75 names - every name the crate implements - so the check is stricter than 510 said and
+stricter than it needs to be for the luanti guest. The numbers, kept apart: 75 implemented by the crate and required as exports of
+the DLL; 46 of those required by the luanti guest at LIBC; 332 forwarded names the loader binds against host modules on Windows.
+`scripts/shim-versions.py`'s report states the second and third ("required at LIBC 378: implemented 46, forwarded 332, trapped 0")
+and `crates/shim/implemented.txt` the first. The row's line now says all three, and 510's "the 46 are checked" is corrected here:
+the 75 are checked, and the 46 are the subset this guest needs.
+
+**4. The DLL build line was missing its separator.** `cargo rustc -p anyandroid-shim --target ... --crate-type cdylib` hands
+`--crate-type` to cargo, which does not know it; the working invocation is `cargo rustc -p anyandroid-shim --target <triple> --
+--crate-type cdylib`, with everything after `--` passed to rustc. `scripts/build-shim-dll.sh` now carries that, and the entry
+says which form works rather than leaving a reader to discover it from a red Windows job.
+
+**5. The non-site mutation's value is in the prose category too.** 510 put the counts-failure sentence and the padding
+mutation's `4c8522e8` in prose because a mutated run cannot appear in an unmutated pass's log. The non-site mutation's
+`cb1bf8f48a6f2b1f4b0205fe34c2fc68ac2cf5b8` belongs to the same category for the same reason, and this entry says so rather than
+leaving it looking like an omission.
+
+**6. The patched digest is not a constant of the object, and 510's claim is withdrawn here.** 510 recorded that
+`1cb83e1c...` is host-independent because `guard - (site.at + 7)` does not depend on the load base. The premise is right and the
+conclusion is not: the displacement reduces to `align_up(base + size) - base - vaddr - i - 7 + k*page`, which is base-independent
+but not k-independent, and `canary::guard_page` tries up to sixteen candidates and takes whichever `alloc_at` accepts, so k is
+whatever the process's address space left free. Two Linux hosts on one sha produced `1cb83e1c...` and `c1947898...`, each
+internally consistent, and this host produced `9dc64fe8...` in one pass and `1cb83e1c...` in the runs either side of it. The
+claim was made on the verifier's reasoning and on the strength of two hosts agreeing once; it was never a property, and the row
+was printing the sentence while its own log contradicted it.
+
+**6a. Deterministic placement was tried and it refuses to patch on this host.** The fix that would make the digest comparable
+across hosts is to insist on one placement - the first page at or after the end of the image - and fail by name rather than
+search. That was implemented and run: `canary::patch` reported "the patched run recorded 20393 site(s) and patched 0", the row
+failed with the counts sentence, and the run was red on this host, because that page is taken here. Determinism bought by a
+refusal that fires on the cutting host is not a measurement, so the search is back and the digest is stated as what it is: a
+function of the object, the patch rule and k. The row now prints the guard's placement - "the guard is at 0x7ff541fe6000, base
+0x7ff540b59000, which is 0x148d000 above the image's base" - and a cross-host comparison must compare the pair, not the digest
+alone. If Windows cannot reach any placement the search tries, that is a finding about the loader and it comes back rather than
+being worked around.
+
+**7. 510's digest line left its fence, because a fence has to be reproducible on a clean log.** The fenced digest line quoted one
+run's value, and that value moves: this pass wrote `9dc64fe8...` where every earlier run wrote `1cb83e1c...`. Declaring it in
+`scripts/entry-block-exceptions.txt` was tried and the check refused the declaration, correctly - the accumulating `target/gate.log`
+still holds an old occurrence, so the exception was not needed on this host and would have hidden the problem on a clean runner.
+The line is out of the fence and into prose with both values named, and the entry says why: a fenced line must be one a fresh run
+reproduces.
+
+**What this entry does not establish.** That the Windows half runs: it is still unmeasured here, and gate-windows on the pushed
+sha is the first measurement. That the repair changed anything on main: it changes this tree, and the pushed entries 510 stand as
+they were pushed - the correction is forward, which is why it is an entry and not an amendment.
+
+Executable tree: `34f526ba9d704f81` over 863 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

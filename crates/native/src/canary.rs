@@ -277,6 +277,11 @@ fn guard_page(base: usize, size: usize) -> Option<usize> {
     if at != 0 {
         return Some(at);
     }
+    // A search, and the search is what makes the digest a function of k: the per-site displacement reduces to
+    // align_up(base + size) - base - vaddr - i - 7 + k*page, which does not depend on the load base but does depend on which
+    // candidate was free. Fixing the placement to the first candidate above the image was tried and refuses to patch on this
+    // host at all - that page is taken - so the digest is reported together with k and a cross-host comparison compares the
+    // pair, not the digest alone (docs/DECISIONS.md entry 511).
     let page = 4096usize;
     let after = (base + size + page - 1) & !(page - 1);
     let mut candidates: Vec<usize> = (0..8).map(|k| after + k * page).collect();

@@ -34,7 +34,7 @@ if [ "$platform" != "Linux" ]; then
   fi
   echo "luanti value: the shim DLL is $shim_dll"
   if python3 scripts/pe-exports.py "$shim_dll" crates/shim/implemented.txt | tail -3; then
-    echo "luanti value: the 46 names the crate implements are exports of the built DLL, checked against the image and not the crate"
+    echo "luanti value: every name crates/shim/implemented.txt lists is an export of the built DLL, checked against the image and not the crate - that list is the 75 the crate implements, of which the luanti guest requires 46 at LIBC and the loader binds the other 332 forwarded names"
   else
     echo "luanti value: the built DLL does not export every name the crate implements, so the image and the crate disagree"
     exit 1
@@ -264,6 +264,15 @@ recorded=0
 if [ -f "$sites" ]; then recorded=$(grep -c '^0x' "$sites" || true); fi
 patched=$(sed -n 's/^luanti-value: canary patch: [0-9]* sites, \([0-9]*\) patched,.*$/\1/p' <<<"$patched_out" | tail -1)
 echo "luanti value: the patched run recorded $recorded site(s) in its list and reports ${patched:-no} patched"
+# The guard's placement is part of what the digest means: the displacement carries k, so the digest is a function of the
+# object, the patch rule and k, and two hosts are comparable only as a pair (docs/DECISIONS.md entry 511).
+if [ -f "$sites" ]; then
+  guard_at=$(sed -n 's/^guard 0x//p' "$sites" | tail -1)
+  base_at=$(sed -n 's/^base 0x//p' "$sites" | tail -1)
+  if [ -n "$guard_at" ] && [ -n "$base_at" ]; then
+    echo "luanti value: the guard is at 0x$guard_at, base 0x$base_at, which is 0x$(printf '%x' $((0x$guard_at - 0x$base_at))) above the image's base - k is that offset minus align_up(image size) in pages, and the patched digest is a function of the object, the patch rule and k"
+  fi
+fi
 if [ -z "$patched_digest" ]; then
   # Not a skip: on this host the patch is on, so a run that computed nothing means the route Windows will use went untested,
   # and a row that passes while saying that is the failure mode this entry is about (docs/DECISIONS.md entry 509).

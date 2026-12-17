@@ -15,7 +15,9 @@ export PATH="$HOME/.cargo/bin:$PATH"
 target=${SHIM_DLL_TARGET:-x86_64-pc-windows-msvc}
 guest=${SHIM_GUEST:-luanti}
 export SHIM_GUEST="$guest"
-cargo rustc -q -p anyandroid-shim --target "$target" --crate-type cdylib
+# `--` before `--crate-type`: cargo rustc passes only what follows it to rustc, and without the separator cargo reads
+# --crate-type as its own flag and refuses (docs/DECISIONS.md entry 511).
+cargo rustc -q -p anyandroid-shim --target "$target" -- --crate-type cdylib
 dll=target/$target/debug/anyandroid_shim.dll
 [ -f "$dll" ] || {
   echo "build-shim-dll: cargo produced no $dll for $target" >&2
