@@ -27586,3 +27586,41 @@ Executable tree: `279dff87216c0cd1` over 868 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 522. A log path with no formatter of its own, and cl found where the linker lives
+
+**1. windows.c no longer names a formatted-output symbol.** `snprintf` was unresolved on the first Windows link and
+`_snprintf` on the next one, because the name an object asks for has to be the name the CRT that links it exports, and this
+object has been built by two different toolchains; `vfprintf` resolved on both. So the log path writes through `vfprintf` and
+nothing else: `shim_log_emit` prints its parts with `fprintf`, and a new `shim_log_emit_formatted` prints the prefix and then
+the caller's own format with the caller's own `va_list`. The debugger gets the pieces separately through `OutputDebugStringA`,
+so no line is assembled in a buffer with a formatter. Measured on this host by compiling the file for Windows and listing what
+the object still asks for: `BCryptGenRandom`, `OutputDebugStringA`, `__acrt_iob_func`, `_errno`, `_fclose_nolock`,
+`_fgetc_nolock`, `_fileno`, `_fread_nolock`, `fopen_s`, `abort`, `atexit`, `memcpy`, `vfprintf` - and neither `snprintf` nor
+`_snprintf` nor `_vsnprintf` anywhere. A log line built by concatenation carries no dependency on a formatter resolving
+against a CRT the object was not compiled for, and this is now the only file in the tree that had one.
+
+**2. The probe looks for cl where the linker lives.** "cl is not on PATH" was true and useless: the note prints `link.exe`
+under `...\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64\`, and `cl.exe` sits in that same directory. A new `find_cl` asks PATH
+first, then `vswhere`, then globs `VC/Tools/MSVC/*/bin/HostX64/x64/cl.exe` under the two Visual Studio roots, and the probe
+reports which case it found: on PATH, found where the linker lives, or not found at all. `cl` is tried before `cc`, and the
+`cc` warning stays where it is as the statement of what a fallback would mean - it stops firing when `cl` is found, which is
+the point.
+
+**3. Measured here, end to end, with a stand-in.** This host has no Visual Studio, so the search was exercised with a `vswhere`
+on PATH that prints a stand-in `cl`, and the run printed, in order: `build-shim-dll: compiler probe: cl is not on PATH; found
+it where the linker lives, at /tmp/fakevs/cl.exe`, then `build-shim-dll: compiler probe: cl at /tmp/fakevs/cl.exe accepted a
+Windows object`, then `build-shim-dll: crates/shim/c/windows.c was compiled by cl at /tmp/fakevs/cl.exe, the same compiler
+family the MSVC link expects, so FILE * values cross no boundary`, and the argument string then carried
+`-C link-arg=/tmp/anyandroid-shim-windows.obj -C link-arg=bcrypt.lib`. The stand-in was removed afterwards; it is not in the
+tree.
+
+**What this entry does not establish.** That the runner's `cl` accepts the probe: the probe's own words are the evidence, and
+if it rejects them the finding is a rejection to read rather than a fallback to live with. That `vswhere` or the glob finds it
+there: the probe says which case it is in. That the link resolves: the note will name the next symbol, or the run continues into
+the archive answer and the export table.
+
+Executable tree: `4fe47164b18cc8fb` over 868 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

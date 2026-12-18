@@ -242,19 +242,36 @@ static const char *shim_log_priority(int prio) {
     }
 }
 
+/* No formatted-output symbol of this object's own, and no buffer built with one. `snprintf` and `_snprintf` have both
+ * been unresolved here in turn, because the name an object asks for has to be the name the CRT that links it exports, and
+ * this object has been built by two different toolchains; `vfprintf` resolved on both runs, so the log path writes
+ * straight through it and the debugger gets the pieces separately. A log line built by concatenation carries no
+ * dependency on a formatter resolving against a CRT the object was not compiled for (docs/DECISIONS.md entry 522). */
 static void shim_log_emit(int prio, const char *tag, const char *message) {
-    char line[2048];
-    /* The underscore spellings, because those are the names the MSVC CRT exports: the three unresolved externals the
-     * first Windows link reported were these formatted-output calls, and `_snprintf` and `_vsnprintf` are present in
-     * both toolchains (docs/DECISIONS.md entry 521). Neither guarantees a terminator when it truncates, so the last
-     * byte is written here. */
-    _snprintf(line, sizeof line, "%s/%s: %s", shim_log_priority(prio), tag == NULL ? "(null)" : tag,
-              message == NULL ? "(null)" : message);
-    line[sizeof line - 1] = '\0';
-    fprintf(stderr, "anyandroid-shim: %s\n", line);
+    fprintf(stderr, "anyandroid-shim: %s/%s: %s\n", shim_log_priority(prio), tag == NULL ? "(null)" : tag,
+            message == NULL ? "(null)" : message);
     OutputDebugStringA("anyandroid-shim: ");
-    OutputDebugStringA(line);
+    OutputDebugStringA(shim_log_priority(prio));
+    OutputDebugStringA("/");
+    OutputDebugStringA(tag == NULL ? "(null)" : tag);
+    OutputDebugStringA(": ");
+    OutputDebugStringA(message == NULL ? "(null)" : message);
     OutputDebugStringA("\n");
+}
+
+/* The same path for a caller that hands a format string and its arguments: the prefix through vfprintf, then the
+ * caller's own format through vfprintf with its own va_list. Nothing here names a formatter the object has to import. */
+static void shim_log_emit_formatted(int prio, const char *tag, const char *fmt, va_list ap) {
+    fprintf(stderr, "anyandroid-shim: %s/%s: ", shim_log_priority(prio), tag == NULL ? "(null)" : tag);
+    if (fmt != NULL) {
+        vfprintf(stderr, fmt, ap);
+    }
+    fprintf(stderr, "\n");
+    OutputDebugStringA("anyandroid-shim: ");
+    OutputDebugStringA(shim_log_priority(prio));
+    OutputDebugStringA("/");
+    OutputDebugStringA(tag == NULL ? "(null)" : tag);
+    OutputDebugStringA(": (see stderr; the message was formatted by vfprintf)\n");
 }
 
 int __android_log_write(int prio, const char *tag, const char *text) {
@@ -263,10 +280,7 @@ int __android_log_write(int prio, const char *tag, const char *text) {
 }
 
 int __android_log_vprint(int prio, const char *tag, const char *fmt, va_list ap) {
-    char message[1800];
-    _vsnprintf(message, sizeof message, fmt, ap);
-    message[sizeof message - 1] = '\0';
-    shim_log_emit(prio, tag, message);
+    shim_log_emit_formatted(prio, tag, fmt, ap);
     return 0;
 }
 
@@ -282,16 +296,13 @@ int __android_log_print(int prio, const char *tag, const char *fmt, ...) {
 /* A failed assertion is not a message to log and continue: bionic's log assert aborts, and so does this, after the
  * message has been emitted so the reason survives the abort. */
 void __android_log_assert(const char *cond, const char *tag, const char *fmt, ...) {
-    char message[1800];
     va_list ap;
     if (fmt != NULL) {
         va_start(ap, fmt);
-        _vsnprintf(message, sizeof message, fmt, ap);
-        message[sizeof message - 1] = '\0';
+        shim_log_emit_formatted(7, tag, fmt, ap);
         va_end(ap);
     } else {
-        message[0] = '\0';
+        shim_log_emit(7, tag, cond == NULL ? "assertion failed" : cond);
     }
-    shim_log_emit(7, tag, message[0] ? message : (cond == NULL ? "assertion failed" : cond));
     abort();
 }

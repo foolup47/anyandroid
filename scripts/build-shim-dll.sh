@@ -15,6 +15,35 @@ export PATH="$HOME/.cargo/bin:$PATH"
 target=${SHIM_DLL_TARGET:-x86_64-pc-windows-msvc}
 guest=${SHIM_GUEST:-luanti}
 export SHIM_GUEST="$guest"
+# Where the linker lives is where its compiler lives: the Windows note prints link.exe under
+# `...\VC\Tools\MSVC\<version>\bin\HostX64\x64\`, and cl.exe sits in that same directory. A probe that stops at PATH
+# reports "no compiler on this host" on a runner whose linker came out of exactly that directory, so the search asks
+# vswhere and then globs the same layout under the two Visual Studio roots before giving up (docs/DECISIONS.md entry 522).
+find_cl() {
+  if command -v cl >/dev/null 2>&1; then
+    command -v cl
+    return 0
+  fi
+  local found root
+  if command -v vswhere >/dev/null 2>&1; then
+    found=$(vswhere -latest -products '*' -find 'VC\Tools\MSVC\**\bin\HostX64\x64\cl.exe' 2>/dev/null | head -1)
+    if [ -n "$found" ] && [ -f "$found" ]; then
+      printf '%s' "$found"
+      return 0
+    fi
+  fi
+  for root in "/c/Program Files/Microsoft Visual Studio" "/c/Program Files (x86)/Microsoft Visual Studio"; do
+    for found in "$root"/*/*/VC/Tools/MSVC/*/bin/HostX64/x64/cl.exe; do
+      if [ -f "$found" ]; then
+        printf '%s' "$found"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+cl_path=""
+cl_path=$(find_cl) || cl_path=""
 # `--` before `--crate-type`: cargo rustc passes only what follows it to rustc, and without the separator cargo reads
 # --crate-type as its own flag and refuses (docs/DECISIONS.md entry 511).
 # The diagnostic, then the path. Two questions this has to answer on a host that fails: did the override produce a .dll at all,
@@ -42,8 +71,8 @@ if [ -f crates/shim/c/strings.c ]; then
   c_obj=${TMPDIR:-/tmp}/anyandroid-shim-strings.obj
   if command -v cc >/dev/null 2>&1; then
     cc -c -o "$c_obj" crates/shim/c/strings.c || { echo "build-shim-dll: strings.c did not compile with cc" >&2; exit 1; }
-  elif command -v cl >/dev/null 2>&1; then
-    MSYS2_ARG_CONV_EXCL='*' cl -nologo -c -Fo"$c_obj" crates/shim/c/strings.c >/dev/null || { echo "build-shim-dll: strings.c did not compile with cl" >&2; exit 1; }
+  elif [ -n "$cl_path" ]; then
+    MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(win_path "$c_obj")" "$(win_path crates/shim/c/strings.c)" >/dev/null || { echo "build-shim-dll: strings.c did not compile with cl at $cl_path" >&2; exit 1; }
   else
     echo "build-shim-dll: no C compiler on PATH, so the DLL will lack the shim's own C implementations" >&2
   fi
@@ -79,17 +108,22 @@ printf '#include <windows.h>\n#include <bcrypt.h>\nint main(void) { return 0; }\
 # say whether cl was missing or refused, which is the difference between a broken toolchain and a broken invocation
 # (docs/DECISIONS.md entry 521).
 win_cc=""
-if command -v cl >/dev/null 2>&1; then
-  probe_out=$(MSYS2_ARG_CONV_EXCL='*' cl -nologo -c -Fo"$probe_obj" "$probe" 2>&1) || true
+if [ -n "$cl_path" ]; then
+  if command -v cl >/dev/null 2>&1; then
+    echo "build-shim-dll: compiler probe: cl is on PATH at $cl_path"
+  else
+    echo "build-shim-dll: compiler probe: cl is not on PATH; found it where the linker lives, at $cl_path"
+  fi
+  probe_out=$(MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(win_path "$probe_obj")" "$(win_path "$probe")" 2>&1) || true
   if [ -f "$probe_obj" ]; then
     win_cc=cl
-    echo "build-shim-dll: compiler probe: cl at $(command -v cl) accepted a Windows object"
+    echo "build-shim-dll: compiler probe: cl at $cl_path accepted a Windows object"
   else
-    echo "build-shim-dll: compiler probe: cl at $(command -v cl) is on PATH and rejected the probe; its own words, first five lines:"
+    echo "build-shim-dll: compiler probe: cl at $cl_path was found and rejected the probe; its own words, first five lines:"
     printf '%s\n' "$probe_out" | head -5
   fi
 else
-  echo "build-shim-dll: compiler probe: cl is not on PATH"
+  echo "build-shim-dll: compiler probe: cl is not on PATH and no cl.exe was found under the Visual Studio roots"
 fi
 if [ -z "$win_cc" ]; then
   if command -v cc >/dev/null 2>&1; then
@@ -110,8 +144,8 @@ if [ -z "$win_cc" ]; then
   echo "build-shim-dll: no C compiler on this host can build a Windows object, so crates/shim/c/windows.c is not compiled here and the link will ask the image for names only that file supplies"
 elif [ "$win_cc" = cl ]; then
   win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
-  MSYS2_ARG_CONV_EXCL='*' cl -nologo -c -Fo"$win_obj" crates/shim/c/windows.c || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cl" >&2; exit 1; }
-  echo "build-shim-dll: crates/shim/c/windows.c was compiled by cl at $(command -v cl), the same compiler family the MSVC link expects, so FILE * values cross no boundary"
+  MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(win_path "$win_obj")" "$(win_path crates/shim/c/windows.c)" || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cl at $cl_path" >&2; exit 1; }
+  echo "build-shim-dll: crates/shim/c/windows.c was compiled by cl at $cl_path, the same compiler family the MSVC link expects, so FILE * values cross no boundary"
 else
   win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
   cc -c -o "$win_obj" crates/shim/c/windows.c || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cc" >&2; exit 1; }
