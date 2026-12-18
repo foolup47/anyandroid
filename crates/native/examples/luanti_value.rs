@@ -539,42 +539,6 @@ fn main() {
     // here rather than by an environment variable, so this row cannot run with the trace off, and announced so the log
     // says it is on. Only two things in this process can write %fs: the guest's own code and this writer, so the log
     // either shows a write of zero between the last correct write and the fault, or shows none.
-    // The host-call ring: opened here, written by the fault handler when this row dies, and printed at the end when it
-    // does not. A file opened before any guest code runs is a dump that outlives the process (docs/DECISIONS.md entry
-    // 574).
-    let hostcall_dump = "target/luanti-value-hostcalls.txt";
-    if anyandroid_native::hosttrace::open_dump(hostcall_dump) {
-        eprintln!(
-            "luanti-value: the host-call ring is open, and a fault will write it to {hostcall_dump} before the process dies"
-        );
-    } else {
-        eprintln!(
-            "luanti-value: the host-call ring has no file on this host, so its dump will not outlive a fault here"
-        );
-    }
-    // The ring must be on the path that writes the base, and this is the check that says so (docs/DECISIONS.md entry
-    // 578). If the row writes a base and the ring records nothing, then the hook is not on the writing path or the dump
-    // reads a different ring, and an empty dump would mean nothing at all - so the row fails here rather than letting
-    // an empty dump be read as evidence.
-    // A forced-empty mode, so this check's own failure can be seen: a check that has never failed is a check nobody has
-    // tested (docs/DECISIONS.md entry 578).
-    let force_empty = std::env::var("ANYANDROID_FORCE_RING_EMPTY").is_ok();
-    if guest_tcb != 0 || force_empty {
-        let recorded = anyandroid_native::hosttrace::recorded();
-        if recorded == 0 || force_empty {
-            eprintln!(
-                "luanti-value: FAILED: this row wrote the base and the host-call ring recorded nothing, so the ring is not on the path that writes it and an empty dump would mean nothing"
-            );
-        } else {
-            eprintln!(
-                "luanti-value: the host-call ring recorded {recorded} event(s) after the base was written, so the hook is on that path"
-            );
-        }
-    } else {
-        eprintln!(
-            "luanti-value: this row wrote no base, so the ring's count says nothing about the hook and this check does not apply"
-        );
-    }
     anyandroid_native::sys::trace_writes(true);
     eprintln!(
         "luanti-value: the %fs write trace is ON: every write through the loader's writer is printed with its sequence number, the value asked for and read back, the boundary depth and the thread"
@@ -684,20 +648,6 @@ fn main() {
     }
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     println!("luanti-value: host {} computed {hex}", std::env::consts::OS);
-    // The ring, printed on the host that cut the bundle as well: an instrument that only ever runs on the platform we
-    // cannot reach is an instrument nobody has seen work (docs/DECISIONS.md entry 574).
-    let (names, ticks, values, threads, count) = anyandroid_native::hosttrace::snapshot_full();
-    eprintln!(
-        "luanti-value: the host-call ring holds {count} call(s) of {} recorded; the last few are:",
-        anyandroid_native::hosttrace::recorded()
-    );
-    for index in count.saturating_sub(5)..count {
-        eprintln!(
-            "luanti-value: host-call ring #{} {} value 0x{:x} on thread {} at tick {}",
-            index, names[index], values[index], threads[index], ticks[index]
-        );
-    }
-    anyandroid_native::hosttrace::close_dump();
     // The last line before the process returns. A run that segfaults after computing its digest died in the platform's exit
     // path rather than in the measurement - the DLL unloading, the guest's own destructors, or the CRT's atexit handlers -
     // and this line is what tells the two apart in a log (docs/DECISIONS.md entry 544).

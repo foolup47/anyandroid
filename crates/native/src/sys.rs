@@ -208,10 +208,6 @@ pub fn read_fs_base() -> u64 {
 
 #[cfg(target_arch = "x86_64")]
 pub fn write_fs_base(base: u64) {
-    // Recorded in the host-call ring as well as the write trace: the ring is what the fault handler writes out, and a
-    // base write is the last thing that happened to the register before a loss, so a dump without it would leave the
-    // reader guessing which write the fault followed (docs/DECISIONS.md entry 574).
-    crate::hosttrace::record_with("write_fs_base", base);
     unsafe {
         core::arch::asm!("wrfsbase {}", in(reg) base, options(nostack, nomem));
     }

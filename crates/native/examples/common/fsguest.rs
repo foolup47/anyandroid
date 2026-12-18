@@ -167,10 +167,6 @@ mod handler {
                 "fsguest: the faulting instruction is 0x{offset:x} into the object loaded at 0x{base:x}, and the fixture's phase is {text}: {meaning}"
             );
         }
-        // The ring of host calls, written to the file this row opened at startup: the process is about to die, so this
-        // is the only moment the dump can be made, and it writes to an open handle with no allocation and no lock
-        // (docs/DECISIONS.md entry 574).
-        anyandroid_native::hosttrace::dump_ring("luanti-value", fault::thread_id());
         let bytes = buffer.as_bytes();
         let mut written = 0u32;
         WriteFile(

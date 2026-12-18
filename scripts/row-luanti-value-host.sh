@@ -63,25 +63,6 @@ echo "luanti value: host $platform, running the Linux half; patch state - off fo
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 failures=0
-# The host-call dump, printed on every way out of this row (docs/DECISIONS.md entry 576). It used to be printed after the
-# verdict's `exit 1`, which is exactly the run where the file exists - the fault path exited before reading it, so the
-# dump was written and thrown away. A trap on EXIT cannot be skipped by an early exit, a timeout that reaches a signal
-# handler, or the success path, and it leaves the row's own exit status alone.
-dump_path=target/luanti-value-hostcalls.txt
-# A dump left by an earlier run is not this run's evidence: removed before anything else, so the trap's "no dump was
-# written" is true when this run did not fault.
-rm -f "$dump_path"
-print_hostcall_dump() {
-  local status=$?
-  if [ -f "$dump_path" ]; then
-    echo "luanti value: --- the host-call dump ---"
-    cat "$dump_path"
-    echo "luanti value: --- end of the host-call dump ---"
-  else
-    echo "luanti value: no host-call dump was written, so this row did not fault on a host that keeps one"
-  fi
-  return 0
-}
 # fail() records a check and returns, so the row can report every check in one pass. It does not stop the script, and that
 # is the contract a call site has to respect: if the code after the call reads a value only a passing path assigns, the call
 # site must exit itself. Two sites broke it and were found by someone reading this file rather than by the audit that added
@@ -91,9 +72,9 @@ print_hostcall_dump() {
 # once, not proved (docs/DECISIONS.md entry 526).
 fail() { echo "luanti value: FAILED: $1"; failures=$((failures + 1)); }
 work=$(mktemp -d)
-# One EXIT trap, not two: a later `trap ... EXIT` replaces an earlier one, which is how the first version of the dump
-# print was silently dropped again (docs/DECISIONS.md entry 576).
-trap 'print_hostcall_dump; rm -rf "$work"' EXIT
+# One EXIT trap, not two: a later `trap ... EXIT` replaces an earlier one, which is how a cleanup step was silently
+# dropped once (docs/DECISIONS.md entry 576).
+trap 'rm -rf "$work"' EXIT
 
 url=${A5_LUANTI_URL:-https://f-droid.org/repo/net.minetest.minetest_5180001.apk}
 apk_sha=6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac
@@ -493,18 +474,41 @@ run_example() {
   # what the handler read, not merely by the process ending: a death anywhere else is a different defect and still reds
   # the row. On Linux, where the base survives, the same run stays asserted as an exit 0 below.
   if [ "$label" = "with the shim" ] && [ -n "$shim_dll" ]; then
+    # The unpatched run dies at a known instruction, and the assertion is that address and the base the handler read, not a
+    # phrase: the fixture's own phase line only prints where a placement was set, and this example never sets one, so keying
+    # on it would have failed every Windows run for a reason the row does not account for (docs/DECISIONS.md entry 583).
+    fault_at=$(sed -n 's/.*instruction at 0x\([0-9a-f]*\).*/\1/p' <<<"$out" | tail -1)
+    loaded=$(sed -n 's/.*into the object loaded at 0x\([0-9a-f]*\).*/\1/p' <<<"$out" | tail -1)
+    text_start=$(printf '%x' $(( 0x${loaded:-0} + 0x$text_vaddr )))
+    echo "luanti value: measured: the with the shim run's faulting instruction is at 0x${fault_at:-none} and the object's mapped text starts at 0x$text_start"
     if [ "$rc" -eq 0 ]; then
       fail "the with the shim run exited 0 on $platform, so the object's canary read did not fault with the base lost, and the canary patch is not load-bearing here"
     else
-      case "$out" in
-        *"the fixture's phase is 2: the epilogue's canary read"*) ;;
-        *) fail "the with the shim run exited $rc on $platform but not at the epilogue canary read, so it died somewhere this row does not account for" ;;
-      esac
-      case "$out" in
-        *"%fs base read inside the handler 0x0"*) ;;
-        *) fail "the with the shim run exited $rc at the epilogue canary read on $platform but the handler did not read %fs as 0, so the base was not what was lost" ;;
-      esac
-      echo "luanti value: measured: the with the shim run exited $rc on $platform at the epilogue canary read with the base read as 0, which is the platform's constraint and the proof the patch is load-bearing"
+      if [ -z "$fault_at" ] || [ -z "$loaded" ]; then
+        fail "the with the shim run exited $rc on $platform without printing a faulting instruction address, so its death is not accounted for"
+      else
+        offset=$(( 0x$fault_at - 0x$text_start ))
+        # What the instruction there is, read out of the object rather than compared with a pinned offset: the bytes at the
+        # faulting instruction have to be the canary load itself, `mov %fs:0x28,<reg>` (64 48 8b 04 25 28 00 00 00), so a
+        # death anywhere else fails on its own bytes and needs no table (docs/DECISIONS.md entry 583).
+        bytes=$(python3 - "$luanti" "$(( 0x$text_vaddr + offset ))" <<'INNER'
+import sys
+path, at = sys.argv[1], int(sys.argv[2])
+with open(path, "rb") as handle:
+    handle.seek(at)
+    print(handle.read(9).hex())
+INNER
+)
+        echo "luanti value: measured: the fault is 0x$(printf '%x' $offset) into .text, where the object's bytes are $bytes"
+        if [ "$bytes" != "64488b042528000000" ]; then
+          fail "the with the shim run exited $rc on $platform at 0x$fault_at, which is 0x$(printf '%x' $offset) into .text and not a canary load (its bytes are $bytes), so it died somewhere other than the guard read"
+        fi
+        case "$out" in
+          *"%fs base read inside the handler 0x0"*) ;;
+          *) fail "the with the shim run died at a canary load on $platform but the handler did not read %fs as 0, so the base was not what was lost" ;;
+        esac
+        echo "luanti value: measured: the with the shim run exited $rc on $platform at 0x$fault_at, a canary load 0x$(printf '%x' $offset) into .text, with the base read as 0 inside the handler"
+      fi
     fi
     return 0
   fi
@@ -517,12 +521,6 @@ run_example() {
       fail "the $label run exited $rc, so the process did not finish and its measurement is not a pass"
     fi
   fi
-  # The ring has to be on the path that writes the base, or an empty dump means nothing at all (docs/DECISIONS.md entry
-  # 578). The example says so itself, and this row refuses the run rather than reading the dump as evidence.
-  case "$out" in
-    *"this row wrote the base and the host-call ring recorded nothing"*)
-      fail "the base was written and the host-call ring recorded nothing, so the ring is not on the writing path and an empty dump would mean nothing" ;;
-  esac
 }
 
 # The canary patch rewrites guard reads in the text, so the bytes the object hashes would not be the file's. On this host

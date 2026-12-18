@@ -24,7 +24,6 @@ macro_rules! bind {
             // restore the guest's %fs base: a call that blocks - a sleep, a wait on a lock, a read from a slow file -
             // loses the register on this platform, measured at 200 of 200 for a one-millisecond sleep
             // (docs/DECISIONS.md entries 566 and 573). Off Windows both helpers do nothing.
-            crate::hosttrace::record(stringify!($name));
             let before = crate::sys::host_call_fs_base();
             let out = unsafe { $name($($a),*) };
             crate::sys::restore_fs_base(before);
@@ -37,7 +36,6 @@ macro_rules! bind {
             extern "C" {
                 fn $name($($a: $t),*);
             }
-            crate::hosttrace::record(stringify!($name));
             let before = crate::sys::host_call_fs_base();
             unsafe { $name($($a),*) };
             crate::sys::restore_fs_base(before);
