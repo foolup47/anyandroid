@@ -61,7 +61,9 @@ pub fn access_kind(word: usize) -> &'static str {
 }
 
 /// The one line the handler prints. `information` is the record's `ExceptionInformation` and `parameters` its
-/// `NumberParameters`: an access violation carries two, the kind and the address.
+/// `NumberParameters`: an access violation carries two, the kind and the address. `thread` is the operating
+/// system's own thread id, because the question a lost `%fs` asks is *which thread*, and a handler line that does
+/// not name its thread cannot answer it (docs/DECISIONS.md entry 559).
 pub fn fault_line(
     out: &mut impl Write,
     code: u32,
@@ -69,6 +71,7 @@ pub fn fault_line(
     parameters: u32,
     information: &[usize],
     fs_base: u64,
+    thread: u32,
 ) {
     let _ = write!(out, "{PREFIX}code 0x{code:x}, instruction at 0x{at:x}, ");
     if code == ACCESS_VIOLATION && parameters >= 2 && information.len() >= 2 {
@@ -81,7 +84,26 @@ pub fn fault_line(
     } else {
         let _ = write!(out, "no access address reported, ");
     }
-    let _ = writeln!(out, "%fs base read inside the handler 0x{fs_base:x}");
+    let _ = writeln!(
+        out,
+        "%fs base read inside the handler 0x{fs_base:x}, on thread {thread}"
+    );
+}
+
+/// The operating system's own thread id: `GetCurrentThreadId` on Windows, and 0 elsewhere, where the handler this
+/// module formats for does not run. No allocation and no lock, so a vectored exception handler may call it.
+#[cfg(windows)]
+pub fn thread_id() -> u32 {
+    unsafe extern "system" {
+        fn GetCurrentThreadId() -> u32;
+    }
+    // SAFETY: no arguments, no memory, and the value is the calling thread's own id.
+    unsafe { GetCurrentThreadId() }
+}
+
+#[cfg(not(windows))]
+pub fn thread_id() -> u32 {
+    0
 }
 
 #[cfg(test)]
@@ -97,6 +119,7 @@ mod tests {
             parameters,
             information,
             0x28,
+            4242,
         );
         String::from_utf8(buffer.as_bytes().to_vec()).unwrap()
     }
@@ -106,8 +129,16 @@ mod tests {
         let text = line(ACCESS_VIOLATION, 2, &[0, 0x28]);
         assert_eq!(
             text,
-            "jni: fault: code 0xc0000005, instruction at 0x7ff610002000, read of address 0x28, %fs base read inside the handler 0x28\n"
+            "jni: fault: code 0xc0000005, instruction at 0x7ff610002000, read of address 0x28, %fs base read inside the handler 0x28, on thread 4242\n"
         );
+    }
+
+    #[test]
+    fn the_line_names_the_thread_the_handler_ran_on() {
+        // The question a lost %fs asks is which thread, so the thread id is part of the line and not an extra one:
+        // a handler that printed it separately could be interleaved with another thread's output (entry 559).
+        assert!(line(ACCESS_VIOLATION, 2, &[0, 0x28]).contains(", on thread 4242"));
+        assert!(!line(ACCESS_VIOLATION, 2, &[0, 0x28]).contains("thread 0,"));
     }
 
     #[test]

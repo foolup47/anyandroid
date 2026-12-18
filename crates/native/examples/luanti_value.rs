@@ -548,7 +548,15 @@ fn main() {
             }
             // A marker either side of every chunk, with its index and offset, so a run that dies inside the hash names the chunk
             // rather than the bucket before it (docs/DECISIONS.md entry 551).
-            println!("luanti-value: chunk {index} begins at offset {offset} of {size}");
+            // The thread id is part of the marker because the fault that kills this row names an instruction and not a
+            // thread: if the thread that faults is not the thread that printed this line, the guest started its own and
+            // this row's block is not installed on it (docs/DECISIONS.md entry 559). The line is flushed here rather than
+            // left in the pipe buffer, because a marker lost to a crash reads as though the chunk never began.
+            println!(
+                "luanti-value: chunk {index} begins at offset {offset} of {size}, on thread {}",
+                anyandroid_native::fault::thread_id()
+            );
+            let _ = std::io::Write::flush(&mut std::io::stdout());
             // The guest's own canary read is the instruction that faulted, at .text + 0xd572b, reading %fs:0x28 with a null
             // base. So the call into the object is made with the guest's thread control block installed and the base written
             // again immediately before it, which is what every row that calls into an object does here
@@ -564,7 +572,11 @@ fn main() {
                     chunk as u32,
                 )
             });
-            println!("luanti-value: chunk {index} returned at offset {offset} of {size}");
+            println!(
+                "luanti-value: chunk {index} returned at offset {offset} of {size}, on thread {}",
+                anyandroid_native::fault::thread_id()
+            );
+            let _ = std::io::Write::flush(&mut std::io::stdout());
             index += 1;
             offset += chunk;
         }

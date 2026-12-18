@@ -328,36 +328,13 @@ fn observe(name: &str, object: &str, repeat: usize) -> std::process::Output {
         .expect("spawn the child")
 }
 
-/// The operating system's own thread id, because a fault on a thread whose register is zero is a question about
-/// which thread, and Rust's `ThreadId` is a number this process made up.
-#[cfg(windows)]
-fn thread_id() -> String {
-    unsafe extern "system" {
-        fn GetCurrentThreadId() -> u32;
-    }
-    // SAFETY: no arguments, no memory, and the value is the calling thread's own id.
-    unsafe { format!("{}", GetCurrentThreadId()) }
-}
-
-#[cfg(not(windows))]
-fn thread_id() -> String {
-    std::fs::read_to_string("/proc/thread-self/stat")
-        .ok()
-        .and_then(|s| {
-            s.split_whitespace()
-                .next()
-                .map(|pid| format!("{pid} (tid from /proc/thread-self/stat)"))
-        })
-        .unwrap_or_else(|| "unreadable on this host".to_string())
-}
-
 /// The child: load the object, build the block, and call the one function it was started for.
 fn child(name: &str, object: &str, repeat: usize) {
     let data = std::fs::read(object).expect("read the object");
     println!("object: {object}, {} bytes", data.len());
     println!(
         "this child: repeat {repeat} of {REPEATS}, function {name}, thread id {}",
-        thread_id()
+        anyandroid_native::fault::thread_id()
     );
     println!(
         "fault handler: {}",
@@ -430,13 +407,13 @@ fn child(name: &str, object: &str, repeat: usize) {
     #[cfg(windows)]
     println!(
         "repeat {repeat}: at entry, thread id {}, %fs base 0x{:x}, the guest's block 0x{block:x}",
-        thread_id(),
+        anyandroid_native::fault::thread_id(),
         fsguest::fs_base()
     );
     #[cfg(not(windows))]
     println!(
         "repeat {repeat}: at entry, thread id {}, %fs base not read on this host, the guest's block 0x{block:x}",
-        thread_id()
+        anyandroid_native::fault::thread_id()
     );
     match name {
         "guard_host_io" => {

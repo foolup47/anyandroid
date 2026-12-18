@@ -568,6 +568,7 @@ mod fault_handler {
             record.number_parameters,
             &record.information,
             fs_base(),
+            fault::thread_id(),
         );
         // What the write the last call was made under produced. This is evidence and not a check: it is printed
         // on the run that faults, and none of the row's checks reads it (entry 157).

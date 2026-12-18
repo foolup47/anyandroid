@@ -104,6 +104,7 @@ mod handler {
             record.number_parameters,
             &record.information,
             super::fs_base(),
+            fault::thread_id(),
         );
         // The write the call was made under. Evidence and not a check: it is printed on the run that faults, and
         // nothing the row asserts reads it (entries 157, 158).
@@ -293,11 +294,15 @@ pub fn with_guest_fs<T>(block: usize, what: &'static str, call: impl FnOnce() ->
         }
         let read_back = fs_base();
         handler::record_write(block as u64, read_back, what);
-        let out = call();
-        println!(
-            "%fs re-written with wrfsbase immediately before {what}: asked for 0x{block:x}, read back 0x{read_back:x}"
+        // Printed BEFORE the call and on stderr. The line used to be printed after the call returned, which is
+        // why it vanished from the run that faulted: a write made after the call is lost when the call faults,
+        // and a lost line reads as though it never existed (docs/DECISIONS.md entry 559). stderr is unbuffered
+        // here, so it also survives a crash in the call that follows it.
+        eprintln!(
+            "%fs re-written with wrfsbase immediately before {what}: asked for 0x{block:x}, read back 0x{read_back:x}, on thread {}",
+            anyandroid_native::fault::thread_id()
         );
-        out
+        call()
     }
     #[cfg(not(windows))]
     {
