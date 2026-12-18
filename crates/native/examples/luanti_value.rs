@@ -225,6 +225,10 @@ fn main() {
     // (docs/DECISIONS.md entry 540).
     let mut table = shim::table();
     table.with_guest_fallthrough();
+    // Three markers, each placed where it is true, so a death falls between two of them and no marker can be printed by a
+    // process that has not reached it: one before the load starts, one after it returns, and the closing one after the digest
+    // (docs/DECISIONS.md entries 544 and 545).
+    println!("luanti-value: the object is about to be loaded and the measurement has not started");
     let image = match Image::load_with(&object, data, &table) {
         Ok(image) => image,
         Err(e) => {
@@ -232,6 +236,7 @@ fn main() {
             std::process::exit(2);
         }
     };
+    println!("luanti-value: the object has loaded and the measurement is next");
     println!(
         "luanti-value: the object loaded on this host, {} bytes, base {:#x}, {} symbols resolved",
         image.size,

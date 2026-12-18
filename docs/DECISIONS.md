@@ -28692,3 +28692,64 @@ That A5 is closed: it is not, and the pins holding is not the same as the proces
 Executable tree: `616c9c655127ad98` over 879 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 545. The patched route's exit is required on its own, and the site list is compared as parsed offsets
+
+**1. The patched run's exit, independent of its digest, and 2 is not an exemption when a digest exists. The status is printed on
+success as well** - `the patched run exited 0` beside the digest, because a guard that establishes zero by the absence of a
+failure is hard to audit and a line is not. The patched invocation is a separate run from the two `run_example`
+calls, it captures its own status, and the row consulted that status only when the digest was missing - so a process that printed
+the right digest and then crashed would have passed. That is the route A5 relies on, so its exit is required on its own now:
+0, or the loader's own 2 for "the object did not load" **only when no digest was produced**, with the last twenty lines
+printed on anything else. The same rule as the other two runs: a run that printed a digest and then exited 2 is a contradiction,
+and one that printed a digest and exited anything else is a crash after its measurement. Exempting 2 unconditionally would have
+made the A5 route accept a refusal as a measurement, and the headline names the contradiction rather than the code: a patched run
+that printed a digest and exited 2 refused to load and measured anyway, so one of those two facts is wrong.
+
+**2. The site list is compared as a multiset of parsed tuples, not as text.** On Windows the measured list differed from the
+checked-in fixture in 40786 lines - exactly 2 x 20393, every line differing on both sides, the signature of a formatting difference
+rather than a content one. The first fix normalised both sides as text, which was a chain of `sed` rewrites that cannot represent
+offset 0 without turning a well-formed `0x000` into a bare `0x` and has to know every spelling a host might write. `scripts/
+site-tuples.py` parses each line into `(offset, length)` as numbers and sorts them now, so casing, padding, CRLF and spacing are
+irrelevant by construction rather than by patching, and duplicates stay duplicates because the output is a sorted list. **The
+parser fails closed**: a first version skipped any row it could not read, so `0x42 invalid`, a row with one field and a row with
+three all returned success and produced the canonical list of the good input - a malformed row vanished, and two lists could
+compare equal while both held rows nobody could read. Any nonblank, noncomment row that is not exactly two numeric fields is now
+an error naming the file, the line and the text, and exits non-zero; blank lines and `#` comments are the only rows allowed to
+carry no numbers, and the row tests all three malformed shapes. CRLF is a
+**strong explanation rather than a proof** for the 40786: the tree pins the fixture to LF in its git attributes and the measured
+side is written by Python's `print()` without an explicit newline mode, which is where the difference would come from - but the
+saved job log carries neither the measured list nor its bytes, so what the log establishes is the arithmetic and not the cause.
+
+**2b. The comparison is strict about content and indifferent to form, and the row tests both directions on lists it writes
+itself.** The first version mutated the measured list's first line, which could mutate nothing if that line held no `9`; the second
+compared normalised text and claimed a zero-padding case its own fixture did not write. Now: `0x1000 4 / 0x2000 9 / 0x2000 9`
+against a changed length, against a changed offset and against the duplicate removed must each come out unequal, and the same list
+written plain, CRLF, uppercase and zero-padded with tabs must come out equal - `0x0002000` is offset 0x2000 because it is parsed,
+not because a `sed` padded it. Measured here: `the site-list comparison parses both sides, so a changed length, a changed offset
+and a removed duplicate each red while the same list written four ways is equal`.
+
+**3. Three markers, each placed where it is true.** The example prints `the object is about to be loaded and the measurement has
+not started` before the load, `the object has loaded and the measurement is next` after it returns, and the closing line after
+its digest. The first version put the load marker before `Image::load_with`, so a crash inside the load would have printed it and
+been classified as a measurement crash - the exact ambiguity the marker exists to remove. With three, a death falls between two of
+them and no marker can be printed by a process that has not reached it. That is the boundary on the path the crash is on as well: exit 139
+is the **unpatched shim control**, and the pinned digest came from the separate patched invocation, so the digest does not locate
+the control's death. **The patched invocation is not known to have survived**: it produced the pinned digest and reached its final
+digest print, and the old script did not surface its exit status when the digest was present, so its exit is unknown - this
+entry's own check is what will establish it. Saying it survived would be saying something no log supports.
+
+Cut on `6358c05`, the sha that carries 544b: the base line is read from the remote at the moment of the cut rather than carried
+forward from when the entry was written, which is the same lesson as a delta measured before a rebase.
+
+**What this entry does not establish.** Where the unpatched control dies: the two markers are in and no run has printed them on
+that path yet. That the patched run exits 0: it is required now and unmeasured. That the 40786 was carriage returns: that is the
+explanation the arithmetic points at, and the log does not carry the bytes to prove it. That A5 is closed: the pins holding is not
+the same as the process finishing.
+
+The count below is 880 and the bundle manifest lists 881: the tree holds 880 because `docs/DECISIONS.md` is excluded from the
+hash - it is the file that carries it - and the manifest lists 881 because it counts that file too.
+
+Executable tree: `e2896ccc627b9d83` over 880 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

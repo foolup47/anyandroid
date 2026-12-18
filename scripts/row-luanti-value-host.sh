@@ -454,10 +454,17 @@ run_example() {
   # shim run segfaulted after computing the pinned digest once, and folding 139 into the skip branch turned it into a green
   # the gate counted as a pass (docs/DECISIONS.md entry 544). The exit code and the last lines are printed, because the
   # truncated tail is what says where it died.
-  if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
-    echo "luanti value: FAILED: the $label run exited $rc, which is neither 0 nor the loader's own 2 for 'the object did not load' - the last 20 line(s) of its output are:"
-    printf '%s\n' "$out" | tail -20 | sed 's/^/  /'
-    fail "the $label run exited $rc, so the process did not finish and its measurement is not a pass"
+  # 2 is the loader's own "the object did not load" and is a frontier only when no digest was produced: a run that printed a
+  # digest and then exited 2 is a contradiction, and one that printed a digest and exited anything else is a crash after its
+  # measurement (docs/DECISIONS.md entry 545).
+  if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 2 ] && [ -z "$got" ]; then
+      :
+    else
+      echo "luanti value: FAILED: the $label run exited $rc$( [ -n "$got" ] && printf ' after printing a digest' ) - the last 20 line(s) of its output are:"
+      printf '%s\n' "$out" | tail -20 | sed 's/^/  /'
+      fail "the $label run exited $rc, so the process did not finish and its measurement is not a pass"
+    fi
   fi
 }
 
@@ -514,6 +521,21 @@ patched_rc=0
 patched_out=$(env -u ANYANDROID_NO_CANARY ANYANDROID_SHIM="$shim" ANYANDROID_ZLIB="$zlib" ANYANDROID_PATCH_SITES_FILE="$sites" \
   cargo run -q -p anyandroid-native --example luanti_value -- "$luanti" "$text_vaddr" "$text_size" 2>&1) || patched_rc=$?
 patched_digest=$(sed -n 's/^luanti-value: host [a-z]* computed \([0-9a-f]\{40\}\)$/\1/p' <<<"$patched_out" | tail -1)
+# Printed rather than inferred from the absence of a failure: a reader auditing this row should see the status the digest came
+# with, not conclude it from what did not happen (docs/DECISIONS.md entry 545).
+echo "luanti value: the patched run exited $patched_rc"
+# The patched run's exit is required on its own, whether or not it produced a digest: a process that prints the right digest and
+# then crashes passed this row once, and this is the route A5 relies on (docs/DECISIONS.md entry 545). Exit 2 is the loader's
+# own "the object did not load", which is a frontier on this route too; anything else is a crash.
+if [ "$patched_rc" -ne 0 ] && { [ "$patched_rc" -ne 2 ] || [ -n "$patched_digest" ]; }; then
+  if [ "$patched_rc" -eq 2 ] && [ -n "$patched_digest" ]; then
+    echo "luanti value: FAILED: the patched run printed a digest and exited 2, which is the loader's own 'the object did not load' - a run that refused to load and measured anyway, so one of those two facts is wrong - the last 20 line(s) of its output are:"
+  else
+    echo "luanti value: FAILED: the patched run exited $patched_rc$( [ -n "$patched_digest" ] && printf ' after printing a digest' ) - the last 20 line(s) of its output are:"
+  fi
+  printf '%s\n' "$patched_out" | tail -20 | sed 's/^/  /'
+  fail "the patched run exited $patched_rc$( [ -n "$patched_digest" ] && printf ' after printing a digest' ), so the route A5 relies on did not finish and a digest it printed is not a pass"
+fi
 # The tautology this catches: if the patch did not happen, the mapped text and the file's own bytes agree for a reason that has
 # nothing to do with the loader. Both counts are printed, and either one being zero - or the two differing - is a failure
 # before any digest is compared (docs/DECISIONS.md entry 509).
@@ -553,12 +575,61 @@ if [ -f "$sites" ]; then
     sites_count=$(wc -l < "$work/sites-measured.txt")
     echo "luanti value: measured: the loader found $sites_count patch site(s) in the object's .text, written out as file offsets and instruction lengths"
     if [ -f "$pinned_sites" ]; then
-      grep -v '^#' "$pinned_sites" > "$work/sites-pinned.txt"
-      if diff -u "$work/sites-pinned.txt" "$work/sites-measured.txt" > "$work/sites-diff.txt"; then
+      # Compared as parsed (offset, length) tuples rather than as text: the claim is about a multiset of numbers, and a `sed`
+      # chain that pads `0x` cannot represent offset 0 without turning a well-formed `0x000` into a bare `0x`, and has to know
+      # every spelling a host might write. `scripts/site-tuples.py` parses both sides, so casing, padding, CRLF and spacing are
+      # irrelevant by construction, and duplicates stay duplicates because the output is a sorted list
+      # (docs/DECISIONS.md entry 545).
+      grep -v '^#' "$pinned_sites" > "$work/sites-pinned-raw.txt"
+      python3 scripts/site-tuples.py "$work/sites-pinned-raw.txt" > "$work/sites-pinned.txt"
+      python3 scripts/site-tuples.py "$work/sites-measured.txt" > "$work/sites-measured-tuples.txt"
+      # Both directions, on lists written here: a changed length, a changed offset and a removed duplicate must each come out
+      # unequal, and the same list written four ways - plain, CRLF, uppercase and zero padded, tab separated - must come out
+      # equal. A test whose mutation mutates nothing proves nothing (docs/DECISIONS.md entry 545).
+      printf '0x1000 4\n0x2000 9\n0x2000 9\n' > "$work/selftest-a.txt"
+      printf '0x1000 5\n0x2000 9\n0x2000 9\n' > "$work/selftest-len.txt"
+      printf '0x1001 4\n0x2000 9\n0x2000 9\n' > "$work/selftest-off.txt"
+      printf '0x1000 4\n0x2000 9\n' > "$work/selftest-dup.txt"
+      printf '0X1000\t4\r\n0x2000\t9\r\n0x0002000 9\r\n' > "$work/selftest-form.txt"
+      python3 scripts/site-tuples.py "$work/selftest-a.txt" > "$work/selftest-a.tuples"
+      for pair in "selftest-len:changed length" "selftest-off:changed offset" "selftest-dup:removed duplicate"; do
+        file=${pair%%:*}; what=${pair#*:}
+        python3 scripts/site-tuples.py "$work/$file.txt" > "$work/selftest-b.tuples"
+        if cmp -s "$work/selftest-a.tuples" "$work/selftest-b.tuples"; then
+          fail "the site-list comparison did not notice a $what, so a real difference between the loader's list and the pinned one could pass it"
+        fi
+      done
+      # The parser fails closed, and that is tested here too: a row with a non-numeric field, a row with one field and a row with
+      # three must each be refused with the line number, because a parser that skips what it cannot read makes the comparison
+      # weaker than the text diff it replaced (docs/DECISIONS.md entry 545).
+      printf '0x1000 4\n0x2000 invalid\n' > "$work/selftest-bad-value.txt"
+      printf '0x1000 4\n0x2000\n' > "$work/selftest-bad-fields.txt"
+      printf '0x1000 4 garbage\n' > "$work/selftest-bad-extra.txt"
+      # The exact line and text, not merely a numbered diagnostic: a check that accepted any line number would pass if the parser
+      # reported the wrong row, which is the information the message exists to carry (docs/DECISIONS.md entry 545).
+      check_refusal() {
+        local file=$1 line=$2 text=$3
+        if python3 scripts/site-tuples.py "$work/$file.txt" > /dev/null 2> "$work/$file.err"; then
+          fail "the site-list parser accepted $work/$file.txt, so a row nobody can read would vanish from the comparison"
+        elif ! grep -qF ":$line: " "$work/$file.err" || ! grep -qF "'$text'" "$work/$file.err"; then
+          fail "the site-list parser refused $work/$file.txt without naming line $line and the row '$text': $(cat "$work/$file.err")"
+        fi
+      }
+      check_refusal selftest-bad-value 2 '0x2000 invalid'
+      check_refusal selftest-bad-fields 2 '0x2000'
+      check_refusal selftest-bad-extra 1 '0x1000 4 garbage'
+      echo "luanti value: the site-list parser refuses a non-numeric field, a missing field and an extra field, each naming the row"
+      python3 scripts/site-tuples.py "$work/selftest-form.txt" > "$work/selftest-form.tuples"
+      if cmp -s "$work/selftest-a.tuples" "$work/selftest-form.tuples"; then
+        echo "luanti value: the site-list comparison parses both sides, so a changed length, a changed offset and a removed duplicate each red while the same list written four ways is equal"
+      else
+        fail "the site-list comparison treats the same list written four different ways as different, so a formatting difference would be reported as a set mismatch"
+      fi
+      if diff -u "$work/sites-pinned.txt" "$work/sites-measured-tuples.txt" > "$work/sites-diff.txt"; then
         sites_ok=1
       else
         sites_ok=0
-        echo "luanti value: measured: the loader's site list differs from $pinned_sites in $(grep -c '^[+-]0x' "$work/sites-diff.txt") line(s), the first is $(grep -m1 '^[+-]0x' "$work/sites-diff.txt")"
+        echo "luanti value: measured: the loader's site list differs from $pinned_sites in $(grep -c '^[+-]0x' "$work/sites-diff.txt") line(s) after both sides were normalised to offsets and lengths, the first is $(grep -m1 '^[+-]0x' "$work/sites-diff.txt")"
       fi
     fi
   else
