@@ -1,0 +1,14 @@
+# The names the Windows DLL answers with an alias rather than an implementation: one line per name, in the .def syntax
+# link.exe reads, appended to the export list (docs/DECISIONS.md entries 516 and 540).
+#
+# There are three, and there were going to be twenty-five. The other twenty-two - wcslen, the strto and wcsto conversions,
+# the wide stdio family, getc - are answered by the guest's fallthrough to the host process now, which the runner measured:
+# 22 of the 25 answered by the host's own modules and 3 by nobody. A forwarder for those would be a second mechanism for a
+# name that already has one.
+#
+# The three are the POSIX names the MSVC CRT exports only in underscored form, and the Rust runtime owns the plain names so
+# the crate cannot define them. They alias the wrappers in crates/shim/src/posixfile.rs, which translate bionic's flag word
+# into MSVC's: O_CREAT 0x40 is _O_TEMPORARY on MSVC, which deletes the file when the descriptor closes.
+open = anyandroid_open
+close = anyandroid_close
+read = anyandroid_read

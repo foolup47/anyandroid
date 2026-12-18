@@ -159,13 +159,28 @@ pub fn host_provides(name: &str) -> bool {
 #[derive(Default)]
 pub struct Host {
     entries: Vec<HostEntry>,
+    /// Whether a guest may fall through to the host process for a name the shim's surface and this table both lack.
+    ///
+    /// Off unless a caller turns it on, because the fallthrough changes what a load *accepts*: a probe whose whole purpose is
+    /// to refuse an object importing a name outside the shim's table accepted it once the fallthrough was unconditional, and
+    /// that refusal is a measurement this tree keeps (docs/DECISIONS.md entries 90 and 540). The guest a real shim serves is
+    /// the caller that turns it on, and the flag is on the table rather than on the platform so it is a decision in the code
+    /// and not a difference between hosts.
+    guest_fallthrough: bool,
 }
 
 impl Host {
     pub fn new() -> Host {
         Host {
             entries: Vec::new(),
+            guest_fallthrough: false,
         }
+    }
+
+    /// Let a guest fall through to the host process for a name nothing else answers, and record it in its own bucket.
+    pub fn with_guest_fallthrough(&mut self) -> &mut Host {
+        self.guest_fallthrough = true;
+        self
     }
 
     /// Add one unversioned symbol. The address must be a function with one of the `SysV*` types: the
@@ -1238,6 +1253,18 @@ impl Image {
             if let Some(addr) = host.lookup(name, None) {
                 self.resolutions
                     .push(format!("{asked} <- the host table, version not honoured"));
+                return Ok(addr);
+            }
+        }
+        // A guest's last chance before the refusal: the host process itself. It fires only where the shim's surface and the
+        // table have nothing - which on Linux is the same three bionic-specific names - and the answer is recorded in its own
+        // bucket so the census counts it instead of the load quietly succeeding (docs/DECISIONS.md entry 540).
+        if self.kind != Kind::Host && host.guest_fallthrough {
+            if let Some(addr) = sys::host_symbol(name) {
+                self.resolutions.push(match version {
+                    Some(_) => format!("{asked} <- the host process as a guest's fallthrough, version not honoured"),
+                    None => format!("{asked} <- the host process as a guest's fallthrough"),
+                });
                 return Ok(addr);
             }
         }

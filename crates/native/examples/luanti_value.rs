@@ -212,7 +212,12 @@ fn main() {
             }
         }
     }
-    let image = match Image::load_with(&object, data, &shim::table()) {
+    // The guest a real shim serves is the caller that turns the fallthrough on: a name the shim's surface and the table
+    // both lack is asked of the host process, and the answer is counted in its own bucket
+    // (docs/DECISIONS.md entry 540).
+    let mut table = shim::table();
+    table.with_guest_fallthrough();
+    let image = match Image::load_with(&object, data, &table) {
         Ok(image) => image,
         Err(e) => {
             println!("luanti-value: the object did not load: {e}");
@@ -312,6 +317,18 @@ fn main() {
         .iter()
         .filter(|r| r.contains("<- the host table"))
         .count();
+    // The guest's own fallthrough to the host process, counted separately from every other bucket: a guest answered by the
+    // host's CRT is a different fact from a guest answered by the shim's surface, and a load that quietly succeeded would
+    // hide it (docs/DECISIONS.md entry 540).
+    let from_fallthrough = image
+        .resolutions
+        .iter()
+        .filter(|r| r.contains("as a guest's fallthrough"))
+        .count();
+    // The summary keeps the shape earlier entries fence, and the fallthrough gets a line of its own beside the per-place
+    // lines: a bucket added inside a quoted sentence moves a line four entries quote, and a separate line cannot
+    // (docs/DECISIONS.md entry 540).
+    println!("luanti-value: the guest's answers from the host process as a guest's fallthrough: {from_fallthrough}");
     println!(
         "luanti-value: the guest's {} resolutions: {} from a host image, {} from the host's libz.so, {} from the host table, {} from a place this row does not allow",
         image.resolutions.len(),

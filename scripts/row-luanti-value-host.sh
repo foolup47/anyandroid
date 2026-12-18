@@ -659,6 +659,14 @@ guest_line=${guest_line%$'\r'}
 if [ -z "$guest_line" ]; then
   echo "luanti value: the object did not load, so there are no resolution lines to check and the frontier above is the measurement (the guest capture exited $guest_rc, the shim capture $shim_rc)"
 elif [ -n "$guest_line" ]; then
+  # The fallthrough bucket is named in the summary whether or not it is zero, so a guest answered by the host's CRT is a
+  # number in the log rather than a load that quietly succeeded (docs/DECISIONS.md entry 540).
+  fallthrough_count=$(sed -n "s/^luanti-value: the guest's answers from the host process as a guest's fallthrough: \([0-9]*\)$/\1/p" <<<"$out" | tail -1)
+  if [ -z "$fallthrough_count" ]; then
+    fail "the fallthrough line is missing, so a guest answered by the host process would be invisible in the log"
+  else
+    echo "luanti value: the guest's answers from the host process as a fallthrough: $fallthrough_count"
+  fi
   grep -q "0 from a place this row does not allow" <<<"$guest_line" \
     && echo "luanti value: every guest answer came from a place this row allows: $guest_line" \
     || fail "a guest import was answered from a place this row does not allow, which is the leak: $guest_line"

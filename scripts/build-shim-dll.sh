@@ -171,7 +171,16 @@ def_file=${TMPDIR:-/tmp}/anyandroid-shim-exports.def
   echo "EXPORTS"
   sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*$/\1/p' crates/shim/implemented.txt
 } > "$def_file"
-echo "build-shim-dll: the export list is $(grep -c . "$def_file") line(s) from crates/shim/implemented.txt, at $def_file"
+# The names the DLL answers with an alias to a function of ours. They are a file rather than lines in this script so the set
+# is reviewable as a set, and a name link.exe cannot alias fails the link and says which (docs/DECISIONS.md entry 540).
+aliases=crates/shim/windows-forwarders.txt
+if [ -f "$aliases" ]; then
+  sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*[[:space:]]*=[[:space:]]*[A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*$/\1/p' "$aliases" >> "$def_file"
+  echo "build-shim-dll: the export list is $(grep -c . "$def_file") line(s): $(grep -c . crates/shim/implemented.txt) from crates/shim/implemented.txt and $(sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*[[:space:]]*=\).*/\1/p' "$aliases" | tr '\n' ' ')from $aliases, at $def_file"
+  echo "build-shim-dll: the aliased export names are: $(sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*=.*/\1/p' "$aliases" | tr '\n' ' ')"
+else
+  echo "build-shim-dll: $aliases is missing, so a guest asking for open, close or read is answered by the fallthrough or by nothing"
+fi
 link_args="$link_args -C link-arg=-DEF:$(win_path "$def_file")"
 # The 21 names crates/shim/implemented.txt claims that versions.c implements and no Windows compiler in this tree can
 # build (dlsym, `.symver`): their Windows answers live in crates/shim/c/windows.c, compiled into this DLL and nowhere

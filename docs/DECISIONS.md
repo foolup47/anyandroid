@@ -28450,3 +28450,55 @@ sha256 is the pin, measured here, and the sha is the check that matters.
 Executable tree: `b26610f3018027b1` over 878 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 540. A guest falls through to the host process before refusing, and the DLL aliases the three names nobody answers
+
+**1. The fallthrough, and the Linux record did not move.** When a guest asks for a name the shim's surface and the host table
+both lack, the loader asks `sys::host_symbol` before recording the name as unresolved, on both platforms, and records the
+answer in a bucket of its own: `<name> <- the host process as a guest's fallthrough`.
+
+**The fallthrough is a decision on the table, not a difference between hosts, and it is off by default.** Written
+unconditionally it changed what a load *accepts*: the widened-shim probe, whose whole purpose is to refuse an object importing
+a name outside the shim's table, accepted it - `load accepted an object importing a name outside the table: that is the defect`
+- and that refusal is a measurement this tree keeps (entry 90). So `Host::with_guest_fallthrough` turns it on, the luanti
+example turns it on for the guest it serves, and every other caller keeps the refusal it had. The flag is on the table because a
+caller that wants the fallthrough is asking for a different acceptance rule, and that should be a line in the code rather than a
+platform difference nobody wrote down. Measured here, before and after:
+`the guest's 26904 resolutions: 33 from a host image, 12 from the host's libz.so, 0 from the host table, 0 from a place this
+row does not allow`, with `the guest's answers from the host process as a guest's fallthrough: 0` on its own line beside it -
+the same 26904, the same 33, the same 12, both digests pinned and held, and the same three names unresolved
+(`android_set_abort_message`, `localeconv`, `fprintf` on `libc++_shared.so`). It does not move because the fallthrough only fires where nothing else answers, and on this host nothing
+else answers those three: the row's host-symbol measurement says 25 of 25 of the shim load's names are answered here, and none
+of those three is among them.
+
+**2. The bucket is a line of its own, printed whether it is zero or not.** The example prints
+`luanti-value: the guest's answers from the host process as a guest's fallthrough: N` beside the per-place lines, and the row
+parses that whole line with an anchored `sed` and fails when it is missing - so a guest answered by the host's CRT is a number
+in the log rather than a load that quietly succeeded. It is its own line because the first version put the clause inside the
+resolutions summary and moved a line entry 506 fences; see §4. On this host it is 0; on the runner, where the host answers 22
+of the 25, it is the number this entry exists to make visible.
+
+**The check is new, not newly passing.** It sits inside the branch that runs only when the guest loads, so it was skipped on
+every run before this one and starts biting on this one. That is right - there is no guest resolution line to check without a
+guest - and it is said here so a reader does not read a first appearance as a first pass.
+
+**3. The three names nobody answers get an alias.** `crates/shim/windows-forwarders.txt` is three lines - `open =
+anyandroid_open`, `close = anyandroid_close`, `read = anyandroid_read` - appended by `scripts/build-shim-dll.sh` to the `.def`
+it already generates, which also prints the aliased export names rather than leaving them to be inferred from a count. The
+twenty-two that were going to be forwarders are not: the runner measured 22 answered by the host's own modules, and a forwarder
+for a name the fallthrough already answers would be a second mechanism for the same name.
+
+**4. The bucket is a line of its own, not a clause in a quoted sentence.** The first version put it inside the resolutions
+summary, which changed a line entry 506 fences; the exception mechanism would have excused it, and raising that file's ceiling
+reddened the supersession row, which is the mechanism telling me the exception was the wrong fix. The fallthrough prints
+`luanti-value: the guest's answers from the host process as a guest's fallthrough: N` beside the per-place lines instead, the
+summary keeps the shape four entries quote, and the row fails if that line is missing.
+
+**What this entry does not establish.** That a guest on Windows now gets those 22 from the host: the fallthrough is written and
+this host's control is a control, and the runner's load is the measurement. That the alias links: no `link.exe` here, and the
+`.def` is unverified until the Windows job reads it. That the residue is empty: the row prints the shim load's unresolved set
+either way, and this entry does not predict it.
+
+Executable tree: `6b0f763f04086291` over 879 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
