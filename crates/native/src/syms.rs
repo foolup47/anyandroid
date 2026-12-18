@@ -152,7 +152,10 @@ pub struct ElfTables {
 }
 
 impl ElfTables {
-    pub fn new(
+    /// The tables a load read. Crate-visible, so the state "an ELF image with tables" cannot be built outside this crate
+    /// at all, which is what makes "the whole state is inside the crate" true rather than nearly true
+    /// (docs/DECISIONS.md entry 531).
+    pub(crate) fn new(
         symtab: u64,
         strtab: u64,
         syment: usize,

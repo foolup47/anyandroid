@@ -28055,3 +28055,54 @@ Executable tree: `13c964db67fc7e22` over 870 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 531. The patched route compares against the tree, and says when it cannot
+
+**1. Every measurement is taken and printed before any pin is checked.** `row-luanti-value-host.sh` checked its pins where the
+numbers were produced, so a host with no pin stopped at the first one and its log carried nothing else - and on the Windows
+host, which is the host this row exists for, that would have hidden whether the PE path carried the value at all. The row now
+measures and prints first - the guard's placement, the site list, the digest, the guest's and the shim's resolution counts,
+the frontier - and evaluates the pins at the end, in one block, whose summary line names the host class, the guard's
+displacement, the site count, the digest and whether the route was reproducible. Measured on this host: three consecutive
+runs print `reproducible 1` twice and `reproducible 0` once, and the run that is not reproducible still carries every number
+above it.
+
+**2. The site list is pinned as a property of the object, and enforced.** The loader reports each site by the address it was
+found at, which moves with the load base, so a list in that form cannot be compared between runs.
+`scripts/luanti-patch-sites.py` converts it to a file offset and an instruction length, which are properties of the object,
+and `fixtures/luanti/patch-sites.txt` holds the 20393 of them for the pinned object with the sha256 of its lines in its
+header. The row converts the loader's own list and requires it to equal that file: measured, `pin held: the loader's 20393
+patch site(s) are the pinned ones, by file offset and instruction length`, and with one pinned length changed the row fails
+naming the first differing line. That the conversion is base-independent was measured before the pin was written: three runs
+whose guard placements differed produced the same list, `b2c08ed116001a6fd8d1f43afa941c6da66d72b8b559d62e7287174e326e8285`
+over its lines.
+
+**3. The guard's displacement and the digest are pinned and reported, not enforced, and that is the finding.** Both are
+compared with `fixtures/luanti/patch-pins.txt` and both are printed with the pinned value, but neither fails the row, because
+the placement is not a property of the object: four values have been measured on this host - `0x148d000` on most runs,
+`0x2ab5000` once in a run of five rows, `0x2a6f000` on a run that built the shim without `SHIM_GUEST=luanti` and so mapped a
+different shim, and `0x2a89000` and `0x2a91000` on two runs of the reordered row. Enforcing them would make the row red for
+the machine's address layout rather than for the object, so the row says `pin not held: the guard's displacement is 0x2a91000
+and the pinned one for linux is 0x148d000, so the placement moved and the patched digest is a digest of that placement` and
+`pin not held: the patched digest is 26c96de8a1af464e80fad81c4e9983366397716d and the pinned one for linux is
+1cb83e1c261b45004ae0e8a84fe236a6474174d4, so the value this route produces is not reproducible on this host`. That is the
+stage's open defect stated as a number in the row's own line, and it is what the next bundle is for: a placement that is a
+fixed distance the loader reserves and fails loudly without, rather than a search that succeeds wherever it can.
+
+**4. The state is inside the crate.** `ElfTables::new` was public and accepted zeros, so a tableless table set could be built
+outside this crate even though it could not reach `Module::elf`'s `Ok`. It is crate-visible now.
+
+**5. A file in 530's diff that its entry did not name.** `crates/native/examples/real.rs` changed in 530 only because the
+tables moved behind `tables()`, and 530's entry did not say so. It is named here rather than left as a change a reader has to
+explain to themselves.
+
+**What this entry does not establish.** That the patched route is reproducible: it is not, and the row says so rather than
+enforcing a pin it cannot hold. That the pinned digest is right in any absolute sense: it is pinned, not proved, and the only
+two things checked about it are that the oracle agrees and that it has not moved since it was pinned. That the Windows half
+carries a pin: there is no `windows` line in the pin file, so that half reports `pin not taken` with its measurement, which is
+what the next run on that host has to produce. That every other row counts what it did not do: no audit of the rest was made.
+
+Executable tree: `04a04f53b2759782` over 873 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

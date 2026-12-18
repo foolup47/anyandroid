@@ -1,0 +1,5 @@
+# The patched route's pinned values per host class (docs/DECISIONS.md entry 531).
+# guard-offset is the guard page minus the image base, the number the per-site displacement is built from; a host class with
+# no line here cannot pass that check, because a value derived from the run is not a pin. `digest` is the digest the
+# patched route must compute for the pinned object, and it is pinned only because the placement above is pinned first.
+linux guard-offset 0x148d000 digest 1cb83e1c261b45004ae0e8a84fe236a6474174d4
