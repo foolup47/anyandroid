@@ -31,7 +31,7 @@ use anyandroid_native::{
     register_host_module, shim, Image,
 };
 
-/// How many times the chunk-2 reproducer hashes the chunk that dies (docs/DECISIONS.md entry 560).
+/// How many times the reproducer hashes each of its chunks (docs/DECISIONS.md entries 560 and 562).
 const REPRO_ITERATIONS: usize = 100;
 
 fn main() {
@@ -534,46 +534,57 @@ fn main() {
             "ends PAST the end of"
         }
     );
-    // The chunk-2 reproducer (docs/DECISIONS.md entry 560). The death has landed in chunk 2 three times and in chunk 0 once, at
-    // the same epilogue canary read, on one thread, with the base written correctly immediately before the call. So take the
-    // bytes of the chunk that dies and hash them directly, a hundred times, printing the iteration, the thread and the %fs base
-    // before and after every call. If the death is data-dependent the loop reproduces it within a few iterations and every run,
-    // and the last "before" without its "after" names the iteration. If it never reproduces, that is equally decisive: the bytes
-    // are not what decides, and the trigger is the state the hash loop builds up rather than the data.
+    // The reproducer, over three chunks (docs/DECISIONS.md entries 560 and 562). On Windows the hundred-iteration loop over
+    // chunk 2 died on its fourth iteration, on one thread, with the base written correctly immediately before the call: three
+    // clean iterations and then a death is a strange thing to be clean about, and it points at a count - a table that grows
+    // once, a slot allocated per call, something lazily initialised that is first exercised on the fourth pass - rather than at
+    // anything special about chunk 2's million bytes.
+    //
+    // So the same loop runs three times, over chunk 0, chunk 2 and chunk 3, each in its own block. What the run says:
+    //   all three die at iteration 4        -> the trigger is a count, chunk 2 is irrelevant, and the "mostly chunk 2" reading
+    //                                          of the five-run death sequence is retired with it;
+    //   only chunk 2's loop dies            -> the bytes are involved after all, and the deaths in chunk 0 and chunk 2 across
+    //                                          runs were telling the truth;
+    //   different iterations per chunk      -> it is a race, the count is coincidence, and that also explains why the death
+    //                                          point moved across the five runs.
     //
     // It runs BEFORE the main hash loop on purpose: the row's own death is what this is chasing, and evidence printed after a
     // call that kills the process would never be printed at all (docs/DECISIONS.md entry 559).
-    let repro_offset = std::cmp::min(2 * 1_000_000, size);
-    let repro_len = std::cmp::min(1_000_000, size - repro_offset);
-    let repro_at = (start + repro_offset) as *const u8;
-    eprintln!(
-        "luanti-value: reproducer: chunk 2 is {repro_len} byte(s) at offset {repro_offset} of {size}, {REPRO_ITERATIONS} iteration(s), thread {}",
-        anyandroid_native::fault::thread_id()
-    );
-    for iteration in 1..=REPRO_ITERATIONS {
-        let mut repro_context = [0u8; 512];
-        let mut repro_digest = [0u8; 20];
-        unsafe { ctor(repro_context.as_mut_ptr()) };
+    for repro_chunk in [0usize, 2, 3] {
+        let repro_offset = std::cmp::min(repro_chunk * 1_000_000, size);
+        let repro_len = std::cmp::min(1_000_000, size - repro_offset);
+        let repro_at = (start + repro_offset) as *const u8;
         eprintln!(
-            "luanti-value: reproducer iteration {iteration}: before, thread {}, %fs 0x{:x}",
-            anyandroid_native::fault::thread_id(),
-            fsguest::fs_base()
+            "luanti-value: reproducer: chunk {repro_chunk} is {repro_len} byte(s) at offset {repro_offset} of {size}, {REPRO_ITERATIONS} iteration(s), thread {}",
+            anyandroid_native::fault::thread_id()
         );
-        fsguest::with_guest_fs(guest_tcb, "the reproducer's addBytes", || unsafe {
-            add_bytes(repro_context.as_mut_ptr(), repro_at, repro_len as u32)
-        });
-        unsafe { get_digest(repro_context.as_mut_ptr(), repro_digest.as_mut_ptr()) };
+        for iteration in 1..=REPRO_ITERATIONS {
+            let mut repro_context = [0u8; 512];
+            let mut repro_digest = [0u8; 20];
+            unsafe { ctor(repro_context.as_mut_ptr()) };
+            eprintln!(
+                "luanti-value: reproducer chunk {repro_chunk} iteration {iteration}: before, thread {}, %fs 0x{:x}",
+                anyandroid_native::fault::thread_id(),
+                fsguest::fs_base()
+            );
+            fsguest::with_guest_fs(guest_tcb, "the reproducer's addBytes", || unsafe {
+                add_bytes(repro_context.as_mut_ptr(), repro_at, repro_len as u32)
+            });
+            unsafe { get_digest(repro_context.as_mut_ptr(), repro_digest.as_mut_ptr()) };
+            eprintln!(
+                "luanti-value: reproducer chunk {repro_chunk} iteration {iteration}: after, thread {}, %fs 0x{:x}, digest {:02x}{:02x}{:02x}{:02x}",
+                anyandroid_native::fault::thread_id(),
+                fsguest::fs_base(),
+                repro_digest[0],
+                repro_digest[1],
+                repro_digest[2],
+                repro_digest[3]
+            );
+        }
         eprintln!(
-            "luanti-value: reproducer iteration {iteration}: after, thread {}, %fs 0x{:x}, digest {:02x}{:02x}{:02x}{:02x}",
-            anyandroid_native::fault::thread_id(),
-            fsguest::fs_base(),
-            repro_digest[0],
-            repro_digest[1],
-            repro_digest[2],
-            repro_digest[3]
+            "luanti-value: reproducer: chunk {repro_chunk} completed {REPRO_ITERATIONS} iteration(s), no death"
         );
     }
-    eprintln!("luanti-value: reproducer: {REPRO_ITERATIONS} iteration(s) completed, no death");
     unsafe {
         ctor(context.as_mut_ptr());
         let mut offset = 0usize;

@@ -29015,3 +29015,27 @@ That is the defect this entry records, and it is not the format itself: a cut th
 Executable tree: `21b08760efab86f0` over 887 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 562. Three chunks instead of one, because iteration 4 is a strange number to be clean about
+
+**1. What the Windows run of 561 showed, and it is the first reproduction on demand.** The hundred-iteration loop over chunk 2 died on its **fourth** iteration: three clean iterations, then a `before` line with its write read-back and no `after` line, on thread 9000 throughout, at the same epilogue canary read (`0x28`). That is the first time today this fault has been reproducible rather than reported, and it is worth more than the six runs before it.
+
+**2. Why iteration 4 is the question.** Three clean passes and then a death points at a **count** - a table that grows once, a slot allocated per call, something lazily initialised that is first exercised on the fourth pass - rather than at anything special about chunk 2's million bytes. That is a guess, and this bundle is the cheapest experiment that tests it instead of arguing it.
+
+**3. The experiment.** The same hundred-iteration loop runs three times, in three blocks: chunk 0, chunk 2 and chunk 3, each printing its chunk, its iteration, the thread and the `%fs` read before and after every call. The three outcomes, and what each would mean, decided in advance:
+
+- **All three die at iteration 4.** The trigger is a count, chunk 2 is irrelevant, and the "mostly chunk 2" reading of the five-run death sequence is retired along with it - including this entry's own note in 560 that the deaths were mostly chunk 2.
+- **Only chunk 2's loop dies.** The bytes are involved after all, and the deaths in chunk 0 and chunk 2 across the earlier runs were telling the truth about the data.
+- **Different iterations per chunk.** It is a race, the count is a coincidence, and that also explains why the death point moved across the five runs.
+
+No new instrument, no fix, no wording change beyond the loop and its lines: three blocks, and an entry that commits to what each answer means before the answer exists.
+
+**4. It stays before the main hash loop.** For the reason 559 established: evidence printed after the call that dies is never printed at all. A death inside any of the three blocks is reported by its own last `before` line.
+
+**5. This host, again, cannot answer.** `scripts/row-luanti-value-host.sh` on Linux x86_64 exits 0 with 600 `reproducer chunk` lines - a `before` and an `after` for each of 100 iterations in each of 3 blocks - three `completed 100 iteration(s), no death` lines, `%fs 0x0` on both sides throughout, and the row's pins and `reproducible 1` unchanged. That says the three blocks print and that the row still passes here. It says nothing about the question: `fault::thread_id()` is the non-Windows constant `0` on this host and its C library owns `%fs`, so the register is never written and never lost.
+
+**What this entry does not establish.** Which of the three outcomes happens: none of them has been measured, and the entry names all three so the run's result is read against a stated prediction rather than a story invented afterwards. That a count is the trigger: that is the hypothesis the experiment tests. That the Linux run is evidence about the fault: section 5 says it is not. That any of the earlier death-sequence readings survive: section 3 says the first outcome would retire one of them.
+
+Executable tree: `f4816dd2482e5955` over 887 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
