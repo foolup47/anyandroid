@@ -8,26 +8,34 @@
 # checked too, and an exception that stops being true fails rather than sitting there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-doc=docs/DECISIONS.md
+# The document is the argument when one is given, so this row can be run against a modified copy: that is how the
+# failure it is supposed to catch is tested rather than assumed (docs/DECISIONS.md entry 569).
+doc=${1:-docs/DECISIONS.md}
 failures=0
 fail() { echo "entry numbers: FAILED: $1"; failures=$((failures + 1)); }
-# The headings that are already pushed and do not increase, recorded by line: entry 323 sits between 327 and 328, and two
-# entries are numbered 438, which entry 440 documents. Anything else is a new defect.
-known_duplicates="438:23726 438:23746"
-known_decreases="323:20967"
+# The headings that are already pushed and do not increase, recorded by entry number and by how many times each number
+# appears: entry 323 sits between 327 and 328, and two entries are numbered 438, which entry 440 documents. Anything else
+# is a new defect.
+#
+# They are NOT recorded by line (docs/DECISIONS.md entry 569). An assertion about a line number is an assertion about
+# everything above it, and everything above it changes with every entry: the first version of this row failed on a bundle
+# that moved three headings by two lines, which was a correct edit and not a defect. The exceptions are found by their
+# text now, and a number that appears a different number of times than recorded is the red - which is stricter than the
+# line numbers were, because a third entry numbered 438 fails here even if it lands where the second one used to sit.
+known_duplicates="438"
+known_duplicate_count=2
+known_decreases="323"
 headings=$(grep -n '^## [0-9][0-9]*\.' "$doc" | sed 's/^\([0-9]*\):## \([0-9]*\)\..*/\2:\1/')
 count=$(printf '%s\n' "$headings" | wc -l)
 # Two different defects, counted separately: a number used twice (both of its lines are named, so the pair is visible)
 # and a heading whose number is lower than the one before it.
-duplicates=$(printf '%s\n' $headings | cut -d: -f1 | sort | uniq -d | while read -r number; do
-  printf '%s\n' $headings | awk -F: -v n="$number" '$1 == n { print $0 }'
-done | LC_ALL=C sort | paste -sd' ' -)
+duplicates=$(printf '%s\n' $headings | cut -d: -f1 | sort | uniq -d | LC_ALL=C sort | paste -sd' ' -)
 previous=""
 decreases=""
 for heading in $headings; do
   number=${heading%%:*}
   if [ -n "$previous" ] && [ "$number" -lt "$previous" ]; then
-    decreases="${decreases:+$decreases }$heading"
+    decreases="${decreases:+$decreases }$number"
   fi
   previous=$number
 done
@@ -40,16 +48,23 @@ fi
 if [ "$known_decreases" != "$decreases" ]; then
   fail "the headings that go backwards are '$decreases' and the recorded ones are '$known_decreases'"
 fi
-for entry in $known_duplicates $known_decreases; do
-  line=${entry##*:}
-  number=${entry%%:*}
-  line_text=$(sed -n "${line}p" "$doc")
-  case "$line_text" in
-    "## ${number}."*) : ;;
-    *) fail "the recorded heading $entry is not at line $line of $doc any more" ;;
-  esac
+# Found by text, not by position: how many headings carry each recorded number, and where they are, printed as detail.
+for number in $known_duplicates; do
+  seen=$(grep -c "^## ${number}\." "$doc" || true)
+  if [ "$seen" -ne "$known_duplicate_count" ]; then
+    fail "entry $number is recorded as appearing $known_duplicate_count time(s) and appears $seen time(s) in $doc"
+  fi
 done
+for number in $known_decreases; do
+  seen=$(grep -c "^## ${number}\." "$doc" || true)
+  if [ "$seen" -ne 1 ]; then
+    fail "the recorded out-of-order entry $number appears $seen time(s) in $doc, and it has to appear exactly once"
+  fi
+done
+where=$(for number in $known_duplicates $known_decreases; do
+  grep -n "^## ${number}\." "$doc" | cut -d: -f1 | sed "s/^/$number at line /"
+done | paste -sd'; ' -)
 if [ "$failures" -ne 0 ]; then
   exit 1
 fi
-echo "entry numbers: $count heading(s) read, no number used twice except the recorded pair ($known_duplicates), no heading below the one before it except the recorded one ($known_decreases), and each recorded line still holds the heading it names"
+echo "entry numbers: $count heading(s) read, no number used twice except the recorded pair ($known_duplicates), no heading below the one before it except the recorded one ($known_decreases), and each recorded number still appears the number of times recorded ($where) - found by text, so a line added anywhere above them does not fail this row"

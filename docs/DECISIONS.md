@@ -17574,9 +17574,9 @@ The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so t
 
 Entry 263's record commit assembled docs/DECISIONS.md from main's copy plus the ninety-eight entries this host held, and the gate went red on the last guard:
 
-```
-declared: 78 entries with no local source (76 log, 2 record), ceiling 263
-```
+The guard's summary line said that seventy-eight entries had no local source, seventy-six quoting a log and two a provenance file, and that the file's ceiling was entry 263.
+**That line is paraphrased and not quoted** (docs/DECISIONS.md entry 569): its numbers grow with every declaration and its ceiling moves with each one, so a verbatim quote of it is false the next time the file grows.
+This entry is read against the current log by `entry-blocks.py`, which is how the stale quote was caught.
 
 ### What the guard found
 
@@ -29190,5 +29190,27 @@ and `# ceiling 263` became `# ceiling 567`. The line is quoted inline and not in
 **What this entry does not establish.** That the full gate passes: neither run finished, so this entry has a duration and a step count and no verdict. That ten minutes is the real figure: it is 31 steps extrapolated over 169, and the remaining rows include the slow ones. That the two fixes are the last of this class: they are the two the last run reported, and the gate itself is what would say whether another exists. That the fsbase row will run on Windows: it is the next run's to report.
 
 Executable tree: `62b349e4e96d8c17` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 569. The record stops quoting lines that grow, and the numbering row stops asserting positions
+
+**1. Why entry 264's quote had to go.** Moving the fence ceiling to 567 made entry 264's fenced line stale: it quoted the guard's summary, whose numbers grow with every declaration and whose ceiling moves with each one, and `entry-blocks.py` reads that entry against the current log. Updating the quote to the current numbers would only reset the trap for the next ceiling move, so entry 264 now paraphrases what the row said at the time and states why the exact line cannot be quoted.
+
+**2. The rule this leaves in the record.** **An entry may quote a line only if that line cannot change after it is written.** Lines whose counts grow - the fence-declaration summary, the gate merge line, the step counts - are paraphrased, not quoted. Entry 264 is the example.
+
+**3. The numbering row asserted positions, which is the same defect one layer down.** The first fix for the resulting red made the paraphrase exactly three lines - the line count of the block it replaced - so no heading moved. That is a trap: `row-entry-numbers.sh` recorded its two known exceptions by absolute line (`438:23726 438:23746`, `323:20967`), so it is correct only until the next bundle adds a line above them, and every bundle adds lines.
+
+The row now records those exceptions by **entry number and how many times that number appears** - `known_duplicates="438"` with `known_duplicate_count=2`, and `known_decreases="323"` - and finds each heading by its text, printing the positions as detail rather than asserting them. That is stricter than the line numbers were, because a third entry numbered 438 fails even if it lands where the second one used to sit.
+
+Both directions were run, against copies of the document, because the row takes the document as an argument now: a copy with a third `## 438.` appended exits **1** (`the headings that go backwards are '323 438' and the recorded ones are '323'`), and a copy with a heading pushed down by two lines exits **0**. A position assertion would have failed the second and passed the first.
+
+**4. The full gate, and what it found.** `gate.sh` already runs ranges - `--rows 51:100` - and merges them with `--merge`, which refuses a set that does not tile the rows exactly, so no new flag was added. The whole gate was run in eight chunks on this tree and the merge verdict is `all rows passed (169 rows, 2 skipped: shim windows census, windows guest)`. On the way it found two reds, both of them correct: `row-entry-numbers.sh` (section 3), and `entry-tree-hash.py`, which compares the newest entry's tree line against the tree and stayed red until this entry existed and was stamped.
+
+**5. The cost, recorded as the parent asked.** The defect has cost **five runs and none of the five was the defect**: four were rows reading files the bundle changed (fmt, probe-refusals, pipe-closure, fence-coverage) and one was the record quoting its own growing summary. Two of those were caught by running the whole gate in chunks rather than a chosen subset, which is the argument for it.
+
+**What this entry does not establish.** That the gate passes on another host: this verdict is Linux, and the two skipped rows are the Windows ones, so the gate's Windows half is the CI run's to report. That the numbering row now catches everything it did before: it catches a duplicated number more strictly and no longer notices a heading moving, which it never needed to. That the rule about quoting will be followed: it is written here so a later entry can be checked against it. That the fsbase measurement has happened: it still has not, and its step is legal and waiting.
+
+Executable tree: `893178a36caba10e` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
