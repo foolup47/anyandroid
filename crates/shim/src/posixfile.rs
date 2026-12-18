@@ -154,6 +154,106 @@ pub fn msvc_write_count(count: usize) -> Option<u32> {
     }
 }
 
+/// The allocator entry points, wrapped rather than left to whatever the platform answers.
+///
+/// A guest's `malloc` has to be the shim's, because a guest allocator that comes from wherever the platform happens to answer
+/// is a heap mismatch waiting to happen: the pointer is freed by a different family than the one that made it. These wrap the
+/// CRT's own allocator, so there is still one heap - the pointers are the CRT's and `free`, `realloc` and `calloc` come from
+/// the same family - while the entry point is ours (docs/DECISIONS.md entry 543). The calls go through this image's import
+/// table, not through the export alias, so there is no recursion: an alias in the export table is not a definition of the name
+/// inside the image.
+///
+/// # Safety
+///
+/// These have `malloc`'s contract: a pointer returned by one is freed by `anyandroid_free`, and the sizes passed to
+/// `anyandroid_realloc` are the ones the block was allocated with.
+#[no_mangle]
+pub unsafe extern "C" fn anyandroid_malloc(size: usize) -> *mut c_void {
+    malloc_crt(size)
+}
+
+/// `free`, aliased to `free` in the DLL's export table: the block has to come from the same allocator family, and it does -
+/// `anyandroid_malloc` and this both end at the CRT's own (docs/DECISIONS.md entry 543).
+///
+/// # Safety
+///
+/// `pointer` must be one `anyandroid_malloc`, `anyandroid_realloc` or `anyandroid_calloc` returned, and not already freed.
+#[no_mangle]
+pub unsafe extern "C" fn anyandroid_free(pointer: *mut c_void) {
+    free_crt(pointer)
+}
+
+/// `realloc`, aliased to `realloc` in the DLL's export table: the CRT's own, so the block keeps its heap
+/// (docs/DECISIONS.md entry 543).
+///
+/// # Safety
+///
+/// `pointer` must be a block this family allocated, or null, and `size` is the new size in bytes.
+#[no_mangle]
+pub unsafe extern "C" fn anyandroid_realloc(pointer: *mut c_void, size: usize) -> *mut c_void {
+    realloc_crt(pointer, size)
+}
+
+/// `calloc`, aliased to `calloc` in the DLL's export table: the CRT's own, which zeroes what it returns
+/// (docs/DECISIONS.md entry 543).
+///
+/// # Safety
+///
+/// `count * size` must not overflow: the CRT refuses an impossible pair by returning null, which is the contract a guest
+/// already expects from `calloc`.
+#[no_mangle]
+pub unsafe extern "C" fn anyandroid_calloc(count: usize, size: usize) -> *mut c_void {
+    calloc_crt(count, size)
+}
+
+#[cfg(windows)]
+unsafe fn malloc_crt(size: usize) -> *mut c_void {
+    extern "C" {
+        fn malloc(size: usize) -> *mut c_void;
+    }
+    malloc(size)
+}
+
+#[cfg(windows)]
+unsafe fn free_crt(pointer: *mut c_void) {
+    extern "C" {
+        fn free(pointer: *mut c_void);
+    }
+    free(pointer)
+}
+
+#[cfg(windows)]
+unsafe fn realloc_crt(pointer: *mut c_void, size: usize) -> *mut c_void {
+    extern "C" {
+        fn realloc(pointer: *mut c_void, size: usize) -> *mut c_void;
+    }
+    realloc(pointer, size)
+}
+
+#[cfg(windows)]
+unsafe fn calloc_crt(count: usize, size: usize) -> *mut c_void {
+    extern "C" {
+        fn calloc(count: usize, size: usize) -> *mut c_void;
+    }
+    calloc(count, size)
+}
+
+/// Not reachable off Windows: the ELF side binds these names through the version script and the shim's own implementations.
+#[cfg(not(windows))]
+unsafe fn malloc_crt(_size: usize) -> *mut c_void {
+    core::ptr::null_mut()
+}
+#[cfg(not(windows))]
+unsafe fn free_crt(_pointer: *mut c_void) {}
+#[cfg(not(windows))]
+unsafe fn realloc_crt(_pointer: *mut c_void, _size: usize) -> *mut c_void {
+    core::ptr::null_mut()
+}
+#[cfg(not(windows))]
+unsafe fn calloc_crt(_count: usize, _size: usize) -> *mut c_void {
+    core::ptr::null_mut()
+}
+
 /// `write`, aliased to `write` in the DLL's export table.
 ///
 /// # Safety
@@ -218,13 +318,31 @@ unsafe fn strdup_msvc(_text: *const u8) -> *mut u8 {
 ///
 /// Calls into the C the shim already carries; the pointer it returns is the thread's own errno cell.
 unsafe fn set_errno(value: c_int) {
-    extern "C" {
-        fn __errno() -> *mut c_int;
-    }
-    let cell = __errno();
+    let cell = errno_cell();
     if !cell.is_null() {
         *cell = value;
     }
+}
+
+/// The thread's errno cell, asked of the platform's own accessor rather than of the shim's guest-facing `__errno`.
+///
+/// `__errno` is a bionic name this shim exports for a guest, and it lives in the C the DLL links - so a Rust test that called
+/// it would have an undefined symbol, because the test links no C. Under Windows the accessor is `_errno`, under ELF it is
+/// `__errno_location`, and both are in the C library this process already has (docs/DECISIONS.md entry 543).
+#[cfg(windows)]
+unsafe fn errno_cell() -> *mut c_int {
+    extern "C" {
+        fn _errno() -> *mut c_int;
+    }
+    _errno()
+}
+
+#[cfg(not(windows))]
+unsafe fn errno_cell() -> *mut c_int {
+    extern "C" {
+        fn __errno_location() -> *mut c_int;
+    }
+    __errno_location()
 }
 
 /// `EINVAL`, as bionic numbers it.
@@ -529,6 +647,22 @@ mod tests {
         assert_eq!(offset_of!(WsaData, description), 16);
         assert_eq!(offset_of!(WsaData, system_status), 273);
         assert_eq!(core::mem::size_of::<WsaData>(), 408);
+    }
+
+    /// `set_errno` round-trips through the same accessor a caller uses, which is the property a guest depends on and the one
+    /// a refactor can break silently: the value goes in and comes back out of the thread's own errno cell
+    /// (docs/DECISIONS.md entry 543).
+    #[test]
+    fn set_errno_round_trips_through_the_accessor_a_caller_uses() {
+        unsafe {
+            set_errno(0);
+            assert_eq!(*errno_cell(), 0);
+            set_errno(EINVAL);
+            assert_eq!(*errno_cell(), EINVAL);
+            set_errno(ETIMEDOUT);
+            assert_eq!(*errno_cell(), ETIMEDOUT);
+            set_errno(0);
+        }
     }
 
     /// The WinSock translation, code by code: this is the mapping that is silently wrong if it is skipped, and a test that

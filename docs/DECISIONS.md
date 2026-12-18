@@ -28600,3 +28600,54 @@ needs a specific one will be told by the printed WSA code which it was.
 Executable tree: `89676b9c872b65c9` over 879 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 543. The errno the tests can link, the fallthrough in the places list, the allocator entry points, and a number for the PE half
+
+**1. The test link error, and why Linux hid it.** `set_errno` called `__errno`, which is a bionic name this shim exports for a
+guest and which lives in the C the DLL links - so `cargo test -p anyandroid-shim` had an undefined symbol, and Linux passed only
+because nothing there needed `__errno` at all. That is luck, not portability. The crate asks the platform's own accessor now:
+`_errno` under Windows, `__errno_location` under ELF, both inside `errno_cell`, and `__errno` stays where it belongs as the
+guest-facing export in `windows.c` and `versions.c`.
+
+**2. The fallthrough had a bucket and no place.** Entry 540 made the fallthrough its own bucket and printed it, but the example's
+list of allowed places did not carry its marker, so every fallthrough answer also counted as outside and would have tripped the
+leak check - invisible on this host, where the count is zero. The marker is in `places` now, so the leak check means what it says
+again: an answer from a place not on the list, rather than an answer from a place that was added and not registered.
+
+**3. A guest's `malloc` is the shim's, on both hosts.** A guest allocator that comes from wherever the platform happens to
+answer is a heap mismatch waiting to happen: the pointer is freed by a different family than the one that made it. `malloc`,
+`free`, `realloc` and `calloc` are the shim's entry points now, wrapping the CRT's own allocator - so there is still one heap, the
+pointers are the CRT's and the other three come from the same family - while the entry point is ours. The calls go through this
+image's import table rather than the export alias, because an alias in an export table is not a definition of the name inside
+the image, so there is no recursion. The row's leak check is not relaxed for `malloc` on Windows: it is satisfied by the shim
+answering it, which is what the alias does. Nothing in the image defines the bare names, each wrapper calls its own `*_crt`
+through its own `extern` block so all four reach the CRT the same way, and the `.def` line exports a symbol that already exists
+rather than defining one internal references could bind to - the last of those is a **reading**, since there is no `link.exe`
+here to confirm it.
+
+**4. The PE half of the shim's own resolutions is a number, and a smaller claim than the ELF half's.** The row's check was
+written for the ELF path, and on PE the example printed a sentence where the check expects a count, so the check was right to call
+that a sentence about code. The first fix printed `the shim's own resolutions on this host: ...`, which does not match the row's
+own `the shim's own .* resolutions` - `.*` sits between two spaces and has to match at least one character - so the row would
+have taken its fail branch on exactly the check the line was meant to satisfy. The line reads `the shim's own PE resolutions: N
+name(s) bound into the shim module through its export directory, of M the directory lists` now, and the row has a PE branch of its
+own: it asserts that the number is there and says in the same breath that how many of the shim's imports the host process
+answered is **not** measured on this path. Borrowing the ELF sentence would have made the row assert a conclusion its evidence
+does not carry, which is the check-that-cannot-fail shape wearing a fix.
+
+**4b. The errno round trip is tested.** `set_errno_round_trips_through_the_accessor_a_caller_uses` sets 0, `EINVAL` and
+`ETIMEDOUT` and reads each back through `errno_cell` - the accessor a caller uses - which is the property a guest depends on and
+the one a refactor can break silently. It is also the test that would have caught the link failure on the msvc target, because it
+calls the accessor the test build has to resolve. Eleven tests in the module now.
+
+**5. The alias file is twelve lines.** `open`, `close`, `read`, `write`, `strdup`, `socket`, `inet_pton`, `inet_ntop`, `malloc`,
+`free`, `realloc`, `calloc`, and the build script prints them.
+
+**What this entry does not establish.** That the allocator wrappers behave: they compile for the target and have not run, and the
+one-heap claim is an argument about which allocator the pointers come from rather than a measurement of it. That the PE
+resolution count is what the row's check will see: it is printed in the shape the ELF check reads and the Windows run is what
+says whether it lands. That any of the twelve aliases links: no `link.exe` here.
+
+Executable tree: `3e9e8e947bc602ea` over 879 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

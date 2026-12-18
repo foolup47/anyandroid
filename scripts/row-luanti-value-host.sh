@@ -691,6 +691,10 @@ elif [ -n "$guest_line" ]; then
   shim_line=${shim_line%$'\r'}
   if [ -z "$shim_line" ]; then
     fail "the shim's own resolution list was not printed, so the guest's zero is a sentence about code rather than a measurement"
+  elif grep -q "bound into the shim module" <<<"$shim_line"; then
+    # The PE path: the line is a number of names bound into the shim module, and it says nothing about the host process, so
+    # the row asserts only what the line measures rather than borrowing the ELF sentence (docs/DECISIONS.md entry 543).
+    echo "luanti value: the shim's own PE resolutions are a number, and how many of the shim's imports the host process answered is not measured on this path: $shim_line"
   elif grep -q ", 0 of them from the host process" <<<"$shim_line"; then
     fail "the shim's own list shows no host-process resolution either, so the marker the guest's zero relies on is unreachable: $shim_line"
   else

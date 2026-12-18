@@ -25,3 +25,10 @@ strdup = anyandroid_strdup
 socket = anyandroid_socket
 inet_pton = anyandroid_inet_pton
 inet_ntop = anyandroid_inet_ntop
+#
+# The allocator entry points: a guest's malloc has to be the shim's, or the pointer is freed by a different family than the one
+# that made it. These wrap the CRT's allocator - one heap, the entry point ours (docs/DECISIONS.md entry 543).
+malloc = anyandroid_malloc
+free = anyandroid_free
+realloc = anyandroid_realloc
+calloc = anyandroid_calloc

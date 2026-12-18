@@ -98,6 +98,14 @@ fn main() {
                             pe.listed,
                             pe.exports.len()
                         );
+                        // The PE half of the shim's own resolution list: a number, in the shape the row's ELF check reads,
+                        // so "the shim answers its own imports" is a measurement on both hosts rather than a sentence about
+                        // one (docs/DECISIONS.md entry 543).
+                        println!(
+                            "luanti-value: the shim's own PE resolutions: {} name(s) bound into the shim module through its export directory, of {} the directory lists",
+                            pe.exports.len(),
+                            pe.listed
+                        );
                         // Every forwarder this load could not resolve, indented the way the guest's unresolved set is
                         // printed: `listed` minus `exports.len()` is one number covering four causes, and the causes are
                         // what a reader can act on (docs/DECISIONS.md entries 535 and 536).
@@ -273,7 +281,7 @@ fn main() {
     // The order matters: a host-image answer reads `<- module libc.so (a host image) through its gnu hash`, which contains
     // both markers, so the narrower one is matched first or the 33 host-image answers land in the module bucket and the
     // labels disagree with the summary line (docs/DECISIONS.md entry 508).
-    let places: [(&str, &str); 7] = [
+    let places: [(&str, &str); 8] = [
         (
             "<- the object's own definition",
             "the object's own definition",
@@ -291,6 +299,10 @@ fn main() {
         (
             "<- the loader's own __tls_get_addr",
             "the loader's own __tls_get_addr",
+        ),
+        (
+            "as a guest's fallthrough",
+            "the host process, as a guest's fallthrough",
         ),
         ("<- unresolved:", "unresolved, a weak import left at zero"),
     ];
