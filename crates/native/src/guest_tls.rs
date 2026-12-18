@@ -55,6 +55,13 @@ fn depth() -> usize {
     DEPTH.with(|slot| slot.get())
 }
 
+/// The boundary's current nesting depth, for a caller that wants to print it: the write trace in `sys` names it on
+/// every write, so a write made from inside the boundary can be told from one made outside it
+/// (docs/DECISIONS.md entries 557 and 564).
+pub fn nesting_depth() -> usize {
+    depth()
+}
+
 fn set_depth(value: usize) {
     DEPTH.with(|slot| slot.set(value));
 }

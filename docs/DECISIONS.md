@@ -29060,3 +29060,28 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `26b23eb5dae02cbf` over 887 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 564. Every write through the one writer, with its sequence number
+
+**1. What 563 killed, and how cleanly.** The Windows log held exactly **one** exception line in the whole run - the fatal one, both `%fs` readings zero - across thirteen clean iterations, the page walk and the loader work. No continuable exception reached the handler, so the handler is not what clears the base, and the entry that predicted this said in advance what its death would mean.
+
+**2. What is left, and it has one choke point.** On a single thread, with the base written and read back correctly immediately before the call, with no exception in between, the epilogue reads zero. Only two things in this process can write `%fs`: **the guest's own code**, and **our writer**. So instrument the writer and the log either shows a write of zero between the last correct write and the fault, or shows none.
+
+**3. The instrument, and a defect in the first attempt at it.** `sys::write_fs_base` now reports every write it makes: a monotonic sequence number, the value asked for, the value read back immediately afterwards, the boundary's nesting depth (`guest_tls::nesting_depth()`) and the thread, to stderr, unbuffered. The trace is off by default so no other row's log changes, and this row turns it on itself and prints a line saying so, so the row cannot run with the trace silently off.
+
+The first version of this instrument traced `sys::write_fs_base` while `fsguest::rewrite` wrote `%fs` with its own inline `wrfsbase` - so the row's writes would never have passed through the traced function, and the log would have shown "no write" for a write that happened. `rewrite` now calls `sys::write_fs_base`, which is what makes the function the single choke point the parent's premise assumed it already was.
+
+The instrument also runs in the test suite: `the_write_trace_counts_every_write_it_reports` turns the trace on, reports two writes and checks the sequence advanced, and checks that a write reported while the trace is off does not count. 88 tests pass. That is the "instrument that never runs" defect answered on the host that cuts the bundle, since on Linux the row's write path is compiled out and the trace correctly prints nothing.
+
+**4. What each answer means, before the run.**
+- **A write of zero between the last correct write and the fault**: our own guard restored a base it should not have; the depth on that line names the reentrancy, and the fix is in the guard.
+- **No write at all between the last correct one and the fault**: the register was cleared by something that never went through our writer. That leaves the guest's own code and the platform, and the single-step becomes the only instrument left.
+- **A flood**: the count of lines is itself a finding, and a report of only the unexpected writes - the ones whose value is not the block's - becomes the next step.
+
+**5. The race, in one sentence and three numbers.** Chunk 0 died at iteration 19, then at 14, and chunk 2 at 4 - the iteration number moves with the block and between runs of the same block, which is the strongest form of the race reading rather than three anecdotes about where a process happened to be.
+
+**What this entry does not establish.** Which of the two worlds the next run shows: this bundle is the instrument, not the answer. That the writer is the culprit: section 4 says a write of zero would say so, and nothing has measured it. That the guest's own code writes `%fs`: it is the alternative the second outcome would leave, and it is unmeasured. That thirteen clean iterations mean the race is rare: it means only that thirteen iterations did not hit it.
+
+Executable tree: `1ff2b3b465962154` over 887 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

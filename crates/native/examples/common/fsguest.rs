@@ -303,9 +303,11 @@ pub fn build_block() -> Option<usize> {
 pub fn rewrite(block: usize) {
     #[cfg(windows)]
     {
-        unsafe {
-            core::arch::asm!("wrfsbase {}", in(reg) block, options(nostack, nomem));
-        }
+        // Through the loader's own writer, not inline here: `sys::write_fs_base` is the one function both this row and
+        // the boundary write `%fs` through, so a trace of that function is a trace of every write either of them makes.
+        // Writing with inline asm here is what made the first version of the trace a choke point that nothing in this
+        // row passed through (docs/DECISIONS.md entry 564).
+        anyandroid_native::sys::write_fs_base(block as u64);
     }
     #[cfg(not(windows))]
     {

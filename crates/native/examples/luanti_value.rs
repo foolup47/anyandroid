@@ -534,6 +534,15 @@ fn main() {
             "ends PAST the end of"
         }
     );
+    // Every write of %fs through the loader's own writer, with a sequence number, the value asked for, the value read
+    // back immediately after it, the boundary's nesting depth and the thread (docs/DECISIONS.md entry 564). Turned on
+    // here rather than by an environment variable, so this row cannot run with the trace off, and announced so the log
+    // says it is on. Only two things in this process can write %fs: the guest's own code and this writer, so the log
+    // either shows a write of zero between the last correct write and the fault, or shows none.
+    anyandroid_native::sys::trace_writes(true);
+    eprintln!(
+        "luanti-value: the %fs write trace is ON: every write through the loader's writer is printed with its sequence number, the value asked for and read back, the boundary depth and the thread"
+    );
     // The reproducer, over three chunks (docs/DECISIONS.md entries 560 and 562). On Windows the hundred-iteration loop over
     // chunk 2 died on its fourth iteration, on one thread, with the base written correctly immediately before the call: three
     // clean iterations and then a death is a strange thing to be clean about, and it points at a count - a table that grows

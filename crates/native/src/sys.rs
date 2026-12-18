@@ -211,6 +211,40 @@ pub fn write_fs_base(base: u64) {
     unsafe {
         core::arch::asm!("wrfsbase {}", in(reg) base, options(nostack, nomem));
     }
+    trace_write(base);
+}
+
+/// Whether `write_fs_base` reports each write. Off by default, so no other row's log changes; a row that wants the
+/// trace turns it on itself, and says in its own output that it did (docs/DECISIONS.md entry 564).
+static TRACE_WRITES: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// One number per write, so the log can be read as a sequence: which write was the last one before a fault.
+static WRITE_SEQUENCE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// Turn the write trace on. Called by a row that wants every write reported, before it starts calling the guest.
+pub fn trace_writes(on: bool) {
+    TRACE_WRITES.store(on, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Report one write: its sequence number, the value asked for, the value read back immediately afterwards, the
+/// boundary's nesting depth and the thread. Only two things in this process can write `%fs` - the guest's own code
+/// and this function - so a log of every write through this function either shows a write of zero between the last
+/// correct write and a fault, or shows none (docs/DECISIONS.md entry 564).
+/// How many writes the trace has reported, so a test can say the instrument runs at all.
+pub fn write_sequence() -> u64 {
+    WRITE_SEQUENCE.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+fn trace_write(asked: u64) {
+    if !TRACE_WRITES.load(core::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let sequence = WRITE_SEQUENCE.fetch_add(1, core::sync::atomic::Ordering::Relaxed) + 1;
+    let read_back = read_fs_base();
+    eprintln!(
+        "fs writes: #{sequence} asked 0x{asked:x}, read back 0x{read_back:x}, boundary depth {}, on thread {}",
+        crate::guest_tls::nesting_depth(),
+        crate::fault::thread_id()
+    );
 }
 
 /// The protection the platform reports for the page containing `addr`, as `PROT_*` bits, with the
@@ -610,4 +644,28 @@ pub fn flush_instructions(addr: usize, size: usize) -> Result<(), String> {
         }));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use super::*;
+
+    /// The instrument must run at least once somewhere, or it is the "collector that prints nothing" again: this test
+    /// turns the trace on, reports two writes and checks the sequence advanced, which exercises the whole line -
+    /// including the read-back and the thread - on the host that cuts the bundle (docs/DECISIONS.md entry 564).
+    #[test]
+    fn the_write_trace_counts_every_write_it_reports() {
+        let before = write_sequence();
+        trace_writes(true);
+        trace_write(0x28);
+        trace_write(0);
+        trace_writes(false);
+        assert_eq!(write_sequence(), before + 2);
+        trace_write(0x28);
+        assert_eq!(
+            write_sequence(),
+            before + 2,
+            "a write reported while the trace is off must not count"
+        );
+    }
 }
