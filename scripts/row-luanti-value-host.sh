@@ -137,26 +137,79 @@ def listed(path):
 implemented = listed("crates/shim/implemented.txt")
 guest = listed("crates/shim/census/luanti.guest-provided.txt")
 windows = listed("crates/shim/windows-provided.txt")
-libc = ctypes.CDLL(None)
-host = set()
-for n in names:
-    try:
-        getattr(libc, n)
-        host.add(n)
-    except AttributeError:
-        pass
+# The host table, built where the row runs. On Windows the process's own handle is not a C library, so `CDLL(None)` raised
+# TypeError and the whole block printed nothing on the platform that matters (docs/DECISIONS.md entry 534): the table is
+# asked of every module the process has loaded now, and a failure to build it is printed rather than swallowed.
+def host_table():
+    if os.name == "nt":
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        psapi.EnumProcessModules.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
+        process = k32.GetCurrentProcess()
+        needed = ctypes.c_uint32(0)
+        psapi.EnumProcessModules(process, None, 0, ctypes.byref(needed))
+        count = needed.value // ctypes.sizeof(ctypes.c_void_p)
+        if count == 0:
+            raise OSError("EnumProcessModules reported no modules for this process")
+        modules = (ctypes.c_void_p * count)()
+        if not psapi.EnumProcessModules(process, modules, needed.value, ctypes.byref(needed)):
+            raise OSError("EnumProcessModules failed with %d" % ctypes.get_last_error())
+        answered = set()
+        for module in modules:
+            for name in names:
+                if name in answered:
+                    continue
+                if k32.GetProcAddress(ctypes.c_void_p(module), name.encode()):
+                    answered.add(name)
+        return answered
+    libc = ctypes.CDLL(None)
+    answered = set()
+    for n in names:
+        try:
+            getattr(libc, n)
+            answered.add(n)
+        except AttributeError:
+            pass
+    return answered
+
+host = None
+try:
+    host = host_table()
+except Exception as why:
+    print("luanti census: the host table could not be built here (%s: %s), so the host column is unknown and the lists that need it are left out rather than printed as if it were empty" % (type(why).__name__, why))
 print("luanti census: %d undefined name(s) across %d object(s), read with nm -D --undefined-only and stripped of versions" % (len(names), len(objects)))
-print("luanti census: crates/shim/implemented.txt names %d, the objects define %d of them, and this host's dlsym answers %d" % (len(implemented), len(guest), len(host)))
-unanswered_here = sorted(n for n in names if n not in implemented and n not in guest and n not in host)
-print("luanti census: not answered by the shim, the objects or this host: %d name(s)" % len(unanswered_here))
-for n in unanswered_here:
-    print("  %s" % n)
+if host is None:
+    print("luanti census: crates/shim/implemented.txt names %d and the objects define %d of them; the host's answer count is unknown on this run" % (len(implemented), len(guest)))
+else:
+    print("luanti census: crates/shim/implemented.txt names %d, the objects define %d of them, and this host answers %d" % (len(implemented), len(guest), len(host)))
+if host is not None:
+    unanswered_here = sorted(n for n in names if n not in implemented and n not in guest and n not in host)
+    print("luanti census: not answered by the shim, the objects or this host: %d name(s)" % len(unanswered_here))
+    for n in unanswered_here:
+        print("  %s" % n)
+# The file against the run: `crates/shim/windows-provided.txt` is a hand-written list of what the platform provides, and on
+# the runner it claimed a name the shim's own unresolved list said nothing answered. Where the host table was measured, the
+# disagreement is printed naming both sides rather than left for a reader to notice (docs/DECISIONS.md entry 534).
+if host is not None and os.name == "nt":
+    claims_unanswered = sorted(n for n in names if n in windows and n not in host)
+    answers_unclaimed = sorted(n for n in names if n not in windows and n in host)
+    if claims_unanswered or answers_unclaimed:
+        print("luanti census: crates/shim/windows-provided.txt and this process's loaded modules disagree: the file claims %d name(s) the loader does not answer, and the loader answers %d the file does not name" % (len(claims_unanswered), len(answers_unclaimed)))
+        for n in claims_unanswered:
+            print("  the file says the platform has %s, and no loaded module answers it" % n)
+        for n in answers_unclaimed:
+            print("  a loaded module answers %s, and the file does not name it" % n)
+    else:
+        print("luanti census: crates/shim/windows-provided.txt and this process's loaded modules agree on every name the objects ask for")
 unanswered_windows = sorted(n for n in names if n not in implemented and n not in guest and n not in windows)
 print("luanti census: not answered by the shim, the objects or crates/shim/windows-provided.txt: %d name(s)" % len(unanswered_windows))
 for n in unanswered_windows:
     print("  %s" % n)
-reexport = sorted(n for n in names if n not in implemented and n not in guest and n in windows and n in host)
-print("luanti census: the host provides and the shim does not export, so it would have to be re-exported: %d name(s)" % len(reexport))
+reexport = [] if host is None else sorted(n for n in names if n not in implemented and n not in guest and n in windows and n in host)
+if host is None:
+    print("luanti census: the re-export class needs the host table, which this run could not build, so it is not printed")
+else:
+    print("luanti census: the host provides and the shim does not export, so it would have to be re-exported: %d name(s)" % len(reexport))
 for n in reexport:
     print("  %s" % n)
 INNER

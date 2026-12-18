@@ -449,13 +449,53 @@ pub fn host_symbol(name: &str) -> Option<usize> {
         fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
     }
     let asked = CString::new(name).ok()?;
-    let mut modules: Vec<*mut c_void> = vec![unsafe { GetModuleHandleA(core::ptr::null()) }];
-    for library in ["ucrtbase.dll", "msvcrt.dll", "kernel32.dll"] {
-        if let Ok(lib) = CString::new(library) {
-            let module = unsafe { LoadLibraryA(lib.as_ptr() as *const u8) };
-            if !module.is_null() {
-                modules.push(module);
+    // Every module the process has loaded, not a list of three: a hand-written list of what the platform provides is
+    // plausible, self-consistent and wrong, and this one was wrong in the direction that hides work - `windows-provided.txt`
+    // says the platform has `wcslen` while the shim run's own unresolved list said nothing answered it
+    // (docs/DECISIONS.md entry 534). `EnumProcessModules` asks the loader what is there.
+    let mut modules: Vec<*mut c_void> = Vec::new();
+    unsafe {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentProcess() -> *mut c_void;
+        }
+        #[link(name = "psapi")]
+        extern "system" {
+            fn EnumProcessModules(
+                process: *mut c_void,
+                modules: *mut *mut c_void,
+                size: u32,
+                needed: *mut u32,
+            ) -> i32;
+        }
+        let process = GetCurrentProcess();
+        let mut needed: u32 = 0;
+        EnumProcessModules(process, core::ptr::null_mut(), 0, &mut needed);
+        let count = needed as usize / core::mem::size_of::<*mut c_void>();
+        if count > 0 {
+            let mut listed: Vec<*mut c_void> = vec![core::ptr::null_mut(); count];
+            if EnumProcessModules(process, listed.as_mut_ptr(), needed, &mut needed) != 0 {
+                modules = listed;
             }
+        }
+    }
+    // The exe and the CRT are asked first and kept, so a name the loader's list somehow leaves out is still answered by the
+    // module this process started in (docs/DECISIONS.md entry 534).
+    for library in [
+        None,
+        Some("ucrtbase.dll"),
+        Some("msvcrt.dll"),
+        Some("kernel32.dll"),
+    ] {
+        let module = match library {
+            None => unsafe { GetModuleHandleA(core::ptr::null()) },
+            Some(lib) => match CString::new(lib) {
+                Ok(name) => unsafe { LoadLibraryA(name.as_ptr() as *const u8) },
+                Err(_) => core::ptr::null_mut(),
+            },
+        };
+        if !module.is_null() && !modules.contains(&module) {
+            modules.push(module);
         }
     }
     for module in modules {

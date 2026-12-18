@@ -28219,3 +28219,43 @@ Executable tree: `e08250cb770f8b0a` over 873 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 534. The census builds its host table where it runs, and the Windows table is what the process has loaded
+
+**1. The census no longer dies on Windows.** The block that separates "not reached" from "not answered" asked `ctypes.CDLL
+(None)` for the host's table, and on Windows the process's own handle is not a C library: the call raised `TypeError`, the
+`except` swallowed it, and the block printed nothing on the platform the question is about. The table is built by the row
+where the row runs now - on Windows `WinDLL("kernel32")` and `WinDLL("psapi")`, `GetCurrentProcess`,
+`EnumProcessModules` over the process's own modules and `GetProcAddress` of each name against each module; on a Unix host
+`CDLL(None)` as before - and a failure to build it is printed with its type and message, after which only the lists that need
+the host are left out and the two that do not are still printed. Measured here: 75 implemented, 313 the objects define, 377
+this host answers, 93 answered by none, 288 by neither the shim nor the objects nor `windows-provided.txt`, 150 in the
+re-export class - the same numbers as 533, from a table built by the new code.
+
+**2. The Windows host table is the process's loaded modules, not a list of three.** `sys::host_symbol` asked the exe,
+`ucrtbase.dll`, `msvcrt.dll` and `kernel32.dll`, which is a hand-written list of what the platform provides - and
+`windows-provided.txt` was wrong in the same direction, claiming `wcslen` while the shim run's own unresolved list said
+nothing answered it. The function enumerates every module the process has loaded with `EnumProcessModules` and asks
+`GetProcAddress` of each, keeping the exe and the CRT at the front so a name the loader's own list leaves out is still
+answered. `windows-provided.txt` keeps its build-time job - it decides which names the shim may not define, because the
+Windows linker refuses a second definition - and becomes a cross-check the census prints on Windows, naming both sides: the
+names the file claims and no loaded module answers, and the names a loaded module answers and the file does not list.
+
+**3. Forwarders are not in this entry, and the reason is a measurement.** The shim DLL exports no forwarders today - every run's
+reader line says its export directory lists 366 names and all 366 are addresses in the image - so there is nothing on that path
+to follow, and 533's ordering ("try the mechanism the DLL already has") was wrong about that: the forwarded names are forwarded
+on the ELF side. What is left is to *add* forwarder exports for the names the CRT really provides and to make the PE reader
+follow one to its target module, which needs a fixture that has a forwarder and a count of how many of the run's 25 it answers.
+Neither the count nor the residue can be known before this entry's Windows run prints its list, and a forwarder mechanism
+written blind is the plausible-and-wrong class this entry is about.
+
+**What this entry does not establish.** That the Windows half runs: it compiles for `x86_64-pc-windows-gnu` and has not
+executed - `psapi` and `EnumProcessModules` on the runner are unmeasured, and so is whether the 101 and 25 name lists change
+when the host table is the real one. That the census's Windows branch is right: it is written and not run here. That
+`windows-provided.txt` is wrong about anything beyond `wcslen`: the cross-check prints the disagreement, it does not settle
+which side is right.
+
+Executable tree: `59e626aafa6bc869` over 873 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.
