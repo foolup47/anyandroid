@@ -29254,3 +29254,15 @@ The first version of that second change was a membership test - "the line is in 
 Executable tree: `ab102f404c898e28` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 573. Two numbers in 571 that do not hold, corrected to what the row and the clock actually say
+
+**1. A quoted count that grows.** 571 quoted the record row's summary as "42 checked, 0 with a line not in the record". The same row prints a different count on the pushed tree, because the count is the number of record quotes in the entries that row names and it grows whenever an entry lands. Quoting it was the same defect 569 closed one layer up - **a line whose numbers grow cannot be quoted in an entry that is read later**. The claim is state-based now and quotes no count: the row exits 0 and reports zero lines not in the record. A number belongs in an entry only when it is read from the run the entry is reporting, and the sentence has to say which run that was.
+
+**2. A wall-clock that does not reproduce on another box.** 571 said the row "fell ... to 54 seconds". That was measured here; the same invocation took 100.9 seconds on the box that pushed it, exit 0 both times. The difference is the host's git, not the tree, so the figure was never wrong - it was unqualified, which in a record that other people read is the same thing. The durable claim replaces it: **the row no longer hits the 115-second timeout that killed it three times, because the git invocation per quoted line is gone and the document at a given sha is read once.** Where a duration is given from here it names the box it was measured on.
+
+**What this entry does not establish.** That the row is fast in absolute terms: it is fast enough to finish inside the call that runs it, and that is the property the timeout made matter. That no other number in 571 is stale: this bundle corrects the two that were checked against a run, and a count that grows elsewhere would have to be found the same way. That the timeout will never return: a slower host could still exceed it, and the row's own printed duration is what would show that.
+
+Executable tree: `ab102f404c898e28` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
