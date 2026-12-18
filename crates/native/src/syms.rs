@@ -115,7 +115,7 @@ pub struct Found {
 
 /// A loaded module as the resolver sees it: where it is, how to read its symbols, and its versions.
 #[derive(Clone)]
-pub struct Module {
+pub struct ElfModule {
     pub id: u64,
     /// `DT_SONAME` when the file has one, and the path it was loaded from otherwise. This is the name
     /// another object's `DT_NEEDED` has to match.
@@ -137,7 +137,7 @@ pub struct Module {
     pub verneed: Option<u64>,
 }
 
-impl Module {
+impl ElfModule {
     fn u16_at(&self, at: u64) -> u16 {
         unsafe { std::ptr::read_unaligned((self.base + at as usize) as *const u16) }
     }
@@ -358,6 +358,254 @@ impl Module {
     /// Whether this module defines `name` at any version, for the message when a version is missing.
     pub fn knows(&self, name: &str) -> bool {
         !self.candidates(name).is_empty()
+    }
+}
+
+/// A definition found in a module, as an address this process can use.
+///
+/// One type for both image kinds because the resolver's question is the same on both - what address does this name have
+/// here - and the answer's provenance is the module's own fact, not the resolver's (docs/DECISIONS.md entry 529).
+#[derive(Debug, Clone)]
+pub struct Located {
+    /// The address to call or read: the module's base plus the symbol's value for an ELF definition, the thread-local
+    /// block plus its offset for a TLS one, and the address the host loader gave for a PE export.
+    pub address: usize,
+    /// `st_size` for an ELF definition, which is the extent of the symbol in the object. A PE export directory carries no
+    /// size, so a PE definition is zero here rather than a number nothing measured.
+    pub size: u64,
+}
+
+/// A name a PE image exports, with the address the host loader gave for it.
+#[derive(Debug, Clone)]
+pub struct PeExport {
+    pub name: String,
+    /// What `GetProcAddress` answered for the name. A forwarder names another module instead of an address in this image,
+    /// so it is not one of these: the count of names the directory listed is kept beside the list.
+    pub address: usize,
+}
+
+/// A PE image as the resolver sees it: the handle the host loader returned, the base the image is mapped at, and the
+/// exports read from its export directory (docs/DECISIONS.md entry 529).
+///
+/// A PE image has no symbol table and no hash table, so this is the whole of what a lookup can consult, and the record it
+/// produces says so rather than borrowing the ELF wording: the mechanism a PE lookup went through is its export directory.
+#[derive(Debug, Clone)]
+pub struct PeModule {
+    pub id: u64,
+    /// The name this module answers to in another object's `DT_NEEDED`: the file's own name, and each soname it is
+    /// registered under is a copy of this entry with that name.
+    pub name: String,
+    pub path: String,
+    /// The handle `LoadLibraryW` returned, which on this platform is also the address the image is mapped at.
+    pub handle: usize,
+    pub base: usize,
+    /// Every name in the export directory that has an address in this image, in the order the directory lists them.
+    pub exports: Vec<PeExport>,
+    /// How many names the directory listed, forwarders included. Beside `exports.len()` so a record can say how many names
+    /// the image listed and how many of them it answers for (docs/DECISIONS.md entry 529).
+    pub listed: usize,
+}
+
+impl PeModule {
+    /// The definition of `name` in this image.
+    ///
+    /// A versioned reference gets nothing here, and that is the honest answer: a PE image has no version nodes, so a
+    /// reference that carries a version is asking for something this image cannot state. The caller records the name as
+    /// answered with the version not honoured, which is what it does for every module whose definitions carry no versions.
+    pub fn located(&self, name: &str, version: Option<&str>) -> Option<Located> {
+        if version.is_some() {
+            return None;
+        }
+        self.exports
+            .iter()
+            .find(|e| e.name == name)
+            .map(|e| Located {
+                address: e.address,
+                size: 0,
+            })
+    }
+
+    /// Whether this image exports `name` at all, for the message when nothing resolves it.
+    pub fn knows(&self, name: &str) -> bool {
+        self.exports.iter().any(|e| e.name == name)
+    }
+}
+
+/// One entry in the module registry.
+///
+/// Three things a name can be, and they are not interchangeable: an ELF image whose symbols are read through the tables
+/// its dynamic section points at, a PE image whose names are read through the export directory the host loader mapped, and
+/// a name this process stands in for with no image behind it at all (docs/DECISIONS.md entry 529).
+///
+/// The third variant is why the first two are a type rather than a struct with zeroed fields: a placeholder used to be an
+/// ELF module with `base 0` and an empty hash table, which is a module that cannot answer anything and looks like one that
+/// could. An ELF module is admitted through [`Module::elf`], which refuses one whose tables are missing, so the only way to
+/// register a name with no image is to say so.
+#[derive(Clone)]
+pub enum Module {
+    Elf(ElfModule),
+    Pe(PeModule),
+    /// A name with no image: every reference that matches it falls through to the host's table.
+    Named {
+        id: u64,
+        name: String,
+    },
+}
+
+impl Module {
+    /// An ELF image as a registry entry, refused when it has no symbol table to look anything up in.
+    pub fn elf(info: ElfModule) -> Result<Module, String> {
+        let table = match info.hash {
+            Hash::Sysv { nchain } => nchain > 0,
+            Hash::Gnu {
+                nbuckets, bloom, ..
+            } => nbuckets > 0 && bloom > 0,
+        };
+        if info.symtab == 0 || info.strtab == 0 || info.syment == 0 || !table {
+            return Err(format!(
+                "the module {} has DT_SYMTAB {:#x}, DT_STRTAB {:#x}, DT_SYMENT {} and a hash table with {} entries in it, so it is not registered: a lookup in it could not answer anything",
+                info.name,
+                info.symtab,
+                info.strtab,
+                info.syment,
+                if table { 1 } else { 0 }
+            ));
+        }
+        Ok(Module::Elf(info))
+    }
+
+    /// A name this process stands in for.
+    pub fn named(id: u64, name: &str) -> Module {
+        Module::Named {
+            id,
+            name: name.to_string(),
+        }
+    }
+
+    pub fn id(&self) -> u64 {
+        match self {
+            Module::Elf(m) => m.id,
+            Module::Pe(m) => m.id,
+            Module::Named { id, .. } => *id,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Module::Elf(m) => &m.name,
+            Module::Pe(m) => &m.name,
+            Module::Named { name, .. } => name,
+        }
+    }
+
+    /// Register this module under another name: the same image answering a second soname.
+    pub fn renamed(&self, name: &str) -> Module {
+        let mut copy = self.clone();
+        match &mut copy {
+            Module::Elf(m) => m.name = name.to_string(),
+            Module::Pe(m) => m.name = name.to_string(),
+            Module::Named { name: at, .. } => *at = name.to_string(),
+        }
+        copy
+    }
+
+    /// The address this process has for `name`, when this module defines it.
+    pub fn located(&self, name: &str, version: Option<&str>) -> Option<Located> {
+        match self {
+            Module::Elf(m) => m.located(name, version),
+            Module::Pe(m) => m.located(name, version),
+            Module::Named { .. } => None,
+        }
+    }
+
+    /// Whether this module defines `name` at any version, for the message when nothing resolves it.
+    pub fn knows(&self, name: &str) -> bool {
+        match self {
+            Module::Elf(m) => m.knows(name),
+            Module::Pe(m) => m.knows(name),
+            Module::Named { .. } => false,
+        }
+    }
+
+    /// Where the image is mapped, or 0 for a name with no image behind it.
+    pub fn base(&self) -> usize {
+        match self {
+            Module::Elf(m) => m.base,
+            Module::Pe(m) => m.base,
+            Module::Named { .. } => 0,
+        }
+    }
+
+    /// Whether an image is behind this name.
+    pub fn has_image(&self) -> bool {
+        !matches!(self, Module::Named { .. })
+    }
+
+    /// The thread-local block this module's TLS symbols are answered from, for an ELF image that has one.
+    pub fn tls_block(&self) -> Option<usize> {
+        match self {
+            Module::Elf(m) => Some(m.tls_block),
+            Module::Pe(_) | Module::Named { .. } => None,
+        }
+    }
+
+    /// Where this module's program headers are and how many, for an ELF image. A PE image has none, and a name with no
+    /// image has nothing to describe, so `dl_iterate_phdr` is not told about either (docs/DECISIONS.md entry 529).
+    pub fn phdr(&self) -> Option<(usize, usize)> {
+        match self {
+            Module::Elf(m) => Some((m.phdr, m.phnum)),
+            Module::Pe(_) | Module::Named { .. } => None,
+        }
+    }
+
+    /// How a lookup in this module went through it, as the module's own fact rather than the resolver's: the hash table
+    /// an ELF image carries, or the export directory a PE image has instead of one.
+    pub fn mechanism(&self) -> &'static str {
+        match self {
+            Module::Elf(m) => match m.hash {
+                Hash::Sysv { .. } => "through its sysv hash",
+                Hash::Gnu { .. } => "through its gnu hash",
+            },
+            Module::Pe(_) => "through its export directory",
+            Module::Named { .. } => "with no image behind it",
+        }
+    }
+
+    /// The PE image behind this entry, when there is one.
+    pub fn pe(&self) -> Option<&PeModule> {
+        match self {
+            Module::Pe(m) => Some(m),
+            _ => None,
+        }
+    }
+
+    /// The ELF image behind this entry, when there is one.
+    pub fn elf_image(&self) -> Option<&ElfModule> {
+        match self {
+            Module::Elf(m) => Some(m),
+            _ => None,
+        }
+    }
+}
+
+impl ElfModule {
+    /// The address this image has for `name`, when it defines it at `version`.
+    pub fn located(&self, name: &str, version: Option<&str>) -> Option<Located> {
+        self.find_for(name, version)
+            .map(|found| self.located_at(&found))
+    }
+
+    /// The address a definition found in this image has: the load base plus its value, or the thread-local block plus its
+    /// offset for a TLS symbol.
+    pub fn located_at(&self, found: &Found) -> Located {
+        Located {
+            address: if found.ty == STT_TLS {
+                self.tls_block + found.value as usize
+            } else {
+                self.base + found.value as usize
+            },
+            size: found.size,
+        }
     }
 }
 

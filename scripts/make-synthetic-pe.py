@@ -43,11 +43,17 @@ def build(kind, library, names):
         for index, thunk in enumerate(thunks):
             struct.pack_into("<Q", body, lookup_at + index * 8, thunk)
     else:
-        # Layout: export directory, address table, name pointer table, name strings, DLL name.
+        # Layout: export directory, address table, name pointer table, ordinal table, name strings, DLL name.
+        #
+        # The ordinal table is a real one - one 16-bit index per name, into the address table - because a reader that answers
+        # a name with an address needs it, and a fixture whose ordinal table was the name table made every name look like it
+        # had ordinal 4172 (docs/DECISIONS.md entry 529). The Python readers that only list names are unaffected: they read
+        # the count and the name pointer table, which are where they always were.
         directory_at = 0
         addresses_at = 40
-        names_at = addresses_at + 8 * len(names)
-        cursor = names_at + 4 * len(names)
+        names_at = addresses_at + 4 * len(names)
+        ordinals_at = names_at + 4 * len(names)
+        cursor = ordinals_at + 2 * len(names)
         offsets = []
         for name in names:
             offsets.append(cursor)
@@ -55,11 +61,12 @@ def build(kind, library, names):
         dll_at = cursor
         place(cursor, "synthetic.dll\0".encode())
         struct.pack_into("<IIHHIIIIIII", body, directory_at,
-                         SECTION_RVA + dll_at, 0, 0, 0, SECTION_RVA + dll_at, 1,
+                         0, 0, 0, 0, SECTION_RVA + dll_at, 1,
                          len(names), len(names), SECTION_RVA + addresses_at,
-                         SECTION_RVA + names_at, SECTION_RVA + names_at)
+                         SECTION_RVA + names_at, SECTION_RVA + ordinals_at)
         for index, offset in enumerate(offsets):
             struct.pack_into("<I", body, names_at + index * 4, SECTION_RVA + offset)
+            struct.pack_into("<H", body, ordinals_at + index * 2, index)
             struct.pack_into("<I", body, addresses_at + index * 4, SECTION_RVA + 0x300)
 
     pe = bytearray(SECTION_RAW)

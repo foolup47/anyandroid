@@ -19,6 +19,7 @@ pub mod fault;
 /// objects a `jobject` names, over the reference table in [`shim::jni`].
 pub mod javavm;
 pub mod jnienv;
+pub mod pe;
 pub mod shim;
 pub mod syms;
 pub mod sys;
@@ -28,7 +29,7 @@ pub mod unwind;
 
 use std::fmt;
 use std::sync::Mutex;
-use syms::{Hash, Module, STB_WEAK, STT_FUNC, STT_TLS};
+use syms::{ElfModule, Hash, Module, STB_WEAK, STT_FUNC, STT_TLS};
 
 const PT_LOAD: u32 = 1;
 const PT_DYNAMIC: u32 = 2;
@@ -317,8 +318,8 @@ fn module_named(name: &str) -> Option<Module> {
     // hide every symbol the file defines (docs/DECISIONS.md entry 494).
     modules
         .iter()
-        .filter(|m| m.name == name)
-        .max_by_key(|m| if m.base == 0 { 0 } else { 1 })
+        .filter(|m| m.name() == name)
+        .max_by_key(|m| if m.has_image() { 1 } else { 0 })
         .cloned()
 }
 
@@ -359,16 +360,53 @@ pub fn host_library_path(soname: &str) -> Option<String> {
 /// the one image, so there is still one implementation of the surface rather than one per soname
 /// (docs/DECISIONS.md entry 505).
 pub fn alias_module(module: &Module, name: &str) {
-    let mut copy = module.clone();
-    copy.name = name.to_string();
-    register_module(copy);
+    register_module(module.renamed(name));
+}
+
+/// Register a host image - our own shim, compiled for this host - as a module the resolver answers from.
+///
+/// A host image answers two different questions and is registered for both: in the registry, where a guest's `DT_NEEDED`
+/// names it, and in the host-image list, whose exports are in the resolution scope of every image loaded after them
+/// (docs/DECISIONS.md entry 505). A PE image comes through here because there is no `Image` for it: the host loader mapped
+/// it, and what this crate has is its handle and its export directory (docs/DECISIONS.md entry 529).
+pub fn register_host_image(module: Module) -> Result<(), String> {
+    if !module.has_image() {
+        return Err(format!(
+            "{} is a name with no image behind it, so it is not a host image",
+            module.name()
+        ));
+    }
+    register_module(module.clone());
+    if let Ok(mut images) = HOST_IMAGES.lock() {
+        images.push(module);
+    }
+    Ok(())
+}
+
+/// Load the shim as a host image, whichever kind of image this host's shim is.
+///
+/// An ELF shared object is mapped by this crate's own loader, which registers it as it loads. A PE image is mapped by the
+/// host's own loader - `LoadLibraryW` - and read for the names its export directory lists, and this function registers it,
+/// because nothing else in this process knows it exists (docs/DECISIONS.md entry 529).
+pub fn load_host_image(path: &str) -> Result<Module, String> {
+    let data =
+        std::fs::read(path).map_err(|e| format!("the shim image {path} could not be read: {e}"))?;
+    if data.starts_with(b"MZ") {
+        let mut module = pe::load(path)?;
+        module.id = next_module_id();
+        let entry = Module::Pe(module);
+        register_host_image(entry.clone())?;
+        return Ok(entry);
+    }
+    let image = Image::load_host_module(path, data).map_err(|e| e.to_string())?;
+    Ok(Module::Elf(image.info))
 }
 
 /// The names of the modules that are registered, for a message that has to say what was there.
 pub fn loaded_modules() -> Vec<String> {
     MODULES
         .lock()
-        .map(|m| m.iter().map(|x| x.name.clone()).collect())
+        .map(|m| m.iter().map(|x| x.name().to_string()).collect())
         .unwrap_or_default()
 }
 
@@ -379,23 +417,7 @@ pub fn loaded_modules() -> Vec<String> {
 /// reference the host's table does not answer is still a refusal: standing in for a module is not a
 /// promise about its contents, only that the name resolves to something in this process.
 pub fn register_host_module(name: &str) {
-    let id = next_module_id();
-    register_module(Module {
-        id,
-        name: name.to_string(),
-        path: name.to_string(),
-        base: 0,
-        phdr: 0,
-        phnum: 0,
-        tls_block: 0,
-        symtab: 0,
-        strtab: 0,
-        syment: 24,
-        hash: Hash::Sysv { nchain: 0 },
-        versym: None,
-        verdef: None,
-        verneed: None,
-    });
+    register_module(Module::named(next_module_id(), name));
 }
 
 /// The modules registered so far with what a `dl_iterate_phdr` callback reads: the load bias this loader
@@ -406,7 +428,10 @@ pub fn phdr_modules() -> Vec<(usize, String, usize, usize)> {
         .lock()
         .map(|m| {
             m.iter()
-                .map(|x| (x.base, x.name.clone(), x.phdr, x.phnum))
+                .filter_map(|x| {
+                    x.phdr()
+                        .map(|(phdr, phnum)| (x.base(), x.name().to_string(), phdr, phnum))
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -420,7 +445,7 @@ pub fn phdr_modules() -> Vec<(usize, String, usize, usize)> {
 pub fn registered_modules() -> Vec<(u64, String)> {
     MODULES
         .lock()
-        .map(|m| m.iter().map(|x| (x.id, x.name.clone())).collect())
+        .map(|m| m.iter().map(|x| (x.id(), x.name().to_string())).collect())
         .unwrap_or_default()
 }
 
@@ -434,10 +459,11 @@ pub fn registered_modules() -> Vec<(u64, String)> {
 /// `ti` must point at a readable 16-byte `tls_index`.
 pub unsafe extern "sysv64" fn tls_get_addr(ti: *const TlsIndex) -> *mut u8 {
     let (module, offset) = unsafe { ((*ti).module, (*ti).offset) };
-    let block = MODULES
-        .lock()
-        .ok()
-        .and_then(|m| m.iter().find(|x| x.id == module).map(|x| x.tls_block));
+    let block = MODULES.lock().ok().and_then(|m| {
+        m.iter()
+            .find(|x| x.id() == module)
+            .and_then(|x| x.tls_block())
+    });
     match block {
         Some(b) => (b as u64 + offset) as *mut u8,
         None => {
@@ -492,7 +518,7 @@ pub struct Image {
     /// Whether this is a guest image or a host image, which is what decides where its undefined names are answered.
     pub kind: Kind,
     /// This object as the resolver sees it: its symbol table, hash table and version tables.
-    pub info: Module,
+    pub info: ElfModule,
     /// The dynamic section's virtual address, and the values read from it, for the report.
     pub dynamic: Vec<(i64, u64)>,
     /// Every relocation that was applied, as (type, offset), so the report can count them by type.
@@ -648,7 +674,7 @@ impl Image {
             canary: None,
             module: 0,
             kind,
-            info: Module {
+            info: ElfModule {
                 id: 0,
                 name: String::new(),
                 path: path.to_string(),
@@ -738,7 +764,7 @@ impl Image {
             // A module with an image behind it is already loaded, and loading it again would give the same file a second
             // id in the registry. A host declaration (base 0) is not that: it says the host answers the name, and a file
             // of that name beside the object is still the better answer.
-            if module_named(&name).is_some_and(|module| module.base != 0) {
+            if module_named(&name).is_some_and(|module| module.has_image()) {
                 continue;
             }
             if let Some(found) = find_dependency(path, &name) {
@@ -787,11 +813,15 @@ impl Image {
         image.apply_relro()?;
         image.run_init();
 
-        // Registered last, so a load that fails leaves nothing behind to resolve against.
-        register_module(image.info.clone());
+        // Registered last, so a load that fails leaves nothing behind to resolve against. The entry is built by
+        // `Module::elf`, which refuses an ELF module whose symbol and hash tables are not there: the registry can hold a
+        // name with no image, and it says so, rather than holding an image that cannot answer anything
+        // (docs/DECISIONS.md entry 529).
+        let entry = Module::elf(image.info.clone()).map_err(LoadError::Unsupported)?;
+        register_module(entry.clone());
         if kind == Kind::Host {
             if let Ok(mut images) = HOST_IMAGES.lock() {
-                images.push(image.info.clone());
+                images.push(entry);
             }
         }
         Ok(image)
@@ -1124,18 +1154,13 @@ impl Image {
             let Some(module) = module_named(&needed) else {
                 continue;
             };
-            if let Some(found) = module.find_for(name, version) {
-                let addr = if found.ty == STT_TLS {
-                    module.tls_block + found.value as usize
-                } else {
-                    module.base + found.value as usize
-                };
+            if let Some(found) = module.located(name, version) {
                 self.resolutions.push(format!(
-                    "{asked} <- module {} through its {}",
-                    module.name,
-                    module.hash.kind()
+                    "{asked} <- module {} {}",
+                    module.name(),
+                    module.mechanism()
                 ));
-                return Ok(addr);
+                return Ok(found.address);
             }
         }
         // A host image's own exports are in this image's resolution scope: the shim is one implementation of the surface,
@@ -1146,31 +1171,26 @@ impl Image {
                 // reference carries is bionic's, and the shim's own export is the definition. Recorded as not honoured
                 // rather than made a refusal, the same way the host table's unversioned names answer a versioned
                 // reference (docs/DECISIONS.md entry 505).
-                let found = module.find_for(name, version).or_else(|| {
+                let found = module.located(name, version).or_else(|| {
                     if version.is_some() {
-                        module.find_for(name, None)
+                        module.located(name, None)
                     } else {
                         None
                     }
                 });
                 if let Some(found) = found {
-                    let addr = if found.ty == STT_TLS {
-                        module.tls_block + found.value as usize
-                    } else {
-                        module.base + found.value as usize
-                    };
                     self.resolutions.push(match version {
                         Some(_) => format!(
                             "{asked} <- module {} (a host image), version not honoured",
-                            module.name
+                            module.name()
                         ),
                         None => format!(
-                            "{asked} <- module {} (a host image) through its {}",
-                            module.name,
-                            module.hash.kind()
+                            "{asked} <- module {} (a host image) {}",
+                            module.name(),
+                            module.mechanism()
                         ),
                     });
-                    return Ok(addr);
+                    return Ok(found.address);
                 }
             }
         }

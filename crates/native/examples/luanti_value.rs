@@ -21,7 +21,8 @@ const BIONIC_SONAMES: [&str; 8] = [
 ];
 
 use anyandroid_native::{
-    alias_module, host_provides, inspect, register_host_library, register_host_module, shim, Image,
+    alias_module, host_provides, inspect, load_host_image, register_host_library,
+    register_host_module, shim, Image,
 };
 
 fn main() {
@@ -69,6 +70,10 @@ fn main() {
     // shim surface, registered in the resolution scope, instead of a second registry kept in step with the object the
     // system loader would have used. `ANYANDROID_SHIM` names the file; without it this is the 501 behaviour.
     let mut shim_image: Option<Image> = None;
+    // Whether the shim this run was handed is a PE image, which is a different question for every line below that reports
+    // what the shim is: a PE image has no symbol table, so the census of its imports is the host loader's to bind and this
+    // crate records no resolutions for it (docs/DECISIONS.md entry 529).
+    let mut shim_is_pe = false;
     if let Ok(shim_path) = std::env::var("ANYANDROID_SHIM") {
         let shim_data = match std::fs::read(&shim_path) {
             Ok(bytes) => bytes,
@@ -77,62 +82,100 @@ fn main() {
                 std::process::exit(2);
             }
         };
-        // The shim's own `DT_NEEDED` entries are the host's libraries - libc, libm, libgcc_s - and a name with no module
-        // behind it is a refusal in this loader, so they are declared the host's exactly as the guest's are.
-        match inspect(&shim_data) {
-            Ok(shim_facts) => {
-                for name in &shim_facts.needed {
-                    register_host_module(name);
+        if shim_data.starts_with(b"MZ") {
+            // A PE image, which is what the shim is on the platform this project is for. There is no ELF reader for it and
+            // no `Image` to hold: the host's own loader maps it, and its export directory is the whole of what a lookup can
+            // consult. The loader answers from that table with `GetProcAddress` as the address source
+            // (docs/DECISIONS.md entry 529).
+            shim_is_pe = true;
+            match load_host_image(&shim_path) {
+                Ok(module) => {
+                    if let Some(pe) = module.pe() {
+                        println!(
+                            "luanti-value: the shim is a PE image, mapped by this host's loader: handle {:#x}, base {:#x}, its export directory lists {} name(s) and {} of them are addresses in this image, the rest are forwarders",
+                            pe.handle,
+                            pe.base,
+                            pe.listed,
+                            pe.exports.len()
+                        );
+                    }
+                    for name in BIONIC_SONAMES {
+                        alias_module(&module, name);
+                    }
+                    println!(
+                        "luanti-value: the shim module loaded as module {}, answering {} sonames",
+                        module.id(),
+                        BIONIC_SONAMES.len()
+                    );
                 }
-                // The whole of what the host has to answer for this image, asked before the load rather than discovered
-                // one refusal at a time: the load either resolves all of it or this list names what it could not
-                // (docs/DECISIONS.md entry 505).
-                let unprovided: Vec<&String> = shim_facts
-                    .imports
-                    .iter()
-                    .filter(|asked| {
-                        let name = asked.split('@').next().unwrap_or(asked.as_str());
-                        !host_provides(name)
-                    })
-                    .collect();
-                println!(
+                Err(e) => {
+                    println!("luanti-value: the shim module {shim_path} did not load: {e}");
+                    std::process::exit(2);
+                }
+            }
+            // The eight sonames are registered above, so the rest of this example runs the same way on both kinds of shim:
+            // the guest's imports are answered from the module under the soname it names, whichever kind of image that is.
+        } else {
+            // The shim's own `DT_NEEDED` entries are the host's libraries - libc, libm, libgcc_s - and a name with no module
+            // behind it is a refusal in this loader, so they are declared the host's exactly as the guest's are.
+            match inspect(&shim_data) {
+                Ok(shim_facts) => {
+                    for name in &shim_facts.needed {
+                        register_host_module(name);
+                    }
+                    // The whole of what the host has to answer for this image, asked before the load rather than discovered
+                    // one refusal at a time: the load either resolves all of it or this list names what it could not
+                    // (docs/DECISIONS.md entry 505).
+                    let unprovided: Vec<&String> = shim_facts
+                        .imports
+                        .iter()
+                        .filter(|asked| {
+                            let name = asked.split('@').next().unwrap_or(asked.as_str());
+                            !host_provides(name)
+                        })
+                        .collect();
+                    println!(
                     "luanti-value: the shim imports {} names and the host process does not provide {} of them",
                     shim_facts.imports.len(),
                     unprovided.len()
                 );
-                for asked in &unprovided {
-                    println!("luanti-value: the host does not provide {asked}");
+                    for asked in &unprovided {
+                        println!("luanti-value: the host does not provide {asked}");
+                    }
+                }
+                Err(e) => {
+                    println!("luanti-value: the shim module {shim_path} is not an ELF object this loader reads: {e}");
+                    std::process::exit(2);
                 }
             }
-            Err(e) => {
-                println!("luanti-value: the shim module {shim_path} is not an ELF object this loader reads: {e}");
-                std::process::exit(2);
-            }
-        }
-        // A host image: the shim is our code compiled for this host, its imports are the host's C library, and the host
-        // process is what answers them - the same answer the system loader would have given under dlopen. The census
-        // table is not consulted for it, because the census is a statement about the guest's needs
-        // (docs/DECISIONS.md entry 505).
-        match Image::load_host_module(&shim_path, shim_data) {
-            // The guest's `DT_NEEDED` names the device's sonames. On a device those are bionic and there is nothing here to
-            // forward them to, so the shim is what answers them: the same image under each soname, which is the mapping the
-            // dlopen path uses (docs/DECISIONS.md entries 489 and 505).
-            Ok(module) => {
-                for name in BIONIC_SONAMES {
-                    alias_module(&module.info, name);
-                }
-                println!(
+            // A host image: the shim is our code compiled for this host, its imports are the host's C library, and the host
+            // process is what answers them - the same answer the system loader would have given under dlopen. The census
+            // table is not consulted for it, because the census is a statement about the guest's needs
+            // (docs/DECISIONS.md entry 505).
+            match Image::load_host_module(&shim_path, shim_data) {
+                // The guest's `DT_NEEDED` names the device's sonames. On a device those are bionic and there is nothing here to
+                // forward them to, so the shim is what answers them: the same image under each soname, which is the mapping the
+                // dlopen path uses (docs/DECISIONS.md entries 489 and 505).
+                Ok(module) => {
+                    // The image is registered by the loader that loaded it; the aliases are this call's to add, and the entry
+                    // they are built from is the one the registry holds (docs/DECISIONS.md entry 529).
+                    let entry = anyandroid_native::syms::Module::Elf(module.info.clone());
+                    for name in BIONIC_SONAMES {
+                        alias_module(&entry, name);
+                    }
+                    println!(
                     "luanti-value: the shim module loaded as module {}, {} bytes, base {:#x}, answering {} sonames",
                     module.info.id,
                     module.size,
                     module.base,
                     BIONIC_SONAMES.len()
                 );
-                shim_image = Some(module);
-            }
-            Err(e) => {
-                println!("luanti-value: the shim module {shim_path} did not load: {e}");
-                std::process::exit(2);
+                    shim_image = Some(module);
+                }
+                Err(e) => {
+                    println!("luanti-value: the shim module {shim_path} did not load: {e}");
+                    std::process::exit(2);
+                }
             }
         }
     }
@@ -188,9 +231,13 @@ fn main() {
         ),
         None => (0, 0),
     };
-    println!(
-        "luanti-value: the shim's own {shim_resolutions} resolutions, {shim_host_process} of them from the host process"
-    );
+    if shim_is_pe {
+        println!("luanti-value: the shim is a PE image, so this crate records no resolutions for it: the host's loader bound its imports when it mapped it, and the guest's answers below are the count that matters");
+    } else {
+        println!(
+            "luanti-value: the shim's own {shim_resolutions} resolutions, {shim_host_process} of them from the host process"
+        );
+    }
     // Every answer the guest got, by the place it came from, with the count for each place - including the ones that are
     // allowed but empty, so a reader can see what the zero is over rather than inferring it from four numbers that do not
     // add up to the total. A place no rule allows is the leak: the guest taking the host's answer because the host happens

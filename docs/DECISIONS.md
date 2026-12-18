@@ -27952,3 +27952,63 @@ Executable tree: `67f32e0d63a915cd` over 868 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 529. A name with no image, and a PE image as a module
+
+**1. The registry entry is an enum, and the placeholder is its own variant.** A name the process stood in for was registered
+as an ELF module with `base 0`, `DT_SYMTAB` and `DT_STRTAB` zero and a sysv hash table with no entries: a module that cannot
+answer anything and is shaped exactly like one that can. The registry now holds `Module`, which is `Elf(ElfModule)`,
+`Pe(PeModule)` or `Named { id, name }`, and an ELF entry is admitted only through `Module::elf`, which refuses one whose
+symbol table, string table or hash table is missing. Every load goes through it, and `describe` already refused an object
+carrying no hash table at all, so the refusal is a second lock on a door that was closed - and the variant that has no image
+is the only way to register a name that has none. Measured on the row that reads both questions: `scripts/row-thunk-phdr.sh`
+prints `phdr-probe: the registry holds 2 module(s) and 1 of them have program headers`, the stand-in and the guest in the
+registry and only the guest in the walk.
+
+**2. A PE image answers from its own export directory.** A PE image has no `DT_SYMTAB` and no hash table, so
+`crates/native/src/pe.rs` reads what it does have: the export directory, through its name, ordinal and function tables, with
+a forwarder marked and not answered because its address is in another module. `load` maps the image with `LoadLibraryW` and
+asks `GetProcAddress` for each name the directory lists, so the membership answer is the image's own table and the address
+is the host loader's. Measured here, on a host that cannot load a PE: `cargo run -p anyandroid-native --example pe_exports`
+on a synthetic image prints `the directory names itself synthetic.dll and lists 3 name(s), 3 of them addresses in this image
+and 0 forwarders`, `scripts/pe-exports.py` names the same three, and an image with no export directory is refused with `has
+no export directory: data directory 0 is zero`. `scripts/row-windows-pe-reader.sh` compares the two readers name by name and
+requires that refusal. The fixture was wrong in a way that only a reader needing an address could find:
+`scripts/make-synthetic-pe.py` wrote its export directory with `AddressOfNameOrdinals` pointing at the name table and no
+ordinal table at all, so the first read of it reported ordinal 4172 for every name; it writes a real ordinal table now, and
+the two Python readers, which read only the count and the name table, are unaffected.
+
+**3. The mechanism phrase is the module's own fact, and the bucket is one branch.** A record says which table a lookup went
+through: `through its gnu hash`, `through its sysv hash`, or, for a PE image, `through its export directory`. A PE image
+never claims a hash table. Which bucket an answer came from is still decided by one branch for both platforms, so the
+`(a host image)` phrase and the version-not-honoured wording are the same code on Linux and Windows. The Linux record did not
+move, and that is the number this entry rests on rather than a claim: `scripts/row-luanti-value-host.sh` computes the same
+`60a4c97ab9d04bf6e90230f8d6d72dc05794d8d4` unpatched and `1cb83e1c261b45004ae0e8a84fe236a6474174d4` patched, with the same
+33 answers from a host image, 12 from the host's libz.so and 26904 resolutions.
+
+**4. The shim is handed to whichever loader the host has.** `load_host_image` reads the first two bytes: `MZ` is a PE image,
+which the host's own loader maps and whose export directory is read, and anything else goes to this crate's ELF loader
+exactly as before. `examples/luanti_value.rs` prints a PE shim's handle, base, how many names its directory lists and how
+many are addresses in the image, and registers the eight bionic sonames from that one entry. It compiles for the platform it
+is for: `cargo clippy -p anyandroid-native --all-targets --target x86_64-pc-windows-msvc -- -D warnings` is clean, and so is
+the same command for this host.
+
+**5. A check that passed for a reason unrelated to what it names.** The `inline-quote-lint` row went red on the 164-168 chunk
+over entries 149, 220 and 249: each carries a backticked span of spaces, and the log of that chunk held an indented blank
+line with the same number of them, because rows indent captured output with `sed 's/^/  /'` and a blank line inside a capture
+arrives as spaces. Whether the row was red depended on which chunk ran. The fix is in the lint: a span of nothing but spaces
+is not read as a quote, and the count of them is printed on every run. Proved both ways: a real whole line of a log, quoted
+inline in a document, still exits 1 and names the line, and a span of two spaces against a log holding a line of two spaces
+exits 0. The chunk prints `blank spans not read as quotes: 20` and `whole log lines outside a fence: 0`.
+
+**What this entry does not establish.** Nothing here measured the hand-over. `LoadLibraryW`, `GetProcAddress` and a guest
+resolving its imports from a PE shim run only on a Windows host, and `scripts/row-luanti-value-host.sh` on the runner is the
+row that decides it; when it goes green the next entry says which of the two happened - the structural piece landing, or the
+row having stopped asking the question. That a forwarder is skipped correctly: no fixture here has one, so that count is
+written and not measured. That a real DLL's export directory is read the way the synthetic one is: the runner's own shim is
+the first real image this reader will see. That every other row counts what it did not do: no audit of the rest was made.
+
+Executable tree: `78ea8e79d6c3af41` over 870 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

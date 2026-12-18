@@ -44,8 +44,10 @@ if grep -q 'SIZE MISMATCH' <<<"$walk"; then
 fi
 # The registry holds a stand-in for libc.so.6 as well as the guest; the stand-in is not a mapped object and must
 # not appear in the walk, or an unwinder would be handed an object with no bias and no program headers.
-if ! grep -qF 'phdr-probe: the loader recorded 2 module(s)' <<<"$walk"; then
-  echo "thunk phdr: the registry did not hold the stand-in and the guest, so this row measured something else"
+# Two numbers, because they are two questions: the registry holds the stand-in and the guest, and the walk covers the one
+# that is a mapped object (docs/DECISIONS.md entry 529).
+if ! grep -qF 'phdr-probe: the registry holds 2 module(s) and 1 of them have program headers' <<<"$walk"; then
+  echo "thunk phdr: the registry did not hold the stand-in and the guest, or the walk did not leave the stand-in out, so this row measured something else"
   exit 1
 fi
 if grep -q 'MISMATCH' <<<"$walk"; then

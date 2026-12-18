@@ -22,6 +22,13 @@ on every run so that the difference stays visible instead of being implied by a 
 Spans are read across the whole prose, not line by line: 235 lines of this file carry an odd number of backticks
 because long spans wrap, and a per-line reader turns the text between two spans into a span of its own. Lines are
 buffered until their backticks balance, then tokenized.
+
+A span of nothing but spaces is not read as a quote, and the count of them is printed on every run. Why: rows indent
+captured output with `sed 's/^/  /'`, so a blank line inside a capture arrives as a line of spaces, and an entry that
+writes a span of spaces to show an indent matched one of them - the row went red for entries 149, 220 and 249 on the
+chunks whose captures happened to hold that many spaces, and green on the ones whose did not. A blank line is in every
+log and a span of spaces names no output, so a match between the two is evidence of nothing: the lint refuses that
+comparison rather than the log being made to stop carrying blanks (docs/DECISIONS.md entry 529).
 """
 
 import sys
@@ -84,9 +91,13 @@ def main():
         for span in block.split("`")[1::2]:
             spans.append((start, span.replace("\n", "")))
 
-    with_space = [s for s in spans if " " in s[1]]
-    colon = [s for s in spans if ": " in s[1]]
-    long = [s for s in spans if " " in s[1] and len(s[1]) > 40]
+    # A span of nothing but spaces is not a quote: it names no output, and an indented blank line is in every captured log,
+    # so a match between the two is evidence of nothing (docs/DECISIONS.md entry 529).
+    blank = [s for s in spans if s[1].strip() == ""]
+    quoted = [s for s in spans if s[1].strip() != ""]
+    with_space = [s for s in quoted if " " in s[1]]
+    colon = [s for s in quoted if ": " in s[1]]
+    long = [s for s in quoted if " " in s[1] and len(s[1]) > 40]
     flagged = [(line, span) for line, span in with_space if span in log_lines]
 
     flagged_entries = {}
@@ -99,9 +110,9 @@ def main():
             print("entry {}: line {} is a whole line of the log outside a fence: {}".format(entry, line, span[:140]))
 
     print(
-        "inline spans: {}, with a space: {}, with a colon and a space: {}, with a space and longer than 40 "
-        "characters: {}, whole log lines outside a fence: {}".format(
-            len(spans), len(with_space), len(colon), len(long), len(flagged)
+        "inline spans: {}, blank spans not read as quotes: {}, with a space: {}, with a colon and a space: {}, with a "
+        "space and longer than 40 characters: {}, whole log lines outside a fence: {}".format(
+            len(spans), len(blank), len(with_space), len(colon), len(long), len(flagged)
         )
     )
     if strict and flagged:

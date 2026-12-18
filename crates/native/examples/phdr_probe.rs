@@ -34,6 +34,14 @@ fn main() {
         "phdr-probe: the loader recorded {} module(s)",
         modules.len()
     );
+    // The registry and the walk are two different questions, and the row reads both: a name the process stands in for is
+    // registered and is not a mapped object, so it has no bias and no program headers to hand a callback
+    // (docs/DECISIONS.md entry 529).
+    println!(
+        "phdr-probe: the registry holds {} module(s) and {} of them have program headers",
+        anyandroid_native::registered_modules().len(),
+        modules.len()
+    );
     for (base, name, phdr, phnum) in &modules {
         println!("phdr-probe: recorded {name} bias {base:#x} phdr {phdr:#x} phnum {phnum}");
     }
