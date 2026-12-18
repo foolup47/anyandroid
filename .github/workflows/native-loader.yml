@@ -356,7 +356,7 @@ jobs:
       # The walk row's own skip path, which the gate's step_linux would otherwise hide from the pipeline
       # (docs/DECISIONS.md entry 434).
       - name: The walk row skips on a Windows platform with its reason
-        run: bash scripts/ci-log.sh bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > target/thunk-cfi-skip.log 2>&1; cat target/thunk-cfi-skip.log; grep -q "this row needs Linux" target/thunk-cfi-skip.log'
+        run: bash scripts/ci-log.sh bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > target/thunk-cfi-skip.log 2>&1; sed "s/^/[skip-path test] /" target/thunk-cfi-skip.log; grep -q "this row needs Linux" target/thunk-cfi-skip.log'
       # A Windows build of the probes with warnings as errors (docs/DECISIONS.md entry 436).
       - name: The probes build for Windows with no warnings
         run: bash scripts/ci-log.sh bash scripts/row-windows-clippy.sh

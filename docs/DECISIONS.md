@@ -27892,3 +27892,63 @@ Executable tree: `a9cea783938b85a4` over 868 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry, and the cold-windows nightly is the run that can confirm this one.
+
+## 528. Three ways a check said nothing about what it did not do
+
+**1. The gate counted its own skip-path test as a skipped row.** `scripts/gate.sh` re-runs `row-thunk-cfi.sh` as MINGW64_NT to
+prove the row's skip path works, and printed that run's output with a plain `cat`. The skip counter reads a row's declaration
+from the row's own output with a pattern anchored at the line start - `^<name>: skipped, <reason>` - so the copy counted as a
+third skipped row, and the name it printed was the row's own name, because that is where it read it: the summary said a row
+named `thunk cfi` had skipped, and a row is what it looked like. Measured here with both files at `origin/main` and
+`scripts/gate.sh --rows 81:120`: `gate: chunk rows 81-120, all rows passed (40 rows, 3 skipped: shim windows census, windows
+guest, thunk cfi)`, the third name taken from the cat'ed copy of `thunk cfi: skipped, walks the stack with _Unwind_Backtrace
+from the host side of the thunk - this row needs Linux`. The output is prefixed `[skip-path test] ` now: the brackets are
+outside the name class the counter matches, so the counter finds no row declaration in it, and the line is visibly the test's
+own. Measured after, same chunk: `gate: chunk rows 81-120, all rows passed (40 rows, 2 skipped: shim windows census, windows
+guest)`, with the test's line still in the log as `[skip-path test] thunk cfi: skipped, walks the stack with
+_Unwind_Backtrace from the host side of the thunk - this row needs Linux`.
+
+**2. The backtrace row's verdict only existed on a failing run.** `scripts/row-thunk-backtrace.sh` counted failures and printed
+a verdict only when there were some, so a passing run carried no statement of what it had not done - and on Windows its
+symbol check's mutation cannot run at all, which left a gap in the middle of the log and nothing in the summary. The row
+counts `ran` and `notrun` now, `fail()` counts as a check that ran, each skip site counts as one that could not, and the
+verdict is the last line of every run: `thunk backtrace: verdict - <n> check(s) ran, <m> failed, <k> not run`, in the shape
+`row-thunk-unwind.sh` already used. Measured here: a green run ends `thunk backtrace: verdict - 7 check(s) ran, 0 failed, 0
+not run`.
+
+**3. A view of the walk could end the row before the verdict.** The frames were printed by piping the walk's output through
+`grep -E` and `sed`. Under `set -o pipefail` a walk that printed no line the pattern matched made `grep` exit 1 and the
+pipeline fail, and the row stopped there: no verdict, no statement of what had not been checked, which is the silence the
+verdict was added to end, one level up. `show_walk` counts the matching lines first - `grep -c`, with `|| matched=0` so the
+count's own exit status is not read as the answer - and prints a line saying the walk produced nothing to show when the count
+is zero. Proved able to fail: with a stand-in `cargo` first on PATH that prints one line and no frame and exits 0, the row as
+it stood before this change exited 1 having printed 0 verdict lines, and with the same stand-in the row as it stands now
+printed `this walk printed no line the row reads ...` for the walk and again for the control, and ended `thunk backtrace:
+verdict - 7 check(s) ran, 6 failed, 0 not run`. The stand-in is a harness for the row's reading of a walk, not a measurement
+of a walk.
+
+**4. The not-run count is exercised, not only written.** Measured here by scrubbing PATH: with a PATH that holds what the row
+needs but no `nm`, it printed `thunk backtrace: skip - no nm on this host, so whether the guest defines its own walker was
+not measured here` and ended `thunk backtrace: verdict - 7 check(s) ran, 0 failed, 1 not run`; with `nm` present and no
+`strip`, it printed `thunk backtrace: skip - no strip on this host, so the stripped guest was not made and the definition
+half's mutation was not run` and ended `thunk backtrace: verdict - 7 check(s) ran, 0 failed, 1 not run`. Both not-run sites
+fire, the failures and the checks that could not run are counted separately, and the verdict prints on the passing path. This
+host has the Rust toolchain, so those two runs measured the real fixture and needed no stand-in.
+
+**5. Two things that had to be got right in the same edit, both of which the gate said no to first.** The command lives in two
+places - `scripts/gate.sh` and the same step in `.github/workflows/native-loader.yml` - and `scripts/row-parity.py` compares
+them, so changing one alone fails the parity row; the fix went into both and parity is green. And the prefix itself had to
+survive both a single-quoted `bash -c '...'` and YAML: single quotes inside it ended the shell string (`sed: unterminated 's'
+command`), and `skip-path test: ` put a colon and a space into an unquoted YAML scalar (`mapping values are not allowed here`,
+line 359). `[skip-path test] ` has neither, which is why it is the form it is rather than a prettier one.
+
+**What this entry does not establish.** That the Windows summary now reads two skips: that is the runner's log, and the chunk
+here is Linux's. That the row's verdict counts the same checks on Windows: no Windows run of the row was made here. That a
+walk printing no matching frame is what a broken guest does rather than what a stand-in does: section 3's mutation proves the
+row reaches its verdict and says so, not that a guest can fail that way. That every other row counts what it did not do: this
+entry fixes the rows the last cycle named, and no audit of the rest was made.
+
+Executable tree: `67f32e0d63a915cd` over 868 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

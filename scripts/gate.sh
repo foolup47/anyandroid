@@ -405,7 +405,12 @@ step bash scripts/row-windows-guest.sh
 step bash scripts/row-thunk-transition.sh
 step bash scripts/row-thunk-reverse.sh
 step_linux "walks the stack across the thunk with _Unwind_Backtrace from the host side" bash scripts/row-thunk-cfi.sh
-step bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > target/thunk-cfi-skip.log 2>&1; cat target/thunk-cfi-skip.log; grep -q "this row needs Linux" target/thunk-cfi-skip.log'
+# The row is re-run as MINGW64_NT to prove its skip path works, and its output is labelled rather than cat'ed plain: the
+# skip counter reads any line of the form "<row name>: skipped, <reason>" from a row's own output, so an unlabelled copy of
+# a row's skip line counted this test as a third skipped row and the Windows summary said "3 skipped" where two rows
+# skipped (docs/DECISIONS.md entry 528). The prefix makes the line visibly the test's output, and the counter no longer
+# sees a row declaring anything.
+step bash -c 'ANYANDROID_PLATFORM=MINGW64_NT bash scripts/row-thunk-cfi.sh > target/thunk-cfi-skip.log 2>&1; sed "s/^/[skip-path test] /" target/thunk-cfi-skip.log; grep -q "this row needs Linux" target/thunk-cfi-skip.log'
 # A Windows build of the probes with warnings as errors: `cargo check` exits 0 with a dead-code warning, which is how the
 # unix-only helper made the Windows tip red (docs/DECISIONS.md entry 436).
 step bash scripts/row-windows-clippy.sh
