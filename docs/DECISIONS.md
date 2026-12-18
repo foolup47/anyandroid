@@ -28805,3 +28805,41 @@ outcome before knowing whether it is a defect would be moving the goalposts to r
 Executable tree: `0c8a3a6e0703711f` over 880 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 547. The range has a hole, so the run asks the memory for its state instead of reading it until it faults
+
+**1. What the run on `4c0a929` measured, and what it refutes.** The probe succeeded in the run that crashed - the last byte of
+`.text` at `+0x13457337` read `0xc3` and the first at `+0` read `0x48` - and the extent line says the read ends inside the
+reservation. Then one bucket line, `hashed 0 of 13457338 byte(s)`, and the process died. On Linux the same code prints `0`,
+`5000000`, `9000000`, `13000000` and completes. So the death is inside the first five million bytes of a walk whose first and
+last bytes are both readable: a hole between them, not a short tail. **The reservation hypothesis is refuted and is not carried
+forward** - the extent line stays as evidence that the range ends inside the reservation, and nothing here depends on it.
+
+**2. The walk.** Before the hash, the example asks the platform for the state of every 4 KB page of `.text` and prints each run
+that is not committed and readable, with its offset from the `.text` start, its length, and the state and protection the platform
+reports - `VirtualQuery`'s `State`, `Protect` and `PAGE_GUARD` on Windows, `/proc/self/maps` and its permission string on Linux.
+Then it reads one byte of every page the walk called readable and reports how many it skipped, so a hole is named rather than
+inferred, and a page the walk called readable that faults anyway is reported by a handler instead of killing the process with
+nothing to say. The handler is installed on unix with `signal` and prints the faulting address, its offset from the `.text` start
+and the signal, then exits 3; on Windows the walk's own state is the authority and no read is attempted on a page it does not call
+committed and readable, so there is nothing for a handler to add there. Measured on this host: `0 unreadable run(s) in the range`
+and `every readable page of the range was read one byte at a time without a fault, and 0 page(s) the walk called unreadable were
+skipped` - Linux is the control, as it has been throughout.
+
+**3. Why both runs print it.** The patched run walks the same 13457338 bytes and survives, so something the patch step does - a
+`VirtualProtect` over a range, a commit, a protection change - is making readable what is not readable in the unpatched run. If
+the walk shows holes in the unpatched run and none in the patched one, the loader is mapping `.text` in pieces with gaps between
+them and the patch step is papering over it, which would mean the patched green has been resting on an accident of the patch since
+the beginning. Both runs print the walk, so the difference is visible rather than argued.
+
+**4. The hash is not made tolerant.** A guest that reads its own `.text` at the tail would fault exactly like this, and a hash that
+skips what it cannot read is the fail-open parser in a different costume. The hash still reads the whole range, and the row stays
+red: it is red because something in the loader is wrong, and it is now red at a named offset inside a named range.
+
+**What this entry does not establish.** Where the hole is: the walk is in and no Windows run has printed it. That the patch step
+is what covers the hole: that is the reading the two walks will accept or refuse. That the loader is wrong: unknown until the
+unpatched walk prints a run, and the entry will say which it is rather than assume.
+
+Executable tree: `5579ce435a85aa36` over 881 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

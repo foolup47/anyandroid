@@ -20,6 +20,9 @@ const BIONIC_SONAMES: [&str; 8] = [
     "libOpenSLES.so",
 ];
 
+#[path = "common/luanti_value_pages.rs"]
+mod pages;
+
 use anyandroid_native::{
     alias_module, host_provides, inspect, load_host_image, register_host_library,
     register_host_module, shim, Image,
@@ -468,6 +471,14 @@ fn main() {
         unsafe { std::mem::transmute(get_digest) };
     let mut context = [0u8; 512];
     let mut digest = [0u8; 20];
+    // The mechanism this tests: the loader may map .text in pieces, so the bytes between the first and the last are not all
+    // readable and a hash that walks the range faults in a hole. Asking the memory what state it is in names the hole instead
+    // of dying in it: every run of 4 KB pages that is not committed and readable is printed with its offset, its length and the
+    // state and protection the platform reports, in both the patched and the unpatched run, because the difference between them
+    // is the answer (docs/DECISIONS.md entry 547).
+    let text_start = image.base + vaddr;
+    println!("luanti-value: asking the memory for the state of {size} byte(s) of .text at {text_start:#x}");
+    pages::report(text_start, size);
     // The mechanism this tests: the loader may reserve the image without committing or making readable the whole of .text, and
     // the patched run may survive only because its own writes commit the pages its reads then walk. Reading the last byte of
     // the range before the hash does says whether that is true, and the marker before it says where a death lands
