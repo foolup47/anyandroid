@@ -487,6 +487,27 @@ run_example() {
     echo "luanti value: measured: the $label run's page-state walk printed no summary line, so it cannot be compared"
   fi
   grep '^luanti-value: unreadable run at offset' <<<"$out" | sed 's/^/  /' || true
+  # On Windows the unpatched run must die, and it must die at the epilogue canary read with the base read as 0: the
+  # platform discards a user-written %fs base across a context switch (docs/DECISIONS.md entries 577 and 582), so a run
+  # that survived would mean the canary patch is doing nothing at all. The death is asserted by where it happened and
+  # what the handler read, not merely by the process ending: a death anywhere else is a different defect and still reds
+  # the row. On Linux, where the base survives, the same run stays asserted as an exit 0 below.
+  if [ "$label" = "with the shim" ] && [ -n "$shim_dll" ]; then
+    if [ "$rc" -eq 0 ]; then
+      fail "the with the shim run exited 0 on $platform, so the object's canary read did not fault with the base lost, and the canary patch is not load-bearing here"
+    else
+      case "$out" in
+        *"the fixture's phase is 2: the epilogue's canary read"*) ;;
+        *) fail "the with the shim run exited $rc on $platform but not at the epilogue canary read, so it died somewhere this row does not account for" ;;
+      esac
+      case "$out" in
+        *"%fs base read inside the handler 0x0"*) ;;
+        *) fail "the with the shim run exited $rc at the epilogue canary read on $platform but the handler did not read %fs as 0, so the base was not what was lost" ;;
+      esac
+      echo "luanti value: measured: the with the shim run exited $rc on $platform at the epilogue canary read with the base read as 0, which is the platform's constraint and the proof the patch is load-bearing"
+    fi
+    return 0
+  fi
   if [ "$rc" -ne 0 ]; then
     if [ "$rc" -eq 2 ] && [ -z "$got" ]; then
       :
