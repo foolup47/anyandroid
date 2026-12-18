@@ -28997,3 +28997,21 @@ It runs **before** the main hash loop, deliberately. The row's own death is what
 Executable tree: `00ded9c9c40d6d3c` over 887 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 561. The format fix, and the cheapest check is the one that was skipped
+
+**1. What 560 cost.** 560 shipped code that `cargo fmt --check` rejects, in two places in `luanti_value.rs`. The Windows fixture job failed on the format row, and `gate-windows`, `probe` and `probe-guard` were skipped behind it, so **the one measurement the bundle existed for - whether the hundred-iteration reproducer dies on Windows - never ran**. The bundle before it ran the whole row on this host, clippy over every target, and both cargo checks, and skipped the one row that is a single command with no compile in it.
+
+That is the defect this entry records, and it is not the format itself: a cut that is red for a reason one second of checking would have found costs a whole run, and the run is the expensive thing.
+
+**2. The fix, and it is the whole of the change.** `cargo fmt --all`: 3 insertions and 5 deletions in `crates/native/examples/luanti_value.rs`, nothing else. `cargo fmt --all -- --check` exits 0. No behaviour, no instrument, no wording.
+
+**3. The pre-cut sequence, now fixed where it belongs.** The pre-cut list is the gate's own cheapest rows, in this order, before anything expensive: `cargo fmt --all -- --check`, the syntax check, and `scripts/entry-tree-hash.py`. Clippy and the two target checks come after those. A cut cannot be red for a reason that costs one second to find.
+
+**4. The Linux half is not a negative, and must not be read as one.** On this host the reproducer completed all hundred iterations with no death and the main loop completed all fourteen chunks - which is what Linux has done on every run. It cannot answer the question by construction: `fault::thread_id()` is the non-Windows constant `0` there, and this host's C library owns `%fs`, so the register is never written and never lost. The Linux result says the instrument prints and that the row still passes; **only the Windows run can answer whether the loop dies, at which iteration, and on which thread.**
+
+**What this entry does not establish.** That the next Windows run happens: that is the run's to report. Anything about the defect itself: this entry changes no behaviour, and the reproducer's question is exactly where 560 left it. That the pre-cut order will be followed: it is written here so that a later bundle which skips a row can be checked against it rather than against memory.
+
+Executable tree: `21b08760efab86f0` over 887 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

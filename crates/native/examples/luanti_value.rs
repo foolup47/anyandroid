@@ -559,8 +559,8 @@ fn main() {
             anyandroid_native::fault::thread_id(),
             fsguest::fs_base()
         );
-        fsguest::with_guest_fs(guest_tcb, "the reproducer's addBytes", || {
-            unsafe { add_bytes(repro_context.as_mut_ptr(), repro_at, repro_len as u32) }
+        fsguest::with_guest_fs(guest_tcb, "the reproducer's addBytes", || unsafe {
+            add_bytes(repro_context.as_mut_ptr(), repro_at, repro_len as u32)
         });
         unsafe { get_digest(repro_context.as_mut_ptr(), repro_digest.as_mut_ptr()) };
         eprintln!(
@@ -573,9 +573,7 @@ fn main() {
             repro_digest[3]
         );
     }
-    eprintln!(
-        "luanti-value: reproducer: {REPRO_ITERATIONS} iteration(s) completed, no death"
-    );
+    eprintln!("luanti-value: reproducer: {REPRO_ITERATIONS} iteration(s) completed, no death");
     unsafe {
         ctor(context.as_mut_ptr());
         let mut offset = 0usize;
