@@ -28753,3 +28753,55 @@ hash - it is the file that carries it - and the manifest lists 881 because it co
 Executable tree: `e2896ccc627b9d83` over 880 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 546. The crash is inside the hash, and the hash now says how far it got
+
+**1. The red locates the crash, and it is not the teardown.** On `6358c05` the unpatched shim run exits 139 with a tail that
+reaches `hashing 13457338 bytes` and contains neither the digest nor the return-from-main marker. So the process dies inside the
+hash - a different bug from the one the three markers were built for, and a much narrower one. The markers are what made that
+readable: with them a death falls between "the object has loaded" and "the measurement is complete", and the tail says which side
+of `get_digest` it never reached.
+
+**2. The hash reports its extent and its progress.** Before reading, the example prints the range the hash will read and where the
+loader's reservation for the image ends - `the hash reads 13457338 bytes from ... to ..., and the loader's reservation for this
+image ends at ..., so the read ends inside the reservation` on this host. Inside the loop it prints every 4 MB, by bucket rather
+than by exact multiple, because the chunk is a round number of bytes and not a divisor of 4 MB: an exact-multiple test fires at
+zero and never again, which is what the first version did. A run that dies inside the hash now names the offset it reached, and
+`hashed N of N byte(s), and the digest is next` separates a death in the read from a death in `get_digest`.
+
+**2c. The mechanism this run tests.** The run on `5e86727` answered two of the three questions and sharpened the third. The
+patched route on Windows exits 0 and computes `1cb83e1c261b45004ae0e8a84fe236a6474174d4` with the oracle rewritten from the
+loader's own 20393 sites agreeing on both sides; the parsed site comparison holds on Windows with no "differs from fixtures" line
+at all, against 544b's 40786; and the guard displacement prints `0x148d000` there too. The unpatched run still dies, after the
+load returned and inside the measurement, at `hashing 13457338 bytes at 0x29cebf68800 = base 0x29ceb930000 + 0x638800`, and the
+return-from-main line never prints. **The patched run reads the same 13457338 bytes and survives**, and the only difference
+between them is that the patched run wrote 20393 sites into the text before hashing. That points at a mechanism rather than a
+cause: the loader reserves the image without committing or making readable the whole of `.text`, the write path commits the pages
+it touches, and the patched run survives by accident - its own writes commit what its reads then walk. If that is what is
+happening, the patched green is luck, and the kind of luck that fails on a different host or a different object. So the example
+probes the last byte of the range before the hash reads it, with a marker first so a death lands at the probe:
+`the last byte of the .text range at ... read as 0xc3` and `the first byte of the .text range at ... read as 0x48` on this host.
+If the patched run then dies where the unpatched one did, the mechanism is confirmed and it is a loader defect rather than a
+harness one; if the pre-read succeeds in both, the mechanism is wrong and the extent line plus the progress buckets say where the
+read actually stopped.
+
+**3. The candidate, stated as a candidate.** A hash that walks past the end of what the loader mapped would look exactly like
+this, and on Windows the mapping granularity is 64 KB against ELF's 4 KB pages, so the last page of a section is where an extent
+short of the section's shows first. The extent line is what settles it on the next run: if the reservation ends before the read
+does, that is a loader defect rather than a harness one and it matters for every guest; if it does not, the crash is in the
+object's own `addBytes` and the answer is somewhere else.
+
+**4. The contrast is the useful part.** On Linux the same run is clean - unpatched shim exit 0, the return marker present,
+reproducible 1, guard `0x148d000`, 20393 sites, the same patched digest - so the hash works here and the difference is the
+Windows mapping. Everything measured here about the hash is a control, not evidence about the crash.
+
+**What this entry does not establish.** Where in the hash it dies: the progress lines and the pre-read probe are in and no run has
+printed them on the failing path.
+That the mapped extent is short: that is the candidate, and the extent line is the measurement that will accept or refuse it.
+That the crash is a loader defect: unknown until the probe and the extent line run, and the entry will say which it is rather than
+assume. The row's verdict is untouched: a row that reds on this is red for a reason, and making the unpatched crash an expected
+outcome before knowing whether it is a defect would be moving the goalposts to reach a green.
+
+Executable tree: `0c8a3a6e0703711f` over 880 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

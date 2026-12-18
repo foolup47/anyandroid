@@ -468,11 +468,47 @@ fn main() {
         unsafe { std::mem::transmute(get_digest) };
     let mut context = [0u8; 512];
     let mut digest = [0u8; 20];
+    // The mechanism this tests: the loader may reserve the image without committing or making readable the whole of .text, and
+    // the patched run may survive only because its own writes commit the pages its reads then walk. Reading the last byte of
+    // the range before the hash does says whether that is true, and the marker before it says where a death lands
+    // (docs/DECISIONS.md entry 546).
+    println!("luanti-value: probing the last byte of the .text range before the hash reads it");
+    let last = start + size - 1;
+    let last_byte = unsafe { std::ptr::read_volatile(last as *const u8) };
+    println!(
+        "luanti-value: the last byte of the .text range at {last:#x} read as {last_byte:#04x}"
+    );
+    let first_byte = unsafe { std::ptr::read_volatile(start as *const u8) };
+    println!(
+        "luanti-value: the first byte of the .text range at {start:#x} read as {first_byte:#04x}"
+    );
+    // What the loader mapped, against what the hash is about to read: a hash that walks past the end of the mapping is a
+    // candidate for a crash inside the read, and on Windows the mapping granularity is 64 KB against ELF's 4 KB pages, so the
+    // last page of a section is where an extent short of the section's would show (docs/DECISIONS.md entry 546).
+    let reserved_end = image.reserved.1;
+    let read_end = start + size;
+    println!(
+        "luanti-value: the hash reads {size} bytes from {start:#x} to {read_end:#x}, and the loader's reservation for this image ends at {reserved_end:#x}, so the read {} the reservation",
+        if read_end <= reserved_end {
+            "ends inside"
+        } else {
+            "ends PAST the end of"
+        }
+    );
     unsafe {
         ctor(context.as_mut_ptr());
         let mut offset = 0usize;
+        let mut last_bucket = usize::MAX;
         while offset < size {
             let chunk = std::cmp::min(1_000_000, size - offset);
+            // Progress every 4 MB, so a run that dies inside the hash names the offset it reached rather than the total it
+            // was trying to read (docs/DECISIONS.md entry 546). Buckets rather than an exact multiple: the chunk is a round
+            // number of bytes, not a divisor of 4 MB, so an exact-multiple test would fire once at zero and never again.
+            let bucket = offset / (4 * 1024 * 1024);
+            if bucket != last_bucket {
+                println!("luanti-value: hashed {offset} of {size} byte(s)");
+                last_bucket = bucket;
+            }
             add_bytes(
                 context.as_mut_ptr(),
                 (start + offset) as *const u8,
@@ -480,6 +516,7 @@ fn main() {
             );
             offset += chunk;
         }
+        println!("luanti-value: hashed {size} of {size} byte(s), and the digest is next");
         get_digest(context.as_mut_ptr(), digest.as_mut_ptr());
     }
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
