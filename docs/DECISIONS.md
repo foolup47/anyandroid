@@ -28857,3 +28857,39 @@ the loader own it for the value route, and the real launch path still has to cal
 Executable tree: `0206256578cb2805` over 886 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 556. The loader boundary is right and it is not on the working route: 554's shape is restored
+
+**1. 554 moved the stage and 555 moved it back.** On `2c57221` the Windows value row passed - its own line, not the merge line:
+`MATCH - host MINGW64_NT-10.0-26100 computed the object's own value through this tree's own loader (with the shim run)`, object
+and oracle both `60a4c97ab9d04bf6e90230f8d6d72dc05794d8d4`, the unpatched run exiting 0 with all fourteen chunk pairs complete and no
+fault line anywhere, the canary read back as `0x5a1720246b100001` at slot 5, and for the first time on Windows
+`pin held: the loader's 20393 patch site(s) are the pinned ones` and `reproducible 1`. On `6819eef`, which replaced the example's
+own setup with `image.with_guest`, the same row fails: the unpatched run reaches `chunk 1 begins` and faults at `.text + 0xd5909`
+reading `0x28` with a `%fs` base of `0x0`.
+
+**2. What that instruction is.** Disassembled out of the object at `0x70e909`: `64 48 8b 04 25 28 00 00 00`, `mov %fs:0x28,%rax` -
+a **second** canary load, 478 bytes past the one entry 553 named, in a different function's prologue (the disassembly around it
+calls `__emutls_get_address@plt`, so it is not `SHA1::process`). So the crash on `6819eef` is the same fault at a different site,
+which means the base was zero when that function's prologue ran.
+
+**3. What is not established, and why the shape is reverted rather than argued.** The loader boundary writes the base and restores
+it when its guard drops; the run that failed printed the chunk markers around every call and still faulted inside a chunk, so
+either the guard's restore is leaving a later guest call outside the boundary or the write is not taking effect on that path. **I do
+not have that answer**, and a boundary that silently does nothing is worse than no boundary. So this bundle restores 554's shape -
+`fsguest::build_block()` and `with_guest_fs` around every call - which is the arrangement that produced the Windows pass, and keeps
+`crates/native/src/guest_tls.rs` and `Image::with_guest` in the tree with their tests, unused by this row. The row prints both: the
+block it built and the loader's own block for the thread, so the two are never confused again.
+
+**4. The design is not abandoned, it is unproven.** The loader owning the block per thread is the right shape - entry 555's
+reasoning about `%fs` being a register and the base being lost on a yield still holds - and what is missing is the measurement that
+it installs on the Windows path. The next attempt has to show the base written and read back *inside* the boundary, not inferred
+from a pass.
+
+**What this entry does not establish.** Why the boundary did not take: unmeasured, and named as the open question rather than
+guessed at. That 554's shape still passes on Windows: it is the shape that passed, restored exactly, and the next run is what
+confirms it. That a thread the guest creates itself gets a block: it reads zero today, and that is unchanged by this bundle.
+
+Executable tree: `018c4e61f3f83e7f` over 886 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

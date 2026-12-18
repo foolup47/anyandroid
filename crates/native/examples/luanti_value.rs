@@ -480,10 +480,11 @@ fn main() {
     fsguest::install_handler();
     // The block Bionic would have built, and the %fs base that points at it. On a host whose C library owns %fs this is the
     // call and nothing else, so the same run measures on both (docs/DECISIONS.md entry 554).
+    let guest_tcb = fsguest::build_block().unwrap_or(0);
     println!(
-        "luanti-value: the loader's block for this thread is 0x{:x} (0 where the C library owns %fs), and the base guest code would read is 0x{:x}",
+        "luanti-value: the guest's thread control block is 0x{guest_tcb:x} (0 where the C library owns %fs), the loader's own block for this thread is 0x{:x}, and the base read back is 0x{:x}",
         anyandroid_native::guest_tls::block_base(),
-        anyandroid_native::guest_tls::installed_base()
+        fsguest::fs_base()
     );
     let mut context = [0u8; 512];
     let mut digest = [0u8; 20];
@@ -544,9 +545,11 @@ fn main() {
             // base. So the call into the object is made with the guest's thread control block installed and the base written
             // again immediately before it, which is what every row that calls into an object does here
             // (docs/DECISIONS.md entries 151 to 155 and 554).
-            // The loader owns the guest's thread control block now and installs it here, where control crosses into guest
-            // code: no example sets a base up, which is the point of entry 555.
-            image.with_guest(|| {
+            // Back to 554's working shape after 555 broke the Windows run: the block is built here and the base is written
+            // again immediately before every call into the object, which is the arrangement that produced the first Windows
+            // pass. The loader's own boundary (Image::with_guest) is in the tree and tested, and it is NOT on this route yet
+            // (docs/DECISIONS.md entry 556).
+            fsguest::with_guest_fs(guest_tcb, "the hash's addBytes", || {
                 add_bytes(
                     context.as_mut_ptr(),
                     (start + offset) as *const u8,
