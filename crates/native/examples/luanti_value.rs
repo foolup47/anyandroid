@@ -20,6 +20,9 @@ const BIONIC_SONAMES: [&str; 8] = [
     "libOpenSLES.so",
 ];
 
+#[path = "common/fsguest.rs"]
+#[allow(dead_code)]
+mod fsguest;
 #[path = "common/luanti_value_pages.rs"]
 mod pages;
 
@@ -471,7 +474,24 @@ fn main() {
         unsafe { std::mem::transmute(get_digest) };
     // The handler is installed before the hash reads anything, so a fault inside a chunk is reported with its address and
     // exception code rather than becoming exit 139 (docs/DECISIONS.md entry 551).
-    pages::win_fault::install();
+    // One handler for the whole run: fsguest's, which reports an access violation with its exception code and address
+    // through WriteFile from a fixed buffer. The chunk a death happened in is named by the markers printed either side of
+    // every chunk, so the handler does not have to carry it (docs/DECISIONS.md entries 551 and 554).
+    fsguest::install_handler();
+    // The block Bionic would have built, and the %fs base that points at it. On a host whose C library owns %fs this is the
+    // call and nothing else, so the same run measures on both (docs/DECISIONS.md entry 554).
+    let guest_tcb = fsguest::build_block().unwrap_or(0);
+    if guest_tcb == 0 {
+        println!(
+            "luanti-value: no guest thread control block is built on this host, whose C library owns %fs; the base read back is 0x{:x}",
+            fsguest::fs_base()
+        );
+    } else {
+        println!(
+            "luanti-value: the guest's thread control block is 0x{guest_tcb:x}, and the %fs base read back is 0x{:x}",
+            fsguest::fs_base()
+        );
+    }
     let mut context = [0u8; 512];
     let mut digest = [0u8; 20];
     // The mechanism this tests: the loader may map .text in pieces, so the bytes between the first and the last are not all
@@ -527,12 +547,17 @@ fn main() {
             // A marker either side of every chunk, with its index and offset, so a run that dies inside the hash names the chunk
             // rather than the bucket before it (docs/DECISIONS.md entry 551).
             println!("luanti-value: chunk {index} begins at offset {offset} of {size}");
-            pages::win_fault::record(offset, index);
-            add_bytes(
-                context.as_mut_ptr(),
-                (start + offset) as *const u8,
-                chunk as u32,
-            );
+            // The guest's own canary read is the instruction that faulted, at .text + 0xd572b, reading %fs:0x28 with a null
+            // base. So the call into the object is made with the guest's thread control block installed and the base written
+            // again immediately before it, which is what every row that calls into an object does here
+            // (docs/DECISIONS.md entries 151 to 155 and 554).
+            fsguest::with_guest_fs(guest_tcb, "the hash's addBytes", || {
+                add_bytes(
+                    context.as_mut_ptr(),
+                    (start + offset) as *const u8,
+                    chunk as u32,
+                )
+            });
             println!("luanti-value: chunk {index} returned at offset {offset} of {size}");
             index += 1;
             offset += chunk;

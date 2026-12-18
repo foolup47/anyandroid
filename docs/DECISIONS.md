@@ -28767,3 +28767,48 @@ finding.
 Executable tree: `e8e14db84212865b` over 885 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 554. The guest gets its thread control block, and the loader never installed one
+
+**1. Where the setup should be, and what it does today.** The layout has been in `crates/native/src/tcb.rs` since entry 151 - the
+Bionic `bionic_tcb` of ten pointer-sized slots, slot 5 (`TLS_SLOT_STACK_GUARD`) at byte offset `0x28` being the guard the object's
+prologue reads, slot 0 pointing at itself, slot 8 at an empty DTV. The code that builds it and points `%fs` at it lives in
+`crates/native/examples/common/fsguest.rs`, and the examples that call into an object use it - `jni.rs` through `with_guest_fs`,
+`fsguest.rs`'s own rows. **The loader does not**: `Image::load_with` maps the object and answers its imports, and nothing in it
+allocates a thread control block or writes a `%fs` base. On Windows the base is therefore zero when the object's first instruction
+that reads `%fs:0x28` runs, which is exactly what entry 553's disassembly shows. On Linux the C library owns `%fs` and the read
+lands in the host's own block, which is why that half never faulted.
+
+**2. What this bundle does.** The value example builds the block through `fsguest::build_block()` before it calls into the object,
+prints the block's address and the base read back, and makes every `addBytes` call through `fsguest::with_guest_fs`, which writes
+the base again immediately before the call - the ordering entry 153 established, because a call that yields the thread takes the
+base away. On a host whose C library owns `%fs` the block is not built and the line says so rather than printing a zero as though
+it were an address: `no guest thread control block is built on this host, whose C library owns %fs`.
+
+**3. What the platform allows, and what is not established here.** The register write is `wrfsbase`, which this crate already uses
+(`sys::write_fs_base`) and which its own `spike/fsgsbase` measured on a real Windows run; on x64 Windows `%gs` is the ABI's own
+TLS register and `%fs` is free, which is why the guest's base is zero rather than wrong. **This entry does not cite the vendor
+documentation for that**, because it was not re-read while writing it, and the honest statement is that the mechanism is the one the
+tree has been using since entry 151 and that the documentation check is owed. If `wrfsbase` faults on a host without FSGSBASE, the
+fault is reported by the handler and the run says so rather than silently measuring with a zero base.
+
+**4. What would close it.** The unpatched run on Windows must read a real canary at `.text + 0xd572b` instead of faulting, and then
+the canary check must pass rather than the read faulting. That is unmeasured: this bundle only makes the block exist on that path.
+If the canary check then fails on a stack this harness set up, that is a second and separate finding, and it would be the stack
+protector doing its job.
+
+**5. The open item, in the terms it deserves: the value route is fixed and the loader is not.** The thread control block is built
+in `crates/native/examples/common/fsguest.rs` and the rows that call into an object use it there; nothing in `Image::load_with`
+builds one. So this bundle makes the value route work, and **every real guest still faults on its own canary** - a game launched
+tomorrow would hit the same nine bytes at the same offset. That is the stage's whole purpose, and it is not met by an example that
+remembered to set the base up. The loader change is a separate bundle: build the block for every thread that can run guest code,
+with the ordering entry 153 established, and prove it by a guest that faults nowhere rather than by an example that was careful.
+
+**What this entry does not establish.** That the fix works: unmeasured until a Windows run reads the canary. That the loader is the
+right place for it rather than the examples: this bundle puts it where the other rows already put it, and moving it into `Image`
+is a separate change with its own consequences for every guest. That the patch can be dropped afterwards: the patch rewrites 20393
+guard reads, and this entry does not measure what happens to the digest when the canary instruction is left alone.
+
+Executable tree: `eaf3014e66014b50` over 885 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
