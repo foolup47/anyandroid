@@ -15,6 +15,7 @@
 
 pub mod canary;
 pub mod fault;
+pub mod guest_tls;
 /// The JNI environment a loaded object's native method is called with: the VM's handles as the
 /// objects a `jobject` names, over the reference table in [`shim::jni`].
 pub mod javavm;
@@ -584,6 +585,14 @@ pub struct Image {
 }
 
 impl Image {
+    /// Run `f` with the guest's thread control block installed, so guest code that reads `%fs` reads a real block
+    /// (docs/DECISIONS.md entry 555). This is the one place control crosses into guest code; a caller that calls into the object
+    /// without it is on its own, which is what entry 553 found the hard way.
+    pub fn with_guest<T>(&self, f: impl FnOnce() -> T) -> T {
+        let _entered = crate::guest_tls::enter();
+        f()
+    }
+
     /// Load `data` (the object's bytes) and map it, resolving the symbols it does not define against
     /// an empty host table: an object that calls anything outside itself is refused by name.
     /// `path` is only for messages and the report.

@@ -480,18 +480,11 @@ fn main() {
     fsguest::install_handler();
     // The block Bionic would have built, and the %fs base that points at it. On a host whose C library owns %fs this is the
     // call and nothing else, so the same run measures on both (docs/DECISIONS.md entry 554).
-    let guest_tcb = fsguest::build_block().unwrap_or(0);
-    if guest_tcb == 0 {
-        println!(
-            "luanti-value: no guest thread control block is built on this host, whose C library owns %fs; the base read back is 0x{:x}",
-            fsguest::fs_base()
-        );
-    } else {
-        println!(
-            "luanti-value: the guest's thread control block is 0x{guest_tcb:x}, and the %fs base read back is 0x{:x}",
-            fsguest::fs_base()
-        );
-    }
+    println!(
+        "luanti-value: the loader's block for this thread is 0x{:x} (0 where the C library owns %fs), and the base guest code would read is 0x{:x}",
+        anyandroid_native::guest_tls::block_base(),
+        anyandroid_native::guest_tls::installed_base()
+    );
     let mut context = [0u8; 512];
     let mut digest = [0u8; 20];
     // The mechanism this tests: the loader may map .text in pieces, so the bytes between the first and the last are not all
@@ -551,7 +544,9 @@ fn main() {
             // base. So the call into the object is made with the guest's thread control block installed and the base written
             // again immediately before it, which is what every row that calls into an object does here
             // (docs/DECISIONS.md entries 151 to 155 and 554).
-            fsguest::with_guest_fs(guest_tcb, "the hash's addBytes", || {
+            // The loader owns the guest's thread control block now and installs it here, where control crosses into guest
+            // code: no example sets a base up, which is the point of entry 555.
+            image.with_guest(|| {
                 add_bytes(
                     context.as_mut_ptr(),
                     (start + offset) as *const u8,

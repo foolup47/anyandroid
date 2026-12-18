@@ -28812,3 +28812,48 @@ guard reads, and this entry does not measure what happens to the digest when the
 Executable tree: `eaf3014e66014b50` over 885 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 555. The loader owns the guest's thread control block, and the example no longer sets one up
+
+**1. The split, and why it is the split.** `%fs` is a register, so a block built once at load and installed once is gone the first
+time the thread yields (entry 153). So the loader does not "write `%fs`": it owns the block **per thread** and installs it at the
+boundary where control crosses into guest code, restoring the previous base when control comes back.
+`crates/native/src/guest_tls.rs` holds that: a `thread_local` block built on first use through `tcb::init` (the Bionic layout from
+entry 151), and `enter()` returning a guard whose `Drop` writes the previous base back. `Image::with_guest` is the boundary - one
+place, so no example has to remember. On a host whose C library owns `%fs` nothing is written and nothing is restored, because the
+guest reading the host's own block is what a Bionic guest on that host would do anyway, and overwriting it would break the host.
+
+**2. The example stopped doing it itself.** The value row no longer calls `fsguest::build_block()` or `with_guest_fs`: every
+`addBytes` call goes through `image.with_guest`, and the line it prints is
+`the loader's block for this thread is 0x0 (0 where the C library owns %fs), and the base guest code would read is 0x...` on this
+host - zero because Linux's C library owns the register, with the base the guest would read beside it so the two are not confused.
+That is the test the stage needs: the row passes because the loader installs the block, not because the example was careful.
+
+**3. The handler is one, not two, and a death still prints an address.** 551 added a vectored handler inside the value example's own
+module, and 554's restructuring removed it in favour of `fsguest`'s, which reports an access violation with its exception code and
+the address touched through `WriteFile` from a fixed buffer - the line entry 551's run printed and entry 553 read the address out of.
+The 106 deleted lines the runner noticed in 554's diff are that duplicate handler and nothing else: the page-state walk, its summary
+line and its unix fault handler are all still in `common/luanti_value_pages.rs`, and the row still prints
+`0 unreadable run(s) in the range 0x...:... (13457338 byte(s))` for both runs. The chunk markers name a megabyte, the handler names
+an address, and the walk still answers the one question neither of them can: whether a page is readable.
+
+**4. What the tree can still tell a reader about a crash.** After this afternoon the instruments are: three markers around the
+measurement, a chunk index and offset either side of every 1 MB read, a page-state walk with its unreadable count and range, a
+handler that prints the exception code, the faulting instruction and the address it touched, and the exit code with the last twenty
+lines on any exit that is neither zero nor the loader's own 2. A death now lands in a named interval, a named chunk, a named
+address, and - if it is a fault - a named access.
+
+**5. The sentence worth keeping.** The value row no longer calls `fsguest::build_block()` or `with_guest_fs` at all: every
+`addBytes` goes through `image.with_guest`, and the row passes because the loader installs the block rather than because the
+example was careful. That is the difference between a fixture that demonstrates a capability and one that borrows it.
+
+**What this entry does not establish.** That the loader's block makes the unpatched Windows run finish: unmeasured, and it is the
+measurement this bundle exists for. That a thread the loader did not create gets a block: the block is `thread_local`, so it is
+built on first use by whichever thread enters, which covers a thread that calls in, and does not cover a thread the object starts
+itself. **A thread the guest creates reads a `%fs` base of zero today**, which is the next guest to fault and will look like a
+different bug when it does. That the loader is the right owner for every guest: this makes
+the loader own it for the value route, and the real launch path still has to call `with_guest`.
+
+Executable tree: `0206256578cb2805` over 886 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
