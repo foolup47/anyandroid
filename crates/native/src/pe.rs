@@ -265,8 +265,16 @@ pub fn read_export_table(base: usize, size: usize) -> Result<ExportTable, String
         }
         let rva = mem_u32(base, functions + 4 * ordinal, size)?;
         let forwarder = rva as usize >= export_rva && (rva as usize) < export_rva + export_size;
+        // An empty string is no target, not a target that is empty: a forwarder whose slot holds `\0` names nothing, and the
+        // loader records that as the first of its four causes rather than as a string with no dot
+        // (docs/DECISIONS.md entries 535 and 536).
         let forwarder_to = if forwarder {
-            Some(mem_name(base, rva as usize, size)?)
+            let target = mem_name(base, rva as usize, size)?;
+            if target.is_empty() {
+                None
+            } else {
+                Some(target)
+            }
         } else {
             None
         };
@@ -313,19 +321,31 @@ pub fn load(path: &str) -> Result<PeModule, String> {
     let mapped = mapped_size(base)?;
     let table = read_export_table(base, mapped)?;
     let mut exports = Vec::with_capacity(table.entries.len());
+    let mut unresolved: Vec<String> = Vec::new();
     for entry in &table.entries {
         // A forwarder names another module and a name in it. It is not a definition of this image, so it is listed and not
         // answered: `listed` in the module keeps the count the directory gave, and the difference is what was skipped.
         if entry.forwarder {
             // Follow it: a forwarder names another module and a name in it, so the address a guest gets is that module's.
-            // A target this host does not have is left unanswered rather than answered with something else, and the
-            // difference between `listed` and `exports.len()` is where a reader can see it (docs/DECISIONS.md entry 535).
+            // A target this host does not have is left unanswered rather than answered with something else - and each way
+            // it can fail is recorded by name, because the difference between `listed` and `exports.len()` is one number
+            // covering four causes (docs/DECISIONS.md entries 535 and 536).
             let Some(target) = &entry.forwarder_to else {
+                unresolved.push(format!(
+                    "{} forwards to nothing: the directory marks the entry a forwarder and its address-table slot states no string",
+                    entry.name
+                ));
                 continue;
             };
             let (module_name, target_name) = match target.split_once('.') {
                 Some(parts) => parts,
-                None => continue,
+                None => {
+                    unresolved.push(format!(
+                        "{} forwards to {target}, which names no module and no name: a forwarder string is MODULE.Name",
+                        entry.name
+                    ));
+                    continue;
+                }
             };
             let mut module_wide: Vec<u16> = format!("{module_name}.dll")
                 .encode_utf16()
@@ -333,12 +353,24 @@ pub fn load(path: &str) -> Result<PeModule, String> {
                 .collect();
             let module = unsafe { LoadLibraryW(module_wide.as_mut_ptr()) };
             if module.is_null() {
+                unresolved.push(format!(
+                    "{} forwards to {target}: the module {module_name}.dll is not on this host (LoadLibraryW failed, error {})",
+                    entry.name,
+                    unsafe { GetLastError() }
+                ));
                 continue;
             }
             let mut wanted = target_name.as_bytes().to_vec();
             wanted.push(0);
+            // `GetProcAddress` does not clear the last error on success, so the number below means something only on this
+            // failing path - which is the only place it is read (docs/DECISIONS.md entry 536).
             let address = unsafe { GetProcAddress(module, wanted.as_ptr()) };
             if address.is_null() {
+                unresolved.push(format!(
+                    "{} forwards to {target}: {module_name}.dll is loaded and exports no {target_name} (GetProcAddress answered null, error {})",
+                    entry.name,
+                    unsafe { GetLastError() }
+                ));
                 continue;
             }
             exports.push(crate::syms::PeExport {
@@ -370,6 +402,7 @@ pub fn load(path: &str) -> Result<PeModule, String> {
         base,
         exports,
         listed: table.listed,
+        unresolved_forwarders: unresolved,
     })
 }
 

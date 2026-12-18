@@ -63,9 +63,10 @@ fn main() {
                     entry.name,
                     entry.ordinal,
                     entry.rva,
-                    match &entry.forwarder_to {
-                        Some(target) => format!(" (a forwarder to {target})"),
-                        None => String::new(),
+                    match (&entry.forwarder_to, entry.forwarder) {
+                        (Some(target), _) => format!(" (a forwarder to {target})"),
+                        (None, true) => " (a forwarder with no target)".to_string(),
+                        (None, false) => String::new(),
                     }
                 );
             }

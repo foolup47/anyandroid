@@ -492,6 +492,11 @@ pub struct PeModule {
     /// How many names the directory listed, forwarders included. Beside `exports.len()` so a record can say how many names
     /// the image listed and how many of them it answers for (docs/DECISIONS.md entry 529).
     pub listed: usize,
+    /// Every forwarder this load could not resolve, one line each, naming the target string and which of the four causes it
+    /// was: the module absent, the name absent in that module, a string with no dot, or an empty `GetProcAddress`. The
+    /// difference between `listed` and `exports.len()` is one number covering all four, and a number is not an instrument
+    /// (docs/DECISIONS.md entry 536).
+    pub unresolved_forwarders: Vec<String>,
 }
 
 impl PeModule {

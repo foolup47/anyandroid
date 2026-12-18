@@ -98,6 +98,18 @@ fn main() {
                             pe.listed,
                             pe.exports.len()
                         );
+                        // Every forwarder this load could not resolve, indented the way the guest's unresolved set is
+                        // printed: `listed` minus `exports.len()` is one number covering four causes, and the causes are
+                        // what a reader can act on (docs/DECISIONS.md entries 535 and 536).
+                        if !pe.unresolved_forwarders.is_empty() {
+                            println!(
+                                "luanti-value: {} forwarder(s) could not be resolved in this load, and the whole set is:",
+                                pe.unresolved_forwarders.len()
+                            );
+                            for line in &pe.unresolved_forwarders {
+                                println!("  {line}");
+                            }
+                        }
                     }
                     for name in BIONIC_SONAMES {
                         alias_module(&module, name);

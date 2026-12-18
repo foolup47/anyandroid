@@ -1287,20 +1287,22 @@ impl Image {
             return None;
         }
         let first = &self.unresolved[0];
-        let rest: Vec<String> = self
+        // Every name in the list, the first one included: a set whose printed size disagrees with its stated size is the same
+        // arithmetic problem as `listed` minus `exports.len()`, and a reader who counts 24 for a set of 25 has been told
+        // something false by the shape of the message (docs/DECISIONS.md entry 536).
+        let all: Vec<String> = self
             .unresolved
             .iter()
-            .skip(1)
             .map(|name| format!("  {name}"))
             .collect();
-        Some(LoadError::Symbol(if rest.is_empty() {
+        Some(LoadError::Symbol(if all.len() == 1 {
             format!("{first} (in {})", self.path)
         } else {
             format!(
                 "{first} (in {}); {} name(s) could not be resolved in this load, and the whole set is:\n{}",
                 self.path,
                 self.unresolved.len(),
-                rest.join("\n")
+                all.join("\n")
             )
         }))
     }

@@ -28294,3 +28294,37 @@ Executable tree: `7c66107c54f9eb3b` over 873 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 536. A forwarder this load cannot resolve says which of the four ways it failed, and the loader prints the set
+
+`listed` minus `exports.len()` was one number covering four causes - the module absent, the name absent in that module, a string
+with no dot, and a null `GetProcAddress` - and nothing said which. Each of the four is a line of its own now, carrying the target
+string the image states: `forwards to nothing: the directory marks the entry a forwarder and its address-table slot states no
+string`; `forwards to <target>, which names no module and no name: a forwarder string is MODULE.Name`; `forwards to <target>:
+the module <M>.dll is not on this host (LoadLibraryW failed, error N)`; `forwards to <target>: <M>.dll is loaded and exports no
+<T> (GetProcAddress answered null, error N)`. They collect into `PeModule.unresolved_forwarders`, and the loader prints the whole
+set beside its `pe.listed` line, indented the way the guest's unresolved set is printed, with the count - a collector nothing
+prints is the instrument-exists-nothing-reads-it shape this project keeps closing, and an entry that says "the loader can print"
+is the sentence that lets a record read as though a cause reached a log.
+
+**Three of the four are reachable, and the first one only because the reader was changed to produce it.** `read_export_table`
+used to set the target exactly when it marked the entry, so "no string" was a state the code could not reach; an empty string in
+the slot is read as no target now, and the row's fixture with an empty forwarder string shows it: `forwarded_name ordinal 0 at
+rva 0x1041 (a forwarder with no target)`. The other three come from a real image and a real host.
+
+**The list of a set now holds the whole set.** The guest's unresolved message carried its first name in the summary and the rest
+after "and the whole set is:", so a reader counting the list got 24 for a set of 25 - the same arithmetic problem as `listed`
+minus `exports.len()`. Every name is in the list now, the first included, and the stated count is the list's length: three lines
+under `3 name(s) could not be resolved in this load` on the guest-only run.
+
+**What this entry does not establish.** That any of the four lines has printed: they live in `pe::load`, off Windows, and the
+row's forwarder fixture goes through `pe_exports`, the reader, not `pe::load` - so the print is first exercised on a Windows
+host, which is the same sentence the follow itself carries. That the four are the only ways a forwarder fails: they are the four
+the code has paths for. That a `GetProcAddress` error number means anything on success: it does not clear the last error, and
+the comment at the failing path says so.
+
+Executable tree: `e0c99de831ea6d5c` over 873 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.
+the run that lands this entry.

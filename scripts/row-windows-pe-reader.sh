@@ -70,6 +70,15 @@ grep -qxF 'pe exports: forwarded_name ordinal 0 at rva 0x1041 (a forwarder to uc
   echo "windows-pe reader: the forwarder's target was not read out of the image, so following one would have nothing to follow"; echo "$forward_out"; exit 1; }
 echo "windows-pe reader: a forwarder export is listed with its target (ucrtbase.wcslen), not counted as an address in the image"
 
+# A forwarder whose slot holds an empty string: the reader has to say the entry names no target, which is the first of the
+# loader's four causes and the only one it can be made to reach from an image (docs/DECISIONS.md entry 536).
+python3 scripts/make-synthetic-pe.py forward "$work/forwarding-empty.dll" forwarded_name "" > /dev/null
+empty_out=$(cargo run -q -p anyandroid-native --example pe_exports -- "$work/forwarding-empty.dll" 2>&1) || {
+  echo "windows-pe reader: the loader's reader failed on a forwarder with no target:"; echo "$empty_out"; exit 1; }
+grep -qxF 'pe exports: forwarded_name ordinal 0 at rva 0x1041 (a forwarder with no target)' <<< "$empty_out" || {
+  echo "windows-pe reader: an empty forwarder string was read as a target, so the loader's first cause could never fire"; echo "$empty_out"; exit 1; }
+echo "windows-pe reader: a forwarder whose slot holds an empty string is named as a forwarder with no target"
+
 # And it refuses an image with no export directory rather than reading it as zero names: a reader that answers zero is the
 # shape this tree keeps finding (docs/DECISIONS.md entry 529).
 set +e
