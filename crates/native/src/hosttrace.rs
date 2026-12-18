@@ -185,6 +185,29 @@ mod file {
     /// Write the ring, then flush it. Safe to call from a vectored exception handler: no allocation, no lock, and the
     /// handle is already open.
     pub fn dump(label: &str, fault_thread: u32) {
+        // The count this writer sees, printed before it writes anything (docs/DECISIONS.md entry 579). A run reported
+        // one event recorded and an empty dump in the same process, so the two candidates are separated by one number:
+        // 0 here means the binary holds two instances of the ring and this dump reads the other one, and a non-zero
+        // count here with no entry written means the iteration or the formatting is what is broken.
+        {
+            let (_, _, _, _, seen) = super::snapshot_full();
+            let mut head = [0u8; 96];
+            let mut len = 0usize;
+            {
+                let mut push = |bytes: &[u8]| {
+                    for byte in bytes {
+                        if len < head.len() {
+                            head[len] = *byte;
+                            len += 1;
+                        }
+                    }
+                };
+                push(b"ring: ");
+                push_uint(&mut push, seen as u64);
+                push(b" entries as this writer sees them\n");
+            }
+            write(&head[..len]);
+        }
         write(b"host calls recorded before the fault, oldest first:\n");
         let (names, ticks, values, threads, count) = super::snapshot_full();
         let mut line = [0u8; 128];

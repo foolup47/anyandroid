@@ -488,6 +488,9 @@ step bash scripts/row-a5-luanti-sha1.sh
 step bash scripts/row-a5-luanti-own-bytes.sh
 # The same value through this tree's own loader, on whatever host the gate runs on (docs/DECISIONS.md entry 493).
 step bash scripts/row-luanti-value-host.sh
+# The object's TLS surface, asserted against the pin rather than printed (docs/DECISIONS.md entry 579): it is the number
+# the next stage's shape rests on, and a number nothing re-runs rots.
+step bash scripts/row-tls-surface.sh target/android-object/libluanti.so
 # The Skia archive is retried, and a source build that cannot work is refused rather than attempted (entry 493).
 step bash scripts/row-skia-binaries.sh
 # A guest's own dependency image is loaded and in the resolution scope (docs/DECISIONS.md entry 494).
