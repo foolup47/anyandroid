@@ -585,6 +585,12 @@ jobs:
         if: always()
         continue-on-error: true
         run: bash scripts/ci-log.sh bash scripts/row-guard-null-repro.sh 20 target/native-fixture/libguardfixture.so
+      # Whether this host preserves a user-written %fs across a scheduling event (docs/DECISIONS.md entry 566). A
+      # measurement and not a check: the row prints a rate for each event kind and exits 0 either way, because "the
+      # platform loses it" and "the platform keeps it" are both answers, and neither should red a job.
+      - name: The fs base across scheduling events
+        if: always()
+        run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example fsbase_survival
       # The log is uploaded whether or not every step passed: a run whose later step failed is exactly when the
       # earlier rows' lines are worth having, and the guard job needs a file to read either way.
       - uses: actions/upload-artifact@v4

@@ -29085,3 +29085,59 @@ The instrument also runs in the test suite: `the_write_trace_counts_every_write_
 Executable tree: `1ff2b3b465962154` over 887 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 565. Every place that can write %fs, enumerated rather than remembered
+
+**1. The measurement that made this necessary.** The write trace of 564 recorded **two** writes in the whole Windows run, both asking for the block and reading it back at boundary depth 0, and **nothing between write #2 and the fault**. So the register was cleared by something that never went through the loader's writer. That is the second of the two worlds 564 named in advance, and the answer to it is not another runtime instrument but an enumeration: what in this tree can write `%fs` at all.
+
+**2. The enumeration is `scripts/row-fs-writers.sh`, and its output is the list.** It greps the tree's own source (`crates compat fixtures spike scripts assets tests`) in four sections, prints file and line, and **fails when it finds no writer at all**, because a script that printed nothing would be indistinguishable from a tree with nothing to find.
+
+Section 1, inline asm that writes the register:
+- `crates/native/src/sys.rs:212` - `wrfsbase` in `write_fs_base`, the one writer the trace covers.
+- `crates/native/examples/jni.rs:648` - a **second** inline `wrfsbase`, in the `jni` example's own writer. Not on this row's path (different example binary), and a candidate for consolidation, not a candidate for the fault.
+- `spike/fsgsbase/src/main.rs:260` and `spike/fsgate/src/gate.rs:205` - separate spike binaries, not built into any row.
+
+Section 2, calls into the loader's writer: `crates/native/src/guest_tls.rs:97` and `:124` (the boundary's enter and its `Drop`), `crates/native/examples/probe.rs:112` and `:119` (a different row), `crates/native/examples/common/fsguest.rs:310` (this row, through `rewrite`), and the spikes' own copies.
+
+Section 3, an indirect write - an emulated `ARCH_SET_FS`, or a platform call that sets a thread's context: `crates/native/tests/jni_attach.rs:28` and `:44` **read** the base with `arch_prctl(ARCH_GET_FS)` and write nothing; `spike/fsgsbase/src/main.rs:127`, `:195` and `:197` call `SetThreadContext` in a spike. **The shim has no `ARCH_SET_FS` handling and no `SetThreadContext` anywhere on a row's path**, which matters: an emulated syscall that handled `ARCH_SET_FS` by doing nothing, or by writing a null, is exactly the shape this fault has, and it does not exist here.
+
+Section 4, a syscall table entry for the calls the guest would use to set its own pointer: **none**.
+
+**3. What that leaves, on this row's Windows path.** Exactly one writer, `sys::write_fs_base`, reached through `fsguest::rewrite`, and it is the one the trace covers. The second writer in the tree is in a different example; the rest are spikes, tests and other rows. So **the register is being cleared by something outside our code**, and the next place to look is the guest's own code and the platform - not another instrument on our writer, and not another rewrite around each call.
+
+**4. The series, as one sentence and four numbers.** Chunk 2 died at iteration 4, chunk 0 at 19, chunk 0 again at 14, and the guest-side reproducer now at 2 - and chunk 0 alone has died at 2, 14 and 19. A spread of seventeen iterations on one block is not a story about a block, and it is the reason the race reading stands rather than three anecdotes about where a process happened to be.
+
+**5. Where the next measurement should go, decided before it is built.** The guard row is the better instrument: it is small, it already prints its thread and its base at entry and at the fault, and it has reproduced twice in four runs (attempt 4, then attempt 14) against the value row's once per run. If the guest's own code is what writes `%fs`, a row whose guest function is a few instructions long names the instruction that does it; a fourteen-chunk hash does not.
+
+**What this entry does not establish.** That nothing outside this tree writes the register: the enumeration covers this tree, and section 3 says only that no emulated `ARCH_SET_FS` and no `SetThreadContext` exists on a row's path here. That the guest writes `%fs`: it is the surviving candidate, and section 5 says which row would show it. That the second writer in `jni.rs` is harmless: it is on a different example's path, and this entry does not test that example. That the enumeration is complete: it is a grep over four patterns, and a writer that names none of them would not appear - which is why the script fails when it finds nothing rather than printing a reassuring empty list.
+
+Executable tree: `c3954c68638edc57` over 888 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 566. Does this host keep a user-written %fs across a scheduling event
+
+**1. The one story everything measured so far fits.** One writer, traced, two writes in a whole run and both correct. No exception but the fatal one. One thread throughout. A guest function with no `call` between the load and the check. The base correct immediately before entry and zero at the epilogue, at an iteration that moves - 2, 14 and 19 on the same block. **Nothing in this process can do that from its own code**, and 565 closed the tree as a source of writes. What is left is that the register is taken away by the scheduler.
+
+**2. The test, and it needs no object.** `crates/native/examples/fsbase_survival.rs` writes a known value to `%fs`, forces a scheduling event, reads the value back, and counts the losses. Each event kind is measured separately, because "the platform does not preserve it" and "the platform preserves it but preemption on a busy machine loses it" are different answers:
+
+- `Sleep(0)`, 2000 iterations - the thread yields its slice;
+- `SwitchToThread`, 2000 - the thread asks for another runnable thread to be scheduled;
+- a busy second thread spinning on another core, 2000 - preemption is made likely rather than hypothetical;
+- `Sleep(1)`, 200 - a real timer wait, which is why it gets fewer iterations; the rate is per iteration and comparable.
+
+The value written is a page the row owns with the guard slot initialised, so a stray TLS read inside the window reads zero rather than faulting. The base is restored immediately after the read-back, before anything prints, and the row prints the base it found at the start and at the end.
+
+**3. It cannot pass or fail the build, and that is deliberate.** The row prints a rate per event kind and exits 0 either way. It is wired into the Windows `probe` job beside the other measurements, not into a gate: "the platform loses the base" and "the platform keeps it" are both answers, and a row that reds on one of them would be asserting which answer it wants.
+
+**4. What each reading means, before the run.**
+- **Losses, with a rate and an event kind**: the platform does not preserve a user-written `%fs` across that event on this host, so a guest cannot rely on the register. The canary patch would then be load-bearing for correctness rather than a workaround, and the value row's unpatched control is not a control that can pass reliably. **That would also un-retract 557's claim**, which the parent had me soften in 558: if this is the mechanism, the claim was right, and the next entry should say so with this measurement behind it rather than restore it by argument.
+- **No losses in thousands of iterations**: the platform is fine, the clearing is inside the process after all, and the next instrument is a single-step on the guest call with the trap flag - affordable now, because 562's iteration numbers say which block dies and roughly when.
+
+**5. This host cannot answer.** On Linux the row prints `this host's C library owns %fs, so this row does not write the register and cannot answer the question here; it measures on Windows only` and exits 0. That is the shape of the row on this host and not a result.
+
+**What this entry does not establish.** Whether the base survives: nothing has run on Windows yet. That a loss, if it happens, is what kills the value row: a rate here and a death there are two measurements, and connecting them is the next bundle's job, not this one's. That the events chosen are the ones the guest meets: they are the ordinary ways a thread loses its slice, and a guest blocked in a syscall is a different event this row does not force. That 557's claim is restored: section 4 says a loss would restore it, and no loss has been measured.
+
+Executable tree: `e2698f3b02eed8a7` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
