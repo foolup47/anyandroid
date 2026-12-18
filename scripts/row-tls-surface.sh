@@ -20,9 +20,36 @@ expected_written=0
 expected_register_instructions=0
 expected_functions=4618
 
+# Where the object comes from in CI: the luanti value row, which runs earlier in the same job, caches the pinned APK at
+# this path and extracts the object from it. This row reads that cache rather than fetching anything of its own, so a job
+# that has the APK supplies the object and a job that does not gets a declared skip (docs/DECISIONS.md entry 580).
+apk_sha=6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac
+object_sha=23c24e3181557f2281ffeb6e3a83a834fcf46eeb33992cdf16d19da8162d20b2
+object_size=20555728
+cache=${A5_CACHE:-$HOME/.cache/a5}
+work=$(mktemp -d -t tls-surface.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+supplied="the object at $object"
 if [ ! -f "$object" ]; then
-  echo "tls surface: skipped, the object $object is not there, so this row has nothing to measure"
-  exit 0
+  apk=$cache/net.minetest.minetest_5180001.apk
+  if [ ! -f "$apk" ] || [ "$(sha256sum "$apk" | cut -d' ' -f1)" != "$apk_sha" ]; then
+    echo "tls surface: skipped, neither $object nor the pinned APK at $apk is there, and this row fetches nothing of its own, so it has nothing to measure"
+    exit 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "tls surface: skipped, the pinned APK is cached but python3 is not on this host, so the object cannot be extracted here"
+    exit 0
+  fi
+  python3 - "$apk" "$work" <<'INNER' || exit 1
+import sys, zipfile
+apk, out = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(apk) as archive:
+    archive.extract("lib/x86_64/libluanti.so", out)
+INNER
+  object=$work/lib/x86_64/libluanti.so
+  supplied="the object extracted from the pinned APK at $apk, because $supplied is not there"
+  [ "$(stat -c%s "$object")" = "$object_size" ] || { echo "tls surface: FAILED: the extracted object is $(stat -c%s "$object") bytes, the pin says $object_size"; exit 1; }
+  [ "$(sha256sum "$object" | cut -d' ' -f1)" = "$object_sha" ] || { echo "tls surface: FAILED: the extracted object does not match its pin"; exit 1; }
 fi
 disassembler=""
 for candidate in objdump llvm-objdump; do
@@ -33,9 +60,10 @@ if [ -z "$disassembler" ]; then
   exit 0
 fi
 
-work=$(mktemp -t tls-surface.XXXXXX)
-trap 'rm -f "$work"' EXIT
-"$disassembler" -d --no-show-raw-insn "$object" > "$work" 2>/dev/null
+dis=$(mktemp -t tls-surface.XXXXXX)
+trap 'rm -f "$dis"; rm -rf "$work"' EXIT
+"$disassembler" -d --no-show-raw-insn "$object" > "$dis" 2>/dev/null
+work=$dis
 
 failures=0
 fail() { echo "tls surface: FAILED: $1"; failures=$((failures + 1)); }
@@ -47,7 +75,7 @@ written=$(grep -c ',%fs:' "$work" || true)
 register_instructions=$(grep -cE 'wrfsbase|wrfsgsbase|rdfsbase|rdgsbase' "$work" || true)
 functions=$(awk '/^[0-9a-f]+ <.*>:/{fn=$0} /%fs:/{count[fn]++} END{print length(count)}' "$work")
 
-echo "tls surface: $object, by $disassembler"
+echo "tls surface: $supplied, by $disassembler"
 echo "tls surface: FS-relative operands: $operands (the pin says $expected_operands)"
 echo "tls surface: distinct offsets: $offsets (the pin says $expected_offsets), the heaviest is $only_offset (the pin says $expected_offset)"
 echo "tls surface: operands written rather than read: $written (the pin says $expected_written)"
