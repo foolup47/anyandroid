@@ -28724,3 +28724,46 @@ prints nothing, which would itself say the death is not a memory access at all.
 Executable tree: `2c870b43c03e67e5` over 885 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 553. The crash is the guest's stack-canary read, and the patch is why the other run survives
+
+**1. The instruction.** The handler on `bcc35fe` reported exception `0xc0000005`, faulting instruction at `.text + 0xd572b`, a
+read of address `0x28`, in chunk 0 at offset 0. Disassembled out of the object itself - `.text` is vaddr `0x638800`, file offset
+`0x638800`, size `0xcd57ba`, so the faulting site is vaddr and file offset `0x70df2b`:
+
+    000000000070df20 <_ZN4SHA17processEv@@Base>:
+      70df20: 55                       push   %rbp
+      70df21: 41 56                    push   %r14
+      70df23: 53                       push   %rbx
+      70df24: 48 81 ec 50 01 00 00     sub    $0x150,%rsp
+      70df2b: 64 48 8b 04 25 28 00 00 00   mov %fs:0x28,%rax
+
+The bytes are `64 48 8b 04 25 28 00 00 00`, nine of them. The instruction is the **stack-protector canary load**: it reads the
+thread's canary from `%fs:0x28` and saves it in the frame. `0x28` is the address it faulted on because it is the address it
+computed - `%fs` base plus `0x28` - so the base was zero, not a wild pointer. **The guest's `%fs` was null when its own
+`SHA1::process()` prologue ran.**
+
+**2. Why the other run survives.** That site is patch site `0x70df2b 9` in `fixtures/luanti/patch-sites.txt` - line 2582 of the
+20393, with a length of nine bytes, exactly this instruction. The canary patch rewrites guard reads in the text, so the patched
+run does not execute this instruction as written and never touches `%fs`. The patched route's green has been resting on that
+patch since the beginning: the same 13457338 bytes, the same digest, and the difference between surviving and dying is whether
+one nine-byte instruction was rewritten first.
+
+**3. What that means for the stage.** The crash is not in the hash, not in the memory and not in the harness's reading: it is the
+guest's own code taking a TLS read that faults because the loader has not given the guest a `%fs` base on this host. That is a
+loader defect in the sense that matters - a guest that reads its own canary is ordinary Android code, and every guest that does
+will die the same way - and the patch is not a fix for it, it is what hides it. On Linux `%fs` is kept and the same code runs,
+which is why the Linux half has been clean throughout.
+
+**4. The second thread.** The guest-only run exits 2 at the load on an undefined `vasprintf@LIBC`. That is a different failure at a
+different stage, and whether the faulting function wants that symbol is not established here.
+
+**What this entry does not establish.** Why the guest's `%fs` base is zero at that point: the loader's TLS setup on Windows is the
+next thing to read, and this entry does not read it. Whether setting `%fs` makes the unpatched run finish: unmeasured. Whether
+the patched digest is still a measurement of the object's own bytes once the canary instruction is rewritten: it is a digest of
+the text *after* 20393 rewrites, which the oracle is rewritten to match, and that is the property 509 recorded rather than a new
+finding.
+
+Executable tree: `e8e14db84212865b` over 885 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
