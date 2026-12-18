@@ -29039,3 +29039,24 @@ No new instrument, no fix, no wording change beyond the loop and its lines: thre
 Executable tree: `f4816dd2482e5955` over 887 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 563. Every exception the handler sees, with the base read twice
+
+**1. What 562 settled, and what it retired.** Chunk 2's block died at iteration 4, chunk 0's at iteration 19, and the iteration number moved with the block. That is a **race**: not a count, not the bytes. The "mostly chunk 2" reading of the five-run death sequence is retired by its own test, and so is this entry's predecessor's note that the deaths were mostly chunk 2 - the earlier deaths in chunk 0 and chunk 2 across runs were telling the truth about where the process happened to be, not about the data.
+
+**2. Two reproducers now exist for one defect.** In the same run the guard reproducer reproduced on attempt 4: a handler reading `%fs` as zero on a thread that had a block, with the write confirmed immediately before the call. Its fault address was `0xfffffffffffffff8` and its instruction `0x12fb` into the load, against the value row's `0x28` and `0x12a4` - the same defect at a different offset into the TLS block, which is what a zero base looks like when two different fields are read from it. This is no longer a value-row problem; it is one defect with two cheap ways to see it.
+
+**3. The hypothesis this bundle tests.** A race with exactly these symptoms has one obvious shape: **our own vectored exception handler**. If any exception reaches it mid-call - a benign one, a first-chance exception, anything continuable - and the guest resumes with a base the handler did not leave as it found it, the guest dies at the next canary read. That explains every feature at once: the same instruction, a random iteration, the same thread, a correct base immediately before the call, and a handler that reports zero because by then it really is zero.
+
+**4. The measurement.** The handler now reports **every** exception it sees, not only the access violations it reports today: `fsguest: exception 0x{code:x} at 0x{at:x}, on thread {thread}, %fs at the handler's entry 0x{entry:x}, %fs before it returns 0x{before_return:x}`, written to stderr with `WriteFile` - no allocation, no lock, no buffer to flush - before the handler decides anything. The fatal line the rows already read is unchanged and still goes to stdout, so no existing check changes its input. Both reproducer blocks stay, chunk 0 and chunk 2 among the three, because chunk 0 reproduced fastest in 562's sibling run and the loops cost seconds.
+
+**5. What each answer means, decided before the run.**
+- **A continuable exception arriving at all**: the handler is in the path of something it was not written for, and the entry-and-return readings say whether it disturbs the base. If they differ, that is the defect and the fix is in the handler, not in the loader and not in the guest.
+- **No exception but the fatal one**: this hypothesis is dead in one run, and the next instrument is the single-step - which 562's iteration numbers now make affordable, because we know which block and roughly where to aim.
+- **Many continuable exceptions**: the count of lines is itself the finding, and a bounded report becomes the next step rather than this one.
+
+**What this entry does not establish.** That an exception is what clears the base: that is the hypothesis, and this bundle is the instrument for it, not a result. That the handler is at fault: `%fs` differing between entry and return would say so, and nothing here has measured it. That the guard row's reproduction and the value row's are the same event: 562's run gives them the same signature and the same thread shape, and section 2 says they are one defect because of that signature, not because a single run proved it. That reporting every exception will not flood the log: it may, and section 5 says a flood is an answer too.
+
+Executable tree: `26b23eb5dae02cbf` over 887 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

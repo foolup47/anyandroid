@@ -90,6 +90,24 @@ pub fn fault_line(
     );
 }
 
+/// One line for **every** exception the handler sees, fatal or not, with the `%fs` base read twice: at the handler's
+/// entry and again immediately before it returns. A race with these symptoms has one obvious shape - a continuable
+/// exception reaching the handler mid-call and the guest resuming with a base the handler did not leave as it found it -
+/// and a handler that reports only fatal exceptions cannot see it (docs/DECISIONS.md entry 563).
+pub fn exception_line(
+    out: &mut impl Write,
+    code: u32,
+    at: usize,
+    entry: u64,
+    before_return: u64,
+    thread: u32,
+) {
+    let _ = writeln!(
+        out,
+        "fsguest: exception 0x{code:x} at 0x{at:x}, on thread {thread}, %fs at the handler's entry 0x{entry:x}, %fs before it returns 0x{before_return:x}"
+    );
+}
+
 /// The operating system's own thread id: `GetCurrentThreadId` on Windows, and 0 elsewhere, where the handler this
 /// module formats for does not run. No allocation and no lock, so a vectored exception handler may call it.
 #[cfg(windows)]

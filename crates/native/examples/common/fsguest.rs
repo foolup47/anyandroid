@@ -34,8 +34,9 @@ mod handler {
         fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     }
 
-    /// `STD_OUTPUT_HANDLE`, which is -11 as the unsigned argument `GetStdHandle` takes.
+    /// `STD_OUTPUT_HANDLE` and `STD_ERROR_HANDLE`, which are -11 and -12 as the unsigned argument `GetStdHandle` takes.
     const STD_OUTPUT_HANDLE: u32 = 0xffff_fff5;
+    const STD_ERROR_HANDLE: u32 = 0xffff_fff4;
     const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 
     /// A value no write has recorded, so the handler can tell "no write yet" from a write that read back zero.
@@ -93,6 +94,22 @@ mod handler {
             return EXCEPTION_CONTINUE_SEARCH;
         }
         let record = &*(*pointers).record;
+        // Every exception, fatal or not, and the %fs base read twice: at the handler's entry and again immediately
+        // before it returns. A continuable exception that reaches this handler and leaves the guest running with a base
+        // this handler did not preserve is the shape of the race (docs/DECISIONS.md entry 563). Written to stderr with
+        // WriteFile, which neither allocates nor buffers.
+        let entry_base = super::fs_base();
+        let thread = fault::thread_id();
+        let mut seen = Buffer::new();
+        fault::exception_line(
+            &mut seen,
+            record.code,
+            record.address as usize,
+            entry_base,
+            super::fs_base(),
+            thread,
+        );
+        write_stderr(seen.as_bytes());
         if record.code != ACCESS_VIOLATION {
             return EXCEPTION_CONTINUE_SEARCH;
         }
@@ -160,6 +177,18 @@ mod handler {
             std::ptr::null_mut(),
         );
         EXCEPTION_CONTINUE_SEARCH
+    }
+
+    /// Write a handler's line to stderr, with `WriteFile`: no allocation, no lock, no buffer to flush.
+    unsafe fn write_stderr(bytes: &[u8]) {
+        let mut written = 0u32;
+        WriteFile(
+            GetStdHandle(STD_ERROR_HANDLE),
+            bytes.as_ptr(),
+            bytes.len() as u32,
+            &mut written,
+            std::ptr::null_mut(),
+        );
     }
 
     /// Install the handler first in the chain. Says whether it took.
