@@ -26,6 +26,10 @@ pub struct ExportEntry {
     /// a name in it rather than an address in this image.
     pub rva: u32,
     pub forwarder: bool,
+    /// What the forwarder names, as the image states it: `OTHERDLL.SomeName`. A forwarder is not a definition of this
+    /// image, so the address it stands for is the target module's, and a reader that marks and skips it leaves the name
+    /// unanswered for a guest that asks (docs/DECISIONS.md entry 535).
+    pub forwarder_to: Option<String>,
 }
 
 /// An export directory, as the image states it.
@@ -261,11 +265,17 @@ pub fn read_export_table(base: usize, size: usize) -> Result<ExportTable, String
         }
         let rva = mem_u32(base, functions + 4 * ordinal, size)?;
         let forwarder = rva as usize >= export_rva && (rva as usize) < export_rva + export_size;
+        let forwarder_to = if forwarder {
+            Some(mem_name(base, rva as usize, size)?)
+        } else {
+            None
+        };
         entries.push(ExportEntry {
             name,
             ordinal,
             rva,
             forwarder,
+            forwarder_to,
         });
     }
     Ok(ExportTable {
@@ -307,6 +317,34 @@ pub fn load(path: &str) -> Result<PeModule, String> {
         // A forwarder names another module and a name in it. It is not a definition of this image, so it is listed and not
         // answered: `listed` in the module keeps the count the directory gave, and the difference is what was skipped.
         if entry.forwarder {
+            // Follow it: a forwarder names another module and a name in it, so the address a guest gets is that module's.
+            // A target this host does not have is left unanswered rather than answered with something else, and the
+            // difference between `listed` and `exports.len()` is where a reader can see it (docs/DECISIONS.md entry 535).
+            let Some(target) = &entry.forwarder_to else {
+                continue;
+            };
+            let (module_name, target_name) = match target.split_once('.') {
+                Some(parts) => parts,
+                None => continue,
+            };
+            let mut module_wide: Vec<u16> = format!("{module_name}.dll")
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            let module = unsafe { LoadLibraryW(module_wide.as_mut_ptr()) };
+            if module.is_null() {
+                continue;
+            }
+            let mut wanted = target_name.as_bytes().to_vec();
+            wanted.push(0);
+            let address = unsafe { GetProcAddress(module, wanted.as_ptr()) };
+            if address.is_null() {
+                continue;
+            }
+            exports.push(crate::syms::PeExport {
+                name: entry.name.clone(),
+                address: address as usize,
+            });
             continue;
         }
         let mut name = entry.name.clone().into_bytes();

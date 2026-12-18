@@ -28259,3 +28259,38 @@ Executable tree: `59e626aafa6bc869` over 873 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 535. A forwarder export is read and followed, and a fixture finally has one
+
+**1. A fixture with a forwarder, which no fixture had.** `scripts/make-synthetic-pe.py forward IMAGE NAME MODULE.Target` writes
+an export directory whose one name's address-table entry points at a string inside the directory's own extent - the definition
+of a PE forwarder - and `pe::read_export_table` parses that string now instead of only marking the entry. Measured by the row:
+`pe exports: the directory names itself synthetic.dll and lists 1 name(s), 0 of them addresses in this image and 1 forwarders`
+and `pe exports: forwarded_name ordinal 0 at rva 0x1041 (a forwarder to ucrtbase.wcslen)`. Before this a forwarder was marked
+and skipped, so a name the shim forwards left the guest asking.
+
+**2. The reader follows it on Windows.** A forwarder entry is resolved through `LoadLibraryW` of the module the string names and
+`GetProcAddress` of the name after the dot, so the address a guest gets is the target module's. A target this host does not have
+is left unanswered rather than answered with something else, and the gap between `listed` and `exports.len()` is where a reader
+sees it. This half compiles for `x86_64-pc-windows-gnu` and has not run: there is no Windows host here.
+
+**3. What is not in this entry, and why it is the next one.** The shim DLL still exports no forwarders of its own: adding them
+means generating the export table for the names the CRT really provides, and the list to generate it from is the run's own
+unresolved set. Writing forwarder entries for 25 names before that list is printed is the guess this entry's fixture exists to
+avoid - the mechanism is now measured on a fixture, and the names come from the run.
+
+**4. A qualification for anything that leans on "the host table".** With `EnumProcessModules` (entry 534) the Windows table is
+every module the process has loaded, which includes the shim DLL once it is loaded. So "the host table" is not "the platform":
+on the guest path it is invisible, because the guest's names are answered from the shim's build-time surface and then the
+host's table, and on the host path the shim module is tried first - but a sentence that says the host table is what the
+platform provides is wrong by exactly one module.
+
+**What this entry does not establish.** That a guest's forwarder is answered on Windows: the follow is written and compiled, not
+run. That the fixture's forwarder shape matches what a real linker emits: it matches the definition - an RVA inside the export
+directory naming `MODULE.Name` - and it is this tree's own generator, not a linker's output. That any of the run's 25 names can
+be answered this way: that is the measurement the next entry takes.
+
+Executable tree: `7c66107c54f9eb3b` over 873 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

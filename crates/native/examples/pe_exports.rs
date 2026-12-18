@@ -63,10 +63,9 @@ fn main() {
                     entry.name,
                     entry.ordinal,
                     entry.rva,
-                    if entry.forwarder {
-                        " (a forwarder)"
-                    } else {
-                        ""
+                    match &entry.forwarder_to {
+                        Some(target) => format!(" (a forwarder to {target})"),
+                        None => String::new(),
                     }
                 );
             }

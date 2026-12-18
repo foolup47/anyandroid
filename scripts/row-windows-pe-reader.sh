@@ -57,6 +57,19 @@ fi
 [ "$(wc -l < "$work/rust-exports.txt")" = 3 ] && grep -q 'ordinal 2 rva 0x' "$work/rust-exports.txt" || {
   echo "windows-pe reader: the loader's reader did not print an ordinal and an address for each name, so the comparison would be over names alone"; exit 1; }
 echo "windows-pe reader: the loader's reader and scripts/pe-exports.py agree on the same $(wc -l < "$work/rust-exports.txt") names, their ordinals and their addresses"
+# A forwarder, which no fixture had before (docs/DECISIONS.md entry 535): a name whose address-table entry points at a string
+# inside the export directory's own extent. The reader has to list it and say what it forwards to, because a forwarder that is
+# marked and skipped leaves the name unanswered for a guest that asks, and the count alone cannot tell a forwarder from an
+# address.
+python3 scripts/make-synthetic-pe.py forward "$work/forwarding.dll" forwarded_name ucrtbase.wcslen > /dev/null
+forward_out=$(cargo run -q -p anyandroid-native --example pe_exports -- "$work/forwarding.dll" 2>&1) || {
+  echo "windows-pe reader: the loader's reader failed on an image with one forwarder:"; echo "$forward_out"; exit 1; }
+grep -qxF 'pe exports: the directory names itself synthetic.dll and lists 1 name(s), 0 of them addresses in this image and 1 forwarders' <<< "$forward_out" || {
+  echo "windows-pe reader: the forwarder was counted as an address, so a name that is not this image's definition is answered as if it were"; echo "$forward_out"; exit 1; }
+grep -qxF 'pe exports: forwarded_name ordinal 0 at rva 0x1041 (a forwarder to ucrtbase.wcslen)' <<< "$forward_out" || {
+  echo "windows-pe reader: the forwarder's target was not read out of the image, so following one would have nothing to follow"; echo "$forward_out"; exit 1; }
+echo "windows-pe reader: a forwarder export is listed with its target (ucrtbase.wcslen), not counted as an address in the image"
+
 # And it refuses an image with no export directory rather than reading it as zero names: a reader that answers zero is the
 # shape this tree keeps finding (docs/DECISIONS.md entry 529).
 set +e

@@ -42,6 +42,29 @@ def build(kind, library, names):
                          SECTION_RVA + dll_at, SECTION_RVA + lookup_at)
         for index, thunk in enumerate(thunks):
             struct.pack_into("<Q", body, lookup_at + index * 8, thunk)
+    elif kind == "forward":
+        # One name whose address-table entry points at a string inside the export directory's own extent, which is what a
+        # PE forwarder is: `OTHERDLL.SomeName` rather than an address in this image. The extent is widened to hold the
+        # string, because a forwarder is detected by its RVA lying inside it (docs/DECISIONS.md entry 535).
+        directory_at = 0
+        addresses_at = 40
+        names_at = addresses_at + 4
+        ordinals_at = names_at + 4
+        cursor = ordinals_at + 2
+        name_at = cursor
+        cursor = place(cursor, names[0].encode() + b"\0")
+        target_at = cursor
+        cursor = place(cursor, library.encode() + b"\0")
+        dll_at = cursor
+        place(cursor, "synthetic.dll\0".encode())
+        struct.pack_into("<IIHHIIIIIII", body, directory_at,
+                         0, 0, 0, 0, SECTION_RVA + dll_at, 1,
+                         1, 1, SECTION_RVA + addresses_at,
+                         SECTION_RVA + names_at, SECTION_RVA + ordinals_at)
+        struct.pack_into("<I", body, names_at, SECTION_RVA + name_at)
+        struct.pack_into("<H", body, ordinals_at, 0)
+        struct.pack_into("<I", body, addresses_at, SECTION_RVA + target_at)
+        pe_extent = target_at + len(library) + 1
     else:
         # Layout: export directory, address table, name pointer table, ordinal table, name strings, DLL name.
         #
@@ -86,7 +109,7 @@ def build(kind, library, names):
     if kind == "import":
         struct.pack_into("<II", pe, directories + 1 * 8, SECTION_RVA, 40)
     else:
-        struct.pack_into("<II", pe, directories + 0 * 8, SECTION_RVA, 40)
+        struct.pack_into("<II", pe, directories + 0 * 8, SECTION_RVA, pe_extent if kind == "forward" else 40)
     section = optional + 0xf0
     pe[section:section + 8] = (".data\0\0\0").encode()
     struct.pack_into("<IIII", pe, section + 8, SECTION_SIZE, SECTION_RVA, SECTION_SIZE, SECTION_RAW)
@@ -95,11 +118,14 @@ def build(kind, library, names):
 
 def main(argv):
     if len(argv) < 5:
-        raise SystemExit("usage: make-synthetic-pe.py import|export IMAGE [DLL] NAME [NAME ...]")
+        raise SystemExit("usage: make-synthetic-pe.py import|export IMAGE [DLL] NAME [NAME ...]; forward IMAGE NAME MODULE.Target")
     kind = argv[1]
     path = argv[2]
     if kind == "import":
         library, names = argv[3], argv[4:]
+    elif kind == "forward":
+        # forward IMAGE NAME TARGET, where TARGET is MODULE.Name
+        library, names = argv[4], [argv[3]]
     else:
         library, names = None, argv[3:]
     with open(path, "wb") as handle:
