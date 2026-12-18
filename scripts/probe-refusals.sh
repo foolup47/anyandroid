@@ -36,7 +36,12 @@ while read -r number line; do
   # The step's own block: from the nearest preceding `- name:` line to the line naming the example.
   block=$(awk -v upto="$number" '{ lines[NR] = $0 } NR <= upto && /^      - name:/ { start = NR } NR == upto { for (i = start; i <= upto; i++) print lines[i] }' "$workflow")
   declared=0
-  printf '%s' "$block" | grep -qF "$MARKER" && declared=1
+  # `case`, not a pipeline into `grep -q`: the reader can exit before the writer finishes, and the writer then dies of
+  # SIGPIPE with the shell's status going with it. A here-string or a process substitution would only move the SIGPIPE
+  # somewhere this row cannot see it, and this row exists to stop exactly that (docs/DECISIONS.md entry 568).
+  case "$block" in
+    *"$MARKER"*) declared=1 ;;
+  esac
   for arg in $line; do
     case "$arg" in
       *.so)

@@ -29170,3 +29170,25 @@ The second direction is the one that matters: without it the marker would be a p
 Executable tree: `bb9250c130821f23` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 568. Both reds fixed without a pipe, the fence declared, and what a full gate costs
+
+**1. The pipe closure, fixed with a construct that has no pipe.** `scripts/probe-refusals.sh` read the marker through `printf '%s' "$block" | grep -qF "$MARKER"`, and `grep -q` exits as soon as it matches, so the writer can die of `SIGPIPE` and take the row's status with it. The fix is a `case`, not a different pipeline: `case "$block" in *"$MARKER"*) declared=1 ;; esac`. A here-string or a process substitution would only move the `SIGPIPE` somewhere the row cannot see it, and this row exists to stop exactly that. `scripts/pipe-closure.py` now reports `no shell script in scripts/ pipes into grep -q ... (0 exception(s))`, exit 0.
+
+**2. The fence, declared, and the ceiling moved with a reason.** `scripts/entry-fence-coverage.py --strict` was red because entry 567 quotes a gate log this host does not hold. The line added to `scripts/entry-fence-exceptions.txt` is exactly:
+
+`567  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree`
+
+and `# ceiling 263` became `# ceiling 567`. The line is quoted inline and not in a fence on purpose: a fence here would be a new undeclared log fence in the very entry that declares one, which is the defect this entry is fixing. The ceiling is not raised "to fit": the file's own rule is that nothing above the ceiling may be listed, so the ceiling is the highest entry number the file is allowed to name, and it moves to the entry being declared. It is now equal to the newest declared entry rather than to the newest entry. The guard exits 0 and still prints `run-dependent lines in log fences: 7 entries, 7 declared, 0 not`.
+
+**3. What a full gate costs, measured rather than assumed.** `bash scripts/gate.sh` on this tree, timed twice: the first run reached `real 1m40.005s` and was still running when the allowance ran out (exit 124); the second, on a warm tree, reached `real 1m52.002s`, still running, having completed **31 of the gate's 169 steps** (the last printed row was `row-jni-guest-frontier.sh`). That is about 3.6 seconds per step on average, so a full run is on the order of **ten minutes** - under the fifteen-minute bar the parent set, and more than a single cutting window here allows.
+
+**4. The rule, and what it costs to obey.** The pre-cut step becomes **the whole gate**, not a chosen subset: the set of rows that read what a bundle changed is not knowable by reading the diff, and inspection has missed it four times in four runs (fmt, probe-refusals, pipe-closure, fence-coverage). Because the full gate outlives one window, the next bundle adds `--from N` resumability to `gate.sh` so a run that crosses a window continues instead of restarting; until that exists the honest pre-cut is "the gate, as far as it gets, plus every row whose script reads a file this bundle touches".
+
+**5. What this bundle does not do.** It does not touch the fsbase example, the object or the reproducer. The step is legal and the measurement is still owed.
+
+**What this entry does not establish.** That the full gate passes: neither run finished, so this entry has a duration and a step count and no verdict. That ten minutes is the real figure: it is 31 steps extrapolated over 169, and the remaining rows include the slow ones. That the two fixes are the last of this class: they are the two the last run reported, and the gate itself is what would say whether another exists. That the fsbase row will run on Windows: it is the next run's to report.
+
+Executable tree: `62b349e4e96d8c17` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

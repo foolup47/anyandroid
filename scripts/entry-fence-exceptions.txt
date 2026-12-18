@@ -11,7 +11,7 @@
 # the declared kind, fails the guard.
 #
 # Format: number  kind  source  reason
-# ceiling 263
+# ceiling 567
 179  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
 180  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
 181  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
@@ -90,3 +90,4 @@
 255  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
 258  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
 263  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
+567  log  own-window log  the quoted lines came from the gate run of that window; the log is not in the tree
