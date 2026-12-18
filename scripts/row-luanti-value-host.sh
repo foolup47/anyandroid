@@ -63,6 +63,25 @@ echo "luanti value: host $platform, running the Linux half; patch state - off fo
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 failures=0
+# The host-call dump, printed on every way out of this row (docs/DECISIONS.md entry 576). It used to be printed after the
+# verdict's `exit 1`, which is exactly the run where the file exists - the fault path exited before reading it, so the
+# dump was written and thrown away. A trap on EXIT cannot be skipped by an early exit, a timeout that reaches a signal
+# handler, or the success path, and it leaves the row's own exit status alone.
+dump_path=target/luanti-value-hostcalls.txt
+# A dump left by an earlier run is not this run's evidence: removed before anything else, so the trap's "no dump was
+# written" is true when this run did not fault.
+rm -f "$dump_path"
+print_hostcall_dump() {
+  local status=$?
+  if [ -f "$dump_path" ]; then
+    echo "luanti value: --- the host-call dump ---"
+    cat "$dump_path"
+    echo "luanti value: --- end of the host-call dump ---"
+  else
+    echo "luanti value: no host-call dump was written, so this row did not fault on a host that keeps one"
+  fi
+  return 0
+}
 # fail() records a check and returns, so the row can report every check in one pass. It does not stop the script, and that
 # is the contract a call site has to respect: if the code after the call reads a value only a passing path assigns, the call
 # site must exit itself. Two sites broke it and were found by someone reading this file rather than by the audit that added
@@ -72,7 +91,9 @@ failures=0
 # once, not proved (docs/DECISIONS.md entry 526).
 fail() { echo "luanti value: FAILED: $1"; failures=$((failures + 1)); }
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# One EXIT trap, not two: a later `trap ... EXIT` replaces an earlier one, which is how the first version of the dump
+# print was silently dropped again (docs/DECISIONS.md entry 576).
+trap 'print_hostcall_dump; rm -rf "$work"' EXIT
 
 url=${A5_LUANTI_URL:-https://f-droid.org/repo/net.minetest.minetest_5180001.apk}
 apk_sha=6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac
@@ -930,17 +951,22 @@ else
 fi
 echo "luanti value: the pinned route on $host_class: reproducible ${reproducible} (guard displacement ${guard_measured:-unmeasured}, ${sites_count:-0} site(s), digest ${patched_digest:-none}); a 0 here is the placement not being a property of the object, which the verdict below carries as the stage's open defect"
 
+# The dump-print test (docs/DECISIONS.md entry 576): a row that fails is the only run whose log can show the dump being
+# printed on the way out, so this mode makes one. It writes a dump file shaped like the one a fault leaves and then exits
+# non-zero, and the trap above prints it. Without this, the trap's evidence would be a green run, which is not the path
+# that was broken.
+if [ "${ANYANDROID_ROW_FORCE_FAILURE:-0}" = "1" ]; then
+  mkdir -p "$(dirname "$dump_path")"
+  {
+    echo "host calls recorded before the fault, oldest first:"
+    echo "luanti-value #0 write_fs_base value 0x1234000 on thread 99 at tick 1000"
+    echo "the last base write in the ring was on thread 99, this fault is on thread 99, same thread: yes"
+    echo "end of the host-call dump"
+  } > "$dump_path"
+  echo "luanti value: forced failure, so the dump print is exercised on the failing path"
+  exit 1
+fi
 if [ "$failures" -ne 0 ]; then
   echo "luanti value: verdict - $failures check(s) failed"
   exit 1
-fi
-
-# The host-call ring is written by the fault handler when this row dies, and it lives in a file opened before any guest
-# code ran, so it survives the death. Printed here, at the end of the row, so the gate and CI print the same thing and
-# the row's command in the workflow stays the gate's own (docs/DECISIONS.md entry 574).
-if [ -f target/luanti-value-hostcalls.txt ]; then
-  echo "luanti value: --- the host-call dump ---"
-  cat target/luanti-value-hostcalls.txt
-else
-  echo "luanti value: no host-call dump was written, so this row did not fault on a host that keeps one"
 fi
