@@ -571,6 +571,20 @@ jobs:
         # exactly when the guard row is worth reading (docs/DECISIONS.md entry 156).
         if: always()
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example guard -- target/native-fixture/libguardfixture.so
+      # The reproducer for the lost base (docs/DECISIONS.md entry 558): the guard row in a loop, stopping at the
+      # first attempt whose output says a repeat landed outside its expected class, and printing that attempt's
+      # whole output - the failing repeat's index, thread id and %fs base at entry, and the handler's base at the
+      # fault. Twenty attempts, because each attempt is five functions at five repeats apiece and twenty is a
+      # reasonable slice of a job; raise it only with a reason.
+      #
+      # continue-on-error, deliberately: this step cannot pass or fail the build. Most attempts will not
+      # reproduce, and a row that reds whenever the bug is absent teaches everyone to ignore it. A reproduction
+      # shows up in the log and in the attempt number; its absence shows up as "did not reproduce in 20 attempts".
+      # Neither is a verdict, and the script keeps its own exit code so a hand run still tells the truth.
+      - name: The guard_null reproducer, which prints and does not judge
+        if: always()
+        continue-on-error: true
+        run: bash scripts/ci-log.sh bash scripts/row-guard-null-repro.sh 20 target/native-fixture/libguardfixture.so
       # The log is uploaded whether or not every step passed: a run whose later step failed is exactly when the
       # earlier rows' lines are worth having, and the guard job needs a file to read either way.
       - uses: actions/upload-artifact@v4

@@ -141,7 +141,11 @@ fn main() {
             .cloned()
             .expect("the child's function name");
         let object = args.get(at + 2).cloned().expect("the child's object");
-        child(&name, &object);
+        let repeat = args
+            .get(at + 3)
+            .and_then(|r| r.parse::<usize>().ok())
+            .unwrap_or(0);
+        child(&name, &object, repeat);
         return;
     }
     let object = match args.get(1) {
@@ -165,7 +169,7 @@ fn main() {
         let mut unread_phase = 0usize;
         let mut in_class = 0usize;
         for repeat in 1..=REPEATS {
-            let out = observe(name, &object);
+            let out = observe(name, &object, repeat);
             let (class, phase) = classify(&out);
             if class == want {
                 in_class += 1;
@@ -180,7 +184,17 @@ fn main() {
                 Some(_) => unread_phase += 1,
                 None => {}
             }
-            if repeat == 1 {
+            if repeat == 1 || class != want {
+                // The first repeat always, so the row's shape is visible; and every repeat that landed outside its
+                // expected class, because that repeat is the finding and its whole output is the evidence for it
+                // (docs/DECISIONS.md entry 558).
+                if repeat != 1 {
+                    println!(
+                        "  | repeat {repeat} landed in {} where {} was expected, so its whole output follows",
+                        class.name(),
+                        want.name()
+                    );
+                }
                 for line in String::from_utf8_lossy(&out.stdout).lines() {
                     println!("  | {line}");
                 }
@@ -303,20 +317,48 @@ fn ending(status: &std::process::ExitStatus) -> String {
 }
 
 /// Run this binary again as the child for one function, and collect what it printed.
-fn observe(name: &str, object: &str) -> std::process::Output {
+fn observe(name: &str, object: &str, repeat: usize) -> std::process::Output {
     let exe = std::env::current_exe().expect("this binary's own path");
     Command::new(exe)
         .arg(MARKER)
         .arg(name)
         .arg(object)
+        .arg(repeat.to_string())
         .output()
         .expect("spawn the child")
 }
 
+/// The operating system's own thread id, because a fault on a thread whose register is zero is a question about
+/// which thread, and Rust's `ThreadId` is a number this process made up.
+#[cfg(windows)]
+fn thread_id() -> String {
+    unsafe extern "system" {
+        fn GetCurrentThreadId() -> u32;
+    }
+    // SAFETY: no arguments, no memory, and the value is the calling thread's own id.
+    unsafe { format!("{}", GetCurrentThreadId()) }
+}
+
+#[cfg(not(windows))]
+fn thread_id() -> String {
+    std::fs::read_to_string("/proc/thread-self/stat")
+        .ok()
+        .and_then(|s| {
+            s.split_whitespace()
+                .next()
+                .map(|pid| format!("{pid} (tid from /proc/thread-self/stat)"))
+        })
+        .unwrap_or_else(|| "unreadable on this host".to_string())
+}
+
 /// The child: load the object, build the block, and call the one function it was started for.
-fn child(name: &str, object: &str) {
+fn child(name: &str, object: &str, repeat: usize) {
     let data = std::fs::read(object).expect("read the object");
     println!("object: {object}, {} bytes", data.len());
+    println!(
+        "this child: repeat {repeat} of {REPEATS}, function {name}, thread id {}",
+        thread_id()
+    );
     println!(
         "fault handler: {}",
         if fsguest::install_handler() {
@@ -382,6 +424,20 @@ fn child(name: &str, object: &str) {
             std::process::exit(4);
         }
     };
+    // Entry readings, printed by the child itself so a repeat that faults still leaves them behind: the thread the
+    // call is about to be made on, and the base the register holds before `with_guest_fs` writes it. The handler
+    // prints the base at the fault, so the pair brackets the call (docs/DECISIONS.md entries 158 and 558).
+    #[cfg(windows)]
+    println!(
+        "repeat {repeat}: at entry, thread id {}, %fs base 0x{:x}, the guest's block 0x{block:x}",
+        thread_id(),
+        fsguest::fs_base()
+    );
+    #[cfg(not(windows))]
+    println!(
+        "repeat {repeat}: at entry, thread id {}, %fs base not read on this host, the guest's block 0x{block:x}",
+        thread_id()
+    );
     match name {
         "guard_host_io" => {
             let path = std::ffi::CString::new(object).expect("a path with no zero byte in it");
