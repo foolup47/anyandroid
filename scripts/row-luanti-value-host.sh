@@ -478,14 +478,19 @@ run_example() {
     # phrase: the fixture's own phase line only prints where a placement was set, and this example never sets one, so keying
     # on it would have failed every Windows run for a reason the row does not account for (docs/DECISIONS.md entry 583).
     fault_at=$(sed -n 's/.*instruction at 0x\([0-9a-f]*\).*/\1/p' <<<"$out" | tail -1)
-    loaded=$(sed -n 's/.*into the object loaded at 0x\([0-9a-f]*\).*/\1/p' <<<"$out" | tail -1)
+    # The base comes from the line the example prints on load - "the object loaded on this host, N bytes, base 0x...,
+    # M symbols resolved" - and not from fsguest's placement line, which prints only where set_placement was called and
+    # the value example never calls it (docs/DECISIONS.md entries 583 and 584).
+    loaded=$(sed -n 's/.*the object loaded on this host, [0-9]* bytes, base 0x\([0-9a-f]*\),.*/\1/p' <<<"$out" | tail -1)
     text_start=$(printf '%x' $(( 0x${loaded:-0} + 0x$text_vaddr )))
     echo "luanti value: measured: the with the shim run's faulting instruction is at 0x${fault_at:-none} and the object's mapped text starts at 0x$text_start"
     if [ "$rc" -eq 0 ]; then
       fail "the with the shim run exited 0 on $platform, so the object's canary read did not fault with the base lost, and the canary patch is not load-bearing here"
     else
-      if [ -z "$fault_at" ] || [ -z "$loaded" ]; then
-        fail "the with the shim run exited $rc on $platform without printing a faulting instruction address, so its death is not accounted for"
+      if [ -z "$loaded" ]; then
+        fail "this row could not find the example's load line (\"the object loaded on this host, ... bytes, base 0x..., ... symbols resolved\") in the with the shim run's output, so the object's base is unknown and this is a parse failure rather than a death"
+      elif [ -z "$fault_at" ]; then
+        fail "this row could not find a fault line (\"instruction at 0x...\") in the with the shim run's output, so the run's death is not described by a line this row can read"
       else
         offset=$(( 0x$fault_at - 0x$text_start ))
         # What the instruction there is, read out of the object rather than compared with a pinned offset: the bytes at the
@@ -976,21 +981,6 @@ else
 fi
 echo "luanti value: the pinned route on $host_class: reproducible ${reproducible} (guard displacement ${guard_measured:-unmeasured}, ${sites_count:-0} site(s), digest ${patched_digest:-none}); a 0 here is the placement not being a property of the object, which the verdict below carries as the stage's open defect"
 
-# The dump-print test (docs/DECISIONS.md entry 576): a row that fails is the only run whose log can show the dump being
-# printed on the way out, so this mode makes one. It writes a dump file shaped like the one a fault leaves and then exits
-# non-zero, and the trap above prints it. Without this, the trap's evidence would be a green run, which is not the path
-# that was broken.
-if [ "${ANYANDROID_ROW_FORCE_FAILURE:-0}" = "1" ]; then
-  mkdir -p "$(dirname "$dump_path")"
-  {
-    echo "host calls recorded before the fault, oldest first:"
-    echo "luanti-value #0 write_fs_base value 0x1234000 on thread 99 at tick 1000"
-    echo "the last base write in the ring was on thread 99, this fault is on thread 99, same thread: yes"
-    echo "end of the host-call dump"
-  } > "$dump_path"
-  echo "luanti value: forced failure, so the dump print is exercised on the failing path"
-  exit 1
-fi
 if [ "$failures" -ne 0 ]; then
   echo "luanti value: verdict - $failures check(s) failed"
   exit 1

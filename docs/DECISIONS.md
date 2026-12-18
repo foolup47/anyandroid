@@ -29462,3 +29462,19 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `0e23a50026658898` over 890 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 584. The base comes from the line the example prints, the dead forced-failure mode goes, and a parse failure says what it could not find
+
+**1. The location lookup read a line that cannot print in this process.** 583's branch took the object's base from `fsguest`'s "into the object loaded at 0x..." line, which prints only inside `if base != 0`, and `OBJECT_BASE` is set only by `fsguest::set_placement`, which `guard.rs` calls and `luanti_value` never does - the phase string's defect one level deeper, and the third time a fix keyed on a line the same process does not print. The base is now read from the line the example prints on load, whose format string is `luanti-value: the object loaded on this host, {} bytes, base {:#x}, {} symbols resolved` (`crates/native/examples/luanti_value.rs`), and no placement is put into a process that has none.
+
+**2. The arithmetic was checked against a log line and the object before the gate.** A line of that exact shape from this host's own gate log reads `the object loaded on this host, 21549056 bytes, base 0x7fe15374e000, 26904 symbols resolved`, and the row's own extraction returns `7fe15374e000` from it. Run over the Windows numbers with the pinned object, the same steps give base `0x2086d8c0000`, text start `0x2086def8800`, offset `0xd572b`, and the object's bytes there are `64488b042528000000`. So the row's arithmetic and the log's numbers agree; the Windows log itself is not in this tree, and reading it is the check the next run has to allow.
+
+**3. The forced-failure mode went with the dump, and it was dead.** `ANYANDROID_ROW_FORCE_FAILURE` survived the removal and still wrote `$dump_path`, which no longer exists: under `set -u` that branch aborts on an unbound variable instead of printing its line, and no gate row reaches it, which is why 170 rows passed with it dead. A branch that still claims to test a print that no longer exists is worse than no branch, so it is deleted and the entry says the mode went with the dump.
+
+**4. Every parse in this branch now names the line it could not find.** The branch had one message for two different failures - a missing load line and a missing fault line both read as "its death is not accounted for", which sends the next reader to the wrong place, and did, twice. The messages are now separate and each names the line and its shape: the load line, or a fault line. The rule this entry sets for the row: a parse must distinguish "the line I parse is missing" from "the subject is wrong", and must never report a missing input as a verdict about the run.
+
+**What this entry does not establish.** That the branch passes on Windows: it is unexercised until the next Windows run, and it now fails with a parse message rather than a death message if either line is absent. That every parse in this row follows the rule: the two in this branch do, and the rest have not been audited line by line. That the Windows log's wording matches the format string exactly: the format string is what prints it and a Linux instance of the same line matches, but the Windows line itself has not been read here.
+
+Executable tree: `38a77b0f00597e89` over 890 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
