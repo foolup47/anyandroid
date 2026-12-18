@@ -121,8 +121,10 @@ if [ -n "$unresolved_names" ]; then
   if host_out=$(cargo run -q -p anyandroid-native --example host_symbols -- $unresolved_names 2>&1); then
     printf '%s\n' "$host_out" | sed 's/^/luanti value: /'
   else
-    echo "luanti value: the host-symbol measurement did not run, so whether this host would answer those names is unknown:"
+    # A green row is a claim, and this claim would be false: the number that decides what happens to these names would be
+    # absent from a gate that passed. The reason is printed and the row fails (docs/DECISIONS.md entry 539).
     printf '%s\n' "$host_out" | sed 's/^/  /'
+    fail "the host-symbol measurement did not run, so whether this host answers the shim load's unresolved names is unknown"
   fi
 fi
 

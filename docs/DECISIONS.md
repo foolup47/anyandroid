@@ -28408,3 +28408,45 @@ Executable tree: `9635807b4aeb234d` over 876 files, by `git ls-files -z | xargs 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
 the run that lands this entry.
+
+## 539. The APK is a step that cannot be half-done, and the host measurement fails the row when it does not run
+
+**1. The fetch is checked before any row reads the file.** On dce7273 the pinned APK downloaded as 157 bytes and four rows went
+red on it - the three that use the APK and the fence whose quoted lines those rows would have printed. The guard was right and
+the fetch was not, so `scripts/a5-apk.sh` is a step of its own now: the cache is checked against the pin, a fetch is retried
+once, the bytes are checked against the pin *before* the file replaces the cache, and a mismatch prints the byte count, the
+sha256 that came back and the first 200 bytes - because 157 bytes is almost certainly an error page and knowing that saves the
+next reader ten minutes. It never leaves a `.part` file behind for a row to read. `row-a5-census.sh`,
+`row-a5-input-table.sh` and `row-a5-luanti-inputs.sh` call it and fail when it fails, instead of each carrying its own fetch.
+
+**The lesson, which is bigger than this script:** every diagnostic in `a5-apk.sh` goes to **stderr**, and only the path is on
+stdout. The first version printed its diagnostics with `echo`, every row calls the script inside `$(...)`, so on failure they
+landed in `$apk` and the `||` branch printed only the row's generic line - the script was right, the gate showed nothing, and
+the sentence about saving the next reader ten minutes described a log line that could not appear. A script that prints the
+right thing into a captured stream has printed nothing. The rows print `$apk` before their own message too, so the row's
+context comes before the diagnostic rather than after it.
+
+**2. The size pin, and an error of mine on the way to it.** The Luanti APK is **43564723 bytes**, measured on the cached file
+whose sha256 is the pin. The number in the report that ordered this work - 39458110 - is a real pinned size in this tree and it
+belongs to a different file: `de.blinkt.openvpn_225.apk`, which `row-a5-forwarded.sh` pins and is right to pin. I first changed
+that row's `apk_size` to the Luanti size, which broke a correct check, and reverted it in the same run; the entry records it
+because the row was right and I was not. Two APKs, two sizes, and quoting one for the other is how a check that can only fail
+gets written.
+
+**3. The host measurement fails the row when it cannot run.** The block that asks `sys::host_symbol` for the 25 names printed
+"the host-symbol measurement did not run" and the row went green, so a gate could pass with the number that decides the next
+bundle absent from it. It calls `fail` now: a green gate is a claim, and that claim would have been false.
+
+**4. The duplicated closing line is a mechanism, not a slip.** Entries 536 and 538 each end with the "Executable tree" and
+"Cold gate" lines twice, because the body was composed with its closing block and the append step added the block again.
+`scripts/entry-append.py` writes the body and the closing block once now, dropping any closing paragraph already in the body,
+and this entry is the first written through it.
+
+**What this entry does not establish.** That a flaky fetch is retried successfully on the runner: the retry path is exercised
+here against a `file://` URL that answers a 22-byte file, which prints the mismatch and the first bytes twice and exits 1, and
+that is the failure path, not a recovering one. That 43564723 is the APK's size on the runner: it is the size of the file whose
+sha256 is the pin, measured here, and the sha is the check that matters.
+
+Executable tree: `b26610f3018027b1` over 878 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

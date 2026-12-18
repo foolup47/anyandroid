@@ -20,20 +20,13 @@ mkdir -p "$cache"
 apk=$cache/net.minetest.minetest_5180001.apk
 doc=docs/NATIVE_SHIM_SPIKE.md
 
-if [ ! -f "$apk" ]; then
-  if ! command -v curl >/dev/null 2>&1; then
-    echo "a5 input table: skip - curl is not on PATH and the APK is not cached at $apk, so the table was not checked"
-    exit 0
-  fi
-  if ! curl -sS -L --max-time 120 -o "$apk.part" "$url"; then
-    rm -f "$apk.part"
-    echo "a5 input table: skip - the APK could not be fetched from $url and is not cached at $apk, so the table was not checked"
-    exit 0
-  fi
-  mv "$apk.part" "$apk"
-fi
-if [ "$(sha256sum "$apk" | cut -d' ' -f1)" != "$apk_sha" ]; then
-  echo "a5 input table: the APK at $apk is not the pinned one, so the table was checked against the wrong bytes"
+# The APK is a step of its own: fetched, retried once, and checked against the pin before this row reads it, so a flaky
+# download costs seconds and one clear line instead of a red row (docs/DECISIONS.md entry 539).
+if ! apk=$(bash scripts/a5-apk.sh); then
+  # The captured text first, then the row's own line: a diagnostic that went into the capture would otherwise be
+  # printed by nobody, which is the shape this step exists to remove (docs/DECISIONS.md entry 539).
+  printf '%s\n' "$apk" >&2
+  echo "a5 input table: the pinned APK could not be fetched or is not the pinned one, so this row did not run" >&2
   exit 1
 fi
 

@@ -16,20 +16,14 @@ mkdir -p "$cache"
 apk=$cache/net.minetest.minetest_5180001.apk
 echo "a5 luanti inputs: the pin is Luanti 5.18.1 (versionCode 5180001), $url, apk sha256 $apk_sha"
 
-if [ ! -f "$apk" ]; then
-  if ! command -v curl >/dev/null 2>&1; then
-    echo "a5 luanti inputs: skip - curl is not on PATH and the APK is not cached at $apk, so the pin was not checked"
-    exit 0
-  fi
-  if ! curl -sS -L --max-time 120 -o "$apk.part" "$url"; then
-    rm -f "$apk.part"
-    echo "a5 luanti inputs: skip - the APK could not be fetched from $url and is not cached at $apk, so the pin was not checked"
-    exit 0
-  fi
-  mv "$apk.part" "$apk"
-  echo "a5 luanti inputs: fetched $url into $apk"
-else
-  echo "a5 luanti inputs: the APK was already cached at $apk, so nothing was fetched"
+# The APK is a step of its own: fetched, retried once, and checked against the pin before this row reads it
+# (docs/DECISIONS.md entry 539).
+if ! apk=$(bash scripts/a5-apk.sh); then
+  # The captured text first, then the row's own line: a diagnostic that went into the capture would otherwise be
+  # printed by nobody, which is the shape this step exists to remove (docs/DECISIONS.md entry 539).
+  printf '%s\n' "$apk" >&2
+  echo "a5 luanti inputs: the pinned APK could not be fetched or is not the pinned one, so this row did not run" >&2
+  exit 1
 fi
 
 size=$(stat -c %s "$apk")
