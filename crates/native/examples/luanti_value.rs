@@ -663,15 +663,15 @@ fn main() {
     println!("luanti-value: host {} computed {hex}", std::env::consts::OS);
     // The ring, printed on the host that cut the bundle as well: an instrument that only ever runs on the platform we
     // cannot reach is an instrument nobody has seen work (docs/DECISIONS.md entry 574).
-    let (names, ticks, count) = anyandroid_native::hosttrace::snapshot();
+    let (names, ticks, values, threads, count) = anyandroid_native::hosttrace::snapshot_full();
     eprintln!(
         "luanti-value: the host-call ring holds {count} call(s) of {} recorded; the last few are:",
         anyandroid_native::hosttrace::recorded()
     );
     for index in count.saturating_sub(5)..count {
         eprintln!(
-            "luanti-value: host-call ring #{} {} at tick {}",
-            index, names[index], ticks[index]
+            "luanti-value: host-call ring #{} {} value 0x{:x} on thread {} at tick {}",
+            index, names[index], values[index], threads[index], ticks[index]
         );
     }
     anyandroid_native::hosttrace::close_dump();

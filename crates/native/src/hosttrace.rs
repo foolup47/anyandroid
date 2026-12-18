@@ -16,13 +16,15 @@
 //!     writes to a handle rather than opening, formatting or flushing anything. A dump that lives only in the dying
 //!     process's buffer is the "collector that prints nothing" defect in another costume.
 
-use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 /// How many calls the ring holds. A guest that is about to lose its base has made its last calls within microseconds,
 /// so the tail is what matters and a deeper ring would only cost memory.
 pub const CAPACITY: usize = 256;
 
 static TICKS: [AtomicU64; CAPACITY] = [const { AtomicU64::new(0) }; CAPACITY];
+static VALUES: [AtomicU64; CAPACITY] = [const { AtomicU64::new(0) }; CAPACITY];
+static THREADS: [AtomicU32; CAPACITY] = [const { AtomicU32::new(0) }; CAPACITY];
 static NAME_PTRS: [AtomicUsize; CAPACITY] = [const { AtomicUsize::new(0) }; CAPACITY];
 static NAME_LENS: [AtomicUsize; CAPACITY] = [const { AtomicUsize::new(0) }; CAPACITY];
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -45,10 +47,20 @@ fn tick() -> u64 {
 /// Record one host call by name. The name must be a `&'static str`, so recording never copies it.
 #[inline]
 pub fn record(name: &'static str) {
+    record_with(name, 0);
+}
+
+/// Record one event with a value that matters to the reader: a base write records the base it wrote, so a dump shows
+/// **which** base went in and not only that one did. The thread is recorded with every entry, because a base written on
+/// one thread and lost on another is a different defect from the one being chased (docs/DECISIONS.md entry 575).
+#[inline]
+pub fn record_with(name: &'static str, value: u64) {
     let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
     let slot = (sequence as usize) % CAPACITY;
     NAME_PTRS[slot].store(name.as_ptr() as usize, Ordering::Relaxed);
     NAME_LENS[slot].store(name.len(), Ordering::Relaxed);
+    VALUES[slot].store(value, Ordering::Relaxed);
+    THREADS[slot].store(crate::fault::thread_id(), Ordering::Relaxed);
     TICKS[slot].store(tick(), Ordering::Relaxed);
 }
 
@@ -60,10 +72,24 @@ pub fn recorded() -> u64 {
 /// The recorded calls in the order they happened, as `(name, tick)`, oldest first. A reader that wants only the tail
 /// takes the last few.
 pub fn snapshot() -> ([&'static str; CAPACITY], [u64; CAPACITY], usize) {
+    let (names, ticks, _values, _threads, count) = snapshot_full();
+    (names, ticks, count)
+}
+
+/// The whole ring: names, ticks, the value each entry carried and the thread that recorded it.
+pub fn snapshot_full() -> (
+    [&'static str; CAPACITY],
+    [u64; CAPACITY],
+    [u64; CAPACITY],
+    [u32; CAPACITY],
+    usize,
+) {
     let total = NEXT.load(Ordering::Relaxed);
     let count = core::cmp::min(total as usize, CAPACITY);
     let mut names: [&'static str; CAPACITY] = [""; CAPACITY];
     let mut ticks = [0u64; CAPACITY];
+    let mut values = [0u64; CAPACITY];
+    let mut threads = [0u32; CAPACITY];
     let first = total.saturating_sub(count as u64);
     for offset in 0..count {
         let sequence = first + offset as u64;
@@ -80,8 +106,10 @@ pub fn snapshot() -> ([&'static str; CAPACITY], [u64; CAPACITY], usize) {
             }
         };
         ticks[offset] = TICKS[slot].load(Ordering::Relaxed);
+        values[offset] = VALUES[slot].load(Ordering::Relaxed);
+        threads[offset] = THREADS[slot].load(Ordering::Relaxed);
     }
-    (names, ticks, count)
+    (names, ticks, values, threads, count)
 }
 
 #[cfg(windows)]
@@ -156,9 +184,9 @@ mod file {
 
     /// Write the ring, then flush it. Safe to call from a vectored exception handler: no allocation, no lock, and the
     /// handle is already open.
-    pub fn dump(label: &str) {
+    pub fn dump(label: &str, fault_thread: u32) {
         write(b"host calls recorded before the fault, oldest first:\n");
-        let (names, ticks, count) = super::snapshot();
+        let (names, ticks, values, threads, count) = super::snapshot_full();
         let mut line = [0u8; 128];
         for index in 0..count {
             let mut len = 0usize;
@@ -175,11 +203,52 @@ mod file {
             push_uint(&mut push, index as u64);
             push(b" ");
             push(names[index].as_bytes());
+            push(b" value 0x");
+            push_hex(&mut push, values[index]);
+            push(b" on thread ");
+            push_uint(&mut push, threads[index] as u64);
             push(b" at tick ");
             push_uint(&mut push, ticks[index]);
             push(b"\n");
             write(&line[..len]);
         }
+        // The comparison that decides which defect this is: a base written on one thread and lost on another is not the
+        // same fault as a base lost on the thread that wrote it (docs/DECISIONS.md entry 575).
+        let mut last_write_thread = u32::MAX;
+        for index in (0..count).rev() {
+            if names[index] == "write_fs_base" {
+                last_write_thread = threads[index];
+                break;
+            }
+        }
+        let mut line = [0u8; 160];
+        let mut len = 0usize;
+        {
+            let mut push = |bytes: &[u8]| {
+                for byte in bytes {
+                    if len < line.len() {
+                        line[len] = *byte;
+                        len += 1;
+                    }
+                }
+            };
+            if last_write_thread == u32::MAX {
+                push(b"the ring holds no base write, so there is nothing to compare the faulting thread with\n");
+            } else {
+                push(b"the last base write in the ring was on thread ");
+                push_uint(&mut push, last_write_thread as u64);
+                push(b", this fault is on thread ");
+                push_uint(&mut push, fault_thread as u64);
+                push(b", same thread: ");
+                push(if last_write_thread == fault_thread {
+                    b"yes"
+                } else {
+                    b"NO"
+                });
+                push(b"\n");
+            }
+        }
+        write(&line[..len]);
         write(b"end of the host-call dump\n");
         let handle = HANDLE.load(Ordering::SeqCst) as *mut c_void;
         if !handle.is_null() {
@@ -187,6 +256,19 @@ mod file {
                 FlushFileBuffers(handle);
             }
         }
+    }
+
+    fn push_hex(push: &mut impl FnMut(&[u8]), value: u64) {
+        let mut digits = [0u8; 16];
+        for (position, digit) in digits.iter_mut().enumerate() {
+            let nibble = ((value >> (4 * (15 - position))) & 0xf) as u8;
+            *digit = if nibble < 10 {
+                b'0' + nibble
+            } else {
+                b'a' + nibble - 10
+            };
+        }
+        push(&digits);
     }
 
     fn push_uint(push: &mut impl FnMut(&[u8]), mut value: u64) {
@@ -225,7 +307,7 @@ pub fn open_dump(_path: &str) -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn dump_ring(_label: &str) {}
+pub fn dump_ring(_label: &str, _fault_thread: u32) {}
 
 #[cfg(not(windows))]
 pub fn close_dump() {}
