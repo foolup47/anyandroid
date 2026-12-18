@@ -31,11 +31,6 @@ mod imp {
         ) -> usize;
     }
 
-    const MEM_COMMIT: u32 = 0x1000;
-    const PAGE_GUARD: u32 = 0x100;
-    const PAGE_NOACCESS: u32 = 0x01;
-    const READABLE: [u32; 4] = [0x02, 0x04, 0x08, 0x40];
-
     fn state_of(address: usize) -> (u32, u32, usize) {
         let mut info = MemoryBasicInformation {
             base: core::ptr::null_mut(),
@@ -61,38 +56,17 @@ mod imp {
         (info.state, info.protect, info.region_size)
     }
 
-    pub fn page_state(address: usize) -> String {
+    /// The classification is `anyandroid_native::page_state::classify`'s, so the constants live in one place and a test holds
+    /// them rather than a comment (docs/DECISIONS.md entry 549).
+    pub fn page_state(address: usize) -> (bool, String) {
         let (state, protect, _) = state_of(address);
-        let committed = state & MEM_COMMIT != 0;
-        let readable = committed && READABLE.contains(&(protect & 0xff));
-        let guard = protect & PAGE_GUARD != 0;
-        let no_access = protect & 0xff == PAGE_NOACCESS;
-        format!(
-            "state {state:#x} protect {protect:#x} ({}{}{})",
-            if committed {
-                "committed"
-            } else {
-                "NOT committed"
-            },
-            if readable {
-                ", readable"
-            } else {
-                ", NOT readable"
-            },
-            if guard {
-                ", PAGE_GUARD"
-            } else if no_access {
-                ", PAGE_NOACCESS"
-            } else {
-                ""
-            }
-        )
+        anyandroid_native::page_state::classify(state, protect)
     }
 }
 
 #[cfg(unix)]
 mod imp {
-    pub fn page_state(address: usize) -> String {
+    pub fn page_state(address: usize) -> (bool, String) {
         let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
         for line in maps.lines() {
             let mut fields = line.split_whitespace();
@@ -108,17 +82,17 @@ mod imp {
                 continue;
             };
             if address >= low && address < high {
-                return format!(
-                    "mapping {low:#x}..{high:#x} perms {perms} ({})",
-                    if perms.starts_with('r') {
-                        "readable"
-                    } else {
-                        "NOT readable"
-                    }
+                let readable = perms.starts_with('r');
+                return (
+                    readable,
+                    format!(
+                        "mapping {low:#x}..{high:#x} perms {perms} ({})",
+                        if readable { "readable" } else { "NOT readable" }
+                    ),
                 );
             }
         }
-        "no mapping covers this address".to_string()
+        (false, "no mapping covers this address".to_string())
     }
 }
 
@@ -131,8 +105,7 @@ pub fn report(start: usize, size: usize) {
     let mut runs = 0usize;
     let mut page = start;
     while page < end {
-        let state = imp::page_state(page);
-        let readable = !state.contains("NOT readable") && !state.contains("no mapping");
+        let (readable, state) = imp::page_state(page);
         if !readable && run_start.is_none() {
             run_start = Some(page);
             run_state = state.clone();
@@ -168,12 +141,15 @@ pub fn report(start: usize, size: usize) {
         // A page the walk called unreadable is reported rather than read: the point of asking the memory is not to die in the
         // answer. A page the walk called readable is read, so a fault there is a fault the walk missed, and the handler names
         // it instead of the process dying silently (docs/DECISIONS.md entry 547).
-        let state = imp::page_state(page);
-        if state.contains("NOT readable") || state.contains("no mapping") {
+        let (readable, _) = imp::page_state(page);
+        if !readable {
             skipped += 1;
             page += PAGE;
             continue;
         }
+        // The offset is printed before the read, so the last line in a log names the page that faulted rather than leaving it to
+        // be inferred from a death (docs/DECISIONS.md entry 549).
+        println!("luanti-value: reading page at offset {:#x}", page - start);
         let byte = unsafe { std::ptr::read_volatile(page as *const u8) };
         std::hint::black_box(byte);
         page += PAGE;

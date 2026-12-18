@@ -19,6 +19,7 @@ pub mod fault;
 /// objects a `jobject` names, over the reference table in [`shim::jni`].
 pub mod javavm;
 pub mod jnienv;
+pub mod page_state;
 pub mod pe;
 pub mod shim;
 pub mod syms;

@@ -28872,3 +28872,38 @@ Executable tree: `TREEHASH` over TREEFILES files, by `git ls-files -z | xargs -0
 Executable tree: `5498649d139eb814` over 881 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 549. The page walk called readable memory unreadable, and its own test is what says so now
+
+**1. The contradiction, in the shortest form.** On both `a98b911` and `ca8ea6b` the Windows walk reported one unreadable run
+covering the entire range - offset `0x0`, `0xcd57ba` bytes, `state 0x1000 protect 0x20 (committed, NOT readable)` - and skipped
+3286 pages, which is every page of it. **The same run then read the first and last byte of that range successfully**, `0x48` and
+`0xc3`. `0x1000` is `MEM_COMMIT` and `0x20` is `PAGE_EXECUTE_READ`, a protection that permits reads. So the instrument labelled
+readable memory unreadable, skipped all of it, and reported a hole covering the whole of `.text` - not a finding, a broken
+classifier. Two things follow: the page-by-page read proved nothing on Windows, because it read no pages and "every readable page
+was read without a fault" was true of an empty set; and the hash still died, so the death is not explained by unreadable memory.
+
+**2. The classifier is against the documented constants, in one place, with tests.** `crates/native/src/page_state.rs` holds it:
+`MEM_COMMIT` required, `PAGE_NOACCESS` (`0x01`) unreadable, `PAGE_GUARD` (`0x100`) unreadable because an access to it faults, and
+every other documented protection readable - `0x02`, `0x04`, `0x08`, `0x10`, `0x20`, `0x40`, `0x80`. The line prints the
+constant's name beside its value, not only the number. The tests are in the crate, so `cargo test --all` in the gate runs them:
+`0x20` readable, `0x01` not, `0x120` not, an uncommitted page not whatever its protection, and the line names the constant. **The
+first version of the protection-name table was also wrong** - it used `0x03`..`0x08` for the execute protections, which is a
+different numbering - and the test caught that before the entry was written.
+
+**3. Each page's offset is printed before it is read**, so the last line in a log names the page a fault happened on instead of
+leaving it to be inferred from a death. Measured here: 3286 page lines per run, `0 unreadable run(s) in the range
+0x...:...:... (13457338 byte(s))` for both the unpatched shim run and the patched one.
+
+**4. What the walk is expected to say on Windows, and what follows if it does.** Zero unreadable runs, because the protection it
+reported is readable. If the walk then says zero and every page reads, the crash is not in the read at all: the next instrument is
+the hash itself - a marker before and after each chunk with its index - plus an SEH-protected read on Windows, since a unix fault
+handler cannot name anything there.
+
+**What this entry does not establish.** That the classifier is right on Windows: its tests are on this host and the constants are
+the documented ones, and the next Windows run is what shows `PAGE_EXECUTE_READ` being called readable in the field. Where the crash
+is: unchanged, and now known not to be explained by the memory being unreadable.
+
+Executable tree: `db6dbd5a501ee341` over 882 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
