@@ -58,6 +58,10 @@ jobs:
         run: cargo clippy -p anyandroid-cli --features render --all-targets -- -D warnings
       - name: test
         run: cargo test --all
+      # `cargo test --all` builds an example target and does not run the tests inside it, so the guard row's tests for
+      # its own phase assertion would be compiled and never executed (docs/DECISIONS.md entry 587).
+      - name: the guard row's phase assertion, as tests
+        run: cargo test -p anyandroid-native --example guard
       # The font probe's output IS its evidence, so it runs again with output uncaptured: libtest
       # hides the stdout of a passing test, and a probe whose output nobody can read has produced
       # nothing (docs/WORKING_RULES.md, docs/DECISIONS.md entry 57). The block this prints is what

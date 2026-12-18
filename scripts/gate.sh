@@ -144,6 +144,9 @@ step cargo clippy -p anyandroid-cli --features render --all-targets -- -D warnin
 # to skip itself when the target is missing, because that silence is what let the first one through.
 step bash scripts/windows-build.sh
 step cargo test --all
+# `cargo test --all` builds an example target and does not run the tests inside it, so the guard row's tests for its own
+# phase assertion would be compiled and never executed (docs/DECISIONS.md entry 587).
+step cargo test -p anyandroid-native --example guard
 step cargo test -p anyandroid-ui --test font_probe -- --nocapture
 step cargo test -p anyandroid-ui --test caret --test monospace -- --nocapture
 # The boot DEX ships inside the binary. A stale one is a binary that does not carry the Java that was

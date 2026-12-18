@@ -106,20 +106,34 @@ impl Class {
     }
 }
 
-/// The phase a function's fault must land in, where its fault is ours to promise: 0 is the prologue's canary read, 1 the
-/// body, 2 the epilogue's canary read (docs/DECISIONS.md entries 585 and 586). `None` means either that the function is
-/// expected to return, so any fault is a finding, or that where it faults is decided by whether the platform kept the base
-/// - which is not this row's to assert.
-#[cfg(windows)]
-fn expected_phase(name: &str) -> Option<u64> {
+/// What a function's fault location is worth asserting: three states, kept apart because they mean three different
+/// things and one of them used to stand for two (docs/DECISIONS.md entries 586 and 587). 0 is the prologue's canary read,
+/// 1 the body, 2 the epilogue's canary read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PhaseExpectation {
+    /// The function must return. Any fault in it is a finding, whatever phase it reports.
+    MustReturn,
+    /// The fault must land in this phase.
+    In(u64),
+    /// Where it faults follows whether the platform kept the base, which is not this row's to promise: counted, printed
+    /// and not asserted - except that a fault at the prologue's canary read is refused, because the patch covers it.
+    PlatformDecides,
+}
+
+// One table for both platforms: what each function's fault location would be worth asserting does not change with the
+// host, only whether it is asserted - off Windows the classes are deterministic and are asserted instead (entry 586).
+fn expected_phase(name: &str) -> PhaseExpectation {
     match name {
+        // Both of these must return: a fault in either is a finding, which is what `MustReturn` says and what a bare
+        // "no phase" used to hide (entry 587).
+        "guard_host_io" | "guard_spin" => PhaseExpectation::MustReturn,
         // The null dereference is in the body and nowhere else.
-        "guard_null" => Some(1),
+        "guard_null" => PhaseExpectation::In(1),
         // The smashed local is caught by the epilogue's compare, which is what the canary is for.
-        "guard_smash" => Some(2),
+        "guard_smash" => PhaseExpectation::In(2),
         // guard_tls faults at the body's read of the thread-local when the platform has discarded the base, and at the
         // epilogue's canary read when it has not, so its phase follows the platform and is reported rather than asserted.
-        _ => None,
+        _ => PhaseExpectation::PlatformDecides,
     }
 }
 
@@ -140,11 +154,6 @@ fn expected(name: &str) -> Class {
 }
 
 /// Off Windows there is no base to lose and no patch to test, so no phase is asserted and the class is only reported.
-#[cfg(not(windows))]
-fn expected_phase(_name: &str) -> Option<u64> {
-    None
-}
-
 /// On a host whose C library owns `%fs` the row never writes the register, so the guard reads land on the host's
 /// own canary and the calls return. Reported rather than asserted, for the same reason as the class above.
 #[cfg(not(windows))]
@@ -161,53 +170,78 @@ fn expected(name: &str) -> Class {
 /// the Windows branch, because an assertion nobody has seen fail is the class this project keeps closing
 /// (docs/DECISIONS.md entries 585 and 586): the prologue's canary read is always wrong - the patch covers it - and a
 /// function whose phase is ours to promise must land in it.
-fn phase_is_wrong(want: Option<u64>, got: Option<u64>) -> bool {
-    match (want, got) {
-        (Some(want_phase), Some(phase)) => phase != want_phase || phase == 0,
-        (Some(_), None) => true,
-        (None, Some(0)) => true,
-        (None, _) => false,
+fn phase_is_wrong(want: PhaseExpectation, got: Option<u64>, returned: bool) -> bool {
+    match want {
+        // A function that must return and instead faulted is a finding, whether or not the fault reported a phase: a
+        // silent death is the case this arm exists for (entry 587).
+        PhaseExpectation::MustReturn => !returned,
+        PhaseExpectation::In(want_phase) => match got {
+            Some(phase) => phase != want_phase || phase == 0,
+            None => true,
+        },
+        PhaseExpectation::PlatformDecides => got == Some(0),
     }
 }
 
 #[cfg(test)]
 mod phase_tests {
-    use super::phase_is_wrong;
+    use super::{phase_is_wrong, PhaseExpectation};
 
     #[test]
     fn the_promised_phase_passes() {
-        assert!(!phase_is_wrong(Some(2), Some(2)));
-        assert!(!phase_is_wrong(Some(1), Some(1)));
+        assert!(!phase_is_wrong(PhaseExpectation::In(2), Some(2), false));
+        assert!(!phase_is_wrong(PhaseExpectation::In(1), Some(1), false));
     }
 
     #[test]
     fn the_wrong_phase_fails() {
         assert!(
-            phase_is_wrong(Some(2), Some(1)),
+            phase_is_wrong(PhaseExpectation::In(2), Some(1), false),
             "the epilogue was promised and the body faulted"
         );
         assert!(
-            phase_is_wrong(Some(1), Some(2)),
+            phase_is_wrong(PhaseExpectation::In(1), Some(2), false),
             "the body was promised and the epilogue faulted"
         );
         assert!(
-            phase_is_wrong(Some(2), None),
+            phase_is_wrong(PhaseExpectation::In(2), None, false),
             "a promised phase with no phase reported"
         );
     }
 
     #[test]
-    fn the_prologue_always_fails() {
-        assert!(phase_is_wrong(Some(0), Some(0)));
+    fn a_function_that_must_return_and_faults_fails() {
         assert!(
-            phase_is_wrong(None, Some(0)),
+            phase_is_wrong(PhaseExpectation::MustReturn, Some(1), false),
+            "a fault in the body of a function that must return"
+        );
+        assert!(
+            phase_is_wrong(PhaseExpectation::MustReturn, None, false),
+            "a silent death of a function that must return is still a death"
+        );
+        assert!(
+            !phase_is_wrong(PhaseExpectation::MustReturn, None, true),
+            "the function returned, so there is nothing to refuse"
+        );
+    }
+
+    #[test]
+    fn the_prologue_always_fails() {
+        assert!(phase_is_wrong(PhaseExpectation::In(0), Some(0), false));
+        assert!(
+            phase_is_wrong(PhaseExpectation::PlatformDecides, Some(0), false),
             "the prologue's read is the one the patch must have covered"
         );
-        assert!(
-            !phase_is_wrong(None, Some(1)),
-            "a body fault where the platform decides is not refused"
-        );
-        assert!(!phase_is_wrong(None, Some(2)));
+        assert!(!phase_is_wrong(
+            PhaseExpectation::PlatformDecides,
+            Some(1),
+            false
+        ));
+        assert!(!phase_is_wrong(
+            PhaseExpectation::PlatformDecides,
+            Some(2),
+            false
+        ));
     }
 }
 
@@ -273,13 +307,16 @@ fn main() {
             // Two platforms, two truths: off Windows there is no base to lose, so the classes are deterministic and are
             // asserted as they always were; on Windows the class follows the platform and the phase is what is asserted.
             let phase_wrong = if cfg!(windows) {
-                phase_is_wrong(want_phase, phase)
+                phase_is_wrong(want_phase, phase, class == Class::Returned)
             } else {
                 class != want
             };
             if phase_wrong {
                 phase_faults += 1;
-            } else if cfg!(windows) && phase.is_some() && want_phase.is_none() {
+            } else if cfg!(windows)
+                && phase.is_some()
+                && want_phase == PhaseExpectation::PlatformDecides
+            {
                 unasserted += 1;
             } else {
                 in_phase += 1;
@@ -364,8 +401,11 @@ fn main() {
             println!(
                 "guard {name}: phase, asserted: {in_phase} of {REPEATS} repeats in the phase this row promises{}, {} fault(s) in a phase it does not, {} fault(s) in a phase the platform decides",
                 match want_phase {
-                    Some(p) => format!(" ({p})"),
-                    None => " (none: this function's fault location follows the platform)".to_string(),
+                    PhaseExpectation::MustReturn => " (it must return)".to_string(),
+                    PhaseExpectation::In(p) => format!(" ({p})"),
+                    PhaseExpectation::PlatformDecides => {
+                        " (none: this function's fault location follows the platform)".to_string()
+                    }
                 },
                 phase_faults,
                 unasserted
