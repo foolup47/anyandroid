@@ -29478,3 +29478,17 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `38a77b0f00597e89` over 890 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 585. The row stops killing itself on its own arithmetic, and it stops being skipped and failed in the same run
+
+**1. The doubled prefix.** `text_vaddr` already carries its `0x` - the python block that reads the object prints with `%#x` - so `0x$text_vaddr` became `0x0x638800` and bash died at that line on 584's Windows run, before any named check of the branch ran. Both places are fixed: the text start is computed from `$text_vaddr` as it is, and the python argument that reads the faulting instruction's bytes likewise. Checked with the row's own values rather than objdump's, which is the discipline that was missing when the prefix got in: from 584's log base `0x2a60b720000` the row's own lines give text start `0x2a60bd58800`, offset `0xd5909`, and the object's bytes there are `64488b042528000000`.
+
+**2. A shell arithmetic error can no longer kill the row without a named message.** Both computations run in a subshell, and an empty result fails a check that names the values it had - `this row could not compute the text offset from the base it parsed (base X, text_vaddr Y)` - and counts as a failure, so the log says which value was wrong instead of showing a bash token error. Fed an empty `text_vaddr`, the guard fires and the named failure is what prints.
+
+**3. A row's state is one of pass, fail or skip, not two at once.** With both runs refusing the object, the row printed its skip line even when checks had already failed, so the gate counted the same run as skipped and failed - 100 or 101 skipped rows beside one failed row in 580 to 584. The skip line now prints only when no check has failed; with failures the run is red and the two frontiers are printed as context for that red, saying that the value was not computed through the loader and that the run is red rather than skipped because so many checks already failed.
+
+**What this entry does not establish.** That the branch passes on Windows: it is unexercised until the next Windows run, and it now fails with a named message if the base, the fault line, the arithmetic or the bytes are wrong, rather than aborting. That the skip change cannot hide a genuine skip: a run with failures is red by design, and a run with none still skips as before. That the rest of the row's arithmetic is guarded: only these two computations were changed, and the others have not been audited.
+
+Executable tree: `62bbeaf3b0850638` over 890 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

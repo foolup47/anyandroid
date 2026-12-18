@@ -482,8 +482,14 @@ run_example() {
     # M symbols resolved" - and not from fsguest's placement line, which prints only where set_placement was called and
     # the value example never calls it (docs/DECISIONS.md entries 583 and 584).
     loaded=$(sed -n 's/.*the object loaded on this host, [0-9]* bytes, base 0x\([0-9a-f]*\),.*/\1/p' <<<"$out" | tail -1)
-    text_start=$(printf '%x' $(( 0x${loaded:-0} + 0x$text_vaddr )))
-    echo "luanti value: measured: the with the shim run's faulting instruction is at 0x${fault_at:-none} and the object's mapped text starts at 0x$text_start"
+    # text_vaddr carries its own "0x" (the python block prints with %#x), so it is used as it is. And the arithmetic runs in
+    # a subshell so a malformed value fails a named check instead of killing the row at a bash token error, which is how
+    # this branch died on 584's Windows run before any check of its own ran (docs/DECISIONS.md entry 585).
+    text_start=$( ( printf '%x' $(( 0x$loaded + $text_vaddr )) ) 2>/dev/null ) || text_start=""
+    if [ -z "$text_start" ]; then
+      fail "this row could not compute the text offset from the base it parsed (base ${loaded:-none}, text_vaddr ${text_vaddr:-none}), so the location assertion could not run and this is a failure of the row's own arithmetic rather than a finding about the run"
+    fi
+    echo "luanti value: measured: the with the shim run's faulting instruction is at 0x${fault_at:-none} and the object's mapped text starts at 0x${text_start:-unknown}"
     if [ "$rc" -eq 0 ]; then
       fail "the with the shim run exited 0 on $platform, so the object's canary read did not fault with the base lost, and the canary patch is not load-bearing here"
     else
@@ -492,11 +498,15 @@ run_example() {
       elif [ -z "$fault_at" ]; then
         fail "this row could not find a fault line (\"instruction at 0x...\") in the with the shim run's output, so the run's death is not described by a line this row can read"
       else
-        offset=$(( 0x$fault_at - 0x$text_start ))
+        offset=$( ( printf '%d' $(( 0x$fault_at - 0x$text_start )) ) 2>/dev/null ) || offset=""
+        if [ -z "$offset" ]; then
+          fail "this row could not compute the fault's offset into .text (instruction 0x${fault_at:-none}, text start 0x${text_start:-none}), so the location assertion could not run"
+          return 0
+        fi
         # What the instruction there is, read out of the object rather than compared with a pinned offset: the bytes at the
         # faulting instruction have to be the canary load itself, `mov %fs:0x28,<reg>` (64 48 8b 04 25 28 00 00 00), so a
         # death anywhere else fails on its own bytes and needs no table (docs/DECISIONS.md entry 583).
-        bytes=$(python3 - "$luanti" "$(( 0x$text_vaddr + offset ))" <<'INNER'
+        bytes=$(python3 - "$luanti" "$(( $text_vaddr + offset ))" <<'INNER'
 import sys
 path, at = sys.argv[1], int(sys.argv[2])
 with open(path, "rb") as handle:
@@ -866,8 +876,15 @@ echo "luanti value: guest-only frontier: ${guest_frontier:-none, the object load
 echo "luanti value: with the shim, frontier: ${shim_frontier:-none, the object loaded}"
 
 if [ -z "$guest_got" ] && [ -z "$shim_got" ]; then
+  # A row's state is one of pass, fail or skip, not two at once (docs/DECISIONS.md entry 585). With checks already failed
+  # this run is red, and the frontiers are context for that red: printing the skip line here made the gate count the same
+  # run as skipped and failed, which is why 580-584 reported 100 or 101 skipped rows beside one failed row.
+  if [ "$failures" -ne 0 ]; then
+    echo "luanti value: the loader refused the pinned object on host $(uname -s) in both runs, so the value was not computed through it - the two frontiers are the measurement, and this run is red rather than skipped because $failures check(s) already failed"
+    echo "luanti value: verdict - $failures check(s) failed"
+    exit 1
+  fi
   echo "luanti value: skipped, the loader refused the pinned object on host $(uname -s) in both runs, so the value was not computed through it - the two frontiers are the measurement"
-  [ "$failures" -ne 0 ] && { echo "luanti value: verdict - $failures check(s) failed"; exit 1; }
   exit 0
 fi
 
