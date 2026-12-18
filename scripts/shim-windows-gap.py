@@ -27,9 +27,10 @@ SHIM = "crates/shim"
 IMPLEMENTED = os.path.join(SHIM, "implemented.txt")
 RUST_SRC = os.path.join(SHIM, "src")
 C_DIR = os.path.join(SHIM, "c")
-# The C files a Windows compiler in this tree builds. versions.c includes strings.c for the Linux link; fortify.c is
-# linked on Linux only. Anything defined in the other two is not in a PE image this tree can make today.
-C_WINDOWS = ("strings.c",)
+# The C files a Windows compiler in this tree builds. strings.c is the portable half; windows.c is the Windows answers
+# for the names versions.c implements and no Windows compiler can build (docs/DECISIONS.md entry 520). versions.c
+# includes strings.c for the Linux link, and fortify.c is linked on Linux only.
+C_WINDOWS = ("strings.c", "windows.c")
 C_LINUX_ONLY = ("versions.c", "fortify.c")
 
 C_DEF = re.compile(r"^[A-Za-z_][A-Za-z0-9_ \t\*]*?\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", re.M)
@@ -63,14 +64,27 @@ def rust_definitions(root):
 
 def versions_report(guest):
     """Run scripts/shim-versions.py and read back the classification it wrote, rather than repeating its precedence."""
+    # The generator writes into target/shim-build, which a fresh checkout does not have; make it here rather than dying with a
+    # traceback that says nothing about what to run (docs/DECISIONS.md entry 520).
+    os.makedirs(os.path.join("target", "shim-build"), exist_ok=True)
     run = subprocess.run(
         [sys.executable, "scripts/shim-versions.py"],
         capture_output=True, text=True, env=dict(os.environ, SHIM_GUEST=guest),
     )
     if run.returncode != 0:
-        raise SystemExit("shim-windows-gap: shim-versions.py failed (%d): %s" % (run.returncode, run.stderr.strip()))
+        raise SystemExit(
+            "shim-windows-gap: scripts/shim-versions.py failed (%d), and its own words are below. It needs nm and the "
+            "host libraries it names; run it by itself to see the same failure.\n%s"
+            % (run.returncode, (run.stderr or run.stdout).strip())
+        )
+    report = os.path.join("target", "shim-build", "versions-report.txt")
+    if not os.path.exists(report):
+        raise SystemExit(
+            "shim-windows-gap: scripts/shim-versions.py exited 0 and wrote no %s, so there is nothing to read; run it by "
+            "itself and look at what it printed" % report
+        )
     implemented, forwarded, trapped = set(), set(), set()
-    for line in open("target/shim-build/versions-report.txt", encoding="utf-8"):
+    for line in open(report, encoding="utf-8"):
         parts = line.split()
         if len(parts) != 2:
             continue

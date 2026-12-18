@@ -36,7 +36,10 @@ if [ "$platform" != "Linux" ]; then
   dll_out=$(bash scripts/build-shim-dll.sh 2>&1) || dll_rc=$?
   if [ "$dll_rc" -ne 0 ]; then
     echo "luanti value: the shim DLL could not be built for this host; the build said, in its own words:"
-    printf '%s\n' "$dll_out" | tail -20
+    # The whole capture, not its last twenty lines: with a rendered diagnostic the head of a failed build carries the command
+    # header and the "error: linking with link.exe failed" line, while the tail carries the symbols, so a tail kept the wrong
+    # end of the note (docs/DECISIONS.md entry 520).
+    printf '%s\n' "$dll_out"
     exit 1
   fi
   # The diagnostic prints on success too: the artifact list and the .dll search are what say where the DLL came from, and a
@@ -45,7 +48,7 @@ if [ "$platform" != "Linux" ]; then
   shim_dll=$(printf '%s\n' "$dll_out" | tail -1)
   if [ ! -f "$shim_dll" ]; then
     echo "luanti value: the build succeeded and named $shim_dll, which is not a file; the build said:"
-    printf '%s\n' "$dll_out" | tail -20
+    printf '%s\n' "$dll_out"
     exit 1
   fi
   echo "luanti value: the shim DLL is $shim_dll"

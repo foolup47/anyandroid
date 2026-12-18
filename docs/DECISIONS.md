@@ -27463,3 +27463,84 @@ Executable tree: `f67898f1341a0994` over 867 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+## 520. The 21 Windows answers, in a file the Windows link compiles and nothing else does
+
+**1. The shape, and why it is not a narrowing.** The guest requires 15 of the 21 at LIBC, and the Windows host has no bionic to
+bind a missing name against, so a `.def` narrowed to the six that compile today would make the export check green and the
+product broken. All 21 are implemented instead, in a new translation unit compiled only into the DLL, so `implemented.txt` stays
+the one source of truth, the `.def` still asks for all 75 names, and the check needs no reduction and no special case. The file
+is `crates/shim/c/windows.c`; `versions.c` and `fortify.c` are untouched, because moving definitions between objects is what
+changed the version-node structure the first time the C side was split (entry 515).
+
+**2. What each name answers on Windows.** Not a paragraph: a row each, so the next reader does not have to infer why a
+bionic-only name returns what it returns.
+
+| Name | Windows answer |
+| --- | --- |
+| `fopen` | the CRT's `fopen_s`, returning the stream it fills |
+| `fclose` | the CRT's `_fclose_nolock` |
+| `fread` | the CRT's `_fread_nolock` |
+| `fgetc` | the CRT's `_fgetc_nolock` |
+| `fprintf` | `vfprintf` on the stream, with the caller's varargs |
+| `fileno` | the CRT's `_fileno` |
+| `__errno` | the CRT's `_errno()`, which returns the thread's errno address |
+| `__memcpy_chk` | the bound is checked, then `memcpy`; a violation prints the name and aborts |
+| `__strchr_chk` | a search bounded by the caller's length; a violation prints the name and aborts |
+| `__strncpy_chk2` | fortify.c's contract: refuse when n exceeds the destination bound, read no further than the source bound, zero fill to n |
+| `__FD_SET_chk` | bionic's bit array written directly, refusing a descriptor outside the declared set size |
+| `arc4random` | `BCryptGenRandom` with the system-preferred RNG; a failure prints and aborts rather than returning a fixed value |
+| `arc4random_buf` | the same call over the caller's buffer |
+| `__cxa_atexit` | one table registered through the CRT's `atexit` once, walked last-in-first-out; the dso handle is ignored |
+| `__cxa_finalize` | the same table walked now - the pair is one implementation and is never split |
+| `__system_property_get` | the empty value and a length of 0, which is bionic's answer for a property that does not exist; there is no property store on Windows |
+| `android_set_abort_message` | kept in a buffer and printed to stderr and to the debugger at the moment it is set, so the abort path can still say why |
+| `__android_log_write` | emitted to stderr and to the debugger with the priority and tag the caller passed |
+| `__android_log_vprint` | the same, formatted from the caller's `va_list` |
+| `__android_log_print` | the same, from the caller's varargs |
+| `__android_log_assert` | the message emitted, then the process aborted - bionic's log assert does not return either |
+
+The four stdio definitions go through the CRT entry points that have different names (`_nolock` forms, `fopen_s`) because a
+definition of `fopen` in this object satisfies the symbol for the whole image, so a call from inside the DLL would recurse.
+Their signatures are the CRT's own (`FILE *`, `size_t`), which also matches a 64-bit guest where `versions.c`'s `unsigned long`
+does not.
+
+**3. Measured, not assumed.** The file compiles for Windows: with the llvm-mingw clang in `/tmp/win` on this host,
+`x86_64-w64-mingw32-clang --target=x86_64-w64-windows-gnu -c crates/shim/c/windows.c` produced a 7503-byte object with no errors
+and no warnings, and `llvm-nm --defined-only` on it lists 29 symbols of which all 21 names above are present. The gap that entry
+519 measured closes with it: `scripts/shim-windows-gap.py` now prints `the Windows link can carry 75 of the 75: 48 Rust
+#[no_mangle] definitions, 27 C definitions from strings.c, windows.c` and `the gap - names the guest requires at LIBC that the
+Windows link cannot supply: 0`.
+
+**4. The wiring, and what it says when it cannot run.** `scripts/build-shim-dll.sh` probes for a compiler that can build a
+Windows object at all - a two-include probe, tried with `cl` then `cc` - because this host has a `cc` that cannot see
+`<windows.h>` while the runner's `cl` can. With a compiler it compiles `windows.c` into the DLL's link, adds the object and
+`bcrypt.lib` (where `BCryptGenRandom` comes from) to the argument string, and says so; without one it prints that the file is
+not compiled here and that the link will ask the image for names only that file supplies, which is what this host does.
+
+**5. The row was the last thing shortening the note, and it no longer does.** `scripts/row-luanti-value-host.sh` printed the
+build's captured output through `tail -20` on both of its failure paths. With a rendered diagnostic the head of that capture
+carries the helper's header and `error: linking with link.exe failed`, while the tail carries the symbols, so the tail kept the
+end of the note and dropped the part that says what kind of failure it was. Both paths print the whole capture now; there is no
+size problem left that a tail solves. Not exercised on this host: the row takes its Linux branch here and never reaches the DLL
+build, so the runner's next run is where the change shows.
+
+**5b. A script that dies on a fresh clone is one nobody runs twice.** `scripts/shim-windows-gap.py` read the report that
+`scripts/shim-versions.py` writes into `target/shim-build`, which a bare checkout does not have. It now creates that directory
+before running the generator, and fails with a sentence naming the generator and showing its own words rather than with a
+traceback - or, if the generator exits 0 and writes no report, says exactly that. Measured by removing `target/shim-build` and
+running it: it created the directory, ran the generator and printed the same gap of 0.
+
+**6. A rule this cycle cost, recorded where the next one will find it.** Appending to a file with
+`open(path, "w").write(open(path).read() + text)` truncates the file before the read runs: entry 519's first append left
+`docs/DECISIONS.md` as the new entry alone, and what caught it was the count of `^-Executable` lines and the citation count, not
+any check that looks at the added text. Read into a variable first and open for write after, or open for append.
+
+**What this entry does not establish.** That MSVC compiles the file: clang targeting the GNU ABI did, and `cl` on the runner is
+the run's to report. That the link then succeeds, or that the archive answer, the export table, the load, the 332 counts, the
+guard, the base, the offset and the digest follow: none of those has run. That the guest calls all 21: 15 of them are in its
+LIBC requirement and 6 are not, and the six are implemented to keep the invariant rather than because a call is known.
+
+Executable tree: `c3d82da4b6167557` over 868 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

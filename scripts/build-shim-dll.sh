@@ -64,6 +64,36 @@ def_file=${TMPDIR:-/tmp}/anyandroid-shim-exports.def
 } > "$def_file"
 echo "build-shim-dll: the export list is $(grep -c . "$def_file") line(s) from crates/shim/implemented.txt, at $def_file"
 link_args="$link_args -C link-arg=-DEF:$(win_path "$def_file")"
+# The 21 names crates/shim/implemented.txt claims that versions.c implements and no Windows compiler in this tree can
+# build (dlsym, `.symver`): their Windows answers live in crates/shim/c/windows.c, compiled into this DLL and nowhere
+# else, so the .def keeps asking for all 75 and the check needs no reduction (docs/DECISIONS.md entry 520). The file is
+# compiled only when a compiler on this host can build a Windows object at all - probed, not assumed, because this host
+# has a cc that cannot see <windows.h> and the runner's cl can.
+win_obj=""
+probe=${TMPDIR:-/tmp}/anyandroid-shim-winprobe.c
+printf '#include <windows.h>\n#include <bcrypt.h>\nint main(void) { return 0; }\n' > "$probe"
+win_cc=""
+if command -v cl >/dev/null 2>&1 && cl /nologo /c "/Fo${probe%.c}.obj" "$probe" >/dev/null 2>&1; then
+  win_cc=cl
+elif command -v cc >/dev/null 2>&1 && cc -c -o "${probe%.c}.obj" "$probe" >/dev/null 2>&1; then
+  win_cc=cc
+fi
+rm -f "$probe" "${probe%.c}.obj"
+if [ -z "$win_cc" ]; then
+  echo "build-shim-dll: no C compiler on this host can build a Windows object, so crates/shim/c/windows.c is not compiled here and the link will ask the image for names only that file supplies"
+elif [ "$win_cc" = cl ]; then
+  win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
+  cl /nologo /c "/Fo$win_obj" crates/shim/c/windows.c >/dev/null || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cl" >&2; exit 1; }
+else
+  win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
+  cc -c -o "$win_obj" crates/shim/c/windows.c || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cc" >&2; exit 1; }
+fi
+if [ -n "$win_obj" ]; then
+  link_args="$link_args -C link-arg=$(win_path "$win_obj")"
+  # BCryptGenRandom is where arc4random's randomness comes from, so the link carries the library that has it.
+  link_args="$link_args -C link-arg=bcrypt.lib"
+  echo "build-shim-dll: the 21 Windows answers are compiled into the DLL from crates/shim/c/windows.c ($win_obj, with $win_cc), and the link carries bcrypt.lib"
+fi
 # The exact string that goes to cargo, printed so the next run's note can be compared against what this script
 # intended rather than reconstructed from link.exe's complaint (docs/DECISIONS.md entry 518).
 echo "build-shim-dll: the link arguments handed over, verbatim: $link_args"
