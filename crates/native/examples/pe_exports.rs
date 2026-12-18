@@ -59,8 +59,9 @@ fn main() {
             );
             for entry in &table.entries {
                 println!(
-                    "pe exports: {} at rva {:#x}{}",
+                    "pe exports: {} ordinal {} at rva {:#x}{}",
                     entry.name,
+                    entry.ordinal,
                     entry.rva,
                     if entry.forwarder {
                         " (a forwarder)"

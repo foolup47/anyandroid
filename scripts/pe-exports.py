@@ -9,6 +9,10 @@ What it does: reads the export directory of a PE32 or PE32+ image with nothing b
 offset through the section table, and prints one name per line. What it does not do: follow forwards (a forwarded export names
 another module instead of an address), which is why it prints those with a `-> ` marker rather than silently counting them as
 present in this image.
+
+`--table` prints the ordinal table and the address table with each name: `NAME ordinal N rva 0xRRR`. Why: the name list alone
+passed over the field the synthetic fixture got wrong - it wrote no ordinal table at all, so every name resolved through the
+name table and read back ordinal 4172 - and a comparison that skips the ordinal skips the defect (docs/DECISIONS.md entry 530).
 """
 import struct
 import sys
@@ -56,29 +60,45 @@ def exports(path):
         raise SystemExit("pe-exports: rva 0x%x is in no section" % rva)
 
     exp = at(exp_rva)
+    n_functions = u32(b, exp + 20)
     n_names = u32(b, exp + 24)
+    functions = u32(b, exp + 28)
     names = u32(b, exp + 32)
+    ordinals = u32(b, exp + 36)
     out = []
     for i in range(n_names):
         name_rva = u32(b, at(names) + i * 4)
         p = at(name_rva)
         end = b.index(b"\0", p)
         name = b[p:end].decode("ascii", "replace")
-        out.append(name)
+        ordinal = u16(b, at(ordinals) + i * 2)
+        if ordinal >= n_functions:
+            raise SystemExit(
+                "pe-exports: %s: the name %s has ordinal %d and the directory states %d function(s)"
+                % (path, name, ordinal, n_functions))
+        rva = u32(b, at(functions) + ordinal * 4)
+        out.append((name, ordinal, rva))
     return out
 
 
 def main(argv):
-    if len(argv) < 2:
-        raise SystemExit("usage: pe-exports.py <image.dll> [names-file]")
-    names = exports(argv[1])
-    print("pe-exports: %s exports %d name(s)" % (argv[1], len(names)))
-    for n in names:
-        print(n)
-    if len(argv) > 2:
-        wanted = [l.strip() for l in open(argv[2]) if l.strip() and not l.startswith("#")]
+    table = "--table" in argv
+    args = [a for a in argv[1:] if a != "--table"]
+    if len(args) < 1:
+        raise SystemExit("usage: pe-exports.py <image.dll> [names-file] [--table]")
+    rows = exports(args[0])
+    names = [r[0] for r in rows]
+    print("pe-exports: %s exports %d name(s)" % (args[0], len(rows)))
+    if table:
+        for name, ordinal, rva in rows:
+            print("pe-exports: table %s ordinal %d rva 0x%x" % (name, ordinal, rva))
+    else:
+        for n in names:
+            print(n)
+    if len(args) > 1:
+        wanted = [l.strip() for l in open(args[1]) if l.strip() and not l.startswith("#")]
         missing = [w for w in wanted if w not in names]
-        print("pe-exports: %d of %d name(s) from %s are exports of this image" % (len(wanted) - len(missing), len(wanted), argv[2]))
+        print("pe-exports: %d of %d name(s) from %s are exports of this image" % (len(wanted) - len(missing), len(wanted), args[1]))
         for m in missing:
             print("pe-exports: missing: %s" % m)
         return 1 if missing else 0

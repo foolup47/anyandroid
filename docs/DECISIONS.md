@@ -28012,3 +28012,46 @@ Executable tree: `78ea8e79d6c3af41` over 870 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 530. Absence is the compiler's, and the ordinal is compared
+
+**1. The tables are private and the registry entry is opaque.** Entry 529 made the registry an enum and admitted an ELF image
+through `Module::elf`, but the enum's variants were public and the loader constructed `Module::Elf(image.info)` directly, so
+the invariant held because `describe` ran first rather than because the type said so. The seven table fields are one
+`ElfTables` value now, with private fields and one constructor that takes a hash table, so there is no state that means "no
+table"; and `Module` is a struct over a private `ModuleKind`, so `Module::Elf(...)` is not nameable outside `syms.rs` at all.
+An ELF entry comes only from `Module::elf`, which refuses an image whose tables were never set, and the loader registers
+through it. Measured: every row below still loads, `scripts/row-luanti-value-host.sh` computes the same unpatched digest
+`60a4c97ab9d04bf6e90230f8d6d72dc05794d8d4` with the same 26904 resolutions, 33 of them from a host image and 12 from the
+host's libz.so, and `cargo clippy -D warnings --all-targets` is clean for this host and for `--target
+x86_64-pc-windows-msvc`.
+
+**2. The ordinal and the address are compared, not only the name.** `scripts/pe-exports.py` listed names and returned an empty
+ordinal list, so `row-windows-pe-reader.sh` compared the loader's reader with the Python one over the one field the synthetic
+fixture had got wrong. The Python reader reads `AddressOfNameOrdinals` and `AddressOfFunctions` now and prints `NAME ordinal N
+rva 0xRRR` under `--table`, and the row compares those rows with the loader's reader's own and requires an ordinal and an
+address for each name, so the comparison cannot fall back to names alone. Measured: `the loader's reader and
+scripts/pe-exports.py agree on the same 3 names, their ordinals and their addresses`. What that comparison still cannot catch
+is a fixture whose ordinal table is wrong in the same way for both readers, because they read the same bytes; what caught
+4172 was the loader's reader refusing an ordinal past the function count, and that refusal is what entry 529 records.
+
+**3. A per-run value, seen once and chased.** One run of `row-luanti-value-host.sh` inside a sequence of five rows printed the
+guard at `0x2ab5000` above the image's base and the patched digest
+`9d898d75ed973a03fc0f9e158856bd08e046d822`; the runs immediately after it, and every run before, printed `0x148d000` and
+`1cb83e1c261b45004ae0e8a84fe236a6474174d4`. The unpatched digest and the site count (20393) were the same in all of them,
+and the row compares the digest against an oracle rewritten from the same run's own site list, so it passed in both. Entry
+511 already says the digest is a function of the object, the patch rule and the displacement k, and this is that, observed
+once. Which placement that run got is not explained here, and it is written down rather than smoothed: a row whose digest is
+a pair with the guard's placement can pass while the placement moves.
+
+**What this entry does not establish.** That an ELF image without tables cannot be constructed: `ElfModule::new` is
+crate-visible and builds one without tables while the load is still reading them; what the compiler now prevents is
+registering it, which is the gate the registry goes through. That the PE hand-over runs: `LoadLibraryW`, `GetProcAddress` and
+a guest resolving from a PE shim are still Windows-only, and `scripts/row-luanti-value-host.sh` on the runner is the row that
+decides it. That the odd guard placement reproduces: one occurrence, not measured again. That every other row counts what it
+did not do: no audit of the rest was made.
+
+Executable tree: `13c964db67fc7e22` over 870 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

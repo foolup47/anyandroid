@@ -90,7 +90,7 @@ fn main() {
             shim_is_pe = true;
             match load_host_image(&shim_path) {
                 Ok(module) => {
-                    if let Some(pe) = module.pe() {
+                    if let Some(pe) = module.pe_image() {
                         println!(
                             "luanti-value: the shim is a PE image, mapped by this host's loader: handle {:#x}, base {:#x}, its export directory lists {} name(s) and {} of them are addresses in this image, the rest are forwarders",
                             pe.handle,
@@ -159,7 +159,15 @@ fn main() {
                 Ok(module) => {
                     // The image is registered by the loader that loaded it; the aliases are this call's to add, and the entry
                     // they are built from is the one the registry holds (docs/DECISIONS.md entry 529).
-                    let entry = anyandroid_native::syms::Module::Elf(module.info.clone());
+                    // Through the same gate the loader used: an image whose tables were not read cannot be aliased
+                    // (docs/DECISIONS.md entries 529 and 530).
+                    let entry = match anyandroid_native::syms::Module::elf(module.info.clone()) {
+                        Ok(entry) => entry,
+                        Err(e) => {
+                            println!("luanti-value: the shim module could not be aliased: {e}");
+                            std::process::exit(2);
+                        }
+                    };
                     for name in BIONIC_SONAMES {
                         alias_module(&entry, name);
                     }

@@ -128,16 +128,101 @@ pub struct ElfModule {
     pub phdr: usize,
     pub phnum: usize,
     pub tls_block: usize,
-    pub symtab: u64,
-    pub strtab: u64,
-    pub syment: usize,
-    pub hash: Hash,
-    pub versym: Option<u64>,
-    pub verdef: Option<u64>,
-    pub verneed: Option<u64>,
+    /// The tables this image's symbols are read through, as one value. Private, and set only by the loader that read them,
+    /// so no code outside this module can hand an image tables it did not read - which is the field an image without tables
+    /// used to be able to carry (docs/DECISIONS.md entries 529 and 530).
+    tables: ElfTables,
+}
+
+/// An ELF image's dynamic tables: the symbol table, the string table, the entry size and the hash table its lookups go
+/// through, with the version tables when it has them.
+///
+/// One value rather than seven fields, because the seven are one fact: an image that has some of them has none of them. The
+/// fields are private and there is one constructor, so a table set can only be built with a hash table in it - there is no
+/// state that means "no table" (docs/DECISIONS.md entry 530).
+#[derive(Debug, Clone, Copy)]
+pub struct ElfTables {
+    symtab: u64,
+    strtab: u64,
+    syment: usize,
+    hash: Hash,
+    versym: Option<u64>,
+    verdef: Option<u64>,
+    verneed: Option<u64>,
+}
+
+impl ElfTables {
+    pub fn new(
+        symtab: u64,
+        strtab: u64,
+        syment: usize,
+        hash: Hash,
+        versym: Option<u64>,
+        verdef: Option<u64>,
+        verneed: Option<u64>,
+    ) -> ElfTables {
+        ElfTables {
+            symtab,
+            strtab,
+            syment,
+            hash,
+            versym,
+            verdef,
+            verneed,
+        }
+    }
+
+    /// The hash table lookups in this image go through.
+    pub fn hash(&self) -> &Hash {
+        &self.hash
+    }
 }
 
 impl ElfModule {
+    /// An image as the loader knows it before its dynamic section has been read: no tables, and not registrable until it
+    /// has them. `set_tables` is the only way in, and `Module::elf` refuses an image that has not been through it
+    /// (docs/DECISIONS.md entry 530).
+    pub(crate) fn new(
+        id: u64,
+        name: String,
+        path: String,
+        base: usize,
+        phdr: usize,
+        phnum: usize,
+    ) -> ElfModule {
+        ElfModule {
+            id,
+            name,
+            path,
+            base,
+            phdr,
+            phnum,
+            tls_block: 0,
+            tables: ElfTables::new(0, 0, 0, Hash::Sysv { nchain: 0 }, None, None, None),
+        }
+    }
+
+    /// The tables this image's symbols are read through, set by the loader that read them.
+    pub(crate) fn set_tables(&mut self, tables: ElfTables) {
+        self.tables = tables;
+    }
+
+    /// The tables this image's symbols are read through, for a report that says which hash table a lookup went through.
+    pub fn tables(&self) -> &ElfTables {
+        &self.tables
+    }
+
+    /// Whether this image has tables a lookup could go through.
+    fn has_tables(&self) -> bool {
+        let table = match self.tables.hash {
+            Hash::Sysv { nchain } => nchain > 0,
+            Hash::Gnu {
+                nbuckets, bloom, ..
+            } => nbuckets > 0 && bloom > 0,
+        };
+        self.tables.symtab != 0 && self.tables.strtab != 0 && self.tables.syment != 0 && table
+    }
+
     fn u16_at(&self, at: u64) -> u16 {
         unsafe { std::ptr::read_unaligned((self.base + at as usize) as *const u16) }
     }
@@ -152,7 +237,7 @@ impl ElfModule {
 
     /// The string at `offset` in `DT_STRTAB`.
     pub fn string(&self, offset: u64) -> String {
-        let at = (self.base + self.strtab as usize + offset as usize) as *const i8;
+        let at = (self.base + self.tables.strtab as usize + offset as usize) as *const i8;
         let mut len = 0usize;
         unsafe {
             while *at.add(len) != 0 {
@@ -164,7 +249,7 @@ impl ElfModule {
 
     /// The symbol at `index` in `DT_SYMTAB`.
     pub fn sym(&self, index: usize) -> Sym {
-        let at = self.base + self.symtab as usize + index * self.syment;
+        let at = self.base + self.tables.symtab as usize + index * self.tables.syment;
         let st_name = unsafe { std::ptr::read_unaligned(at as *const u32) } as u64;
         let st_info = unsafe { std::ptr::read_unaligned((at as *const u8).add(4)) };
         let st_shndx = unsafe { std::ptr::read_unaligned((at as *const u16).add(3)) };
@@ -187,7 +272,7 @@ impl ElfModule {
     /// The versym index for a symbol: 0 or 1 means "no version", and the high bit means "not the
     /// default version of this name".
     pub fn versym_index(&self, index: usize) -> Option<u16> {
-        let at = self.versym?;
+        let at = self.tables.versym?;
         Some(self.u16_at(at + index as u64 * 2))
     }
 
@@ -198,7 +283,7 @@ impl ElfModule {
         if want < 2 {
             return None;
         }
-        let at = self.verdef?;
+        let at = self.tables.verdef?;
         let mut entry = at;
         loop {
             let vd_ndx = self.u16_at(entry + 4) & 0x7fff;
@@ -223,7 +308,7 @@ impl ElfModule {
         if want < 2 {
             return None;
         }
-        let at = self.verneed?;
+        let at = self.tables.verneed?;
         let mut entry = at;
         loop {
             let vn_cnt = self.u16_at(entry + 2);
@@ -251,7 +336,7 @@ impl ElfModule {
 
     /// The symbols whose name matches, as dynsym indexes.
     fn candidates(&self, name: &str) -> Vec<usize> {
-        match self.hash {
+        match self.tables.hash {
             Hash::Sysv { nchain } => (0..nchain)
                 .filter(|i| {
                     let s = self.sym(*i);
@@ -442,7 +527,12 @@ impl PeModule {
 /// could. An ELF module is admitted through [`Module::elf`], which refuses one whose tables are missing, so the only way to
 /// register a name with no image is to say so.
 #[derive(Clone)]
-pub enum Module {
+pub struct Module(ModuleKind);
+
+/// What a registry entry is. Private, so no code outside this module can make an ELF entry without going through
+/// [`Module::elf`]: the variant is not reachable, only the gate is (docs/DECISIONS.md entry 530).
+#[derive(Clone)]
+enum ModuleKind {
     Elf(ElfModule),
     Pe(PeModule),
     /// A name with no image: every reference that matches it falls through to the host's table.
@@ -455,134 +545,137 @@ pub enum Module {
 impl Module {
     /// An ELF image as a registry entry, refused when it has no symbol table to look anything up in.
     pub fn elf(info: ElfModule) -> Result<Module, String> {
-        let table = match info.hash {
-            Hash::Sysv { nchain } => nchain > 0,
-            Hash::Gnu {
-                nbuckets, bloom, ..
-            } => nbuckets > 0 && bloom > 0,
-        };
-        if info.symtab == 0 || info.strtab == 0 || info.syment == 0 || !table {
+        if !info.has_tables() {
             return Err(format!(
-                "the module {} has DT_SYMTAB {:#x}, DT_STRTAB {:#x}, DT_SYMENT {} and a hash table with {} entries in it, so it is not registered: a lookup in it could not answer anything",
+                "the module {} has DT_SYMTAB {:#x}, DT_STRTAB {:#x} and DT_SYMENT {}, and a hash table with {} entries in it, so it is not registered: a lookup in it could not answer anything",
                 info.name,
-                info.symtab,
-                info.strtab,
-                info.syment,
-                if table { 1 } else { 0 }
+                info.tables.symtab,
+                info.tables.strtab,
+                info.tables.syment,
+                match info.tables.hash {
+                    Hash::Sysv { nchain } => nchain,
+                    Hash::Gnu { nbuckets, .. } => nbuckets,
+                }
             ));
         }
-        Ok(Module::Elf(info))
+        Ok(Module(ModuleKind::Elf(info)))
+    }
+
+    /// A PE image as a registry entry: the handle the host loader returned and the export table it mapped. There is
+    /// nothing to check here that the load has not established (docs/DECISIONS.md entry 529).
+    pub fn pe(image: PeModule) -> Module {
+        Module(ModuleKind::Pe(image))
     }
 
     /// A name this process stands in for.
     pub fn named(id: u64, name: &str) -> Module {
-        Module::Named {
+        Module(ModuleKind::Named {
             id,
             name: name.to_string(),
-        }
+        })
     }
 
     pub fn id(&self) -> u64 {
-        match self {
-            Module::Elf(m) => m.id,
-            Module::Pe(m) => m.id,
-            Module::Named { id, .. } => *id,
+        match &self.0 {
+            ModuleKind::Elf(m) => m.id,
+            ModuleKind::Pe(m) => m.id,
+            ModuleKind::Named { id, .. } => *id,
         }
     }
 
     pub fn name(&self) -> &str {
-        match self {
-            Module::Elf(m) => &m.name,
-            Module::Pe(m) => &m.name,
-            Module::Named { name, .. } => name,
+        match &self.0 {
+            ModuleKind::Elf(m) => &m.name,
+            ModuleKind::Pe(m) => &m.name,
+            ModuleKind::Named { name, .. } => name,
         }
     }
 
     /// Register this module under another name: the same image answering a second soname.
     pub fn renamed(&self, name: &str) -> Module {
         let mut copy = self.clone();
-        match &mut copy {
-            Module::Elf(m) => m.name = name.to_string(),
-            Module::Pe(m) => m.name = name.to_string(),
-            Module::Named { name: at, .. } => *at = name.to_string(),
+        match &mut copy.0 {
+            ModuleKind::Elf(m) => m.name = name.to_string(),
+            ModuleKind::Pe(m) => m.name = name.to_string(),
+            ModuleKind::Named { name: at, .. } => *at = name.to_string(),
         }
         copy
     }
 
     /// The address this process has for `name`, when this module defines it.
     pub fn located(&self, name: &str, version: Option<&str>) -> Option<Located> {
-        match self {
-            Module::Elf(m) => m.located(name, version),
-            Module::Pe(m) => m.located(name, version),
-            Module::Named { .. } => None,
+        match &self.0 {
+            ModuleKind::Elf(m) => m.located(name, version),
+            ModuleKind::Pe(m) => m.located(name, version),
+            ModuleKind::Named { .. } => None,
         }
     }
 
     /// Whether this module defines `name` at any version, for the message when nothing resolves it.
     pub fn knows(&self, name: &str) -> bool {
-        match self {
-            Module::Elf(m) => m.knows(name),
-            Module::Pe(m) => m.knows(name),
-            Module::Named { .. } => false,
+        match &self.0 {
+            ModuleKind::Elf(m) => m.knows(name),
+            ModuleKind::Pe(m) => m.knows(name),
+            ModuleKind::Named { .. } => false,
         }
     }
 
     /// Where the image is mapped, or 0 for a name with no image behind it.
     pub fn base(&self) -> usize {
-        match self {
-            Module::Elf(m) => m.base,
-            Module::Pe(m) => m.base,
-            Module::Named { .. } => 0,
+        match &self.0 {
+            ModuleKind::Elf(m) => m.base,
+            ModuleKind::Pe(m) => m.base,
+            ModuleKind::Named { .. } => 0,
         }
     }
 
     /// Whether an image is behind this name.
     pub fn has_image(&self) -> bool {
-        !matches!(self, Module::Named { .. })
+        !matches!(self.0, ModuleKind::Named { .. })
     }
 
     /// The thread-local block this module's TLS symbols are answered from, for an ELF image that has one.
     pub fn tls_block(&self) -> Option<usize> {
-        match self {
-            Module::Elf(m) => Some(m.tls_block),
-            Module::Pe(_) | Module::Named { .. } => None,
+        match &self.0 {
+            ModuleKind::Elf(m) => Some(m.tls_block),
+            ModuleKind::Pe(_) | ModuleKind::Named { .. } => None,
         }
     }
 
     /// Where this module's program headers are and how many, for an ELF image. A PE image has none, and a name with no
     /// image has nothing to describe, so `dl_iterate_phdr` is not told about either (docs/DECISIONS.md entry 529).
     pub fn phdr(&self) -> Option<(usize, usize)> {
-        match self {
-            Module::Elf(m) => Some((m.phdr, m.phnum)),
-            Module::Pe(_) | Module::Named { .. } => None,
+        match &self.0 {
+            ModuleKind::Elf(m) => Some((m.phdr, m.phnum)),
+            ModuleKind::Pe(_) | ModuleKind::Named { .. } => None,
         }
     }
 
     /// How a lookup in this module went through it, as the module's own fact rather than the resolver's: the hash table
     /// an ELF image carries, or the export directory a PE image has instead of one.
     pub fn mechanism(&self) -> &'static str {
-        match self {
-            Module::Elf(m) => match m.hash {
+        match &self.0 {
+            ModuleKind::Elf(m) => match m.tables.hash {
                 Hash::Sysv { .. } => "through its sysv hash",
                 Hash::Gnu { .. } => "through its gnu hash",
             },
-            Module::Pe(_) => "through its export directory",
-            Module::Named { .. } => "with no image behind it",
+            ModuleKind::Pe(_) => "through its export directory",
+            ModuleKind::Named { .. } => "with no image behind it",
         }
     }
 
     /// The PE image behind this entry, when there is one.
-    pub fn pe(&self) -> Option<&PeModule> {
-        match self {
-            Module::Pe(m) => Some(m),
+    pub fn pe_image(&self) -> Option<&PeModule> {
+        match &self.0 {
+            ModuleKind::Pe(m) => Some(m),
             _ => None,
         }
     }
 
     /// The ELF image behind this entry, when there is one.
     pub fn elf_image(&self) -> Option<&ElfModule> {
-        match self {
-            Module::Elf(m) => Some(m),
+        match &self.0 {
+            ModuleKind::Elf(m) => Some(m),
             _ => None,
         }
     }

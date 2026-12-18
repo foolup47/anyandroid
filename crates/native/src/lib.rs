@@ -29,7 +29,7 @@ pub mod unwind;
 
 use std::fmt;
 use std::sync::Mutex;
-use syms::{ElfModule, Hash, Module, STB_WEAK, STT_FUNC, STT_TLS};
+use syms::{ElfModule, ElfTables, Hash, Module, STB_WEAK, STT_FUNC, STT_TLS};
 
 const PT_LOAD: u32 = 1;
 const PT_DYNAMIC: u32 = 2;
@@ -394,12 +394,12 @@ pub fn load_host_image(path: &str) -> Result<Module, String> {
     if data.starts_with(b"MZ") {
         let mut module = pe::load(path)?;
         module.id = next_module_id();
-        let entry = Module::Pe(module);
+        let entry = Module::pe(module);
         register_host_image(entry.clone())?;
         return Ok(entry);
     }
     let image = Image::load_host_module(path, data).map_err(|e| e.to_string())?;
-    Ok(Module::Elf(image.info))
+    Module::elf(image.info)
 }
 
 /// The names of the modules that are registered, for a message that has to say what was there.
@@ -674,22 +674,16 @@ impl Image {
             canary: None,
             module: 0,
             kind,
-            info: ElfModule {
-                id: 0,
-                name: String::new(),
-                path: path.to_string(),
+            // No tables yet: they are read from the dynamic section and set by `describe`, and `Module::elf` refuses an
+            // image that has not been through it, so this is a state the registry cannot hold (docs/DECISIONS.md entry 530).
+            info: ElfModule::new(
+                0,
+                String::new(),
+                path.to_string(),
                 base,
-                phdr: base + phoff,
+                base + phoff,
                 phnum,
-                tls_block: 0,
-                symtab: 0,
-                strtab: 0,
-                syment: 24,
-                hash: Hash::Sysv { nchain: 0 },
-                versym: None,
-                verdef: None,
-                verneed: None,
-            },
+            ),
             dynamic: Vec::new(),
             relocations: Vec::new(),
             needed: Vec::new(),
@@ -849,16 +843,9 @@ impl Image {
                 "DT_SYMENT {syment} is smaller than the 24-byte Elf64_Sym"
             )));
         }
-        self.info.strtab = strtab;
-        self.info.symtab = symtab;
-        self.info.syment = syment;
-        self.info.versym = self.dynamic_value(syms::DT_VERSYM);
-        self.info.verdef = self.dynamic_value(syms::DT_VERDEF);
-        self.info.verneed = self.dynamic_value(syms::DT_VERNEED);
-
         // A real object is built --hash-style=gnu and may carry no DT_HASH at all, so the GNU table is
         // read when it is there and the SysV one when it is not (docs/DECISIONS.md entry 87).
-        self.info.hash = if let Some(at) = self.dynamic_value(syms::DT_GNU_HASH) {
+        let hash = if let Some(at) = self.dynamic_value(syms::DT_GNU_HASH) {
             let nbuckets =
                 unsafe { std::ptr::read_unaligned((self.base + at as usize) as *const u32) }
                     as usize;
@@ -893,6 +880,17 @@ impl Image {
                     .into(),
             ));
         };
+        // One value, set once: the seven tables are one fact and the module either has them or is not registered
+        // (docs/DECISIONS.md entry 530).
+        self.info.set_tables(ElfTables::new(
+            symtab,
+            strtab,
+            syment,
+            hash,
+            self.dynamic_value(syms::DT_VERSYM),
+            self.dynamic_value(syms::DT_VERDEF),
+            self.dynamic_value(syms::DT_VERNEED),
+        ));
 
         let soname = self.dynamic_value(DT_SONAME);
         let name = match soname {

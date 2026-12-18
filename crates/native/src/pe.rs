@@ -18,6 +18,10 @@ use crate::syms::PeModule;
 #[derive(Debug, Clone)]
 pub struct ExportEntry {
     pub name: String,
+    /// The index into the address table that this name's entry in the ordinal table gives. It is what turns a name into an
+    /// address, and a fixture that writes no ordinal table reads back the same wrong ordinal for every name - which is how
+    /// the synthetic image's own defect was found (docs/DECISIONS.md entries 529 and 530).
+    pub ordinal: usize,
     /// The RVA of the definition. A forwarder has an RVA inside the export directory itself, which names another module and
     /// a name in it rather than an address in this image.
     pub rva: u32,
@@ -259,6 +263,7 @@ pub fn read_export_table(base: usize, size: usize) -> Result<ExportTable, String
         let forwarder = rva as usize >= export_rva && (rva as usize) < export_rva + export_size;
         entries.push(ExportEntry {
             name,
+            ordinal,
             rva,
             forwarder,
         });

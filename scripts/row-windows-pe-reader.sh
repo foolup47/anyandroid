@@ -46,12 +46,17 @@ rust_reader=$(cargo run -q -p anyandroid-native --example pe_exports -- "$work/s
 printf '%s\n' "$rust_reader"
 grep -qxF 'pe exports: the directory names itself synthetic.dll and lists 3 name(s), 3 of them addresses in this image and 0 forwarders' <<< "$rust_reader" || {
   echo "windows-pe reader: the loader's reader did not count the synthetic library's exports as three addresses"; exit 1; }
-sed -n 's/^pe exports: \([A-Za-z_][A-Za-z0-9_@?$]*\) at rva 0x[0-9a-f]*$/\1/p' <<< "$rust_reader" | sort > "$work/rust-exports.txt"
-python3 scripts/pe-exports.py "$work/sys/KERNEL32.dll" | sed '1d' | sort > "$work/python-exports.txt"
+# The comparison is over the whole row, not the name alone: the name list passed over the field this fixture got wrong - it
+# wrote no ordinal table, so every name read back ordinal 4172 - and a comparison that skips the ordinal skips the defect
+# (docs/DECISIONS.md entries 529 and 530).
+sed -n 's/^pe exports: \([A-Za-z_][A-Za-z0-9_@?$]*\) ordinal \([0-9]*\) at rva 0x\([0-9a-f]*\)$/pe-exports: table \1 ordinal \2 rva 0x\3/p' <<< "$rust_reader" | sort > "$work/rust-exports.txt"
+python3 scripts/pe-exports.py "$work/sys/KERNEL32.dll" --table | grep '^pe-exports: table ' | sort > "$work/python-exports.txt"
 if ! diff -u "$work/python-exports.txt" "$work/rust-exports.txt"; then
-  echo "windows-pe reader: the two readers disagree about the names, which is what a wrong name-table offset looks like"; exit 1
+  echo "windows-pe reader: the two readers disagree about a name, its ordinal or its address, which is what a wrong ordinal table or a wrong address table looks like"; exit 1
 fi
-echo "windows-pe reader: the loader's reader and scripts/pe-exports.py name the same $(wc -l < "$work/rust-exports.txt") exports"
+[ "$(wc -l < "$work/rust-exports.txt")" = 3 ] && grep -q 'ordinal 2 rva 0x' "$work/rust-exports.txt" || {
+  echo "windows-pe reader: the loader's reader did not print an ordinal and an address for each name, so the comparison would be over names alone"; exit 1; }
+echo "windows-pe reader: the loader's reader and scripts/pe-exports.py agree on the same $(wc -l < "$work/rust-exports.txt") names, their ordinals and their addresses"
 # And it refuses an image with no export directory rather than reading it as zero names: a reader that answers zero is the
 # shape this tree keeps finding (docs/DECISIONS.md entry 529).
 set +e

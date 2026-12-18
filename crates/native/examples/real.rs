@@ -92,7 +92,10 @@ fn main() {
     };
     println!(
         "dependency: soname {}, module id {}, load base {:#x}, hash table {}",
-        dep.info.name, dep.module, dep.base, dep.info.hash
+        dep.info.name,
+        dep.module,
+        dep.base,
+        dep.info.tables().hash()
     );
     println!("modules registered: {:?}", registered_modules());
 
@@ -129,7 +132,7 @@ fn main() {
         image.size,
         image.size / 4096
     );
-    println!("object hash table: {}", image.info.hash);
+    println!("object hash table: {}", image.info.tables().hash());
     println!("needed: {:?}", image.needed);
     for s in &image.segments {
         println!(
@@ -166,7 +169,7 @@ fn main() {
             "symbol {name}: {at:#x} (st_info type {ty}, version {}, default {}, through the {})",
             found.version.as_deref().unwrap_or("none"),
             found.default,
-            image.info.hash.kind()
+            image.info.tables().hash().kind()
         );
     }
     for line in &image.resolutions {
@@ -205,7 +208,7 @@ fn main() {
         ),
         (
             "the object's own symbol table is the GNU hash table",
-            matches!(image.info.hash, Hash::Gnu { .. }),
+            matches!(image.info.tables().hash(), Hash::Gnu { .. }),
         ),
         (
             "the dependency was resolved through its own hash table",
