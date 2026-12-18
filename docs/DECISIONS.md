@@ -27819,3 +27819,76 @@ Executable tree: `d50b2796f1ea120d` over 868 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 527. Addresses in a pointer-sized integer, and the fixture that does not compile on Windows
+
+**1. The casts.** `fixtures/thunk/unwind-guest.cpp` held addresses in `unsigned long`, which is 64 bits on Linux and 32 on Windows,
+so a Windows compiler refuses the file outright: `cast from pointer to smaller type 'unsigned long' loses information` at 114 and
+162. Sixteen sites are `uintptr_t` now - the walker's address array and the thunk range, `guest_arm_walk`'s signature, the two
+`_Unwind_*` results, `classify`'s parameter and the table of known addresses, the distance arithmetic - and `<cstdint>` is
+included at the top of the file rather than beside the other includes, because those sit below the statics that use the type.
+The lengths and the writer's `unsigned long length` parameter are left as they are: they are lengths, not addresses, and the
+32-bit width is correct for them.
+
+**2. Measured, before and after, with a Windows-targeting compiler on this host.** The file as it stands at 98dd23b fails to
+compile for Windows at 114 and 162 with the sentence above. The file in this bundle compiles: a 9128-byte object, no diagnostics.
+The shared build then reaches the link and stops on `undefined symbol: __register_frame_info`. Three measurements were taken
+rather than a cause assumed, and the first version of this entry assumed one: it called the symbol `glibc`'s libgcc, which
+conflates two runtimes - `libgcc` is GCC's, and on Linux the symbol is in glibc, which is why the shared guest links here.
+
+1. The plain link, `-shared -fPIC` and no static flags: `ld.lld: error: undefined symbol: __register_frame_info`, referenced
+   by the object's own `guest_register_frame`.
+2. The same with `-static-libstdc++ -static-libgcc`: the identical error, so the static flags are not what drops the library.
+3. The library question: `x86_64-w64-mingw32-clang++ -print-file-name=libgcc_eh.a` prints `libgcc_eh.a` - the bare name, which
+   is how a driver says it has no such file - and the toolchain holds no `libgcc*` archive at all: it is llvm-mingw, built on
+   compiler-rt and libunwind, and `__register_frame_info` is GCC's unwinder's entry point.
+
+So on this toolchain the symbol has no provider, and that is the measurement. The runner's `g++` is a different toolchain that
+does ship `libgcc`, and whether it defines this symbol there is a measurement that has to be taken on that host - which is the
+next thing to measure, and not something this entry claims.
+
+**3. The sweep, and where the same assumption is not a hazard.** The other pointer-to-`unsigned long` casts in `fixtures/` are in
+files that are Linux by construction: `fixtures/thunk/phdr-guest.c` includes `<link.h>` and walks `dl_phdr_info`, which Windows
+does not have, and `fixtures/shim/*.c` call `dlsym`. `fixtures/thunk/windows-guest.c`, the fixture the Windows row actually
+builds, holds no `unsigned long` at all and compiles for Windows here - a 1018-byte object from the same
+`x86_64-w64-mingw32-clang` named in section 2. So the sweep found one file to fix
+and named the rest rather than changing files whose platform excludes them.
+
+**4. Two things about how this was found, which are about the record rather than the code.** The break has been there since
+23140a8 on Dec 16, two days, and only the nightly cold-windows run could have said so, because that job is skipped on every
+push: a whole class of defect surfaces once a day, and the nightly is not a formality. And when it did surface, three rows
+failed with their own honest sentences - there is no guest, so nothing was measured - rather than reporting a green over a
+fixture that never built. The rows were right and the fixture was wrong, which is the system working, and it is worth recording
+as an example of a skip that told the truth instead of a skip that hid one.
+
+**5. What the link symbol does not block, which the first version of this entry got wrong.** The three thunk rows are not waiting
+on it. On the Windows job the guest they measure is built on Linux by the fixture job and handed over: the rows print "this host
+cannot build the guest, so the one it measures is the artifact at .../handed-over/thunk-guest.so", and the guest's sha256 is the
+one the job that built it recorded - twelve checks ran, none failed. The Windows build of this fixture is a fallback that
+`guest-imports` takes only in the cold job, and the cold job is where the link symbol appears: `cold-windows` in
+`native-loader.yml` has checkout, the toolchain, Java, LLVM and PyYAML and no `actions/download-artifact` step, so its thunk rows
+have no handed-over guest and say so, and `guest-imports` builds one with the Windows `g++` instead. The fallback is a real
+measurement and is not to be removed to clear a red: if the cold job should measure a handed-over guest, the Windows build stays
+as a row of its own that reports its own failure.
+
+**6. A pre-existing counting label, named here rather than fixed here.** The gate's "3 skipped" on the Windows chunk is two
+genuinely skipped rows plus the skip-path test that re-runs `row-thunk-cfi` with `ANYANDROID_PLATFORM=MINGW64_NT` to prove the
+skip works (`scripts/gate.sh:408`), which the gate counts as a skip because it counts any "<name>: skipped," line. It is not
+527's and does not belong in 527's diff; the counting is a label, and it is fixed where the next bundle touches it. The same
+bundle takes a second, related item found by reading the row rather than the log: `scripts/row-thunk-backtrace.sh:113` links this
+fixture for Windows with plain flags, and when that build fails it prints a skip line and the row passes - a check that could not
+run reading as a skip, with a verdict that carries no count of what did run. It is a coverage gap rather than an overclaim (the
+row's success summary does not claim the mutation), and it is fixed by ending the row with "verdict - N check(s) ran, 0 failed,
+1 not run" the way `row-thunk-unwind.sh` already does, not by making the mutation a red for something that cannot run.
+
+**What this entry does not establish.** That the fixture now measures anything on Windows: compiling for a target is not the same
+as being measured on it, and the rows that would use a Windows-built fixture are the cold job's - `guest-imports` builds one
+there, and `row-thunk-backtrace.sh:113` tries to for its mutation, which is where the link above stops. The rows that measure on
+the Windows job proper use the Linux-built guest handed over as an artifact and are not waiting on this at all. That no other
+fixture carries the assumption in a form this sweep missed: the sweep was a grep for `unsigned long` and a compile of the two
+fixtures the Windows rows build, not an audit of every fixture against a Windows compiler.
+
+Executable tree: `a9cea783938b85a4` over 868 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry, and the cold-windows nightly is the run that can confirm this one.

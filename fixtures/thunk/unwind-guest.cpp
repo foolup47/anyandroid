@@ -1,3 +1,4 @@
+#include <cstdint>
 // A guest that unwinds: it raises a C++ exception, and the throw crosses whatever frames are between it and the catch.
 //
 // Why it exists: A4 inserts thunks between System V and Windows calling conventions, and the hazard named in the plan is
@@ -30,19 +31,19 @@ enum {
   TAG_THUNK = 4,
 };
 
-static unsigned long *walk_ips = 0;
+static uintptr_t *walk_ips = 0;
 static int *walk_tags = 0;
 static int walk_capacity = 0;
 static int walk_count = 0;
-static unsigned long walk_thunk_lo = 0;
-static unsigned long walk_thunk_hi = 0;
+static uintptr_t walk_thunk_lo = 0;
+static uintptr_t walk_thunk_hi = 0;
 static int walk_only = 0;
 
 extern "C" __attribute__((ms_abi)) void guest_far(void);
 extern "C" int guest_throw_across(void (*thunk)(void));
 
-extern "C" void guest_arm_walk(unsigned long *ips, int *tags, int capacity, unsigned long thunk_lo,
-                               unsigned long thunk_hi) {
+extern "C" void guest_arm_walk(uintptr_t *ips, int *tags, int capacity, uintptr_t thunk_lo,
+                               uintptr_t thunk_hi) {
   walk_ips = ips;
   walk_tags = tags;
   walk_capacity = capacity;
@@ -111,14 +112,14 @@ static _Unwind_Reason_Code each_frame(struct _Unwind_Context *ctx, void *arg) {
   while (d > 0) { line[n++] = (char)('0' + digits[--d]); }
   const char *mid = " ip 0x";
   for (int i = 0; mid[i]; i++) line[n++] = mid[i];
-  unsigned long value = reinterpret_cast<unsigned long>(ip);
+  uintptr_t value = reinterpret_cast<uintptr_t>(ip);
   char hex[16];
   int h = 0;
   do { hex[h++] = "0123456789abcdef"[value & 0xf]; value >>= 4; } while (value);
   while (h > 0) line[n++] = hex[--h];
   const char *tail = " cfa 0x";
   for (int i = 0; tail[i]; i++) line[n++] = tail[i];
-  unsigned long cfa = static_cast<unsigned long>(_Unwind_GetCFA(ctx));
+  uintptr_t cfa = static_cast<uintptr_t>(_Unwind_GetCFA(ctx));
   h = 0;
   do { hex[h++] = "0123456789abcdef"[cfa & 0xf]; cfa >>= 4; } while (cfa);
   while (h > 0) line[n++] = hex[--h];
@@ -153,21 +154,21 @@ extern "C" void guest_write_via_syscall(const char *text) {
 }
 
 // The tagged collector: one entry per frame, with the address and the guest's own name for it.
-static int classify(unsigned long ip) {
+static int classify(uintptr_t ip) {
   if (ip >= walk_thunk_lo && ip < walk_thunk_hi) return TAG_THUNK;
   struct known {
-    unsigned long at;
+    uintptr_t at;
     int tag;
   } names[] = {
-      {reinterpret_cast<unsigned long>(reinterpret_cast<void *>(&guest_far)), TAG_GUEST_FAR},
-      {reinterpret_cast<unsigned long>(reinterpret_cast<void *>(&guest_backtrace)), TAG_GUEST_WALK},
-      {reinterpret_cast<unsigned long>(reinterpret_cast<void *>(&guest_throw_across)), TAG_GUEST_CALLER},
+      {reinterpret_cast<uintptr_t>(reinterpret_cast<void *>(&guest_far)), TAG_GUEST_FAR},
+      {reinterpret_cast<uintptr_t>(reinterpret_cast<void *>(&guest_backtrace)), TAG_GUEST_WALK},
+      {reinterpret_cast<uintptr_t>(reinterpret_cast<void *>(&guest_throw_across)), TAG_GUEST_CALLER},
   };
   int best = TAG_OTHER;
-  unsigned long best_distance = 0x800 + 1;
+  uintptr_t best_distance = 0x800 + 1;
   for (const struct known &name : names) {
     if (ip < name.at) continue;
-    unsigned long distance = ip - name.at;
+    uintptr_t distance = ip - name.at;
     if (distance < best_distance) {
       best_distance = distance;
       best = name.tag;
@@ -178,7 +179,7 @@ static int classify(unsigned long ip) {
 
 static _Unwind_Reason_Code collect_tagged(struct _Unwind_Context *ctx, void *arg) {
   int *state = static_cast<int *>(arg);
-  unsigned long ip = static_cast<unsigned long>(_Unwind_GetIP(ctx));
+  uintptr_t ip = static_cast<uintptr_t>(_Unwind_GetIP(ctx));
   if (walk_ips && *state < walk_capacity) {
     walk_ips[*state] = ip;
     walk_tags[*state] = classify(ip);
