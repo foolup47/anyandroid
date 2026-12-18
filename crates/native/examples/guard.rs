@@ -106,8 +106,26 @@ impl Class {
     }
 }
 
-/// What each function is expected to do on this host, as recorded when the row landed. A repeat that lands
-/// outside its class fails the step: that is the whole point of the table.
+/// The phase a function's fault must land in, where its fault is ours to promise: 0 is the prologue's canary read, 1 the
+/// body, 2 the epilogue's canary read (docs/DECISIONS.md entries 585 and 586). `None` means either that the function is
+/// expected to return, so any fault is a finding, or that where it faults is decided by whether the platform kept the base
+/// - which is not this row's to assert.
+#[cfg(windows)]
+fn expected_phase(name: &str) -> Option<u64> {
+    match name {
+        // The null dereference is in the body and nowhere else.
+        "guard_null" => Some(1),
+        // The smashed local is caught by the epilogue's compare, which is what the canary is for.
+        "guard_smash" => Some(2),
+        // guard_tls faults at the body's read of the thread-local when the platform has discarded the base, and at the
+        // epilogue's canary read when it has not, so its phase follows the platform and is reported rather than asserted.
+        _ => None,
+    }
+}
+
+/// What each function is expected to do on this host, kept for the tally and the print. It is no longer asserted: whether
+/// the base is live at the fault is the platform's to decide (entry 586), so the row reports and counts it every run and
+/// asserts the phase instead.
 #[cfg(windows)]
 fn expected(name: &str) -> Class {
     match name {
@@ -121,8 +139,14 @@ fn expected(name: &str) -> Class {
     }
 }
 
+/// Off Windows there is no base to lose and no patch to test, so no phase is asserted and the class is only reported.
+#[cfg(not(windows))]
+fn expected_phase(_name: &str) -> Option<u64> {
+    None
+}
+
 /// On a host whose C library owns `%fs` the row never writes the register, so the guard reads land on the host's
-/// own canary and the calls return. Recorded so the row still asserts something when it is run here.
+/// own canary and the calls return. Reported rather than asserted, for the same reason as the class above.
 #[cfg(not(windows))]
 fn expected(name: &str) -> Class {
     match name {
@@ -130,6 +154,60 @@ fn expected(name: &str) -> Class {
         "guard_null" => Class::FaultedSilently,
         "guard_smash" => Class::CanaryReported,
         _ => Class::Other,
+    }
+}
+
+/// Whether a repeat's phase is one this row refuses. Split out from the loop so it can be tested on a host that never takes
+/// the Windows branch, because an assertion nobody has seen fail is the class this project keeps closing
+/// (docs/DECISIONS.md entries 585 and 586): the prologue's canary read is always wrong - the patch covers it - and a
+/// function whose phase is ours to promise must land in it.
+fn phase_is_wrong(want: Option<u64>, got: Option<u64>) -> bool {
+    match (want, got) {
+        (Some(want_phase), Some(phase)) => phase != want_phase || phase == 0,
+        (Some(_), None) => true,
+        (None, Some(0)) => true,
+        (None, _) => false,
+    }
+}
+
+#[cfg(test)]
+mod phase_tests {
+    use super::phase_is_wrong;
+
+    #[test]
+    fn the_promised_phase_passes() {
+        assert!(!phase_is_wrong(Some(2), Some(2)));
+        assert!(!phase_is_wrong(Some(1), Some(1)));
+    }
+
+    #[test]
+    fn the_wrong_phase_fails() {
+        assert!(
+            phase_is_wrong(Some(2), Some(1)),
+            "the epilogue was promised and the body faulted"
+        );
+        assert!(
+            phase_is_wrong(Some(1), Some(2)),
+            "the body was promised and the epilogue faulted"
+        );
+        assert!(
+            phase_is_wrong(Some(2), None),
+            "a promised phase with no phase reported"
+        );
+    }
+
+    #[test]
+    fn the_prologue_always_fails() {
+        assert!(phase_is_wrong(Some(0), Some(0)));
+        assert!(
+            phase_is_wrong(None, Some(0)),
+            "the prologue's read is the one the patch must have covered"
+        );
+        assert!(
+            !phase_is_wrong(None, Some(1)),
+            "a body fault where the platform decides is not refused"
+        );
+        assert!(!phase_is_wrong(None, Some(2)));
     }
 }
 
@@ -158,16 +236,20 @@ fn main() {
     println!("guard fixture row (docs/DECISIONS.md entries 155 and 158)");
     println!("host: {} {}", std::env::consts::OS, std::env::consts::ARCH);
     println!("object: {object}");
-    println!("repeats: {REPEATS} per function, and the step fails when a repeat lands outside its expected class");
+    println!("repeats: {REPEATS} per function, and the step fails when a repeat lands in a phase this row does not promise; the base-state classes are reported and counted, not asserted");
 
     let mut short = 0;
     for (name, what) in FUNCTIONS {
         println!("guard {name}: what it is: {what}");
         let want = expected(name);
+        let want_phase = expected_phase(name);
         let mut class_counts = [0usize; 6];
         let mut phases = [0usize; 3];
         let mut unread_phase = 0usize;
         let mut in_class = 0usize;
+        let mut in_phase = 0usize;
+        let mut phase_faults = 0usize;
+        let mut unasserted = 0usize;
         for repeat in 1..=REPEATS {
             let out = observe(name, &object, repeat);
             let (class, phase) = classify(&out);
@@ -184,15 +266,35 @@ fn main() {
                 Some(_) => unread_phase += 1,
                 None => {}
             }
-            if repeat == 1 || class != want {
+            // The phase is the assertion: a fault at the prologue's canary read means the patch did not cover the entry
+            // read, which is the defect this row exists to catch, and a fault at the wrong phase for a function whose
+            // phase is ours to promise is a finding too. Where the phase is not asserted, the fault is counted and said
+            // to be unasserted rather than passed silently (entry 586).
+            // Two platforms, two truths: off Windows there is no base to lose, so the classes are deterministic and are
+            // asserted as they always were; on Windows the class follows the platform and the phase is what is asserted.
+            let phase_wrong = if cfg!(windows) {
+                phase_is_wrong(want_phase, phase)
+            } else {
+                class != want
+            };
+            if phase_wrong {
+                phase_faults += 1;
+            } else if cfg!(windows) && phase.is_some() && want_phase.is_none() {
+                unasserted += 1;
+            } else {
+                in_phase += 1;
+            }
+            if repeat == 1 || class != want || phase_wrong {
                 // The first repeat always, so the row's shape is visible; and every repeat that landed outside its
                 // expected class, because that repeat is the finding and its whole output is the evidence for it
                 // (docs/DECISIONS.md entry 558).
                 if repeat != 1 {
                     println!(
-                        "  | repeat {repeat} landed in {} where {} was expected, so its whole output follows",
+                        "  | repeat {repeat} landed in {} (phase {}) where {} was expected, and its phase is {} - so its whole output follows",
                         class.name(),
-                        want.name()
+                        phase.map(|p| p.to_string()).unwrap_or_else(|| "none".to_string()),
+                        want.name(),
+                        if phase_wrong { "the wrong one" } else { "as recorded" }
                     );
                 }
                 for line in String::from_utf8_lossy(&out.stdout).lines() {
@@ -242,19 +344,46 @@ fn main() {
                 String::new()
             }
         );
-        println!(
-            "guard {name}: {in_class} of {REPEATS} repeats landed in the expected class ({})",
-            want.name()
-        );
-        if in_class != REPEATS {
+        // The class is reported and counted, never asserted: whether the base was live at the fault is the platform's,
+        // so a run that shows "faulted with the base lost" where the tally records "faulted with the base live" is
+        // evidence about the platform, not a failure of this row (entry 586).
+        if cfg!(windows) {
+            println!(
+                "guard {name}: base state, reported and not asserted: {} of {REPEATS} repeats landed in the class the tally records ({})",
+                in_class,
+                want.name()
+            );
+        } else {
+            println!(
+                "guard {name}: class, asserted on this host where there is no base to lose: {} of {REPEATS} repeats landed in it ({})",
+                in_class,
+                want.name()
+            );
+        }
+        if cfg!(windows) {
+            println!(
+                "guard {name}: phase, asserted: {in_phase} of {REPEATS} repeats in the phase this row promises{}, {} fault(s) in a phase it does not, {} fault(s) in a phase the platform decides",
+                match want_phase {
+                    Some(p) => format!(" ({p})"),
+                    None => " (none: this function's fault location follows the platform)".to_string(),
+                },
+                phase_faults,
+                unasserted
+            );
+        }
+        if phase_faults > 0 {
             short += 1;
         }
     }
     if short == 0 {
-        println!("guard: every function's repeats landed in its expected class");
+        if cfg!(windows) {
+            println!("guard: every repeat landed in the phase this row promises, and the base-state classes are reported above rather than asserted");
+        } else {
+            println!("guard: every repeat landed in its expected class, asserted here where there is no base to lose");
+        }
     } else {
         println!(
-            "guard: {short} of {} functions had a repeat outside its expected class, so this step fails",
+            "guard: {short} of {} functions had a repeat outside what this row asserts, so this step fails",
             FUNCTIONS.len()
         );
         std::process::exit(1);

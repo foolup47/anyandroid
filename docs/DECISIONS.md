@@ -29492,3 +29492,19 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `62bbeaf3b0850638` over 890 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 586. The guard row asserts the phase on Windows and reports the base state, and its refusal is tested on a host that never takes that branch
+
+**1. The guard row's expectation is the phase.** On Windows the row no longer asserts the class a repeat lands in - `faulted with the base lost` against `faulted with the base live` is the platform's to decide, and it reddened the probe job at random (entry 581) - and asserts the **phase** instead: `guard_null` must fault in the body, `guard_smash` in the epilogue, and a fault at the **prologue's** canary read is always wrong because the patch covers that read, which is the defect this row exists to catch. `guard_tls` has no promised phase: it faults at the body's read of the thread-local when the platform has discarded the base and at the epilogue's canary read when it has not, so its phase follows the platform and is counted and printed as `a phase the platform decides` rather than asserted. The base-state class is counted and printed every run for every function and asserted nowhere.
+
+**2. Two platforms, two truths.** Off Windows there is no base to lose, so the classes are deterministic and stay asserted exactly as before - the row still fails on this host for a class it does not expect, which is what keeps the gate's copy of it a check rather than a print. On Windows the phase is asserted and the class is reported. This is the same split the value row's control uses, and for the same reason.
+
+**3. The refusal can fail, and it is shown failing here.** The decision is split into `phase_is_wrong(want, got)` with three unit tests that run in the Linux gate: a promised phase that passes, a wrong phase that fails (epilogue promised and the body faulted, body promised and the epilogue faulted, a promised phase with none reported), and the prologue failing always, including where no phase is promised. Without those the Windows branch would be an assertion nobody had seen fail on a host that never takes it.
+
+**4. No fixture change was needed, and the reproducer's subject has not moved.** The phase line the fixture already prints distinguishes the reads: 0 and 2 are the guard's canary reads at the prologue and the epilogue, 1 is the body, where the thread-local is read. A second "which read" field would have repeated the phase in other words. The probe reproducer is untouched by this bundle: the fixture and its phases are as they were, so if it cannot fire after this, that is its own finding and not this row's subject moving.
+
+**What this entry does not establish.** That the Windows branch behaves as written: it is unexercised until the next Windows run, and its refusal is proven through `phase_is_wrong`'s tests rather than through a real Windows repeat. That `guard_tls` has no phase worth promising: that is an admission, not a measurement, and the run that shows its phases will say whether one can be promised. That the Skia download failure that skipped 585's Windows run is addressed: it is not in this bundle, and it is the next CI-side item rather than part of A5.
+
+Executable tree: `80984d630ce302cf` over 890 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
