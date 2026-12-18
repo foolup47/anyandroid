@@ -629,7 +629,10 @@ impl Image {
             .max()
             .unwrap();
         let size = hi - lo;
-        let reserved = sys::reserve(size).map_err(LoadError::System)?;
+        // The image's span plus the guard page's, which is how the guard's placement can be a constant rather than a search:
+        // the page it lives in is inside this reservation (docs/DECISIONS.md entry 532).
+        let reserved = sys::reserve(hi + canary::GUARD_PAGES_ABOVE_IMAGE * canary::GUARD_PAGE)
+            .map_err(LoadError::System)?;
         let base = reserved - lo;
 
         // Commit each segment writable, copy its file bytes, and leave the rest zero.

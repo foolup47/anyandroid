@@ -28106,3 +28106,48 @@ Executable tree: `04a04f53b2759782` over 873 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 532. The guard is placed by a rule, not found by a search
+
+**1. The placement is a rule.** The guard page used to be the first free page the loader could find beside the image, which
+made its distance from the base a property of whatever else was mapped there. It is now a fixed distance: the first page above
+the image's own span, inside the reservation the loader makes for it. `canary::GUARD_PAGES_ABOVE_IMAGE` is that constant, with
+the arithmetic beside it, and `load_as` reserves `hi + GUARD_PAGES_ABOVE_IMAGE * GUARD_PAGE` so the page cannot be missing.
+Two smaller things had to change with it. `map_at` commits the page rather than `alloc_at`, because `MAP_FIXED_NOREPLACE`
+refuses a page that is already mapped and this one is - as our own reservation. And the page is placed per image rather than
+once per process: the process-wide cache meant the first image patched (the shim) decided the guest's displacement, which was
+the 0x2c16000 run. A failure now names the address it tried, so "K is wrong on this host" and "the reservation was not made"
+read differently.
+
+**2. What the old values were, and why they moved.** With the search, the displacement was `0x148d000` on most runs and
+`0x2ab5000`, `0x2a6f000`, `0x2a89000`, `0x2a91000` and `0x2c16000` on others, and the patched digest moved with it:
+`1cb83e1c261b45004ae0e8a84fe236a6474174d4`, `9d898d75ed973a03fc0f9e158856bd08e046d822`,
+`26c96de8a1af464e80fad81c4e9983366397716d`, `8dd5bddbd4b7748fe1dd5c247ef41a4be0edd505`,
+`66982533b90545f12d2769d9a410859bb0bada06` and `83ee6c00b70304e0fe1af76a101f3f98ef8fb984` were all observed for the same
+object. They moved because the guard's distance from the base moved, not because anything about the object did. With the rule,
+six consecutive runs print `0x148d000` and `1cb83e1c261b45004ae0e8a84fe236a6474174d4`.
+
+**3. One pin for every host, enforced.** `fixtures/luanti/patch-pins.txt` carries one `guard-offset` and one `digest`, with no
+host class, and the row fails on either mismatch. Measured: `pin held: the guard's displacement 0x148d000 is the pinned one on
+Linux`, `pin held: the patched digest 1cb83e1c... is the pinned one on Linux`, and changing one character of the pinned digest
+reds the row naming both values. The arithmetic is why one value can be right for every host: a site is written as
+`guard - (at + 7)`, and with the guard at `base + K` and the site at `base + off` that is `K - off - 7`, so the base cancels.
+What that argument is not: on this object `.text` has vaddr and file offset both `0x638800`, so a mistake in the offset term
+would be invisible on this target. The cancellation is in the formula and is not measured by that coincidence.
+
+**4. The enforced pin could be skipped, and that is closed.** The converter's failure path printed "could not be converted"
+without failing, so a site list that would not convert left the pinned comparison unrun and the row green with `reproducible
+0` as its only trace - the one case the pin exists for. Both that path and the "no list was produced" branch call `fail` now,
+and the acceptance recipe is built in: a copy of the site list with one address moved to `base + 0x2000000` is refused by
+name, `luanti-patch-sites: the site at 0x... lands at file offset 0x2000000, outside the file`.
+
+**What this entry does not establish.** That the patched digest is the same on Windows: the rule is host-independent and the
+arithmetic says it must be, but no Windows run is in this bundle, and a difference there is a finding rather than a pin to
+adjust. That an unreservable K is exercised: the failure names the address it tried, and no run here has made the commit fail,
+so that path is written and not measured. That the object's offset term is exercised: vaddr and offset coincide on this
+object, so a wrong offset term would not show. That every other row counts what it did not do: no audit of the rest was made.
+
+Executable tree: `ef5a7137516b82ed` over 873 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

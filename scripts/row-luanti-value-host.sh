@@ -430,7 +430,9 @@ if [ -f "$sites" ]; then
       fi
     fi
   else
-    echo "luanti value: measured: the loader's site list could not be converted to file offsets: $(tail -1 "$work/sites-error.txt")"
+    # A list that cannot be converted is a list the enforced pin never sees, which is the one way a loader that patched
+    # outside the object could leave this row green (docs/DECISIONS.md entry 532). It fails here.
+    fail "the loader's site list could not be converted to file offsets, so the pinned list was not compared: $(tail -1 "$work/sites-error.txt")"
   fi
 fi
 
@@ -563,6 +565,41 @@ for pair in "guest-only:$guest_got" "with the shim:$shim_got"; do
   fi
 done
 
+# Recipe 1 of entry 532's acceptance test, built in rather than left to verification: a site whose address puts its
+# instruction past the end of the object must be refused by name. The address is the object's base plus 0x2000000, which is
+# outside a 20555728-byte file, and it is substituted for the first real site in a copy of the list.
+if [ -f "$sites" ]; then
+  python3 - "$sites" "$work/sites-past-eof.txt" <<'INNER'
+import sys
+src, dst = sys.argv[1], sys.argv[2]
+lines = open(src).read().splitlines()
+base = None
+out = []
+done = False
+for line in lines:
+    if line.startswith("base 0x"):
+        base = int(line.split()[1], 0)
+        out.append(line)
+        continue
+    if line.startswith("guard "):
+        out.append(line)
+        continue
+    if not done and base is not None:
+        out.append("0x%x %s" % (base + 0x2000000, line.split()[1]))
+        done = True
+        continue
+    out.append(line)
+open(dst, "w").write("\n".join(out) + "\n")
+INNER
+  if python3 scripts/luanti-patch-sites.py "$luanti" "$text_vaddr" "$text_offset" "$work/sites-past-eof.txt" > "$work/past-eof.txt" 2>&1; then
+    fail "a site past the end of the object was converted instead of refused, so a loader that patched outside the file would leave this row green"
+  elif grep -q "outside the file" "$work/past-eof.txt"; then
+    echo "luanti value: a site past the end of the object is refused by name: $(grep -m1 'outside the file' "$work/past-eof.txt")"
+  else
+    fail "a site past the end of the object was refused without saying why: $(tail -1 "$work/past-eof.txt")"
+  fi
+fi
+
 # The pins, after every measurement above has been printed (docs/DECISIONS.md entry 531b). Each one states what was measured
 # and what was pinned, and only the site list is enforced as a check: it is a property of the object, so a moved site is a
 # defect. The guard's displacement and the digest are printed as measurements with their pins, because on this host the
@@ -570,13 +607,14 @@ done
 # the row red for the machine's address layout. That the route is not reproducible is said in the verdict instead, as a
 # number, which is the defect the next bundle is for.
 pins=fixtures/luanti/patch-pins.txt
-host_class=linux
-case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) host_class=windows;; esac
+host_class=$(uname -s 2>/dev/null || echo unknown)
+# One pin for every host (docs/DECISIONS.md entry 532): the guard is placed at a fixed distance from the image's base, so the
+# displacement and the digest are properties of the object and the design. A host that differs has found a defect.
 pinned_guard=""
 pinned_digest=""
 if [ -f "$pins" ]; then
-  pinned_guard=$(awk -v h="$host_class" '$1 == h { for (i = 2; i < NF; i++) if ($i == "guard-offset") print $(i + 1) }' "$pins")
-  pinned_digest=$(awk -v h="$host_class" '$1 == h { for (i = 2; i < NF; i++) if ($i == "digest") print $(i + 1) }' "$pins")
+  pinned_guard=$(awk '{ for (i = 1; i < NF; i++) if ($i == "guard-offset") print $(i + 1) }' "$pins" | tail -1)
+  pinned_digest=$(awk '{ for (i = 1; i < NF; i++) if ($i == "digest") print $(i + 1) }' "$pins" | tail -1)
 fi
 reproducible=1
 if [ -n "${sites_count:-}" ]; then
@@ -588,36 +626,37 @@ if [ -n "${sites_count:-}" ]; then
     fail "the loader's $sites_count patch site(s) are not the pinned ones, and the difference is printed above"
   fi
 else
-  echo "luanti value: pin not taken: no patch site list was produced on this run"
+  # No list at all is the same gap as a list that will not convert: the pin the route exists for would not run.
   reproducible=0
+  fail "no patch site list was produced on this run, so the pinned list was not compared and the patched route measured nothing"
 fi
 if [ -n "${guard_measured:-}" ]; then
   if [ -z "$pinned_guard" ]; then
-    echo "luanti value: pin not taken: the guard is 0x$guard_measured above the image's base and no displacement is pinned for $host_class"
     reproducible=0
+    fail "the guard is 0x$guard_measured above the image's base and no displacement is pinned in $pins"
   elif [ "$guard_measured" = "${pinned_guard#0x}" ]; then
-    echo "luanti value: pin held: the guard's displacement 0x$guard_measured is the pinned one for $host_class"
+    echo "luanti value: pin held: the guard's displacement 0x$guard_measured is the pinned one on $host_class"
   else
-    echo "luanti value: pin not held: the guard's displacement is 0x$guard_measured and the pinned one for $host_class is $pinned_guard, so the placement moved and the patched digest is a digest of that placement"
     reproducible=0
+    fail "the guard's displacement is 0x$guard_measured and the pinned one is $pinned_guard, so the placement is not the fixed distance the loader places it at"
   fi
 else
-  echo "luanti value: pin not taken: the guard's placement was not measured on this run"
   reproducible=0
+  fail "the guard's placement was not measured on this run, so the patched route measured nothing about where its guard is"
 fi
 if [ -n "${patched_digest:-}" ]; then
   if [ -z "$pinned_digest" ]; then
-    echo "luanti value: pin not taken: the patched route computed $patched_digest and no digest is pinned for $host_class"
     reproducible=0
+    fail "the patched route computed $patched_digest and no digest is pinned in $pins"
   elif [ "$patched_digest" = "$pinned_digest" ]; then
-    echo "luanti value: pin held: the patched digest $patched_digest is the pinned one for $host_class"
+    echo "luanti value: pin held: the patched digest $patched_digest is the pinned one on $host_class"
   else
-    echo "luanti value: pin not held: the patched digest is $patched_digest and the pinned one for $host_class is $pinned_digest, so the value this route produces is not reproducible on this host"
     reproducible=0
+    fail "the patched digest is $patched_digest and the pinned one is $pinned_digest, so either the object, the patch rule or the placement changed"
   fi
 else
-  echo "luanti value: pin not taken: the patched route computed no digest on this run"
   reproducible=0
+  fail "the patched route computed no digest on this run, so the pinned one was not compared"
 fi
 echo "luanti value: the pinned route on $host_class: reproducible ${reproducible} (guard displacement ${guard_measured:-unmeasured}, ${sites_count:-0} site(s), digest ${patched_digest:-none}); a 0 here is the placement not being a property of the object, which the verdict below carries as the stage's open defect"
 

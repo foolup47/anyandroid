@@ -1,5 +1,7 @@
-# The patched route's pinned values per host class (docs/DECISIONS.md entry 531).
-# guard-offset is the guard page minus the image base, the number the per-site displacement is built from; a host class with
-# no line here cannot pass that check, because a value derived from the run is not a pin. `digest` is the digest the
-# patched route must compute for the pinned object, and it is pinned only because the placement above is pinned first.
-linux guard-offset 0x148d000 digest 1cb83e1c261b45004ae0e8a84fe236a6474174d4
+# The patched route's pinned values (docs/DECISIONS.md entries 531 and 532).
+#
+# One line, no host class: the guard page is placed at a fixed distance from the image's own base - the first page above the
+# image's span, inside the reservation the loader makes for it - so every site's displacement is `K - off - 7` with the base
+# cancelled, and both numbers below are properties of the object and the design rather than of the host or of the layout.
+# A host that produces anything else has found a defect, not a different layout.
+guard-offset 0x148d000 digest 1cb83e1c261b45004ae0e8a84fe236a6474174d4

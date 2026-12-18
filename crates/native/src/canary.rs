@@ -26,12 +26,14 @@
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use crate::{sys, Image};
+use std::sync::Mutex;
 
 /// The process-wide guard's address and value. One guard for the whole process, allocated beside the first image
 /// that asks for one; a site that cannot reach it with a 32-bit displacement is refused and reported rather than
 /// patched with a wrong address.
-static GUARD_AT: AtomicUsize = AtomicUsize::new(0);
 static GUARD_VALUE: AtomicU64 = AtomicU64::new(0);
+/// Why the guard page could not be placed, when it could not: the address that failed and what the platform said.
+static LAST_FAILURE: Mutex<String> = Mutex::new(String::new());
 static RANDOM: AtomicUsize = AtomicUsize::new(0);
 
 /// What the patch found and did, for a row to print.
@@ -131,13 +133,15 @@ pub fn patch(image: &Image) -> PatchReport {
     if sites.is_empty() {
         return report;
     }
-    let guard = match guard_page(image.base, image.size) {
+    let guard = match guard_page(image) {
         Some(at) => at,
         None => {
-            report.reason = Some(
-                "no guard page could be placed beside the image, or no random value was available"
-                    .to_string(),
-            );
+            let said = LAST_FAILURE.lock().map(|m| m.clone()).unwrap_or_default();
+            report.reason = Some(if said.is_empty() {
+                "no guard page could be placed and no random value was available, so nothing was patched".to_string()
+            } else {
+                format!("{said}, so nothing was patched")
+            });
             return report;
         }
     };
@@ -272,52 +276,72 @@ fn replacement(site: &Site, disp: i32) -> Vec<u8> {
 
 /// One page for the guard, beside the image so a 32-bit displacement reaches it. Allocated once per process; a
 /// later image reuses it and reports the sites it cannot reach rather than patching them with a wrong address.
-fn guard_page(base: usize, size: usize) -> Option<usize> {
-    let at = GUARD_AT.load(Ordering::Relaxed);
-    if at != 0 {
-        return Some(at);
-    }
-    // A search, and the search is what makes the digest a function of k: the per-site displacement reduces to
-    // align_up(base + size) - base - vaddr - i - 7 + k*page, which does not depend on the load base but does depend on which
-    // candidate was free. Fixing the placement to the first candidate above the image was tried and refuses to patch on this
-    // host at all - that page is taken - so the digest is reported together with k and a cross-host comparison compares the
-    // pair, not the digest alone (docs/DECISIONS.md entry 511).
-    let page = 4096usize;
-    let after = (base + size + page - 1) & !(page - 1);
-    let mut candidates: Vec<usize> = (0..8).map(|k| after + k * page).collect();
-    for k in 1..8 {
-        if let Some(below) = base.checked_sub(k * page) {
-            candidates.push(below);
+/// How many pages above the image's own span the guard page is placed.
+///
+/// The number is part of the design rather than a property of the run, and that is the whole point: every patched site is
+/// written as `guard - (at + 7)`, so with the guard at `base + K` and a site at `base + off` the displacement is `K - off - 7`
+/// and the base cancels. A fixed K therefore makes the patched bytes a function of the object and this constant alone - not of
+/// the load base, not of what else is mapped around the image, not of the host - which is what lets the patched digest be one
+/// pinned value for every host instead of a table (docs/DECISIONS.md entry 532).
+///
+/// One page, immediately above the image: the loader reserves the image's span plus this many pages, so the page is inside
+/// our own reservation and committing it cannot fail for want of address space. The search this replaced took the first free
+/// page beside the image, and its distance from the base moved between runs - five values were measured - which made the
+/// patched digest move with it.
+pub const GUARD_PAGES_ABOVE_IMAGE: usize = 1;
+
+/// The page size this placement is expressed in.
+pub const GUARD_PAGE: usize = 4096;
+
+/// The page the guard lives in: `GUARD_PAGES_ABOVE_IMAGE` pages above the image's own span, inside the loader's reservation.
+///
+/// There is no search here, and a failure is reported rather than worked around: the loader reserved this page, so failing to
+/// commit it means the reservation and this constant disagree, which is a defect to see and not one to route around
+/// (docs/DECISIONS.md entry 532).
+fn guard_page(image: &Image) -> Option<usize> {
+    // Per image, not once per process: the page has to be at a fixed distance from *this* image's base for the displacement
+    // to be a property of this object. The value in it is the process's, so every image's page holds the same canary and a
+    // site in any of them reads the same number (docs/DECISIONS.md entry 532).
+    // The end of the image's own span, which is not `image.size`: that is the span's length, and the segments start at the
+    // image's own lowest virtual address, which is not zero for every object.
+    let end = image
+        .segments
+        .iter()
+        .map(|s| s.vaddr as usize + s.memsz as usize)
+        .max()
+        .unwrap_or(image.size);
+    let after = sys::align_up(image.base + end, GUARD_PAGE);
+    let at = after + (GUARD_PAGES_ABOVE_IMAGE - 1) * GUARD_PAGE;
+    // `map_at`, not `alloc_at`: this page is inside the loader's own reservation, and MAP_FIXED_NOREPLACE refuses a page that
+    // is already mapped - which this one is, as reserved and uncommitted. Committing it is the whole point of reserving it.
+    if let Err(e) = sys::map_at(at, GUARD_PAGE, sys::PROT_READ | sys::PROT_WRITE) {
+        // The address is in the message: this is the one failure the placement rule can have, and a reader needs the number
+        // that failed to tell "K is wrong on this host" from "the reservation was not made" (docs/DECISIONS.md entry 532).
+        if let Ok(mut said) = LAST_FAILURE.lock() {
+            *said = format!(
+                "the guard page at {at:#x} ({GUARD_PAGES_ABOVE_IMAGE} page(s) above the image's span at {end:#x}) could not be committed: {e}"
+            );
         }
+        return None;
     }
-    for candidate in candidates {
-        if sys::alloc_at(candidate, page).is_err() {
-            continue;
-        }
-        return init_guard(candidate);
-    }
-    // Nothing beside the image was free, which is what a large image leaves behind. Take a page anywhere and let
-    // the per-site displacement check decide: a site that cannot reach it is refused and reported, which is
-    // visible in the row, where a patch that quietly did nothing is not.
-    if let Ok(anywhere) = sys::alloc(page) {
-        return init_guard(anywhere);
-    }
-    None
+    init_guard(at)
 }
 
 /// Write the random guard into the page that was taken, and return the page.
 fn init_guard(page_at: usize) -> Option<usize> {
-    let value = match sys::random_u64() {
-        Some(v) if v != 0 => {
-            RANDOM.store(1, Ordering::Relaxed);
-            v
+    let mut value = GUARD_VALUE.load(Ordering::Relaxed);
+    if value == 0 {
+        match sys::random_u64() {
+            Some(v) if v != 0 => {
+                RANDOM.store(1, Ordering::Relaxed);
+                value = v;
+            }
+            _ => return None,
         }
-        _ => return None,
-    };
+    }
     unsafe {
         core::ptr::write_volatile(page_at as *mut u64, value);
     }
     GUARD_VALUE.store(value, Ordering::Relaxed);
-    GUARD_AT.store(page_at, Ordering::Relaxed);
     Some(page_at)
 }
