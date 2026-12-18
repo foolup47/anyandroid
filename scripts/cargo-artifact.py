@@ -72,8 +72,12 @@ def main(argv):
         elif reason == "build-finished":
             success = message.get("success")
     if success is False or result.returncode != 0:
+        # The whole of what cargo and rustc said, unsliced. This used to print the first 2000 characters, and with
+        # `json-render-diagnostics` that cap became the binding constraint: a link note naming a dozen unresolved symbols
+        # arrived cut mid-name, one symbol per cycle (docs/DECISIONS.md entry 519). A diagnostic is the only thing a
+        # failed build has to say, so nothing of it is dropped here; the runner's log is where its length belongs.
         sys.stderr.write("cargo-artifact.py: the cargo command failed (%d):\n%s\n"
-                         % (result.returncode, result.stderr.strip()[:2000]))
+                         % (result.returncode, result.stderr.strip()))
         return 1
 
     if want_list:

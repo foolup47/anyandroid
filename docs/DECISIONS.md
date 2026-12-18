@@ -27417,3 +27417,49 @@ Executable tree: `2819204b8d3aff29` over 866 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+
+## 519. The note in full, and the gap measured before anything is built for it
+
+**1. The 2000-character slice is gone.** `scripts/cargo-artifact.py` printed the first 2000 characters of cargo's stderr on a
+failed build. With `json-render-diagnostics` in place that cap became the binding constraint: 517's Windows note arrived cut
+mid-name (`...anyandroid-shim-e`), so a link failure that names a dozen unresolved symbols was read one symbol per cycle. The
+helper now writes the whole of `result.stderr` unsliced; a diagnostic is the only thing a failed build has to say, and the
+runner's log is where its length belongs. Measured here by handing the helper a command that writes 5000 characters to stderr
+and exits 1: it printed 5050 characters, of which the x run was 5000, against a cap of 2000 before.
+
+**2. The gap, printed from the tree instead of one LNK2001 per cycle.** New `scripts/shim-windows-gap.py` reads
+`crates/shim/implemented.txt`, runs `scripts/shim-versions.py` and reads back the classification it writes (so the
+implemented/forwarded/trapped precedence is not re-implemented here), scans `crates/shim/src` for `#[no_mangle]` definitions
+and `crates/shim/c` for C definitions, and prints the intersection the work list is. Its own output on this tree:
+
+`shim-windows-gap: 75 names in implemented.txt; the luanti guest requires 378 at LIBC, of which the shim implements 46, forwards 332 and traps 0`
+`shim-windows-gap: the Windows link can carry 54 of the 75: 48 Rust #[no_mangle] definitions, 6 C definitions from strings.c`
+`shim-windows-gap: the gap - names the guest requires at LIBC that the Windows link cannot supply: 15`
+
+The fifteen, all defined in `versions.c`: `__FD_SET_chk`, `__cxa_atexit`, `__cxa_finalize`, `__errno`, `__memcpy_chk`,
+`__strchr_chk`, `__system_property_get`, `android_set_abort_message`, `arc4random`, `arc4random_buf`, `fclose`, `fileno`,
+`fopen`, `fprintf`, `fread`.
+
+And the names that can wait, because the guest does not require them at LIBC and the Windows link cannot supply them either -
+six, not twenty-one: `__android_log_assert`, `__android_log_print`, `__android_log_vprint`, `__android_log_write`,
+`__strncpy_chk2` (the only one in `fortify.c`), `fgetc`. Claimed names with no definition anywhere in this tree: 0.
+
+**3. What the numbers decide, and what they do not.** The gap is 15, not 21: the six log and fortify names in `implemented.txt`
+are not in the guest's LIBC requirement, so they are not what the link is failing on and not what this stage needs. The fifteen
+are the real work list, and it divides on inspection into names the Windows CRT already has behind another spelling (`fopen`,
+`fclose`, `fread`, `fprintf`, `fileno`, and `__errno` behind `_errno`) and names only bionic has (`__system_property_get`,
+`android_set_abort_message`, `__cxa_atexit`, `__cxa_finalize`, `arc4random`, `arc4random_buf`, `__FD_SET_chk`, `__memcpy_chk`,
+`__strchr_chk`). Which of the first group can be spelled against the CRT and which of the second have a Windows answer at all is
+520's decision, not this entry's. No reduction has been applied to the `.def` here: it still asks for every name
+`implemented.txt` claims, and this entry records what that costs rather than narrowing it to what passes.
+
+**What this entry does not establish.** That the link now fails on exactly these fifteen: the run's note named `__FD_SET_chk`,
+which is in the set, but the note is what proves the rest. That a name being absent from the guest's LIBC requirement means the
+guest never calls it - it means the census does not require it at that node, which is the question the export check asks. That
+any of the fifteen has a working Windows implementation: none has been written.
+
+Executable tree: `f67898f1341a0994` over 867 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.
