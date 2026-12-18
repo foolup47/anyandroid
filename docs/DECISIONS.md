@@ -27716,3 +27716,48 @@ Executable tree: `680e38b1978ff462` over 868 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 525. zlib found the way Windows answers the question, with every attempt printed
+
+**1. The search is a Windows loader's search.** The four candidates the row used were Linux-shaped - `ctypes.util.find_library("z")`
+returns a name the Windows loader will not resolve on its own, `ldconfig -p` does not exist there, and the two `/lib` paths
+cannot - so on MINGW64 the row missed by construction and reported no zlib. `scripts/row-luanti-value-host.sh` now branches on
+`uname -s`: on MINGW, MSYS or CYGWIN it searches the directories a Windows loader would use - every directory on `PATH`, the
+mingw root the compiler probe found (from `cc`'s own directory, with its sibling `bin` and `lib`), and `System32` and `SysWOW64`
+- for each of `zlib1.dll`, `libz.dll`, `z.dll`, `zlib.dll`, and then tries the four bare names so the loader's own search runs
+too. The Linux half is unchanged.
+
+**2. Every attempt is printed with its outcome, and the test is the load.** Each candidate prints either `-> loaded` or
+`-> the loader said: <its own words>`, so the log carries what was tried and what each said rather than one summary sentence. A
+file that exists and will not load answers nothing: the row takes the first candidate its loader actually loads, and prints the
+winner with the path - `luanti value: zlib is <path>, a path this host's loader loaded` - the way the Linux line carries a name
+the host loader resolves.
+
+**3. Measured on this host, three cases, with the function called directly.** An ELF copied in as `zlib1.dll` and put on `PATH`:
+`luanti value: zlib attempt /tmp/zdir/zlib1.dll -> loaded`, and it was chosen. A text file named `zlib1.dll` on `PATH`:
+`luanti value: zlib attempt /tmp/zdir3/zlib1.dll -> the loader said: OSError: /tmp/zdir3/zlib1.dll: file too short`, not chosen,
+and the bare-name attempts followed with their own errors. With nothing anywhere: the function returns 1 after printing every
+attempt, which is what the row's failure path then reports. This host's loader is not the runner's, so the paths and the error
+text there will differ; the shape - every attempt named, the load as the test, the winner carrying its path - is the same.
+
+**4. The failure sentence names the distinction that decides the fix.** When nothing loads, the row fails saying the load would
+stop at a dependency it cannot answer, that the attempts above are the whole list it tried, and that a runner with no zlib at all
+and a runner with one this loader cannot use both look like this - and the attempts say which. A missing zlib is a file to find or
+build; an unusable one is a load path that is wrong.
+
+**5. Two dependencies removed from the attempt printer, and the second was the serious one.** The last line of the loader's
+error is taken by parameter expansion (`${err##*$'\n'}`) rather than by `tail`, and the directory list is split by
+`${PATH//:/ }` rather than by `tr`: a test with `PATH` cleared showed `tail: command not found` in the middle of the attempt
+lines. The `tr` was worse than untidy - with it absent the list was empty, every `PATH` directory was skipped, and no attempt
+line printed for any of them, which is the silent skip this row exists to prevent, inside the instrument built to prevent it.
+An instrument that reports what `PATH` contains must not need a tool that lives on `PATH`. What is left of the printer's own
+dependencies is `python3`, which is the row's driver rather than a description of the environment.
+
+**What this entry does not establish.** That the runner has a zlib at all, or that any of these names is the one it has: the
+attempt lines are the evidence and they are now in the log. That the guest's `libz.so` dependency is answered by whatever the
+search finds: that is the load's to say, and the load has not run. The soname map and the guest's dependency are untouched.
+
+Executable tree: `56dab462d298e006` over 868 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.
