@@ -29141,3 +29141,32 @@ The value written is a page the row owns with the guard slot initialised, so a s
 Executable tree: `e2698f3b02eed8a7` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 567. A probe step that has no object says so, and the row checks both directions
+
+**1. What went red, and why the row was right.** 566's new step runs `--example fsbase_survival` with no object, and `scripts/probe-refusals.sh` requires every probe step that loads an object to name it - a check that has caught real things. A platform measurement legitimately loads nothing, so the row was not wrong; it had no way to be told. **The fix is a declaration it requires, not a broadened rule.**
+
+**2. The declaration.** A step that measures no object carries, in its own block:
+
+```
+# probe-refusals: no object - <why this step measures no object>
+```
+
+and the row reads the step's block - from its `- name:` line to the line naming the example - for that marker. It fails in **both** directions:
+
+- a step with neither an object nor the marker: `names no object and does not declare that it has none ... give it an object, or mark the step with '# probe-refusals: no object' and say in the entry why it measures no object`;
+- a step with the marker **and** an object: `declares no object ... and then names 1, so the declaration is false and this row will not take it as an exception`.
+
+The second direction is the one that matters: without it the marker would be a place to park a step whose object this row cannot check.
+
+**3. Both directions were exercised, not assumed.** The row takes the workflow as an argument now, so it can be run against a modified copy. Against a copy whose fsbase step declares no object and names one: exit 1 with the false-declaration line. Against a copy with the marker removed: exit 1 with the no-declaration line. Against the real workflow: exit 0, and its summary line reads `probe-refusals: 18 steps read from .github/workflows/native-loader.yml, 21 objects, 1 step(s) declared as measuring no object`.
+
+**4. The process rule this bundle adds to the pre-cut sequence.** When a bundle touches `.github/workflows` or `scripts`, the pre-cut list includes the rows that **read** those files, not only the row the bundle is about: `probe-refusals.sh` here, and the gate-log rows - `entry-blocks` went red for the same reason in an earlier bundle and would have been caught by the same run. **The bundle's own row passing is not evidence that the rows which scan its changes still pass.** That is now the third run in a row lost to a check a single command would have caught.
+
+**5. The state of the measurement.** The series stays at 4, 19, 14, 2 with no fifth number, and the value row has not run on Windows since 564. The last three bundles have each been red before the Windows measurement could happen, and **none of those reds was about the defect**.
+
+**What this entry does not establish.** That the fsbase row has run: 567 only makes its step legal, and the measurement is still owed. That the marker will be used honestly: the row checks that a declaration is not false, not that a step's stated reason is true. That the pre-cut rule will be followed: it is written here so a later bundle can be checked against it. That 566's reading will be either of the two outcomes: neither has been measured.
+
+Executable tree: `bb9250c130821f23` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

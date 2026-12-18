@@ -589,6 +589,8 @@ jobs:
       # measurement and not a check: the row prints a rate for each event kind and exits 0 either way, because "the
       # platform loses it" and "the platform keeps it" are both answers, and neither should red a job.
       - name: The fs base across scheduling events
+        # probe-refusals: no object - this step measures the platform's own behaviour across scheduling events and
+        # loads nothing, so there is no object for the refusal row to check (docs/DECISIONS.md entries 566 and 567).
         if: always()
         run: bash scripts/ci-log.sh cargo run -p anyandroid-native --example fsbase_survival
       # The log is uploaded whether or not every step passed: a run whose later step failed is exactly when the

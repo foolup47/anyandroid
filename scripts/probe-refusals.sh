@@ -14,16 +14,29 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DIR=${1:-target/native-fixture}
-workflow=.github/workflows/native-loader.yml
+# The workflow is the argument when one is given, so this row can be run against a modified copy: that is how both
+# directions of the no-object declaration are tested rather than assumed (docs/DECISIONS.md entry 567).
+workflow=${1:-.github/workflows/native-loader.yml}
 
 # The probe job's rows: `<example> <objects...>` per step, read from the workflow rather than listed here.
 rows=()
 steps=0
-while read -r line; do
+declared_steps=0
+# A probe step that loads an object must name it, and that rule has caught real things. A step that measures the
+# platform - the fs base across scheduling events (entry 566) - legitimately has no object, so it declares that in the
+# step itself, with this marker beside it. The declaration is required and it is checked in both directions: a step with
+# neither an object nor the marker fails, and a step with the marker and an object fails too, so the exception cannot
+# become a place to hide an object this row cannot check (docs/DECISIONS.md entry 567).
+MARKER='# probe-refusals: no object'
+while read -r number line; do
   example=$(printf '%s' "$line" | sed -n 's/.*--example \([a-z_0-9]*\).*/\1/p')
   [ -n "$example" ] || continue
   steps=$((steps + 1))
   found=0
+  # The step's own block: from the nearest preceding `- name:` line to the line naming the example.
+  block=$(awk -v upto="$number" '{ lines[NR] = $0 } NR <= upto && /^      - name:/ { start = NR } NR == upto { for (i = start; i <= upto; i++) print lines[i] }' "$workflow")
+  declared=0
+  printf '%s' "$block" | grep -qF "$MARKER" && declared=1
   for arg in $line; do
     case "$arg" in
       *.so)
@@ -43,13 +56,18 @@ while read -r line; do
         ;;
     esac
   done
-  if [ "$found" -eq 0 ]; then
-    echo "probe-refusals: the $example step names no object, so this row cannot check it"
+  if [ "$found" -eq 0 ] && [ "$declared" -eq 0 ]; then
+    echo "probe-refusals: the $example step names no object and does not declare that it has none, so this row cannot check it: give it an object, or mark the step with '$MARKER' and say in the entry why it measures no object"
     exit 1
   fi
-done < <(awk '/^  probe:/{p=1} p && /--example/{print}' "$workflow")
+  if [ "$found" -gt 0 ] && [ "$declared" -eq 1 ]; then
+    echo "probe-refusals: the $example step declares no object with '$MARKER' and then names $found, so the declaration is false and this row will not take it as an exception"
+    exit 1
+  fi
+  [ "$declared" -eq 1 ] && declared_steps=$((declared_steps + 1))
+done < <(awk '/^  probe:/{p=1} p && /--example/{print NR, $0}' "$workflow")
 
-echo "probe-refusals: $steps steps read from $workflow, ${#rows[@]} objects"
+echo "probe-refusals: $steps steps read from $workflow, ${#rows[@]} objects, ${declared_steps:-0} step(s) declared as measuring no object"
 
 # The declarations. Each one is a row, the name, and how that row deals with a call that can end the process.
 declared=(
