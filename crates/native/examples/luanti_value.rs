@@ -31,6 +31,9 @@ use anyandroid_native::{
     register_host_module, shim, Image,
 };
 
+/// How many times the chunk-2 reproducer hashes the chunk that dies (docs/DECISIONS.md entry 560).
+const REPRO_ITERATIONS: usize = 100;
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let (object, vaddr, size) = match (args.next(), args.next(), args.next()) {
@@ -530,6 +533,48 @@ fn main() {
         } else {
             "ends PAST the end of"
         }
+    );
+    // The chunk-2 reproducer (docs/DECISIONS.md entry 560). The death has landed in chunk 2 three times and in chunk 0 once, at
+    // the same epilogue canary read, on one thread, with the base written correctly immediately before the call. So take the
+    // bytes of the chunk that dies and hash them directly, a hundred times, printing the iteration, the thread and the %fs base
+    // before and after every call. If the death is data-dependent the loop reproduces it within a few iterations and every run,
+    // and the last "before" without its "after" names the iteration. If it never reproduces, that is equally decisive: the bytes
+    // are not what decides, and the trigger is the state the hash loop builds up rather than the data.
+    //
+    // It runs BEFORE the main hash loop on purpose: the row's own death is what this is chasing, and evidence printed after a
+    // call that kills the process would never be printed at all (docs/DECISIONS.md entry 559).
+    let repro_offset = std::cmp::min(2 * 1_000_000, size);
+    let repro_len = std::cmp::min(1_000_000, size - repro_offset);
+    let repro_at = (start + repro_offset) as *const u8;
+    eprintln!(
+        "luanti-value: reproducer: chunk 2 is {repro_len} byte(s) at offset {repro_offset} of {size}, {REPRO_ITERATIONS} iteration(s), thread {}",
+        anyandroid_native::fault::thread_id()
+    );
+    for iteration in 1..=REPRO_ITERATIONS {
+        let mut repro_context = [0u8; 512];
+        let mut repro_digest = [0u8; 20];
+        unsafe { ctor(repro_context.as_mut_ptr()) };
+        eprintln!(
+            "luanti-value: reproducer iteration {iteration}: before, thread {}, %fs 0x{:x}",
+            anyandroid_native::fault::thread_id(),
+            fsguest::fs_base()
+        );
+        fsguest::with_guest_fs(guest_tcb, "the reproducer's addBytes", || {
+            unsafe { add_bytes(repro_context.as_mut_ptr(), repro_at, repro_len as u32) }
+        });
+        unsafe { get_digest(repro_context.as_mut_ptr(), repro_digest.as_mut_ptr()) };
+        eprintln!(
+            "luanti-value: reproducer iteration {iteration}: after, thread {}, %fs 0x{:x}, digest {:02x}{:02x}{:02x}{:02x}",
+            anyandroid_native::fault::thread_id(),
+            fsguest::fs_base(),
+            repro_digest[0],
+            repro_digest[1],
+            repro_digest[2],
+            repro_digest[3]
+        );
+    }
+    eprintln!(
+        "luanti-value: reproducer: {REPRO_ITERATIONS} iteration(s) completed, no death"
     );
     unsafe {
         ctor(context.as_mut_ptr());
