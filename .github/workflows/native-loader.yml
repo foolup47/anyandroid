@@ -41,8 +41,14 @@ env:
 # one too - native-loader #155 and #156 on 76a4463. Keyed on the ref and the event, a push still cancels a push and
 # a pull_request still cancels a pull_request, while the schedule and a workflow_dispatch each have a group of
 # their own and are not cancelled by a push landing while they run.
+# Keyed on the sha as well, so a push never cancels another sha's run (docs/DECISIONS.md entry 533). With the ref alone, a
+# push to main cancelled the previous sha's run, and the cancellation lands after the failure line: the job reads `cancelled`
+# while its log already holds the red, so the record says "no Windows answer" when it means "superseded". 529's gate-windows
+# was cancelled by 530's push and 531's by 532's, which is how two shas in a row came to have no Windows measurement. A run of
+# the same sha still cancels its own predecessor, which is what a re-run wants. What it costs: every push's run completes, so N
+# pushes cost N runs of this workflow rather than one, and the minutes are spent on evidence rather than on a cancelled job.
 concurrency:
-  group: native-loader-${{ github.ref }}-${{ github.event_name }}
+  group: native-loader-${{ github.ref }}-${{ github.event_name }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:

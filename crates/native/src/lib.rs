@@ -506,6 +506,10 @@ pub struct Image {
     pub bytes: usize,
     pub base: usize,
     pub size: usize,
+    /// The address range the loader reserved for this image, start and end: the image's span plus the pages the guard page
+    /// needs. The guard is placed inside it and refused outside it, so a wrong placement is a failure rather than a page
+    /// replaced under whatever else was mapped there (docs/DECISIONS.md entry 533).
+    pub reserved: (usize, usize),
     pub segments: Vec<Segment>,
     pub tls: Option<Tls>,
     /// The allocated thread-local block for this module, and the thread pointer it implies.
@@ -532,6 +536,12 @@ pub struct Image {
     /// went on: the object itself said it can do without the name (docs/DECISIONS.md entry 126). Kept
     /// apart from `resolutions` so a row can count and name them without reading prose.
     pub weak_unresolved: Vec<String>,
+    /// Every global name this load could not resolve, one entry per name, in the order the relocations asked for them.
+    ///
+    /// The load used to stop at the first one, which is why the frontier of a real object advanced a name per CI run: a
+    /// reader learns one name and has to come back for the next. They are collected here and reported together, so one run
+    /// gives the whole reached set (docs/DECISIONS.md entry 533).
+    pub unresolved: Vec<String>,
     /// `PT_GNU_RELRO`, as the file declares it: the part of the data segment that has to be read-only
     /// once the relocations are written (entry 88).
     pub relro: Option<(u64, u64)>,
@@ -670,6 +680,10 @@ impl Image {
             bytes,
             base,
             size,
+            reserved: (
+                base + lo,
+                base + lo + size + canary::GUARD_PAGES_ABOVE_IMAGE * canary::GUARD_PAGE,
+            ),
             segments,
             tls,
             tls_block: 0,
@@ -692,6 +706,7 @@ impl Image {
             needed: Vec::new(),
             resolutions: Vec::new(),
             weak_unresolved: Vec::new(),
+            unresolved: Vec::new(),
             relro: None,
             relro_applied: None,
             relro_note: String::new(),
@@ -933,7 +948,12 @@ impl Image {
         for (at, size) in tables {
             self.apply_relocations(at, size, host, module)?;
         }
-        Ok(())
+        // Every unresolved name, together, after the whole table has been read: one load reports the reached set instead of
+        // the first name in it (docs/DECISIONS.md entry 533).
+        match self.unresolved_error() {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     fn apply_relocations(
@@ -1241,22 +1261,46 @@ impl Image {
                     .to_string(),
             };
         }
-        if self.kind == Kind::Host {
-            return Err(LoadError::Symbol(format!(
-                "{asked} is undefined in the object and the host process does not provide it{hint} (in {})",
-                self.path
-            )));
-        }
-        Err(LoadError::Symbol(if self.needed.is_empty() {
+        // Recorded, not returned: the load goes on to find every other name it cannot resolve, and the list is reported
+        // once at the end of the relocations (docs/DECISIONS.md entry 533). The slot is left at zero, and nothing runs
+        // through it because the load fails before any of the object's own code does.
+        let record = if self.kind == Kind::Host {
             format!(
-                "{asked} is undefined in the object and the host does not provide it{hint} (in {})",
-                self.path
+                "{asked} is undefined in the object and the host process does not provide it{hint}"
             )
+        } else if self.needed.is_empty() {
+            format!("{asked} is undefined in the object and the host does not provide it{hint}")
         } else {
             format!(
-                "{asked} is undefined in the object and neither {} nor the host's table provides it{hint} (in {})",
-                self.needed.join(", "),
-                self.path
+                "{asked} is undefined in the object and neither {} nor the host's table provides it{hint}",
+                self.needed.join(", ")
+            )
+        };
+        self.unresolved.push(record);
+        Ok(0)
+    }
+
+    /// The list of names this load could not resolve, as one error: the first name keeps the shape a reader and a row
+    /// already grep for, and every other name follows it (docs/DECISIONS.md entry 533).
+    fn unresolved_error(&self) -> Option<LoadError> {
+        if self.unresolved.is_empty() {
+            return None;
+        }
+        let first = &self.unresolved[0];
+        let rest: Vec<String> = self
+            .unresolved
+            .iter()
+            .skip(1)
+            .map(|name| format!("  {name}"))
+            .collect();
+        Some(LoadError::Symbol(if rest.is_empty() {
+            format!("{first} (in {})", self.path)
+        } else {
+            format!(
+                "{first} (in {}); {} name(s) could not be resolved in this load, and the whole set is:\n{}",
+                self.path,
+                self.unresolved.len(),
+                rest.join("\n")
             )
         }))
     }

@@ -310,8 +310,20 @@ fn guard_page(image: &Image) -> Option<usize> {
         .map(|s| s.vaddr as usize + s.memsz as usize)
         .max()
         .unwrap_or(image.size);
-    let after = sys::align_up(image.base + end, GUARD_PAGE);
-    let at = after + (GUARD_PAGES_ABOVE_IMAGE - 1) * GUARD_PAGE;
+    let at = guard_for(image.base, end);
+    // Inside our own reservation, or refused: `sys::map_at` on Linux is mmap(MAP_FIXED), which replaces whatever is mapped at
+    // the address instead of refusing, so a wrong placement would silently take a page from something else - which is what a
+    // mutation that pointed this at a fixed base did, and the row hung rather than failing. The bounds check makes the refusal
+    // the same on both hosts; Windows additionally refuses an occupied page (docs/DECISIONS.md entry 533).
+    let (low, high) = image.reserved;
+    if at < low || at + GUARD_PAGE > high {
+        if let Ok(mut said) = LAST_FAILURE.lock() {
+            *said = format!(
+                "the guard page would be at {at:#x}, which is outside the loader's reservation for this image ({low:#x}..{high:#x}), so it was refused instead of replacing whatever is mapped there"
+            );
+        }
+        return None;
+    }
     // `map_at`, not `alloc_at`: this page is inside the loader's own reservation, and MAP_FIXED_NOREPLACE refuses a page that
     // is already mapped - which this one is, as reserved and uncommitted. Committing it is the whole point of reserving it.
     if let Err(e) = sys::map_at(at, GUARD_PAGE, sys::PROT_READ | sys::PROT_WRITE) {
@@ -344,4 +356,40 @@ fn init_guard(page_at: usize) -> Option<usize> {
     }
     GUARD_VALUE.store(value, Ordering::Relaxed);
     Some(page_at)
+}
+
+/// Where the guard page goes for an image whose span ends at `end`: its own base plus `GUARD_PAGES_ABOVE_IMAGE` pages above
+/// the end of that span.
+///
+/// A function of the image alone, which is what the tests below check: two images in one process get two different pages, each
+/// one its own base plus its own span, so neither can inherit the other's.
+fn guard_for(base: usize, end: usize) -> usize {
+    sys::align_up(base + end, GUARD_PAGE) + (GUARD_PAGES_ABOVE_IMAGE - 1) * GUARD_PAGE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{guard_for, GUARD_PAGE, GUARD_PAGES_ABOVE_IMAGE};
+
+    /// Two images in one process get two pages, and each is its own base plus its own span: the property the process-wide
+    /// cache broke, when the shim's page answered for the guest (docs/DECISIONS.md entry 532).
+    #[test]
+    fn two_images_get_two_guards_each_its_own_base_plus_its_own_span() {
+        let first = guard_for(0x7f00_0000_0000, 0x0014_8d000);
+        let second = guard_for(0x7f00_1000_0000, 0x0002_0000);
+        assert_eq!(first - 0x7f00_0000_0000, 0x0014_8d000);
+        assert_eq!(second - 0x7f00_1000_0000, 0x0002_0000);
+        assert_ne!(first, second, "two images cannot share one guard page");
+        assert_eq!(GUARD_PAGES_ABOVE_IMAGE, 1);
+        assert_eq!(first % GUARD_PAGE, 0, "the page has to be page-aligned");
+    }
+
+    /// The placement is the first page above the span, and a span that does not end on a page boundary is rounded up rather
+    /// than overlapped: the page holding the last byte of the image is the image's, not the guard's.
+    #[test]
+    fn the_guard_is_the_first_page_above_the_span() {
+        let base = 0x7f00_2000_0000;
+        assert_eq!(guard_for(base, 0x3000), base + 0x3000);
+        assert_eq!(guard_for(base, 0x3001), base + 0x4000);
+    }
 }

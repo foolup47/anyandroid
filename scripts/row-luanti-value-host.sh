@@ -111,6 +111,59 @@ luanti=$objdir/lib/x86_64/libluanti.so
 [ "$(stat -c%s "$luanti")" = "$luanti_size" ] || { echo "luanti value: libluanti.so is $(stat -c%s "$luanti") bytes, the pin says $luanti_size"; exit 1; }
 [ "$(sha256sum "$luanti" | cut -d' ' -f1)" = "$luanti_sha" ] || { echo "luanti value: libluanti.so does not match its pin"; exit 1; }
 
+# The census, printed as three lists rather than as a number (docs/DECISIONS.md entry 533): the load now reports every name
+# it could not resolve, so the reached set comes from a run; this block says which names are unanswered in the first place,
+# so a reader can tell "not reached" from "not answered". The three lists are three different problems, not one backlog.
+census_rc=0
+python3 - "$objdir" <<'INNER' || census_rc=$?
+import ctypes, os, subprocess, sys
+objdir = sys.argv[1]
+objects = sorted(
+    os.path.join(objdir, "lib", "x86_64", n)
+    for n in os.listdir(os.path.join(objdir, "lib", "x86_64"))
+    if n.endswith(".so"))
+def undefined(path):
+    out = subprocess.run(["nm", "-D", "--undefined-only", path], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise SystemExit("luanti census: nm could not read %s: %s" % (path, out.stderr.strip()))
+    return {line.split()[-1].split("@")[0] for line in out.stdout.splitlines() if line.split()}
+names = set()
+for path in objects:
+    names |= undefined(path)
+def listed(path):
+    if not os.path.exists(path):
+        return set()
+    return {l.strip() for l in open(path) if l.strip() and not l.startswith("#")}
+implemented = listed("crates/shim/implemented.txt")
+guest = listed("crates/shim/census/luanti.guest-provided.txt")
+windows = listed("crates/shim/windows-provided.txt")
+libc = ctypes.CDLL(None)
+host = set()
+for n in names:
+    try:
+        getattr(libc, n)
+        host.add(n)
+    except AttributeError:
+        pass
+print("luanti census: %d undefined name(s) across %d object(s), read with nm -D --undefined-only and stripped of versions" % (len(names), len(objects)))
+print("luanti census: crates/shim/implemented.txt names %d, the objects define %d of them, and this host's dlsym answers %d" % (len(implemented), len(guest), len(host)))
+unanswered_here = sorted(n for n in names if n not in implemented and n not in guest and n not in host)
+print("luanti census: not answered by the shim, the objects or this host: %d name(s)" % len(unanswered_here))
+for n in unanswered_here:
+    print("  %s" % n)
+unanswered_windows = sorted(n for n in names if n not in implemented and n not in guest and n not in windows)
+print("luanti census: not answered by the shim, the objects or crates/shim/windows-provided.txt: %d name(s)" % len(unanswered_windows))
+for n in unanswered_windows:
+    print("  %s" % n)
+reexport = sorted(n for n in names if n not in implemented and n not in guest and n in windows and n in host)
+print("luanti census: the host provides and the shim does not export, so it would have to be re-exported: %d name(s)" % len(reexport))
+for n in reexport:
+    print("  %s" % n)
+INNER
+if [ "$census_rc" -ne 0 ]; then
+  echo "luanti value: the census could not be computed, so the three lists above are missing; the load's own unresolved list is still the measurement"
+fi
+
 read -r text_vaddr text_offset text_size < <(python3 - "$luanti" <<'INNER'
 import struct, sys
 blob = open(sys.argv[1], "rb").read()
@@ -436,11 +489,46 @@ if [ -f "$sites" ]; then
   fi
 fi
 
+# Two images, two guard pages: each at its own base plus its own span, and the two different. Six identical displacements were
+# the same shape of evidence that fooled the pins at 531, so this is checked rather than argued
+# (docs/DECISIONS.md entries 532 and 533).
+if [ -z "$shim_dll" ]; then
+  guest_guard=$(sed -n "s/^luanti-value: the guest's guard is at 0x\([0-9a-f]*\) = base 0x[0-9a-f]* + 0x\([0-9a-f]*\), and its span ends 0x\([0-9a-f]*\) above its base$/\1 \2 \3/p" <<<"$patched_out" | tail -1)
+  shim_guard=$(sed -n "s/^luanti-value: the shim's guard is at 0x\([0-9a-f]*\) = base 0x[0-9a-f]* + 0x\([0-9a-f]*\), and its span ends 0x\([0-9a-f]*\) above its base$/\1 \2 \3/p" <<<"$patched_out" | tail -1)
+  if [ -z "$guest_guard" ] || [ -z "$shim_guard" ]; then
+    fail "the patched run did not print both images' guard pages (guest '${guest_guard:-none}', shim '${shim_guard:-none}'), so each image having its own is asserted rather than measured"
+  else
+    set -- $guest_guard; guest_at=$1; guest_span=$2; guest_end=$3
+    set -- $shim_guard; shim_at=$1; shim_span=$2; shim_end=$3
+    # The page is the first one above the span, so the span is rounded up to a page before it is compared: a span that does not
+    # end on a page boundary is the common case, and the guard is above it, not inside it.
+    guest_end=$(printf '%x' $(( (0x$guest_end + 4095) / 4096 * 4096 )))
+    shim_end=$(printf '%x' $(( (0x$shim_end + 4095) / 4096 * 4096 )))
+    if [ "$guest_at" = "$shim_at" ]; then
+      fail "the guest and the shim have the same guard page 0x$guest_at, so one image is answering for the other"
+    elif [ "$guest_span" != "$guest_end" ]; then
+      fail "the guest's guard is 0x$guest_span above its base and its span ends 0x$guest_end above its base, so the page is not its own base plus its own span"
+    elif [ "$shim_span" != "$shim_end" ]; then
+      fail "the shim's guard is 0x$shim_span above its base and its span ends 0x$shim_end above its base, so the page is not its own base plus its own span"
+    else
+      echo "luanti value: two images, two guard pages - the guest's at 0x$guest_at (its span ends 0x$guest_end above its base) and the shim's at 0x$shim_at (its span ends 0x$shim_end above its base), each its own base plus its own span and the two different"
+    fi
+  fi
+else
+  echo "luanti value: the shim is a PE image here, so it has no canary patch of this loader's and only the guest's guard is measured"
+fi
+
 if [ -z "$patched_digest" ]; then
   # Not a skip: on this host the patch is on, so a run that computed nothing means the route Windows will use went untested,
   # and a row that passes while saying that is the failure mode this entry is about (docs/DECISIONS.md entry 509).
+  # The whole capture, not its last line: a refusal carries its reason on a line of its own, and the tail is the hint Rust
+  # prints about RUST_BACKTRACE (docs/DECISIONS.md entry 533).
+  printf '%s\n' "$patched_out" | sed 's/^/  /'
   fail "the patched run computed no digest (exit $patched_rc), so the patched-oracle route - the one Windows will use - went untested on this host: $(tail -1 <<<"$patched_out")"
 elif [ "${recorded:-0}" -eq 0 ] || [ "${patched:-0}" -eq 0 ]; then
+  # The capture, because a refused patch carries its reason on its own line and the counts alone do not say why
+  # (docs/DECISIONS.md entry 533).
+  printf '%s\n' "$patched_out" | sed 's/^/  /'
   fail "the patched run recorded ${recorded:-0} site(s) and patched ${patched:-0}, so the two digests would agree whether or not the loader patched anything"
 elif [ "$recorded" != "$patched" ]; then
   fail "the loader recorded $recorded site(s) and reports $patched patched, so its list does not describe what it did"

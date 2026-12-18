@@ -28151,3 +28151,71 @@ Executable tree: `ef5a7137516b82ed` over 873 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 533. One load reports every name it could not resolve, and the census says what is unanswered
+
+**1. The load no longer stops at the first unresolved name.** `resolve` returned an error the moment a global name had nothing
+to answer it, so a real object's frontier advanced one name per run - `vfprintf`, then `wcslen`, then whatever was behind it -
+and each name cost a Windows cycle to learn. The resolver records the name and returns zero, the slot is never used because the
+load fails before any of the object's own code runs, and after the last relocation table the load fails with the first name in
+the shape a reader and a row already grep for, followed by the whole set. Measured on the guest-only luanti run, which used to
+report one name: `android_set_abort_message@LIBC is undefined in the object and neither libc.so, libm.so, libdl.so nor the
+host's table provides it ...; 3 name(s) could not be resolved in this load, and the whole set is:`, then `localeconv@LIBC` and
+`fprintf@LIBC`.
+
+**2. Two images in one process get two guard pages, measured rather than argued.** Entry 532 made the page a function of the
+image, and nothing printed it. The example prints each patched image's guard with the span it measured from that image's own
+segments - not `guard - base`, which would make the equality a tautology - and the row compares the two numbers for each image
+and requires the two pages to differ: `two images, two guard pages - the guest's at 0x7ff6a95e5000 (its span ends 0x148d000
+above its base) and the shim's at 0x7ff6a9766000 (its span ends 0x180000 above its base), each its own base plus its own span
+and the two different`. Proved able to fail: with `GUARD_PAGES_ABOVE_IMAGE` set to 2 the row reds with `the guest's guard is
+0x148e000 above its base and its span ends 0x148d000 above its base, so the page is not its own base plus its own span`. Two
+unit tests hold the arithmetic: `two_images_get_two_guards_each_its_own_base_plus_its_own_span` and `the_guard_is_the_first_
+page_above_the_span`, which also checks that a span not ending on a page boundary is rounded up rather than overlapped.
+
+**3. The census is three lists with counts, not a number.** The luanti row reads every object in the APK with
+`nm -D --undefined-only`, strips versions, and prints the names against `crates/shim/implemented.txt`, the objects' own
+definitions, and this host's `dlsym`. Measured: 818 undefined names across 2 objects; `implemented.txt` names 75, the objects
+define 313 of them, this host's dlsym answers 377; **93** answered by none of the three; **288** answered by neither the shim,
+the objects nor `crates/shim/windows-provided.txt`; **150** the host provides, the shim does not export and the Windows list
+names, which is the class `wcslen` is in. The three groups are three different problems and none of them was implemented here:
+the 93 are 76 `gl*`, 11 `ASensor*` and 6 OpenSLES - a surface nobody has written, on sonames the shim already aliases, and a
+design question about what a headless run should do with a GL call; the 195 between 93 and 288 are libc-shaped names this host
+provides and the Windows list does not, which is the PE equivalent of the ELF PLT forwarding route rather than 195 bindings; the
+150 are a third question again.
+
+**4. The page is refused unless it is inside our own reservation, on both hosts.** `sys::map_at` on Linux is
+`mmap(MAP_FIXED)`, which replaces whatever is mapped at the address instead of refusing it, so a wrong placement silently takes
+a page from something else - and a mutation that pointed the placement at a fixed base did exactly that, and the row hung
+rather than failing. `Image` carries the range the loader reserved now, `guard_page` refuses a page outside it, and the refusal
+names the page and both bounds. Measured with the same mutation: `the guest's canary patch was refused: the guard page would be
+at 0x148d000, which is outside the loader's reservation for this image (0x7ff987f58000..0x7ff9893e6000), so it was refused
+instead of replacing whatever is mapped there`, the same line for the shim, and the row reds in seconds instead of hanging. So
+entry 532's sentence becomes: the page is inside the loader's own reservation or it is refused, on both hosts, and Windows
+additionally refuses an occupied page - which no run here has made fire, because the reservation and the placement move
+together. The example also prints a refusal's reason now; before this it printed the counts and nothing about why, which is why
+the mutation's first attempt looked like a hang and a silent zero.
+
+**5. The next push no longer cancels the in-flight run.** `native-loader.yml`'s concurrency group was keyed on the ref and the
+event, so a push to main cancelled the previous sha's whole run - and the cancellation lands after the failure line, which is
+why 529's `gate-windows` was cancelled by 530's push and 531's by 532's: the record then reads "no Windows answer" when it
+means "superseded". The group is keyed on the sha as well now, so a push never cancels another sha's run while a re-run of the
+same sha still cancels its own predecessor. What it costs: every push's run completes, so N pushes cost N runs of this
+workflow rather than one, and the minutes are spent on evidence rather than on a cancelled job.
+
+**6. Two record items.** `793ba05`'s `gate-windows` job was cancelled, so entry 529 has no Windows answer and `530` is the first
+sha where that job ran. The ci Windows flake - `no main window handle for the anyandroid process, exited=True` - has been seen
+once of three, did not recur on `b2d28bd1`, and is recorded here rather than acted on; if it recurs twice more it is a defect
+and gets its own entry.
+
+**What this entry does not establish.** Which of the 818 are actually reached: the lists say what is unanswered, not what is
+needed, and the reached set comes from the next run on a host where the object gets that far - the load now reports the whole
+set it could not resolve, so one run carries it. That the 377 is the Windows CRT: it is `dlsym` on this Linux host. That
+`crates/shim/windows-provided.txt` is right: it is the tree's list and its derivation has not been rechecked here. That the 818
+is the reached set: `nm` counts every undefined dynamic name whether or not the loader ever resolves it. That the Windows
+refusal path fires: no run has made it, and the Linux side cannot.
+
+Executable tree: `e08250cb770f8b0a` over 873 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

@@ -317,6 +317,43 @@ fn main() {
     if image.canary.is_none() {
         println!("luanti-value: the canary patch was not applied (ANYANDROID_NO_CANARY), so the text is the file's own bytes");
     }
+    // Both images' guard pages, printed so a reader can see each image got its own: one page per image at its own base plus
+    // its own span, which is the property a process-wide cache broke (docs/DECISIONS.md entries 532 and 533).
+    for (label, candidate) in [
+        ("the guest", Some(&image)),
+        ("the shim", shim_image.as_ref()),
+    ] {
+        if let Some(img) = candidate {
+            // A refused patch is a report with guard 0 and a reason: the reason is printed, because a refusal that says
+            // nothing is the silence this row keeps closing, and subtracting the base from a zero guard is an underflow
+            // rather than a number (docs/DECISIONS.md entry 533).
+            if let Some(report) = &img.canary {
+                if report.guard == 0 {
+                    if let Some(reason) = &report.reason {
+                        println!("luanti-value: {label}'s canary patch was refused: {reason}");
+                    }
+                }
+            }
+            if let Some(report) = img.canary.as_ref().filter(|report| report.guard != 0) {
+                // The span is computed from the image's own segments, not from the guard: printing `guard - base` as the
+                // span would make the equality a tautology, and the row compares the two numbers
+                // (docs/DECISIONS.md entry 533).
+                let span = img
+                    .segments
+                    .iter()
+                    .map(|s| s.vaddr as usize + s.memsz as usize)
+                    .max()
+                    .unwrap_or(img.size);
+                println!(
+                    "luanti-value: {label}'s guard is at 0x{:x} = base 0x{:x} + 0x{:x}, and its span ends 0x{:x} above its base",
+                    report.guard,
+                    img.base,
+                    report.guard - img.base,
+                    span
+                );
+            }
+        }
+    }
     if let Some(path) = std::env::var_os("ANYANDROID_PATCH_SITES_FILE") {
         // The transform, written out so an oracle can apply it to the file's own bytes: the guard, the image base, and every
         // site with its instruction length (docs/DECISIONS.md entry 509).
