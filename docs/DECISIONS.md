@@ -17594,7 +17594,7 @@ What is built instead is a declaration: `scripts/entry-fence-exceptions.txt`, on
 
 It does not check a fence and does not make one true. It records that the fence has no local source, and it makes the guard print the gap and the numbers on every run, so the gap is on the screen instead of buried in a file. Four conditions fail the guard: a declared entry that is in fact covered, one that does not exist, one that carries no fence, and one that carries no fence of the declared kind. A number above the ceiling fails as well.
 
-Entry 264 is in the log lists of both `scripts/gate.sh` and `.github/workflows/native-loader.yml`, so the mechanism is shown working for a new entry at the same moment it is introduced for the old ones: this entry's own fence is read against the log of the run that produced it.
+Entry 264 was in the log lists of both `scripts/gate.sh` and `.github/workflows/native-loader.yml` when it was written, so the mechanism was shown working for a new entry at the same moment it was introduced for the old ones: this entry's own fence was read against the log of the run that produced it. **Neither list names entry 264 any more** (docs/DECISIONS.md entry 570): the fence above was paraphrased in 569 because a line whose numbers grow cannot be quoted, so there is no fence of that kind left to check, and a named entry with no fence would be its own red.
 
 The rule for a reader is in `docs/WORKING_RULES.md`: a new entry's fence must be covered by a named `entry-blocks.py` list, and the exception file is closed above its ceiling.
 
@@ -29212,5 +29212,45 @@ Both directions were run, against copies of the document, because the row takes 
 **What this entry does not establish.** That the gate passes on another host: this verdict is Linux, and the two skipped rows are the Windows ones, so the gate's Windows half is the CI run's to report. That the numbering row now catches everything it did before: it catches a duplicated number more strictly and no longer notices a heading moving, which it never needed to. That the rule about quoting will be followed: it is written here so a later entry can be checked against it. That the fsbase measurement has happened: it still has not, and its step is legal and waiting.
 
 Executable tree: `893178a36caba10e` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 570. An entry describes the tree it sits in, and removing a thing it names is a correction
+
+**1. The false sentence, and why it was the hardest kind to notice.** Entry 264 said `Entry 264 is in the log lists of both scripts/gate.sh and .github/workflows/native-loader.yml`. That was true when it was written. 569 paraphrased entry 264's fence and removed `--entry 264` from both lists, because a named entry with no fence of the declared kind is its own red - **and the removal was correct while the sentence became false in the same edit**. The entry now describes the lists as they are, with the change and its reason in the sentence itself.
+
+No row caught this, and no row could: the record's guards check numbers, fences, tree hashes and citations, and none of them reads a sentence that describes the tree. It is the same defect class as a tree line quoting the wrong hash, in prose where nothing looks.
+
+**2. The rule.** **An entry describes the tree as it is at that commit, and removing something an entry says exists means correcting that entry in the same bundle.** A later entry may record why the thing was removed; it does not make the older sentence true.
+
+**3. The tree line is the same value as 569's, and that is correct.** This bundle changes only `docs/DECISIONS.md`, which the recipe excludes, so the executable tree is byte-identical to 569's and the hash is the same number rather than a copy-paste error. A reader who sees two entries with one tree hash should read it as "nothing executable changed", which is what it means.
+
+**What this entry does not establish.** That every entry describes its tree correctly now: this bundle corrects the one the runner found, and nothing sweeps the rest. That a row should be built for it: prose about the tree is not mechanically checkable in general, and the correction here is by reading rather than by a check. That the removal in 569 was wrong: it was right, and the sentence was the casualty.
+
+Executable tree: `893178a36caba10e` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 571. The record row's cost was git, not parsing, and the shortcut that replaced it was tested against itself
+
+**1. What actually cost the time.** `entry-blocks.py --kind record` with five named entries took `real 0m34.7s`, and profiling put **34.9 of those seconds inside 55 `git` subprocess calls** - about 0.63s each - with parsing accounting for nothing. The document was already parsed once and the per-entry block parse was already cached, so "parse the headings once" was not the fix; **the cost was one git invocation per quoted line**, mostly `git log -S <line>`.
+
+**2. The fix, and the defect inside its first version.** Two changes: a memoised read of `docs/DECISIONS.md` at a given sha, so entries quoting the same commit share one `git show`; and, for a quote with no sha, a check against the current document before falling back to the history search.
+
+The first version of that second change was a membership test - "the line is in the document, so some commit has it" - and it **passed a fabricated quote**: the document being checked contained the fence that quoted the line, so the fence satisfied its own test. That is the check-that-cannot-fail shape in its purest form, caught by testing the change rather than by reading it. The test now requires the line to appear **more than once**, since the fence contributes one copy and a second copy is the record's own; only a line that appears once needs the history search.
+
+**3. Both directions, run.** A copy of the record with an entry quoting `this line is in no commit anywhere, and the guard must say so` exits **1** with `no commit in this repository has it`. The real 42-quote row exits **0** with `42 checked, 0 with a line not in the record`. The cost of that row fell from over 115 seconds - it could not finish at all inside one call, three attempts - to **54 seconds**, and the whole chunk `--rows 161:169` now runs in **65 seconds** instead of timing out.
+
+**4. The proposal this makes possible, with the numbers and not as an action.** The named `--entry` lists exist to keep this row bounded, and that bound is what produced the ceiling, the `--entry` lists in two files, the entry that quoted a growing summary line, and three runs lost to that trap. With the cost down, the question is whether the lists can go. What the numbers say: 42 quotes cost 54 seconds now, so checking every entry that carries a record fence would be on the order of tens of minutes and is not yet affordable; checking every entry with a **log** fence is cheaper per quote because the log is already in memory, and that is the measurement the next bundle should take before anyone deletes anything. **A mechanism that has cost three runs should be retired on a measured runtime, not on annoyance.**
+
+**5. The measurement this bundle also records, because it is the answer to the evening's question.** The fsbase row ran on Windows: **Sleep(0) 0 of 2000 lost, SwitchToThread 0 of 2000, a busy second thread 0 of 2000, and Sleep(1) 200 of 200** - the first loss at iteration one, writing `0x2e606fd4b0` and reading back `0x0`. Yielding without waiting preserves `%fs`; a real wait does not. Everything that could not be explained follows: the random iteration, the same thread, no exception, no writer in this tree, the base correct microseconds before entry and zero at the epilogue.
+
+**557 is therefore un-retracted.** A guest cannot rely on `%fs` across a real wait on this host, so a guest that reads its canary needs the rewrite and the canary patch is **load-bearing for correctness rather than a workaround**. 558 softened that claim on the parent's instruction and the softening was wrong: the claim was right and it is now measured rather than argued.
+
+**6. What follows, and is not in this bundle.** The fix belongs in the shim, not the loader: a game sleeps, waits on a lock and blocks on I/O, and every one of those is a host call the shim mediates, so the shim can save the base before a host call that may block and restore it after. Until it does, the value row's unpatched control cannot pass reliably, and its red is not a defect in the object.
+
+**What this entry does not establish.** That the named lists should go: section 4 gives a measured cost for one side of it and names the measurement the other side needs. That the shortcut is now sound in general: it is sound for a quote whose line appears twice, and a quote of a line that appears exactly once still goes to the history search, which is the slow path. That the shim fix works: it does not exist yet. That a real wait is the only event that loses the base: it is the only one of the four measured that does.
+
+Executable tree: `ab102f404c898e28` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

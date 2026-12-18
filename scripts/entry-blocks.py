@@ -52,6 +52,7 @@ the region around one row.
 import os
 import re
 import bisect
+import collections
 import functools
 import subprocess
 import sys
@@ -475,7 +476,19 @@ def git(root: str, arguments: list):
     return completed.returncode, completed.stdout
 
 
-def check_record(entry: str, number: int, root: str, repo: bool, allow_missing: bool) -> tuple:
+@functools.lru_cache(maxsize=None)
+def document_at(root: str, sha: str) -> set:
+    """The lines of docs/DECISIONS.md at that commit, read once per sha: many entries quote the same commit, and each
+    read is a git invocation (docs/DECISIONS.md entry 571)."""
+    code, text = git(root, ["show", "{}:docs/DECISIONS.md".format(sha)])
+    if code != 0:
+        return None
+    return set(text.splitlines())
+
+
+def check_record(
+    entry: str, number: int, root: str, repo: bool, allow_missing: bool, current: set = None
+) -> tuple:
     """(blocks checked, missing, skipped) for the record quotes in this entry."""
     record_blocks = [(line, info, body) for line, info, body in blocks_in(entry, number) if kind_of(info) == "record"]
     if not record_blocks:
@@ -494,15 +507,14 @@ def check_record(entry: str, number: int, root: str, repo: bool, allow_missing: 
     for line_number, info, body in record_blocks:
         sha = info[len("record") :].strip()
         if sha:
-            code, text = git(root, ["show", "{}:docs/DECISIONS.md".format(sha)])
-            if code != 0:
+            present = document_at(root, sha)
+            if present is None:
                 print(
                     "record quote: entry {} of docs/DECISIONS.md, block at line {}: the sha {} does not resolve in "
                     "this repository".format(number, line_number, sha)
                 )
                 missing += 1
                 continue
-            present = set(text.splitlines())
             for offset, line in enumerate([l for l in body if l.strip()]):
                 if line not in present:
                     missing += 1
@@ -513,6 +525,14 @@ def check_record(entry: str, number: int, root: str, repo: bool, allow_missing: 
                     break
         else:
             for offset, line in enumerate([l for l in body if l.strip()]):
+                # A line the document holds **more than once** is a line the fence did not supply itself: the quote
+                # puts one copy there, so a second copy is the record's own. Only a line that appears once - which means
+                # the fence may be its only home, and the quote may be quoting itself - needs the history search, and
+                # that search is a git invocation per line, which is what made this row cost about seven seconds per
+                # entry (docs/DECISIONS.md entry 571). The first version of this shortcut tested membership alone and
+                # passed a fabricated quote, because the fence had put the line in the document it was tested against.
+                if current is not None and current.get(line, 0) >= 2:
+                    continue
                 code, text = git(root, ["log", "-S", line, "--format=%H", "--", "docs/DECISIONS.md"])
                 if code != 0 or not text.strip():
                     missing += 1
@@ -539,6 +559,7 @@ def main() -> int:
     if not wanted:
         wanted = [str(max(found))]
 
+    current_lines = collections.Counter(text.splitlines())
     root = os.path.dirname(os.path.dirname(os.path.abspath(decisions_path)))
     repo = git(root, ["rev-parse", "--git-dir"])[0] == 0
 
@@ -582,7 +603,7 @@ def main() -> int:
             print("entry-blocks: no entry {} in docs/DECISIONS.md".format(number))
             return 1
         if kind == "record":
-            blocks, miss, skip = check_record(entry, int(number), root, repo, allow_missing)
+            blocks, miss, skip = check_record(entry, int(number), root, repo, allow_missing, current_lines)
             checked += blocks
             missing += miss
             skipped += skip
