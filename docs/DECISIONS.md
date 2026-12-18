@@ -29266,3 +29266,25 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `ab102f404c898e28` over 889 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 574. A ring of the host calls the run made, written out by the fault handler before the process dies
+
+**1. Why the dump, and what the runs now say.** The value row has died six times and always in chunk 0: at iterations 4, 19, 14, 2, 19 and 27. The iteration moves, the chunk does not, and the fault is the same epilogue canary read with `%fs` zero. The probe-guard reproducer fired again in the same CI run, on attempt 7 of 20, with `guard_tls: 4 of 5 repeats landed in the expected class (faulted with the base live)` - it has now fired in three of six runs. **That is the same wait showing up on the guard side, not a second defect**, and the guard row does not need its own fix until this dump says where the wait is.
+
+**2. What is built.** `crates/native/src/hosttrace.rs`: a fixed ring of `CAPACITY` = 256 slots, a name pointer and length per slot, a time-stamp-counter tick per slot, and one atomic counter. `record(name)` takes a `&'static str` and does three atomic stores - **no allocation, no lock, no host call**, which is the constraint that matters because it runs on the path that has already gone wrong. `snapshot()` returns the tail in order, and a test asserts the order and that the ring wraps at its capacity rather than growing.
+
+It records two things: **every call the shim forwards** (hooked in `bind!`, so the whole forwarding table is covered at once) and **every write of the `%fs` base** (in `sys::write_fs_base`), so a dump shows the last thing that happened to the register as well as the calls around it.
+
+**3. The dump outlives the process, and how.** The row opens `target/luanti-value-hostcalls.txt` before any guest code runs and keeps the handle in a static; the vectored exception handler writes the ring to that open handle and calls `FlushFileBuffers`, then returns. No `CreateFile`, no formatting into a heap buffer, no lock - a handler cannot safely do any of those, and a dump that lived only in the dying process's buffer would be the "collector that prints nothing" defect again. The file is opened early rather than in the handler for exactly that reason, and the row says in its own output whether the file is open. The row also prints the ring at the end when it survives, so the instrument is seen working on the host that cuts the bundle.
+
+**4. Where it prints in CI.** The Windows step that runs the value row now prints `target/luanti-value-hostcalls.txt` after the row, **in the same step**, so the gate's row count stays 169 and the entries that quote it stay true.
+
+**5. What this host shows.** On Linux the row reports `the host-call ring holds 0 call(s) of 0 recorded`: the guest's hash makes no forwarded call at all, which is the honest state of this host and not a failure of the instrument - the unit test is what shows the ring recording and wrapping. **That zero is also the shape of the answer the dump can give on Windows:** if the dump is empty at the fault, the wait is not in a forwarded call, and the answer is somewhere else in the Windows path.
+
+**6. What else this bundle carries, and why it is not the fix.** `sys::host_call_fs_base()` and `sys::restore_fs_base(before)` are here, and the shim's `bind!` now saves the `%fs` base before every call it forwards and restores it after when the call changed it. **That is not the fix and must not be read as one:** `bind!` is the Linux-side forwarding table, so on the platform where this fault happens it wraps calls that do not exist - the Windows shim refuses `usleep`, `nanosleep`, `read`, `write` and the rest rather than forwarding them - and its restore is unreachable there. It was meant to land with the Windows wrap in one entry; it is carried here because it shares `posix.rs` with the ring's own hook and splitting the file would have meant two half-tested trees. The next bundle wraps the Windows path and the entry for it is the one that will say the fix is done.
+
+**What this entry does not establish.** Which call waits: nothing has run this on Windows yet. That the wait is a host call at all: section 5 says an empty dump would say it is not. That the ring will contain the call: 256 slots hold the last 256 events, and a fault that follows a long quiet period may leave the ring's tail unrelated to it. That the guard row is a separate defect: section 1 says it is the same wait seen from the other side.
+
+Executable tree: `ae460092b8004dc9` over 890 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

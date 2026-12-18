@@ -208,10 +208,43 @@ pub fn read_fs_base() -> u64 {
 
 #[cfg(target_arch = "x86_64")]
 pub fn write_fs_base(base: u64) {
+    // Recorded in the host-call ring as well as the write trace: the ring is what the fault handler writes out, and a
+    // base write is the last thing that happened to the register before a loss, so a dump without it would leave the
+    // reader guessing which write the fault followed (docs/DECISIONS.md entry 574).
+    crate::hosttrace::record("write_fs_base");
     unsafe {
         core::arch::asm!("wrfsbase {}", in(reg) base, options(nostack, nomem));
     }
     trace_write(base);
+}
+
+/// The `%fs` base to put back after a host call, read before the call. Zero off Windows, where the host's C library
+/// owns the register and this code must not touch it.
+pub fn host_call_fs_base() -> u64 {
+    #[cfg(windows)]
+    {
+        read_fs_base()
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+/// Put the base back after a host call that may have blocked. A real wait clears `%fs` on this platform - measured at
+/// 200 of 200 for `Sleep(1)` and 0 of 2000 for a yield (docs/DECISIONS.md entries 566 and 573) - so every host call the
+/// shim forwards saves the base first and restores it here, and only when the call actually changed it.
+pub fn restore_fs_base(before: u64) {
+    #[cfg(windows)]
+    {
+        if read_fs_base() != before {
+            write_fs_base(before);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = before;
+    }
 }
 
 /// Whether `write_fs_base` reports each write. Off by default, so no other row's log changes; a row that wants the

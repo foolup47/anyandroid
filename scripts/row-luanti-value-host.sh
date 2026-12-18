@@ -934,3 +934,13 @@ if [ "$failures" -ne 0 ]; then
   echo "luanti value: verdict - $failures check(s) failed"
   exit 1
 fi
+
+# The host-call ring is written by the fault handler when this row dies, and it lives in a file opened before any guest
+# code ran, so it survives the death. Printed here, at the end of the row, so the gate and CI print the same thing and
+# the row's command in the workflow stays the gate's own (docs/DECISIONS.md entry 574).
+if [ -f target/luanti-value-hostcalls.txt ]; then
+  echo "luanti value: --- the host-call dump ---"
+  cat target/luanti-value-hostcalls.txt
+else
+  echo "luanti value: no host-call dump was written, so this row did not fault on a host that keeps one"
+fi

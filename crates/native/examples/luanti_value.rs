@@ -539,6 +539,19 @@ fn main() {
     // here rather than by an environment variable, so this row cannot run with the trace off, and announced so the log
     // says it is on. Only two things in this process can write %fs: the guest's own code and this writer, so the log
     // either shows a write of zero between the last correct write and the fault, or shows none.
+    // The host-call ring: opened here, written by the fault handler when this row dies, and printed at the end when it
+    // does not. A file opened before any guest code runs is a dump that outlives the process (docs/DECISIONS.md entry
+    // 574).
+    let hostcall_dump = "target/luanti-value-hostcalls.txt";
+    if anyandroid_native::hosttrace::open_dump(hostcall_dump) {
+        eprintln!(
+            "luanti-value: the host-call ring is open, and a fault will write it to {hostcall_dump} before the process dies"
+        );
+    } else {
+        eprintln!(
+            "luanti-value: the host-call ring has no file on this host, so its dump will not outlive a fault here"
+        );
+    }
     anyandroid_native::sys::trace_writes(true);
     eprintln!(
         "luanti-value: the %fs write trace is ON: every write through the loader's writer is printed with its sequence number, the value asked for and read back, the boundary depth and the thread"
@@ -648,6 +661,20 @@ fn main() {
     }
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     println!("luanti-value: host {} computed {hex}", std::env::consts::OS);
+    // The ring, printed on the host that cut the bundle as well: an instrument that only ever runs on the platform we
+    // cannot reach is an instrument nobody has seen work (docs/DECISIONS.md entry 574).
+    let (names, ticks, count) = anyandroid_native::hosttrace::snapshot();
+    eprintln!(
+        "luanti-value: the host-call ring holds {count} call(s) of {} recorded; the last few are:",
+        anyandroid_native::hosttrace::recorded()
+    );
+    for index in count.saturating_sub(5)..count {
+        eprintln!(
+            "luanti-value: host-call ring #{} {} at tick {}",
+            index, names[index], ticks[index]
+        );
+    }
+    anyandroid_native::hosttrace::close_dump();
     // The last line before the process returns. A run that segfaults after computing its digest died in the platform's exit
     // path rather than in the measurement - the DLL unloading, the guest's own destructors, or the CRT's atexit handlers -
     // and this line is what tells the two apart in a log (docs/DECISIONS.md entry 544).
