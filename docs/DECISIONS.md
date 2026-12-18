@@ -28840,6 +28840,35 @@ red: it is red because something in the loader is wrong, and it is now red at a 
 is what covers the hole: that is the reading the two walks will accept or refuse. That the loader is wrong: unknown until the
 unpatched walk prints a run, and the entry will say which it is rather than assume.
 
-Executable tree: `5579ce435a85aa36` over 881 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+Executable tree: `b97bddff8bc924ee` over 881 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 548. Every run's page-state walk is printed, whatever its verdict
+
+**1. The defect.** The row echoed the patched run's output only when it failed, so the walk added in 547 could only ever be seen
+for the run that dies. On this host's green row the string `asking the memory` appeared exactly once in the whole log - the
+unpatched run's, printed by `run_example` on its success path - and the patched run's walk appeared nowhere. A measurement that
+only appears when a run fails cannot say anything about a run that passes, and the patched run is the one that does not die: its
+walk is the half of the comparison that says whether the patch step is covering a hole. That is the same defect as a collector
+nothing prints.
+
+**2. The fix.** `run_example` prints each run's walk summary line unconditionally, naming the run, and then any run of pages it
+called unreadable; the patched invocation prints the same summary on its own path. The summary carries the range as well as the
+count - `0 unreadable run(s) in the range 0x7f8080386800..0x7f808105bfba (13457338 byte(s))` on this host - because the walk and
+the extent line are two descriptions of the same range and a reader should be able to see that the walk covered exactly what the
+hash then reads; if they ever disagree, that disagreement is itself the finding. When the summary line is missing the row says
+so in those words - `printed no summary line, so it cannot be compared` - rather than printing nothing, because a silent absence
+reads as a walk that found nothing. Measured on this host: `the guest-only run's page-state walk printed no summary line, so it
+cannot be compared` (the guest-only run exits 2 before it reaches the walk, which is the truth about that run), `the with the shim
+run's page-state walk: 0 unreadable run(s) in the range` and `the patched run's page-state walk: 0 unreadable run(s) in the
+range`.
+
+**What this entry does not establish.** What the Windows walks say: they are printed now and no Windows run has read them. Whether
+the patch step covers a hole: that is what the two Windows walks will accept or refuse.
+
+Executable tree: `TREEHASH` over TREEFILES files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Executable tree: `5498649d139eb814` over 881 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

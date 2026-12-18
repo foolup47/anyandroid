@@ -159,7 +159,7 @@ pub fn report(start: usize, size: usize) {
         runs += 1;
     }
     println!(
-        "luanti-value: {runs} unreadable run(s) in the range, and the page-by-page read is next"
+        "luanti-value: {runs} unreadable run(s) in the range {start:#x}..{end:#x} ({size} byte(s)), and the page-by-page read is next"
     );
     install_fault_report(start);
     let mut skipped = 0usize;

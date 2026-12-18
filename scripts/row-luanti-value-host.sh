@@ -457,6 +457,15 @@ run_example() {
   # 2 is the loader's own "the object did not load" and is a frontier only when no digest was produced: a run that printed a
   # digest and then exited 2 is a contradiction, and one that printed a digest and exited anything else is a crash after its
   # measurement (docs/DECISIONS.md entry 545).
+  # Every run's page-state walk is printed, whatever its verdict: a walk that only appears when a run fails cannot be compared
+  # with one that passes, and the comparison is what says whether the patch step covers a hole (docs/DECISIONS.md entry 547).
+  walk=$(grep -m1 '^luanti-value: [0-9]* unreadable run(s) in the range' <<<"$out" || true)
+  if [ -n "$walk" ]; then
+    echo "luanti value: measured: the $label run's page-state walk: ${walk#luanti-value: }"
+  else
+    echo "luanti value: measured: the $label run's page-state walk printed no summary line, so it cannot be compared"
+  fi
+  grep '^luanti-value: unreadable run at offset' <<<"$out" | sed 's/^/  /' || true
   if [ "$rc" -ne 0 ]; then
     if [ "$rc" -eq 2 ] && [ -z "$got" ]; then
       :
@@ -524,6 +533,16 @@ patched_digest=$(sed -n 's/^luanti-value: host [a-z]* computed \([0-9a-f]\{40\}\
 # Printed rather than inferred from the absence of a failure: a reader auditing this row should see the status the digest came
 # with, not conclude it from what did not happen (docs/DECISIONS.md entry 545).
 echo "luanti value: the patched run exited $patched_rc"
+# The patched run's page-state walk is printed whatever the verdict: it is the run that does not die, so its walk is the half of
+# the comparison that says whether the patch step is covering a hole, and a measurement that only appears when a run fails cannot
+# say anything about a run that passes (docs/DECISIONS.md entry 547).
+patched_walk=$(grep -m1 '^luanti-value: [0-9]* unreadable run(s) in the range' <<<"$patched_out" || true)
+if [ -n "$patched_walk" ]; then
+  echo "luanti value: measured: the patched run's page-state walk: ${patched_walk#luanti-value: }"
+else
+  echo "luanti value: measured: the patched run's page-state walk printed no summary line, so it cannot be compared with the unpatched one"
+fi
+grep '^luanti-value: unreadable run at offset' <<<"$patched_out" | sed 's/^/  /' || true
 # The patched run's exit is required on its own, whether or not it produced a digest: a process that prints the right digest and
 # then crashes passed this row once, and this is the route A5 relies on (docs/DECISIONS.md entry 545). Exit 2 is the loader's
 # own "the object did not load", which is a frontier on this route too; anything else is a crash.
