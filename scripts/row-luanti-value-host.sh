@@ -158,19 +158,40 @@ fi
 # The undefined names, with a spelling that exists on both hosts and a line saying which one ran: GNU nm spells it
 # `nm -D --undefined-only`, LLVM's does not take -D, and the Windows job carries the LLVM one (docs/DECISIONS.md entry 507).
 nm_spelling=""
-if nm -D --undefined-only "$shim" > "$work/shim-nm.txt" 2>/dev/null; then
+# Which tool can read this image is decided by the image, not by a tool's exit status: GNU nm on this host exits 0 on a PE
+# file and prints nothing, which is the same silent shape that reddened the Windows run - a reader that "succeeded" and
+# answered nothing (docs/DECISIONS.md entry 524). A PE image has no symbol table to ask; what it needs the host to answer is
+# its import table, and a PE tool reads that.
+if [ "$(head -c 2 "$shim" 2>/dev/null)" = "MZ" ]; then
+  if command -v llvm-readobj >/dev/null 2>&1 && llvm-readobj --coff-imports "$shim" > "$work/shim-pe.txt" 2>/dev/null; then
+    nm_spelling="llvm-readobj --coff-imports"
+    sed -n 's/^ *Symbol: \([^ ]*\).*/\1/p' "$work/shim-pe.txt" | sort -u > "$work/shim-undefined.txt"
+  elif command -v dumpbin >/dev/null 2>&1 && dumpbin //imports "$shim" > "$work/shim-pe.txt" 2>/dev/null; then
+    nm_spelling="dumpbin //imports"
+    sed -n 's/^ *[0-9A-Fa-f]* \([A-Za-z_][A-Za-z0-9_@?$]*\)$/\1/p' "$work/shim-pe.txt" | sort -u > "$work/shim-undefined.txt"
+  elif command -v llvm-objdump >/dev/null 2>&1 && llvm-objdump -p "$shim" > "$work/shim-pe.txt" 2>/dev/null; then
+    nm_spelling="llvm-objdump -p"
+    sed -n 's/^ *[0-9a-fA-F]* *[0-9]* *\([A-Za-z_][A-Za-z0-9_@?$]*\)$/\1/p' "$work/shim-pe.txt" | sort -u > "$work/shim-undefined.txt"
+  else
+    echo "luanti value: FAILED: $shim is a PE image and none of 'llvm-readobj --coff-imports', 'dumpbin //imports' or 'llvm-objdump -p' could read its imports, so this row would not know what the host has to answer"
+    exit 1
+  fi
+elif nm -D --undefined-only "$shim" > "$work/shim-nm.txt" 2>/dev/null; then
   nm_spelling="nm -D --undefined-only"
+  awk '{print $NF}' "$work/shim-nm.txt" | sed 's/@.*//' | sort -u > "$work/shim-undefined.txt"
 elif llvm-nm --undefined-only "$shim" > "$work/shim-nm.txt" 2>/dev/null; then
   nm_spelling="llvm-nm --undefined-only"
+  awk '{print $NF}' "$work/shim-nm.txt" | sed 's/@.*//' | sort -u > "$work/shim-undefined.txt"
 else
-  echo "luanti value: FAILED: neither 'nm -D --undefined-only' nor 'llvm-nm --undefined-only' read $shim, so the shim's undefined names could not be listed and the row would not know what the host has to answer"
+  echo "luanti value: FAILED: neither 'nm -D --undefined-only' nor 'llvm-nm --undefined-only' read $shim, so the shim's undefined names could not be listed and the host's answers are unknown"
   exit 1
 fi
-echo "luanti value: the shim's undefined names read with $nm_spelling"
-awk '{print $NF}' "$work/shim-nm.txt" | sed 's/@.*//' | sort -u > "$work/shim-undefined.txt"
+# Which tool read the image is printed before anything is done with what it read: an entry that names a tool is a claim the
+# log has to be able to answer for, and this is the line that answers it (docs/DECISIONS.md entry 524).
+echo "luanti value: the shim's own undefined names read with $nm_spelling"
 shim_undefined=$(wc -l < "$work/shim-undefined.txt")
 if [ "$shim_undefined" -eq 0 ]; then
-  echo "luanti value: FAILED: the shim's own undefined names could not be read from $shim with nm, so this row would not know what the host has to answer"
+  echo "luanti value: FAILED: the shim's own undefined names could not be read from $shim with $nm_spelling, so this row would not know what the host has to answer"
   exit 1
 fi
 echo "luanti value: the shim's own undefined names, $shim_undefined of them, the whole list:"

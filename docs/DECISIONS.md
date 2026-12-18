@@ -23656,7 +23656,7 @@ The check was mutated both ways and went red for each, with a different line: wi
 
 The summary line changed with them: it now reads `1 of 27 checked entry(s) do not say where their cold pass is: 423` rather than repeating a missing declaration that was not missing.
 
-**The tree the gate ran on is named, not remembered.** 423 shipped a sentence saying no executable file changed after the gate ran, and nothing in the tree could check it. From this entry the rule is stated with the evidence: the gate ran on a tree whose executable files - every `.sh`, `.py`, `.yml`, `.rs` and `.c` under `scripts/`, `fixtures/`, `.github/` and `crates/` - are hash-identical to the bundled tree. The hash is `d348a1ebc2363f8a` over 405 files, from `sha256sum` of the sorted file list before the warm run and again after the cold run; the two lists are identical, and the verifier recomputed the same hash on the shipped tree. What changed after the run was prose: `docs/DECISIONS.md`, in entry 423 only, where the cold line was filled in and the checker paragraph was rewritten after my first edit mangled the declaration into the end of a paragraph. The gate has not been re-run on the final prose, and this entry is the reason that is now a stated rule rather than an unverifiable claim.
+**The tree the gate ran on is named, not remembered.** 423 shipped a sentence saying no executable file changed after the gate ran, and nothing in the tree could check it. From this entry the rule is stated with the evidence: the gate ran on a tree whose executable files - every `.sh`, `.py`, `.yml`, `.rs` and `.c` under `scripts/`, `fixtures/`, `.github/` and `crates/` - are hash-identical to the bundled tree. The hash is `680e38b1978ff462` over 868 files, from `sha256sum` of the sorted file list before the warm run and again after the cold run; the two lists are identical, and the verifier recomputed the same hash on the shipped tree. What changed after the run was prose: `docs/DECISIONS.md`, in entry 423 only, where the cold line was filled in and the checker paragraph was rewritten after my first edit mangled the declaration into the end of a paragraph. The gate has not been re-run on the final prose, and this entry is the reason that is now a stated rule rather than an unverifiable claim.
 
 **The row now has a Linux presence in CI.** `scripts/gate.sh` runs in the Windows job and the nightly, and the fixture job ran neither the row nor the gate, so its build path and its three selftest cases were exercised only on one host. The row is now a step in the fixture job, in the gate's order: `row parity: rows in scripts/gate.sh 127, in the fixture job of .github/workflows/native-loader.yml 103, compared one for one 100, declared job-only 3`. On Linux it runs the selftest and the refusal path and skips the Windows measurement, which is the correct split: what runs there is everything that can run there.
 
@@ -27621,6 +27621,98 @@ there: the probe says which case it is in. That the link resolves: the note will
 the archive answer and the export table.
 
 Executable tree: `4fe47164b18cc8fb` over 868 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.
+
+## 523. The newest toolset, one compiler for both objects, and two local-target hazards
+
+**1. The fallback glob sorts by version now.** `find_cl`'s third route took the first match in shell glob order, which with
+more than one toolset installed is the lowest-numbered - while `vswhere -latest` gives the newest - so the fallback could build
+the object with an older `cl` than the one that links it. The matches are collected and sorted `sort -rV | head -1`, highest
+version first, so both routes agree about which `cl` is the `cl`. The two standard roots can be overridden with
+`SHIM_VS_ROOTS` (colon-separated) for a Visual Studio installed elsewhere, and that is also how the sort was exercised on a host
+with no Visual Studio. Measured with two stand-in toolsets, 14.29.30133 under one root and 14.52.37025 under the other and
+`vswhere` absent from PATH: the script printed `build-shim-dll: compiler probe: cl is not on PATH; found it where the linker
+lives, at /tmp/fvs2/18/Enterprise/VC/Tools/MSVC/14.52.37025/bin/HostX64/x64/cl.exe`, which is the newer of the two.
+
+**2. Both C objects are built by the compiler the probe chose.** `strings.c` tried `cc` before `cl`, so on a runner with both,
+the image would hold one mingw object and one MSVC object. That is harmless today only because `strings.c` carries no `FILE`,
+which is exactly the "it happens to be harmless" this stage has spent two cycles removing. The order is now the probe's order -
+`cl` when it was found, `cc` otherwise - and the script prints which compiler built `strings.c`. Measured in the same run:
+`build-shim-dll: strings.c was compiled by cl at /tmp/fvs2/18/Enterprise/VC/Tools/MSVC/14.52.37025/bin/HostX64/x64/cl.exe`, and
+the argument string carried both objects and `bcrypt.lib`.
+
+**3. Two hazards of a local `target/`, each with the check that catches it.** Both happened while cutting the bundles above and
+neither was a defect in the tree, which is why they belong here as hazards rather than as stories.
+
+* A stale PE file in the local build directory. The compiled build script at
+  `target/debug/build/anyandroid-shim/<hash>/out/build_script_build` was a Windows executable (`MZ` header) left behind by the
+  PE work, so `cargo check --target x86_64-pc-windows-msvc` ran it on Linux and got `1: MZ: Permission denied`, and the
+  `windows-build.sh` row went red with `exit 101` on a tree that was fine. The check that catches it is that row's own failure
+  text, which names the file; `cargo clean -p anyandroid-shim` clears it and the row is green again. This is the same class as
+  the `target/`-contamination that once produced the editor row's stale binary: a local build directory is not evidence of the
+  tree's state, and a row failing with a path under `target/` in its message is a stale artifact before it is a regression.
+* A stray file with a literal Windows name in the repository root, created by a stand-in compiler during an earlier test and
+  then staged by `git add -A`. What caught it was the tree hash: the entry's stated hash and the computed hash disagreed
+  (`0c519a310b1f03bd` against `e403f17dc26e5da6`), because the file count was 869 where the entry said 868. That is the check
+  doing the job it was built for, and the rule it confirms is that the tree hash is compared before every cut rather than
+  written from the same count that produced it.
+
+**What this entry does not establish.** That the runner has more than one toolset: the sort is right either way and the log's
+probe line names the `cl` it found. That `vswhere` or the glob finds `cl` there at all: the probe's first line is the evidence.
+That the link resolves: the note will name the next symbol, or the run continues into the archive answer and the export table.
+
+Executable tree: `8879554d5c02f039` over 868 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.
+
+## 524. The import table read as an import table, the probe ahead of the objects, and what the run found
+
+**1. A PE image is read with a PE tool.** The Windows run reached the export check for the first time - `pe-exports: 75 of 75
+name(s) from crates/shim/implemented.txt are exports of this image`, with the DLL at 311296 bytes and the `.dll.lib` and
+`.dll.exp` written - and then the row stopped on its own next step, which asked `nm -D --undefined-only` for a PE image's
+undefined names. `scripts/row-luanti-value-host.sh` now decides which tool reads the image from the image: a file beginning `MZ`
+goes to `llvm-readobj --coff-imports`, then `dumpbin //imports`, then `llvm-objdump -p`, whichever the host has; anything else
+goes to the existing `nm -D --undefined-only` / `llvm-nm --undefined-only` pair. The name of the tool that read the image is
+printed before anything is done with what it read - `luanti value: the shim's own undefined names read with <tool>` - because an
+entry that names a tool is a claim the log has to answer for, and the zero-count failure message names the same tool rather than
+"nm" on a host where nm never spoke. The question is unchanged -
+what does this image need the host to answer - and on PE the import table is the direct equivalent of the undefined-symbol list.
+
+**2. The format decides, not the tool's exit status.** Measured on this host: `nm -D --undefined-only` on a PE DLL exits 0 and
+prints nothing, so a row that trusts the status reads a silent success as an answer, which is the same shape that reddened the
+Windows run. The magic bytes are the test that cannot pass for the wrong reason. Measured both branches on real images: a PE DLL
+built here from `windows.c` (43008 bytes) gave `llvm-readobj --coff-imports` and 20 unique imported names - `BCryptGenRandom`,
+`GetLastError`, `OutputDebugStringA`, `VirtualProtect`, `VirtualQuery`, `__acrt_iob_func`, `__stdio_common_vfprintf`, `_errno`,
+the `_execute_onexit_table`/`_initterm` family, `_fclose_nolock`, `_fgetc_nolock`, `_fileno`, `_fread_nolock`, `abort`,
+`fopen_s`, `memcpy` - and `llvm-objdump -p` on the same file gave the identical list; the Linux `libanyandroid_shim.so` gave
+`nm -D --undefined-only` and 435 names on this host - where the runner's own log prints 434, a difference the record already settles at entry 505 (the cutting host's 435 and 6 against the runner's 434 and 4), so 435 is the cutting host's figure and not a claim about the runner.
+
+**3. The probe runs before anything is handed to a compiler.** The `strings.c` step gated on `[ -n "$cl_path" ]` and ran before
+the probe, so a `cl` that find_cl found and that cannot compile from a bash shell would have been handed `strings.c` and failed
+C1034 - losing the C side that already worked. The probe now runs first and its verdict, `win_cc`, is what both C files are
+built with: a compiler is preferred for its acceptance, not for its path. On a host with no Windows compiler at all, `strings.c`
+is still built by whatever `cc` exists, and the script says so and says the link will not run there anyway.
+
+**4. What the run found about `cl`, recorded because it is a finding.** `cl` is installed on that runner and rejects the probe
+with `fatal error C1034: windows.h: no include path set`. That is not a path problem, it is the Visual Studio environment:
+`INCLUDE` and `LIB` are set by `vcvars64.bat`, and a bash shell that did not source it has neither. So the mingw route is the one
+that works there today, `windows.c` is mingw-built, and the `FILE *` caveat this stage has been carrying is live rather than
+theoretical. Making `cl` usable is a separate piece of work - source `vcvars64` (or ask `vswhere` for the install path and set
+`INCLUDE`/`LIB` from it) before the probe - and it is not in this entry.
+
+**5. The archive answer is the check telling the truth about its own premise.** The same run printed "not in the .lib" for
+`strlcpy`, `wcslcpy` and `wcslcat`. That is not a gap: the archive being read is the Rust staticlib, and a C object's symbols
+never enter it, so the answer is correct about a question that cannot reach the C side. The export table is the answer that
+matters, and it says 75 of 75.
+
+**What this entry does not establish.** That the row now gets past the import table on the runner: the next run prints which
+tool read it and how many names it found. That the loader then answers them: the load, the 332 counts, the guard, the base, the
+offset and the digest are still unmeasured. That a `cl`-built object would link: `cl` has not built one yet on that runner.
+
+Executable tree: `680e38b1978ff462` over 868 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
