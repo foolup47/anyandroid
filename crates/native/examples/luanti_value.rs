@@ -480,12 +480,20 @@ fn main() {
     fsguest::install_handler();
     // The block Bionic would have built, and the %fs base that points at it. On a host whose C library owns %fs this is the
     // call and nothing else, so the same run measures on both (docs/DECISIONS.md entry 554).
+    // 554's exact line, restored: the run on 556 faulted with a second block alive, and the question this bundle asks is whether
+    // that second block is what breaks it (docs/DECISIONS.md entry 557).
     let guest_tcb = fsguest::build_block().unwrap_or(0);
-    println!(
-        "luanti-value: the guest's thread control block is 0x{guest_tcb:x} (0 where the C library owns %fs), the loader's own block for this thread is 0x{:x}, and the base read back is 0x{:x}",
-        anyandroid_native::guest_tls::block_base(),
-        fsguest::fs_base()
-    );
+    if guest_tcb == 0 {
+        println!(
+            "luanti-value: no guest thread control block is built on this host, whose C library owns %fs; the base read back is 0x{:x}",
+            fsguest::fs_base()
+        );
+    } else {
+        println!(
+            "luanti-value: the guest's thread control block is 0x{guest_tcb:x}, and the %fs base read back is 0x{:x}",
+            fsguest::fs_base()
+        );
+    }
     let mut context = [0u8; 512];
     let mut digest = [0u8; 20];
     // The mechanism this tests: the loader may map .text in pieces, so the bytes between the first and the last are not all

@@ -28893,3 +28893,37 @@ confirms it. That a thread the guest creates itself gets a block: it reads zero 
 Executable tree: `018c4e61f3f83e7f` over 886 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 557. One line reverted, and the function that faults makes no calls at all
+
+**1. The experiment.** The only substantive difference between `2c57221` (which passed on Windows) and `ee6eb9f` (which faulted) is
+the line that prints the blocks: 554 printed `fsguest`'s block and the base read back, and 556 printed those plus
+`anyandroid_native::guest_tls::block_base()` - which allocates the loader's block, so a second thread control block exists for the
+whole run. The run on 556 shows the base written and read back correct before every chunk, including the one that faulted, so the
+print is not stealing the base at the boundary; what it does is leave a **second block alive** at `0x28c32af0000` while the active
+one is the example's `0x28c32ad0000`. This bundle restores 554's exact line and nothing else, so the next run answers whether the
+second block is what breaks it.
+
+**2. What the disassembly says, and it narrows the search to almost nothing.** `SHA1::process` runs from `0x70df20` to `0x70e128` -
+`0x1e2` bytes, 145 instructions - and **it contains no `call` instruction at all**: four `jmp`s, all internal (`0x70e04a`,
+`0x70e0ac`, `0x70e0cb`, `0x70e0da`). The canary load at `0x70df2b` and the check at `0x70e109` are in the same straight-line body
+with no call between them. So **nothing inside this function can clear `%fs`**, and the guest code the fault happens in cannot be
+the thing that took the base away: the only candidates left are asynchronous - a context switch, an APC or an exception delivered
+between the two instructions - or something outside this function that the harness runs on the same thread.
+
+**3. Why that matters for the fix, and it cuts against the loader work.** If `%fs` can be cleared between two instructions of a
+function that makes no calls, then no amount of rewriting the base before each call makes a guest that reads `%fs` reliable on this
+host: the read can always land after a switch that took it away. That is consistent with everything measured today - three calls to
+the same function with the same base, two completing and the third's epilogue reading zero - and it means the canary patch, which
+rewrites those reads, is not hiding a harness bug: it is the only mechanism measured here that makes such a guest run at all. The
+loader still owes a guest a block; it cannot promise the register stays written.
+
+**What this entry does not establish.** That the second block is the cause: that is what this bundle's run tests. That a context
+switch is what clears it: that is the surviving candidate after the disassembly, and it is unmeasured - the instrument that would
+show it is a handler on the first write to `%fs` after entry, which entry 555's reasoning already named. That the patch is therefore
+correct: the patch hides a real fault for every guest that reads its own canary, and this entry says only that the harness cannot
+prevent it by rewriting the register.
+
+Executable tree: `3bbe719e9a62a6ca` over 886 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
