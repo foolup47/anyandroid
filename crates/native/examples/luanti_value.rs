@@ -479,4 +479,10 @@ fn main() {
     }
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     println!("luanti-value: host {} computed {hex}", std::env::consts::OS);
+    // The last line before the process returns. A run that segfaults after computing its digest died in the platform's exit
+    // path rather than in the measurement - the DLL unloading, the guest's own destructors, or the CRT's atexit handlers -
+    // and this line is what tells the two apart in a log (docs/DECISIONS.md entry 544).
+    println!(
+        "luanti-value: the measurement is complete and the process is returning from main, so anything after this line is the platform's exit path"
+    );
 }

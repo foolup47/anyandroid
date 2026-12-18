@@ -28651,3 +28651,44 @@ says whether it lands. That any of the twelve aliases links: no `link.exe` here.
 Executable tree: `3e9e8e947bc602ea` over 879 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 544. A crash is a red, and the exit path is instrumented
+
+**1. A non-zero exit from either run is a red now, unless it is the loader's own 2.** The shim run segfaulted - exit 139 - after
+computing the pinned digest, the row folded that into its skip branch, and the gate counted the skip as a pass. Both pins were in
+that log and both held: guard displacement `0x148d000` above the base, patched digest `1cb83e1c` with the oracle rewritten from
+the loader's own 20393 sites agreeing, 0 disallowed, 56 fallthrough with the qualifying sentence, `malloc` answered by the shim's
+own code through the DLL's export directory, 390 names bound into the shim module. The measurement succeeded and the process died
+on the way out - which is not a green, it is a crash with a good measurement inside it. The row prints the exit code and the last
+twenty lines of the run, because the truncated tail is what says where it died. Exit 2 stays expected: it is the example's own
+"the object did not load", which is a frontier rather than a failure.
+
+The verifier's tabulation is what makes this a finding rather than a guess: the shim run's exit was 2 at `ca0ab8d`, 2 at
+`984008a`, 139 at `d3816ee` and 139 at `b6f641a`. The crash arrives with the first sha where the object loads - one bundle
+before the allocator aliases existed - so the aliases are not the cause, and what changed is that the shim run reaches code it
+never reached before. It had been there for two bundles, hidden first behind three failing checks and then behind a skip.
+
+**2. The exit path is instrumented rather than guessed at.** The example prints, after its digest,
+`the measurement is complete and the process is returning from main, so anything after this line is the platform's exit path`.
+The line prints only where the digest was computed, and that is the right semantics: present means the measurement finished and a
+death after it is teardown, absent means the process died at or before the measurement, and the twenty-line tail the row now
+prints is what locates a death there. Its job is to place a death relative to the measurement, not relative to each run. That is the boundary the next run reports on. The
+candidates named for it are the guest object's own destructors, `windows.c`'s `__cxa_atexit` and `__cxa_finalize` handlers, and
+the DLL's `DllMain` on unload: the object loaded for the first time at `d3816ee`, so anything it registers at load is running at
+exit for the first time too. If the crash is the guest's own teardown calling into the shim, that is a finding about the shim's
+surface rather than about the harness, and it is the next entry's subject.
+
+**3. The Windows half's reproducible line.** It was absent because the row never reached it: the skip branch that swallowed the
+crash also swallowed everything after it, including `the pinned route on <host>: reproducible N`. With the crash a red, the row
+reaches that line or reds before it, so the Windows side can carry the third of the three things A5's sentence rests on.
+
+**What this entry does not establish.** Where the crash is: the boundary is instrumented and no run has printed it yet. That the
+allocator aliases are not the arrival: they are not - 139 appears at `d3816ee`, where no alias existed, so the crash arrived with
+the object loading rather than with them. What the boundary line will do is locate the death relative to the measurement: a run
+that prints it and then dies died in the teardown - the DLL unloading, the guest's own destructors, the `atexit` handlers,
+`DllMain` - and a run that never prints it died at or before the measurement, where the twenty-line tail is what locates it.
+That A5 is closed: it is not, and the pins holding is not the same as the process finishing.
+
+Executable tree: `616c9c655127ad98` over 879 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

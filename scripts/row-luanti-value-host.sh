@@ -450,6 +450,15 @@ run_example() {
       exit 1
     fi
   fi
+  # A non-zero exit that is not the loader's own 2 is a crash, and a crash is a red rather than a frontier or a skip: the
+  # shim run segfaulted after computing the pinned digest once, and folding 139 into the skip branch turned it into a green
+  # the gate counted as a pass (docs/DECISIONS.md entry 544). The exit code and the last lines are printed, because the
+  # truncated tail is what says where it died.
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+    echo "luanti value: FAILED: the $label run exited $rc, which is neither 0 nor the loader's own 2 for 'the object did not load' - the last 20 line(s) of its output are:"
+    printf '%s\n' "$out" | tail -20 | sed 's/^/  /'
+    fail "the $label run exited $rc, so the process did not finish and its measurement is not a pass"
+  fi
 }
 
 # The canary patch rewrites guard reads in the text, so the bytes the object hashes would not be the file's. On this host
