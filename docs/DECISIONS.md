@@ -27761,3 +27761,61 @@ Executable tree: `56dab462d298e006` over 868 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 526. The carriage return the row carried, and a failure path that died instead of reporting
+
+**1. The section size carried a CR.** Python on Windows writes CRLF, and `read -r text_vaddr text_offset text_size` strips the
+newline but not the carriage return, so the last field ended in `\r` while the first two did not. Python tolerates
+`int("13457338\r")`, which is why the oracle line printed happily, and the Rust example's strict parse is what rejects it - `the
+section size is not a number: invalid digit found in string`. Both Windows runs therefore died parsing an argument, at the same
+words, and that is not a load failure and not a shim failure. All three fields are stripped now with `${field%$'\r'}`, not only
+the one that showed it: today they are first and happen to be clean, and the day the order changes the one that showed it will
+not be last. Measured by feeding the same three fields with a CRLF terminator through `read`: the size field is 9 bytes before
+the strip and 8 after.
+
+The same byte sits on every value this row captures from a python here-doc or a log line, because command substitution strips
+newlines and not carriage returns, and three of them are compared or parsed in ways a `\r` breaks: the two digests, which are
+compared for equality at the check this row exists for, the guest resolution lines, whose fields are extracted with patterns
+anchored on `$` - with a trailing `\r`, `unresolved` comes out empty and the count reads "unknown" on exactly the host the
+block exists for - and the site counts, which are compared with `-eq`. All of them are stripped now. Measured on the guest line
+with a CRLF terminator: the `unresolved` field extracts as empty before the strip and as 12 after.
+
+Which producers can put a CR there, since the strip is belt-and-braces rather than uniformly necessary: the python here-docs
+run under Windows' own interpreter and write CRLF to stdout, so every value they emit can carry one; the example is Rust and
+writes `\n` without translating, so its output does not. The row strips both sources anyway - a file that treats one source one
+way and another the other way is a file where the next reader has to know which is which before they can tell whether a line is
+safe, and an empty `got` would send the row down the frontier branch and report "the shim did not reach the loader" on the host
+that is hardest to debug.
+
+**2. The failure path died on its own shell instead of reporting.** `fail()` records a check and returns, so the row can report
+every check in one pass - and that contract is what the same-words branch broke. After `fail "the run with the shim stopped at
+the same words as the run without it"` the script ran on into the block that reads `$guest_line`, which only a run that reached
+the loader assigns, and under `set -u` it died with `guest_line: unbound variable` rather than finishing its checks and saying
+what it found. On Linux that branch is never taken, which is why nothing had exercised it; the first host to reach it was Windows.
+The branch exits 1 now.
+
+And the exit closed the branch Windows hit first, not the one it hits next: the block below it, `if [ -n "$shim_dll" ]`, read the
+same `guest_line` from a value assigned hundreds of lines further down. `shim_dll` is non-empty on Windows on every run, so that
+block runs on exactly the host that reaches the loader, and it would have died on the identical error at a different line. It
+captures its own guest line from this run's output now. Linux never enters either block, which is why nothing had exercised them.
+
+`fail()` carries its contract in a comment: it records and returns so the row can report every check in one pass, so a call site
+whose following code needs a value only a passing path assigns must exit itself. The comment does not claim the audit is
+finished, because it is not: the two sites above were found by someone reading the file, not by the audit that added the comment,
+and the honest status of the rest is that they have been read once and not proved. A comment that claims an audit it did not
+finish is the same defect as a check that cannot fail - it reassures the next reader into not looking.
+
+**3. The symptom was in a log already in hand.** 524's Windows log printed `the object's .text is 13457338` and then a line
+beginning ` bytes at 0x638800` - the carriage return moving the cursor to the start of the line and the rest of the sentence
+overwriting the beginning. It was read past. That is the fourth time tonight a symptom sat in a log that had already been read,
+and the lesson is the same each time: a line that looks split in the middle is telling you something.
+
+**What this entry does not establish.** That the row now reaches the load on the runner: the next run's output is the evidence,
+and the CR fix is the reason it should. That the object loads when it gets there: nothing about the loader has been measured on
+that host. That the same-words exit is correct in every state the row can be in: only the branch that failed was reasoned about,
+and the others were read, not exercised.
+
+Executable tree: `d50b2796f1ea120d` over 868 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

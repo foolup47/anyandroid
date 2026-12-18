@@ -63,6 +63,13 @@ echo "luanti value: host $platform, running the Linux half; patch state - off fo
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 failures=0
+# fail() records a check and returns, so the row can report every check in one pass. It does not stop the script, and that
+# is the contract a call site has to respect: if the code after the call reads a value only a passing path assigns, the call
+# site must exit itself. Two sites broke it and were found by someone reading this file rather than by the audit that added
+# this comment: the same-words branch, which died on an unbound variable instead of reporting, and the block below it, which
+# read `guest_line` from a value assigned much further down and would have died on exactly the host that reaches the loader.
+# The rule is the rule; the audit behind it was not complete, and the honest status of the rest is that they have been read
+# once, not proved (docs/DECISIONS.md entry 526).
 fail() { echo "luanti value: FAILED: $1"; failures=$((failures + 1)); }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -123,6 +130,13 @@ for i in range(shnum):
         break
 INNER
 )
+# Python on Windows writes CRLF, and `read` strips the newline but not the carriage return: the last field would carry a
+# \r that Python tolerates in int() and a strict parse does not, which is what stopped both Windows runs at "the section
+# size is not a number". All three fields are stripped, not only the one that showed it - the day the order changes, the
+# one that showed it will be first (docs/DECISIONS.md entry 526).
+text_vaddr=${text_vaddr%$'\r'}
+text_offset=${text_offset%$'\r'}
+text_size=${text_size%$'\r'}
 [ -n "${text_size:-}" ] || { echo "luanti value: the object has no .text section, so there is nothing to hash"; exit 1; }
 oracle=$(python3 - "$luanti" "$text_offset" "$text_size" <<'INNER'
 import hashlib, sys
@@ -131,6 +145,9 @@ offset, size = int(sys.argv[2], 0), int(sys.argv[3], 0)
 print(hashlib.sha1(blob[offset:offset + size]).hexdigest())
 INNER
 )
+# Command substitution strips newlines, not carriage returns, so a digest captured from python on Windows ends in \r and the
+# comparison this row exists for would fail on a byte the log does not show (docs/DECISIONS.md entry 526).
+oracle=${oracle%$'\r'}
 echo "luanti value: host $(uname -s), the object's .text is $text_size bytes at $text_vaddr, and the oracle from the APK is $oracle"
 
 # Two runs, because the shim moves the frontier and the entry says so (docs/DECISIONS.md entry 502). The first hands no
@@ -292,6 +309,11 @@ run_example() {
   echo "luanti value: the $label run exited $rc"
   printf '%s\n' "$out" | sed 's/^/  /'
   got=$(sed -n 's/^luanti-value: host [a-z]* computed \([0-9a-f]\{40\}\)$/\1/p' <<<"$out" | tail -1)
+  # Stripped like every other value taken from a captured line, though this one comes from the example's own stdout and Rust
+  # writes \n without translating: the file should treat one source one way, and an empty `got` here would send the row down
+  # the frontier branch and report "the shim did not reach the loader" on the host that is hardest to debug
+  # (docs/DECISIONS.md entry 526).
+  got=${got%$'\r'}
   frontier=
   if [ "$rc" -ne 0 ] || [ -z "$got" ]; then
     # The frontier, in the loader's own words. Not a failure on its own: a load the tree cannot do yet is not a
@@ -324,13 +346,26 @@ shim_got=$got
 # resolution scope - and the row says that rather than reporting the frontier twice as if it had measured two things.
 if [ -n "$guest_frontier" ] && [ "$guest_frontier" = "$shim_frontier" ]; then
   fail "the run with the shim stopped at the same words as the run without it ($guest_frontier), so the shim did not reach the loader"
+  # Stops here rather than counting and carrying on: everything below reads values only a run that reached the loader
+  # assigns, so continuing dies on an unbound variable instead of finishing the checks and reporting (docs/DECISIONS.md
+  # entry 526).
+  exit 1
 fi
 
 if [ -n "$shim_dll" ]; then
   # On Windows the 332 names the ELF aliases forward through the PLT are the loader's to bind against host modules, so the
   # unanswered count is what this half exists to measure: a name the Linux path answers and Windows does not is a red, and
   # both counts are printed whether they are zero or not (docs/DECISIONS.md entry 510).
-  unresolved=$(sed -n 's/.*, \([0-9]*\) unresolved$/\1/p' <<<"$guest_line" | tail -1)
+  # The guest line is captured here, from this run's own output, rather than read from the `guest_line` that the leak check
+  # assigns much further down: `shim_dll` is non-empty on Windows on every run, so this block runs on exactly the host that
+  # reaches the loader - and it read a variable assigned below it, which under `set -u` is a death before the loader's answer
+  # is printed. Linux never enters the block, which is why nothing exercised it (docs/DECISIONS.md entry 526).
+  shim_guest_line=$(sed -n "s/.*\(the guest's [0-9]* resolutions:.*\)/\1/p" <<<"$out" | tail -1)
+  # A line captured from a Windows log ends in \r, and the field extractions below are anchored on `$`: without this strip
+  # `unresolved` comes out empty and the count reads "unknown" on the one host the block exists for (docs/DECISIONS.md
+  # entry 526).
+  shim_guest_line=${shim_guest_line%$'\r'}
+  unresolved=$(sed -n 's/.*, \([0-9]*\) unresolved$/\1/p' <<<"$shim_guest_line" | tail -1)
   host_process=$(sed -n 's/.*, \([0-9]*\) of them from the host process.*/\1/p' <<<"$out" | tail -1)
   echo "luanti value: on $platform the loader answered ${host_process:-no} name(s) from the host process and left ${unresolved:-unknown} unresolved"
   if [ "${unresolved:-0}" != "0" ]; then
@@ -353,6 +388,11 @@ patched_digest=$(sed -n 's/^luanti-value: host [a-z]* computed \([0-9a-f]\{40\}\
 recorded=0
 if [ -f "$sites" ]; then recorded=$(grep -c '^0x' "$sites" || true); fi
 patched=$(sed -n 's/^luanti-value: canary patch: [0-9]* sites, \([0-9]*\) patched,.*$/\1/p' <<<"$patched_out" | tail -1)
+# Same strip, for the same reason: these are compared with -eq and printed, and a \r inside an integer expression is an
+# error the branch treats as false (docs/DECISIONS.md entry 526).
+recorded=${recorded%$'\r'}
+patched=${patched%$'\r'}
+patched_digest=${patched_digest%$'\r'}
 echo "luanti value: the patched run recorded $recorded site(s) in its list and reports ${patched:-no} patched"
 # The guard's placement is part of what the digest means: the displacement carries k, so the digest is a function of the
 # object, the patch rule and k, and two hosts are comparable only as a pair (docs/DECISIONS.md entry 511).
@@ -401,6 +441,7 @@ for at, length in sites_at:
 print(hashlib.sha1(blob[offset:offset + size]).hexdigest())
 INNER
 )
+  patched_oracle=${patched_oracle%$'\r'}
   echo "luanti value: the patched run computed $patched_digest, and the oracle rewritten with the loader's own $recorded site(s) is $patched_oracle"
   if [ "$patched_digest" = "$patched_oracle" ]; then
     echo "luanti value: the patched-oracle route agrees on this host, which is the route Windows will use"
@@ -423,6 +464,7 @@ fi
 guest_rc=0
 shim_rc=0
 guest_line=$(grep "the guest's .* resolutions:" <<<"$out" | tail -1) || guest_rc=$?
+guest_line=${guest_line%$'\r'}
 if [ -z "$guest_line" ]; then
   echo "luanti value: the object did not load, so there are no resolution lines to check and the frontier above is the measurement (the guest capture exited $guest_rc, the shim capture $shim_rc)"
 elif [ -n "$guest_line" ]; then
@@ -433,6 +475,7 @@ elif [ -n "$guest_line" ]; then
   # shadows another makes the sum right and the labels wrong, which is worse than no per-place line
   # (docs/DECISIONS.md entry 508).
   host_image_place=$(sed -n "s/^luanti-value: the guest's answers from a host image: \([0-9]*\)$/\1/p" <<<"$out" | tail -1)
+  host_image_place=${host_image_place%$'\r'}
   host_image_summary=$(sed -n "s/.*resolutions: \([0-9]*\) from a host image,.*/\1/p" <<<"$guest_line" | tail -1)
   if [ -z "$host_image_place" ] || [ -z "$host_image_summary" ]; then
     fail "the per-place line or the summary line is missing, so the two cannot be compared: place '$host_image_place' summary '$host_image_summary'"
@@ -445,6 +488,7 @@ elif [ -n "$guest_line" ]; then
   # before the branch below can print why, which is what makes that branch dead code rather than a check
   # (docs/DECISIONS.md entry 507).
   shim_line=$(grep "the shim's own .* resolutions" <<<"$out" | tail -1) || shim_rc=$?
+  shim_line=${shim_line%$'\r'}
   if [ -z "$shim_line" ]; then
     fail "the shim's own resolution list was not printed, so the guest's zero is a sentence about code rather than a measurement"
   elif grep -q ", 0 of them from the host process" <<<"$shim_line"; then
@@ -453,6 +497,7 @@ elif [ -n "$guest_line" ]; then
     echo "luanti value: the shim's own imports do come from the host process, so the guest's zero is a measurement: $shim_line"
   fi
   malloc_line=$(sed -n 's/^luanti-value: \(malloc@[^ ]* <- .*\)$/\1/p' <<<"$out" | tail -1)
+  malloc_line=${malloc_line%$'\r'}
   if [ -z "$malloc_line" ]; then
     fail "the guest imported malloc and no resolution line for it was printed, so the precedence half measured nothing"
   else
