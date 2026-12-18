@@ -165,6 +165,9 @@ pub unsafe extern "C" fn anyandroid_write(fd: c_int, buf: *const c_void, count: 
         println!(
             "shim: anyandroid_write: a count of {count} byte(s) does not fit _write's unsigned int, so it was refused rather than truncated"
         );
+        // A refusal a caller can see: -1 with errno set, not -1 with whatever errno happened to hold
+        // (docs/DECISIONS.md entry 542).
+        set_errno(EINVAL);
         return -1;
     };
     write_msvc(fd, buf, count)
@@ -206,6 +209,229 @@ unsafe fn strdup_msvc(text: *const u8) -> *mut u8 {
 #[cfg(not(windows))]
 unsafe fn strdup_msvc(_text: *const u8) -> *mut u8 {
     core::ptr::null_mut()
+}
+
+/// The shim's own errno, which is the host's: `__errno` is the bionic spelling of `__errno_location` on the ELF side and of
+/// `_errno` on Windows (docs/DECISIONS.md entry 542). A path that returns a failure sets it, because a bionic caller reads it.
+///
+/// # Safety
+///
+/// Calls into the C the shim already carries; the pointer it returns is the thread's own errno cell.
+unsafe fn set_errno(value: c_int) {
+    extern "C" {
+        fn __errno() -> *mut c_int;
+    }
+    let cell = __errno();
+    if !cell.is_null() {
+        *cell = value;
+    }
+}
+
+/// `EINVAL`, as bionic numbers it.
+pub const EINVAL: c_int = 22;
+pub const EIO: c_int = 5;
+pub const EAGAIN: c_int = 11;
+pub const EACCES: c_int = 13;
+pub const EADDRINUSE: c_int = 98;
+pub const ETIMEDOUT: c_int = 110;
+pub const ECONNREFUSED: c_int = 111;
+pub const EINPROGRESS: c_int = 115;
+
+/// A WinSock error as bionic's `errno`.
+///
+/// This is the translation that is silently wrong if it is skipped: bionic's callers read `errno` and check it against
+/// bionic's numbers, and a WSA code left anywhere else tells them nothing. The mapping is by name where WinSock and bionic
+/// agree on the meaning, and `EIO` for a code with no bionic counterpart rather than a number guessed at
+/// (docs/DECISIONS.md entry 542).
+pub fn errno_from_wsa(wsa: c_int) -> c_int {
+    // WinSock's codes, as its headers number them.
+    const WSAEACCES: c_int = 10013;
+    const WSAEADDRINUSE: c_int = 10048;
+    const WSAETIMEDOUT: c_int = 10060;
+    const WSAECONNREFUSED: c_int = 10061;
+    const WSAEWOULDBLOCK: c_int = 10035;
+    const WSAEINPROGRESS: c_int = 10036;
+    match wsa {
+        WSAEACCES => EACCES,
+        WSAEADDRINUSE => EADDRINUSE,
+        WSAETIMEDOUT => ETIMEDOUT,
+        WSAECONNREFUSED => ECONNREFUSED,
+        // bionic's EAGAIN is what a non-blocking call reports, and WinSock spells the same condition WSAEWOULDBLOCK.
+        WSAEWOULDBLOCK => EAGAIN,
+        WSAEINPROGRESS => EINPROGRESS,
+        _ => EIO,
+    }
+}
+
+/// `WSADATA`, in the field order `winsock2.h` uses under `_WIN64`.
+///
+/// That order is not the one every reader expects: the 32-bit header puts `szDescription` and `szSystemStatus` before
+/// `iMaxSockets`, `iMaxUdpDg` and `lpVendorInfo`, and the struct is 408 bytes either way - so a size assertion cannot see a
+/// wrong order, and every field after `wHighVersion` would be silently mislabelled in a struct WinSock writes. The offsets are
+/// asserted in the tests below, which is the check the size cannot make (docs/DECISIONS.md entry 542).
+#[repr(C)]
+pub struct WsaData {
+    pub version: u16,
+    pub high_version: u16,
+    pub max_sockets: u16,
+    pub max_udp_dg: u16,
+    pub vendor_info: *mut u8,
+    pub description: [u8; 257],
+    pub system_status: [u8; 129],
+}
+
+// The size the header states. It pins the extent, not the order; the offsets test pins the order.
+const _: () = assert!(core::mem::size_of::<WsaData>() == 408);
+
+/// Start WinSock once for this process, and report whether it started.
+#[cfg(windows)]
+fn wsastartup_once() -> bool {
+    use std::sync::Once;
+    static ONCE: Once = Once::new();
+    static mut OK: bool = false;
+    unsafe {
+        ONCE.call_once(|| {
+            extern "system" {
+                fn WSAStartup(version: u16, data: *mut WsaData) -> c_int;
+            }
+            let mut data = WsaData {
+                version: 0,
+                high_version: 0,
+                description: [0; 257],
+                system_status: [0; 129],
+                max_sockets: 0,
+                max_udp_dg: 0,
+                vendor_info: core::ptr::null_mut(),
+            };
+            // 2.2, the version every WinSock since Windows 95 answers.
+            OK = WSAStartup(0x0202, &mut data) == 0;
+        });
+        OK
+    }
+}
+
+/// `socket`, as a guest calls it. WinSock has no `_socket`: the call is WinSock's own, its failure is `INVALID_SOCKET` rather
+/// than `-1`, and its error is in `WSAGetLastError` rather than in `errno` - so the return and the error are both translated
+/// here (docs/DECISIONS.md entry 542).
+///
+/// # Safety
+///
+/// A plain C call; the three arguments are passed through unchanged.
+#[no_mangle]
+pub unsafe extern "C" fn anyandroid_socket(domain: c_int, kind: c_int, protocol: c_int) -> c_int {
+    socket_wsa(domain, kind, protocol)
+}
+
+#[cfg(windows)]
+unsafe fn socket_wsa(domain: c_int, kind: c_int, protocol: c_int) -> c_int {
+    if !wsastartup_once() {
+        set_errno(EIO);
+        return -1;
+    }
+    extern "system" {
+        fn socket(domain: c_int, kind: c_int, protocol: c_int) -> usize;
+        fn WSAGetLastError() -> c_int;
+    }
+    // A `SOCKET` is a `UINT_PTR` - 64 bits on this target - and the return here is a `c_int`, so the handle is truncated by
+    // contract. It works because the handles this CRT hands out are small, and a future `connect` or `send` wrapper has to
+    // map the int back rather than assume it is a file descriptor: a reader who takes it for one writes the bug this
+    // comment exists to prevent (docs/DECISIONS.md entry 542).
+    let handle = socket(domain, kind, protocol);
+    // INVALID_SOCKET is (SOCKET)(~0), which is usize::MAX here.
+    if handle == usize::MAX {
+        let wsa = WSAGetLastError();
+        println!("shim: anyandroid_socket: WinSock refused with {wsa}, reported to the caller as errno {}", errno_from_wsa(wsa));
+        set_errno(errno_from_wsa(wsa));
+        return -1;
+    }
+    // A `SOCKET` is a `UINT_PTR` - 64 bits on this target - and this function returns a `c_int`, so the handle is truncated
+    // by contract. It works because the handles this CRT hands out are small. A future `connect`, `send` or `recv` wrapper
+    // has to map the int back to the SOCKET it came from rather than assume it is a file descriptor: a reader who takes it
+    // for one writes the bug this comment exists to prevent (docs/DECISIONS.md entry 542).
+    handle as c_int
+}
+
+#[cfg(not(windows))]
+unsafe fn socket_wsa(_domain: c_int, _kind: c_int, _protocol: c_int) -> c_int {
+    set_errno(EIO);
+    -1
+}
+
+/// `inet_pton`, aliased to `inet_pton` in the DLL's export table. WinSock has the same function with the same three-value
+/// return (1 converted, 0 not a valid address, -1 with an error), so the call passes through and the error is translated into
+/// `errno` where bionic's caller will look for it.
+///
+/// # Safety
+///
+/// `src` must be a NUL-terminated string and `dst` must have room for the address family's size.
+#[no_mangle]
+pub unsafe extern "C" fn anyandroid_inet_pton(
+    af: c_int,
+    src: *const u8,
+    dst: *mut c_void,
+) -> c_int {
+    inet_pton_wsa(af, src, dst)
+}
+
+#[cfg(windows)]
+unsafe fn inet_pton_wsa(af: c_int, src: *const u8, dst: *mut c_void) -> c_int {
+    if !wsastartup_once() {
+        set_errno(EIO);
+        return -1;
+    }
+    extern "system" {
+        fn inet_pton(af: c_int, src: *const u8, dst: *mut c_void) -> c_int;
+        fn WSAGetLastError() -> c_int;
+    }
+    let rc = inet_pton(af, src, dst);
+    if rc < 0 {
+        set_errno(errno_from_wsa(WSAGetLastError()));
+    }
+    rc
+}
+
+#[cfg(not(windows))]
+unsafe fn inet_pton_wsa(_af: c_int, _src: *const u8, _dst: *mut c_void) -> c_int {
+    set_errno(EIO);
+    -1
+}
+
+/// `inet_ntop`, aliased the same way: WinSock's returns the buffer on success and null with `WSAGetLastError` on failure.
+///
+/// # Safety
+///
+/// `dst` must have room for `size` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn anyandroid_inet_ntop(
+    af: c_int,
+    src: *const c_void,
+    dst: *mut u8,
+    size: usize,
+) -> *const u8 {
+    inet_ntop_wsa(af, src, dst, size)
+}
+
+#[cfg(windows)]
+unsafe fn inet_ntop_wsa(af: c_int, src: *const c_void, dst: *mut u8, size: usize) -> *const u8 {
+    if !wsastartup_once() {
+        set_errno(EIO);
+        return core::ptr::null();
+    }
+    extern "system" {
+        fn inet_ntop(af: c_int, src: *const c_void, dst: *mut u8, size: usize) -> *const u8;
+        fn WSAGetLastError() -> c_int;
+    }
+    let rc = inet_ntop(af, src, dst, size);
+    if rc.is_null() {
+        set_errno(errno_from_wsa(WSAGetLastError()));
+    }
+    rc
+}
+
+#[cfg(not(windows))]
+unsafe fn inet_ntop_wsa(_af: c_int, _src: *const c_void, _dst: *mut u8, _size: usize) -> *const u8 {
+    set_errno(EIO);
+    core::ptr::null()
 }
 
 #[cfg(test)]
@@ -287,6 +513,53 @@ mod tests {
         assert_eq!(msvc_write_count(1 << 20), Some(1 << 20));
         assert_eq!(msvc_write_count(u32::MAX as usize), Some(u32::MAX));
         assert_eq!(msvc_write_count(u32::MAX as usize + 1), None);
+    }
+
+    /// The `WSADATA` offsets, which is the check a size assertion cannot make: both orders are 408 bytes, and a wrong one
+    /// mislabels every field after `wHighVersion` in a struct WinSock fills in. These are the `_WIN64` offsets, and putting
+    /// the 32-bit order back reds here (docs/DECISIONS.md entry 542).
+    #[test]
+    fn the_wsadata_offsets_are_the_win64_order() {
+        use core::mem::offset_of;
+        assert_eq!(offset_of!(WsaData, version), 0);
+        assert_eq!(offset_of!(WsaData, high_version), 2);
+        assert_eq!(offset_of!(WsaData, max_sockets), 4);
+        assert_eq!(offset_of!(WsaData, max_udp_dg), 6);
+        assert_eq!(offset_of!(WsaData, vendor_info), 8);
+        assert_eq!(offset_of!(WsaData, description), 16);
+        assert_eq!(offset_of!(WsaData, system_status), 273);
+        assert_eq!(core::mem::size_of::<WsaData>(), 408);
+    }
+
+    /// The WinSock translation, code by code: this is the mapping that is silently wrong if it is skipped, and a test that
+    /// only checked one code would pass with a table that mapped everything to EIO.
+    #[test]
+    fn winsock_errors_translate_to_bionic_errno() {
+        assert_eq!(errno_from_wsa(10013), EACCES);
+        assert_eq!(errno_from_wsa(10048), EADDRINUSE);
+        assert_eq!(errno_from_wsa(10060), ETIMEDOUT);
+        assert_eq!(errno_from_wsa(10061), ECONNREFUSED);
+        assert_eq!(errno_from_wsa(10035), EAGAIN);
+        assert_eq!(errno_from_wsa(10036), EINPROGRESS);
+        assert_eq!(
+            errno_from_wsa(0),
+            EIO,
+            "a code with no counterpart is EIO, not a guessed number"
+        );
+        assert_eq!(errno_from_wsa(10000), EIO);
+    }
+
+    /// The bionic numbers themselves, against their literals rather than against each other.
+    #[test]
+    fn the_bionic_errno_literals_are_the_documented_ones() {
+        assert_eq!(EINVAL, 22);
+        assert_eq!(EIO, 5);
+        assert_eq!(EAGAIN, 11);
+        assert_eq!(EACCES, 13);
+        assert_eq!(EADDRINUSE, 98);
+        assert_eq!(ETIMEDOUT, 110);
+        assert_eq!(ECONNREFUSED, 111);
+        assert_eq!(EINPROGRESS, 115);
     }
 
     /// A flag word the table knows nothing about comes back as untranslated, not as zero.

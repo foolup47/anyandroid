@@ -28546,3 +28546,57 @@ run's five names say, and the run after this one is what says whether it is.
 Executable tree: `86dd26fcb7a7c2e7` over 879 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 542. Every failure sets errno, and the three names that are not CRT aliases at all
+
+**1. A refused write is -1 with `EINVAL`, not -1 with whatever errno held.** The previous bundle translated the return and left
+the error, which is the same defect the next three names are about: a bionic caller reads `errno` after a failure, and a stale
+value is a lie the caller cannot see. The refusal sets it through `__errno`, which is the C this shim already carries - the
+bionic spelling of `__errno_location` on the ELF side and of `_errno` on Windows - rather than a second errno of our own.
+
+**2. `socket`, `inet_pton` and `inet_ntop` are WinSock, and the translation is the work.** The MSVC CRT has no `_socket`,
+`_inet_pton` or `_inet_ntop`; these live in WinSock, they need `WSAStartup` before first use, and their failure convention is
+`SOCKET_ERROR` with `WSAGetLastError` rather than `-1` with `errno`. Each implementation calls WinSock, starts it once per
+process at version 2.2, and translates both halves: `INVALID_SOCKET` becomes `-1`, `inet_pton`'s `-1` and `inet_ntop`'s null
+stay as they are, and the WSA code becomes bionic's errno through `errno_from_wsa` - `WSAEACCES` 10013 to `EACCES`, `WSAEADDRINUSE`
+10048 to `EADDRINUSE`, `WSAETIMEDOUT` 10060 to `ETIMEDOUT`, `WSAECONNREFUSED` 10061 to `ECONNREFUSED`, `WSAEWOULDBLOCK` 10035
+to `EAGAIN`, `WSAEINPROGRESS` 10036 to `EINPROGRESS`, and `EIO` for a code with no bionic counterpart rather than a number
+guessed at. The refusal prints the WSA code and the errno it became, so a run says which way it went.
+
+**3. Measured here.** Ten unit tests in the module, in the gate's `cargo test --all` row: the WinSock mapping code by code,
+including that a code with no counterpart is `EIO` rather than a guess; the bionic errno literals as numbers (`EINVAL` 22,
+`EIO` 5, `EAGAIN` 11, `EACCES` 13, `EADDRINUSE` 98, `ETIMEDOUT` 110, `ECONNREFUSED` 111, `EINPROGRESS` 115); the `WSADATA`
+offsets; and the five tests the earlier bundles added - the four flag tests and the write width check. Clippy clean with `-D warnings`, and `cargo check -p anyandroid-shim --target
+x86_64-pc-windows-gnu` exits 0 - which establishes that the WinSock declarations and the `extern "system"` blocks compile, and
+**nothing about whether the `WsaData` layout is the one WinSock writes**.
+
+**The `WsaData` layout is the `_WIN64` order, and it is stated rather than checked.** `winsock2.h` puts `iMaxSockets`,
+`iMaxUdpDg` and `lpVendorInfo` *before* `szDescription` and `szSystemStatus` under `_WIN64`, and the struct is 408 bytes in
+either order - so a size assertion, which is all this host can do, cannot see a wrong order, and a wrong one would mislabel
+every field after `wHighVersion` in a struct WinSock fills in. Nothing reads those fields today, which is exactly why the order
+had to be right: it would have been a bug the day something read `max_sockets`. The struct carries the `_WIN64` order, the
+408-byte assertion pins the extent, and `the_wsadata_offsets_are_the_win64_order` pins the order - `wVersion` 0, `wHighVersion`
+2, `iMaxSockets` 4, `iMaxUdpDg` 6, `lpVendorInfo` 8, `szDescription` 16, `szSystemStatus` 273 - so a future edit that puts the
+32-bit order back reds in the gate rather than mislabelling a struct nobody reads yet. Proved able to fail: with the two blocks
+swapped the test reports `left: 390, right: 4`. And `anyandroid_socket` returns the handle as a
+`c_int` where a `SOCKET` is a `UINT_PTR`, 64 bits on this target: the truncation is by contract, it works because the handles
+this CRT hands out are small, and a future `connect` or `send` wrapper has to map the int back rather than take it for a file
+descriptor - a comment now says so where the return is made.
+
+**4. The alias file is eight lines.** `crates/shim/windows-forwarders.txt` now aliases `open`, `close`, `read`, `write`,
+`strdup`, `socket`, `inet_pton` and `inet_ntop`, and the build script prints those eight names.
+
+**Two bundles in a row turned on something that compiles and is wrong.** The `_O_*` literals, and now the `WSADATA` order:
+both are values this tree cannot execute on the host that matters, both were caught by reading rather than by running, and both
+are pinned now by a test that fails when the value is changed - the literals against numbers, the order against offsets. A
+comment is what stood between the order and a silent mislabel, and a comment is not a check.
+
+**What this entry does not establish.** That any of the three works: the bodies compile for the target and have not run, and
+`WSAStartup` at 2.2, the `WsaData` layout and WinSock's own `inet_pton` are declared here rather than measured. That the
+residue is exactly these three after this bundle: the row prints whatever the shim load leaves, and an extra name there is the
+finding rather than noise. That `EIO` is the right errno for an unmapped WSA code: it is a choice, stated, and a caller that
+needs a specific one will be told by the printed WSA code which it was.
+
+Executable tree: `89676b9c872b65c9` over 879 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

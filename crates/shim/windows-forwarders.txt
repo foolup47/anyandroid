@@ -18,3 +18,10 @@ read = anyandroid_read
 # bionic takes size_t and returns ssize_t (docs/DECISIONS.md entry 541).
 write = anyandroid_write
 strdup = anyandroid_strdup
+#
+# The three that are not CRT aliases at all: WinSock has no _socket, _inet_pton or _inet_ntop, they need WSAStartup, and
+# their failure convention is SOCKET_ERROR with WSAGetLastError rather than -1 with errno - so each implementation translates
+# both the return and the error into what a bionic caller reads (docs/DECISIONS.md entry 542).
+socket = anyandroid_socket
+inet_pton = anyandroid_inet_pton
+inet_ntop = anyandroid_inet_ntop
