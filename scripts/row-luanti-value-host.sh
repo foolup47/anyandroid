@@ -111,6 +111,21 @@ luanti=$objdir/lib/x86_64/libluanti.so
 [ "$(stat -c%s "$luanti")" = "$luanti_size" ] || { echo "luanti value: libluanti.so is $(stat -c%s "$luanti") bytes, the pin says $luanti_size"; exit 1; }
 [ "$(sha256sum "$luanti" | cut -d' ' -f1)" = "$luanti_sha" ] || { echo "luanti value: libluanti.so does not match its pin"; exit 1; }
 
+# The names the shim load did not resolve, asked of the host directly (docs/DECISIONS.md entry 538). The census above says
+# what is unanswered by the shim's surface, the objects and this host; this asks the one question that decides what to do
+# about it - would `sys::host_symbol` answer each of them here - and prints the two lists by name, so on the runner the
+# answer is the Windows host's and not a table that approximates it.
+unresolved_names=$(grep -v '^#' crates/shim/census/windows-unresolved.txt | tr '\n' ' ')
+if [ -n "$unresolved_names" ]; then
+  export PATH="$HOME/.cargo/bin:$PATH"
+  if host_out=$(cargo run -q -p anyandroid-native --example host_symbols -- $unresolved_names 2>&1); then
+    printf '%s\n' "$host_out" | sed 's/^/luanti value: /'
+  else
+    echo "luanti value: the host-symbol measurement did not run, so whether this host would answer those names is unknown:"
+    printf '%s\n' "$host_out" | sed 's/^/  /'
+  fi
+fi
+
 # The census, printed as three lists rather than as a number (docs/DECISIONS.md entry 533): the load now reports every name
 # it could not resolve, so the reached set comes from a run; this block says which names are unanswered in the first place,
 # so a reader can tell "not reached" from "not answered". The three lists are three different problems, not one backlog.

@@ -183,6 +183,37 @@ mod tests {
         assert_eq!(untranslated, O_NONBLOCK);
     }
 
+    /// The MSVC constants themselves, against their literals rather than against each other.
+    ///
+    /// The tests above compare with the same constants the table uses, so a table wired to the wrong constant still passes -
+    /// if `_O_APPEND` were declared `0x400` and `O_APPEND` mapped to it, every one of them would be green. These are the
+    /// numbers MSVC documents, written as numbers: a wrong declaration reds here, and that is the last place in this table
+    /// where a wrong value can hide (docs/DECISIONS.md entry 538).
+    #[test]
+    fn the_msvc_constants_are_the_literals_msvc_documents() {
+        assert_eq!(_O_CREAT, 0x100);
+        assert_eq!(_O_EXCL, 0x400);
+        assert_eq!(_O_TRUNC, 0x200);
+        assert_eq!(_O_APPEND, 0x8);
+        assert_eq!(_O_NOINHERIT, 0x80);
+        assert_eq!(_O_BINARY, 0x8000);
+    }
+
+    /// The hazard the translation exists to prevent, stated as a test: bionic's `O_CREAT` is `0x40`, and on MSVC `0x40` is
+    /// `_O_TEMPORARY`, which deletes the file when the last descriptor for it closes. A pass-through wrapper would create
+    /// files and silently remove them - not a wrong flag, a deleted file.
+    #[test]
+    fn bionics_o_creat_is_msvcs_delete_on_close_and_must_not_pass_through() {
+        const _O_TEMPORARY: c_int = 0x40;
+        assert_eq!(O_CREAT, _O_TEMPORARY, "the two numbers are the same number");
+        let (msvc, _) = msvc_open_flags(O_CREAT | O_WRONLY | O_TRUNC);
+        assert_eq!(
+            msvc & _O_TEMPORARY,
+            0,
+            "a translated O_CREAT must not leave MSVC's delete-on-close bit set"
+        );
+    }
+
     /// A flag word the table knows nothing about comes back as untranslated, not as zero.
     #[test]
     fn an_unknown_bit_is_reported() {

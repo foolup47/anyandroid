@@ -1,0 +1,27 @@
+# The names a19365d's gate-windows run listed as unresolved on the shim load, quoted from that log rather than from a
+# count: 25 names, in the order the loader reported them (docs/DECISIONS.md entry 538).
+wcslen
+strtol
+strtoul
+strtold
+wcstol
+wcstoul
+wcstoll
+wcstoull
+wcstof
+wcstod
+wcstold
+open
+close
+read
+getc
+getwc
+ungetwc
+fputwc
+btowc
+wctob
+wcrtomb
+mbrtowc
+mbtowc
+mbrlen
+mbsrtowcs

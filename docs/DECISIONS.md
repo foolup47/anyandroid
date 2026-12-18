@@ -28369,3 +28369,42 @@ Executable tree: `10171bf150a2c4cb` over 874 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 538. The MSVC constants are pinned to their literals, the delete-on-close hazard is a test, and the row asks the host
+
+**1. The table's own numbers are checked against literals, not against each other.** Every test 537 added compared with the same
+`_O_*` constants the table uses, so a table wired to a wrong constant would still pass: if `_O_APPEND` were declared `0x400` and
+`O_APPEND` mapped to it, all four would be green. `the_msvc_constants_are_the_literals_msvc_documents` asserts the six literals
+MSVC documents - `_O_CREAT 0x100`, `_O_EXCL 0x400`, `_O_TRUNC 0x200`, `_O_APPEND 0x8`, `_O_NOINHERIT 0x80`, `_O_BINARY 0x8000`
+- as numbers, so a wrong declaration reds there.
+
+**2. The hazard has a name.** bionic's `O_CREAT` is `0x40`, and on MSVC `0x40` is `_O_TEMPORARY`, which deletes the file when the
+last descriptor for it closes. A pass-through wrapper would create files and silently remove them - not a wrong flag, a deleted
+file. `bionics_o_creat_is_msvs_delete_on_close_and_must_not_pass_through` states it as a test: the two numbers are the same
+number, and a translated `O_CREAT` leaves that bit clear.
+
+**3. The row asks the host, and that measurement is what decides the .def.** dd88acb's census runs on the runner and says the
+platform answers `wcslen` - the loaded modules answer every name `windows-provided.txt` claims and 12 more the file does not
+name - while the shim load still stops at it, because a guest's resolution never reaches the runtime host table: a guest's
+fallback is the shim's static build-time table. So the 25 are a gap in the guest's fallback path as much as in the DLL's
+exports. The row now runs `crates/native/examples/host_symbols` over `crates/shim/census/windows-unresolved.txt`, the 25 names
+quoted from a19365d's log, and prints two named lists - answered by this host, answered by nobody - through
+`sys::host_symbol`, the function the loader itself asks. On this Linux host the answer is 25 answered and 0 by nobody, which is
+a control and not the measurement that matters; on the runner it is the Windows host's answer, and it decides whether 538's
+successor is a `.def` of 25 entries, a `.def` of a handful plus a fallthrough to `sys::host_symbol`, or a fallthrough alone.
+
+**4. The `.def` is written and held back.** A forwarder list of 22 entries and 3 aliases was drafted for
+`scripts/build-shim-dll.sh` and not committed: writing it before the measurement is a set of beliefs about which module carries
+each name, and the measurement above is what turns those beliefs into a list. The fallthrough is held back for the same reason
+and one more - it changes the resolution path the Linux record is pinned on (26904 resolutions, 33 from a host image, 12 from
+libz, and the two digests), and a change to that path is compared before and after or it is not made.
+
+**What this entry does not establish.** That the runner's host answers any of the 25: the row prints it and this host's answer
+is not evidence about Windows. That a forwarder to `ucrtbase.wcslen` would link: nothing has been linked. That a fallthrough
+would be safe on Linux: it is not written, and the pinned numbers above are what it would have to leave alone.
+
+Executable tree: `9635807b4aeb234d` over 876 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.
+the run that lands this entry.
