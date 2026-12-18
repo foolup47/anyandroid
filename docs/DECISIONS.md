@@ -29328,3 +29328,30 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `102518facde29d70` over 890 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 577. The base is lost on the first context switch, and the object's TLS surface is 20393 canary reads
+
+**1. The measurement, and it is (a).** The token test - two threads passing a token through auto-reset events, 2000 handoffs, **no `Sleep` anywhere** - lost the base **1983 times out of 2000**, the first at **handoff 1**, writing `0x12eefcd0f0` and reading back `0x0`, on the same base value in two separate runs. Against that, `Sleep(0)`, `SwitchToThread` and a busy second thread each lose **0 of 2000**. So it is a context switch of the thread and nothing narrower: the 17 survivors are the tail of a race, not evidence of a different mechanism.
+
+**2. The platform constraint, stated as one.** On Windows a guest that writes `%fs` **cannot rely on that base surviving a preemption**, and the register cannot be defended by writing it again before each call - the switch can land between the write and the read. Guest TLS access therefore has to go through a base the runtime controls, not through the hardware register. **This is a constraint for the project and not for one row:** every later stage inherits it, including 6b, and it is the number the next stage's shape should be decided against. The shim restore built in 574 is not merely unreachable where the fault happens: it is irrelevant.
+
+**3. The size of the problem, measured on the object that matters.** Over the disassembly of `libluanti.so` (`objdump -d --no-show-raw-insn`, 3,456,335 lines):
+
+- **20393 FS-relative operands**, and **every one of them is `mov %fs:0x28,<register>`** - a read, never a write;
+- **one distinct offset in the whole object: `0x28`**, the stack guard;
+- **4618 distinct functions** contain at least one of them, the largest concentrations being `Resample_Cubic_SSE4` (174), `read_seed` (154) and one `basic_string` constructor (130);
+- **zero `wrfsbase`, `wrfsgsbase` or `rdfsbase`** anywhere in the object, so nothing in the guest sets the register itself.
+
+**The measurement is a script, not a memory of one.** `scripts/row-tls-surface.sh <object>` prints every number in section 3 - the operand count, the distinct offsets, the written-versus-read split, the four register instructions, the function count and the five heaviest functions - so the figures can be re-taken on any object rather than quoted from this entry. Its output on this object is the list above, and it exits non-zero when the object is missing or `objdump` is absent rather than printing an empty measurement.
+
+**The patch cost is therefore the number the guard already pays.** 20393 is exactly the count of patch sites the canary patch rewrites, so the existing pass already covers the object's entire TLS surface: there is no second, larger surface hiding behind the canary. A register-relative form is also no longer than the original - `64 48 8b 04 25 28 00 00 00` is nine bytes and `49 8b 47 28` is four - so a rewrite that points the guard read at a runtime-controlled base fits in the space each site already occupies.
+
+**4. The ring's process, which decides whether an empty dump means anything.** The ring lives in the process that faults: the row runs `cargo run -p anyandroid-native --example luanti_value`, cargo spawns the example binary, and **the example binary is the process that loads the object, writes `%fs` and dies**. The row's shell is its parent and reads `target/luanti-value-hostcalls.txt` after the child exits, which is why the file has to be written by the child and flushed before it dies - as it is. So an empty dump from that file is a statement about the faulting process, not about a different one, and the pre-registered reading in 575 stands.
+
+**This bundle changes the record and adds one script, so its tree line moves only by the script.** A reader comparing it with 576 should see the new file in the diff and the hash change accordingly; the entry's own line is the tree after the script, not before it.
+
+**What this entry does not establish.** That every object has only the canary: this is one object's surface, and a game that keeps real data in thread-local storage would show other offsets - the measurement is the method, not the general answer. That a register-relative rewrite is safe at every site: it needs a register the runtime can dedicate across the whole call, which nothing here has chosen. That the 17 survivors of the token test are only a race: they are consistent with one, and no run has isolated them. That 6b's shape should follow from these numbers: they are what that decision should be made against, not the decision.
+
+Executable tree: `4ec908e58f19682a` over 891 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
