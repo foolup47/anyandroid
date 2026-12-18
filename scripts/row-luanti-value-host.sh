@@ -875,33 +875,43 @@ fi
 echo "luanti value: guest-only frontier: ${guest_frontier:-none, the object loaded}"
 echo "luanti value: with the shim, frontier: ${shim_frontier:-none, the object loaded}"
 
+# The runs that can produce a digest differ by platform, and the row's state has to follow that (docs/DECISIONS.md entry
+# 588). On Windows neither unpatched run can: the guest-only run stops at the loader's own refusal, and the with-the-shim run
+# dies at the canary read because the platform discarded the base, which is what the control above asserts. So on Windows the
+# acceptance is the patched route's digest against the oracle rewritten over the loader's own sites, compared below, and this
+# row must not skip there - a row that can only skip where the acceptance lives is the same defect as a control that cannot
+# fail. On Linux all three runs are available and the unpatched digests are compared as they always were.
+if [ -n "$shim_dll" ]; then
+  echo "luanti value: on $platform the two unpatched runs cannot compute a digest by design (guest-only stops at the loader's refusal, with-the-shim dies at the canary read), so the acceptance here is the patched route's digest against the oracle, compared below"
+else
 if [ -z "$guest_got" ] && [ -z "$shim_got" ]; then
-  # A row's state is one of pass, fail or skip, not two at once (docs/DECISIONS.md entry 585). With checks already failed
-  # this run is red, and the frontiers are context for that red: printing the skip line here made the gate count the same
-  # run as skipped and failed, which is why 580-584 reported 100 or 101 skipped rows beside one failed row.
-  if [ "$failures" -ne 0 ]; then
-    echo "luanti value: the loader refused the pinned object on host $(uname -s) in both runs, so the value was not computed through it - the two frontiers are the measurement, and this run is red rather than skipped because $failures check(s) already failed"
-    echo "luanti value: verdict - $failures check(s) failed"
-    exit 1
+    # A row's state is one of pass, fail or skip, not two at once (docs/DECISIONS.md entry 585). With checks already failed
+    # this run is red, and the frontiers are context for that red: printing the skip line here made the gate count the same
+    # run as skipped and failed, which is why 580-584 reported 100 or 101 skipped rows beside one failed row.
+    if [ "$failures" -ne 0 ]; then
+      echo "luanti value: the loader refused the pinned object on host $(uname -s) in both runs, so the value was not computed through it - the two frontiers are the measurement, and this run is red rather than skipped because $failures check(s) already failed"
+      echo "luanti value: verdict - $failures check(s) failed"
+      exit 1
+    fi
+    echo "luanti value: skipped, the loader refused the pinned object on host $(uname -s) in both runs, so the value was not computed through it - the two frontiers are the measurement"
+    exit 0
   fi
-  echo "luanti value: skipped, the loader refused the pinned object on host $(uname -s) in both runs, so the value was not computed through it - the two frontiers are the measurement"
-  exit 0
+  
+  # Whichever run computed a digest is compared with the oracle computed here from the APK. Both computing is the case the
+  # stage is for; one computing is still a value through this tree's loader and is compared the same way.
+  for pair in "guest-only:$guest_got" "with the shim:$shim_got"; do
+    label=${pair%%:*}
+    value=${pair#*:}
+    [ -n "$value" ] || continue
+    echo "luanti value: object $value ($label run)"
+    echo "luanti value: oracle $oracle"
+    if [ "$value" = "$oracle" ]; then
+      echo "luanti value: MATCH - host $(uname -s) computed the object's own value through this tree's own loader ($label run)"
+    else
+      fail "the object's own value through this tree's loader is not the digest computed here from the APK ($label run)"
+    fi
+  done
 fi
-
-# Whichever run computed a digest is compared with the oracle computed here from the APK. Both computing is the case the
-# stage is for; one computing is still a value through this tree's loader and is compared the same way.
-for pair in "guest-only:$guest_got" "with the shim:$shim_got"; do
-  label=${pair%%:*}
-  value=${pair#*:}
-  [ -n "$value" ] || continue
-  echo "luanti value: object $value ($label run)"
-  echo "luanti value: oracle $oracle"
-  if [ "$value" = "$oracle" ]; then
-    echo "luanti value: MATCH - host $(uname -s) computed the object's own value through this tree's own loader ($label run)"
-  else
-    fail "the object's own value through this tree's loader is not the digest computed here from the APK ($label run)"
-  fi
-done
 
 # Recipe 1 of entry 532's acceptance test, built in rather than left to verification: a site whose address puts its
 # instruction past the end of the object must be refused by name. The address is the object's base plus 0x2000000, which is

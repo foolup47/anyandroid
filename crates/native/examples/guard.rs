@@ -118,6 +118,10 @@ enum PhaseExpectation {
     /// Where it faults follows whether the platform kept the base, which is not this row's to promise: counted, printed
     /// and not asserted - except that a fault at the prologue's canary read is refused, because the patch covers it.
     PlatformDecides,
+    /// The class is asserted and the phase is not: the smash is caught by the shim's own stack-check path, which reports
+    /// "the stack canary was wrong" and never sets the fixture's phase word, so the phase there is the platform's
+    /// (docs/DECISIONS.md entry 588).
+    CanaryReported,
 }
 
 // One table for both platforms: what each function's fault location would be worth asserting does not change with the
@@ -129,8 +133,9 @@ fn expected_phase(name: &str) -> PhaseExpectation {
         "guard_host_io" | "guard_spin" => PhaseExpectation::MustReturn,
         // The null dereference is in the body and nowhere else.
         "guard_null" => PhaseExpectation::In(1),
-        // The smashed local is caught by the epilogue's compare, which is what the canary is for.
-        "guard_smash" => PhaseExpectation::In(2),
+        // The smashed local is caught by the shim's stack-check-fail path rather than by a canary read the fixture can
+        // point at, so what is asserted is the class and the phase is the platform's (entry 588).
+        "guard_smash" => PhaseExpectation::CanaryReported,
         // guard_tls faults at the body's read of the thread-local when the platform has discarded the base, and at the
         // epilogue's canary read when it has not, so its phase follows the platform and is reported rather than asserted.
         _ => PhaseExpectation::PlatformDecides,
@@ -170,11 +175,13 @@ fn expected(name: &str) -> Class {
 /// the Windows branch, because an assertion nobody has seen fail is the class this project keeps closing
 /// (docs/DECISIONS.md entries 585 and 586): the prologue's canary read is always wrong - the patch covers it - and a
 /// function whose phase is ours to promise must land in it.
-fn phase_is_wrong(want: PhaseExpectation, got: Option<u64>, returned: bool) -> bool {
+fn phase_is_wrong(want: PhaseExpectation, got: Option<u64>, class: Class) -> bool {
     match want {
         // A function that must return and instead faulted is a finding, whether or not the fault reported a phase: a
         // silent death is the case this arm exists for (entry 587).
-        PhaseExpectation::MustReturn => !returned,
+        PhaseExpectation::MustReturn => class != Class::Returned,
+        // The class is the assertion here, and the prologue is still refused if a phase is ever reported for it.
+        PhaseExpectation::CanaryReported => class != Class::CanaryReported || got == Some(0),
         PhaseExpectation::In(want_phase) => match got {
             Some(phase) => phase != want_phase || phase == 0,
             None => true,
@@ -185,26 +192,34 @@ fn phase_is_wrong(want: PhaseExpectation, got: Option<u64>, returned: bool) -> b
 
 #[cfg(test)]
 mod phase_tests {
-    use super::{phase_is_wrong, PhaseExpectation};
+    use super::{phase_is_wrong, Class, PhaseExpectation};
 
     #[test]
     fn the_promised_phase_passes() {
-        assert!(!phase_is_wrong(PhaseExpectation::In(2), Some(2), false));
-        assert!(!phase_is_wrong(PhaseExpectation::In(1), Some(1), false));
+        assert!(!phase_is_wrong(
+            PhaseExpectation::In(2),
+            Some(2),
+            Class::FaultedBaseLive
+        ));
+        assert!(!phase_is_wrong(
+            PhaseExpectation::In(1),
+            Some(1),
+            Class::FaultedBaseLost
+        ));
     }
 
     #[test]
     fn the_wrong_phase_fails() {
         assert!(
-            phase_is_wrong(PhaseExpectation::In(2), Some(1), false),
+            phase_is_wrong(PhaseExpectation::In(2), Some(1), Class::FaultedBaseLive),
             "the epilogue was promised and the body faulted"
         );
         assert!(
-            phase_is_wrong(PhaseExpectation::In(1), Some(2), false),
+            phase_is_wrong(PhaseExpectation::In(1), Some(2), Class::FaultedBaseLost),
             "the body was promised and the epilogue faulted"
         );
         assert!(
-            phase_is_wrong(PhaseExpectation::In(2), None, false),
+            phase_is_wrong(PhaseExpectation::In(2), None, Class::FaultedBaseLive),
             "a promised phase with no phase reported"
         );
     }
@@ -212,35 +227,71 @@ mod phase_tests {
     #[test]
     fn a_function_that_must_return_and_faults_fails() {
         assert!(
-            phase_is_wrong(PhaseExpectation::MustReturn, Some(1), false),
+            phase_is_wrong(
+                PhaseExpectation::MustReturn,
+                Some(1),
+                Class::FaultedBaseLost
+            ),
             "a fault in the body of a function that must return"
         );
         assert!(
-            phase_is_wrong(PhaseExpectation::MustReturn, None, false),
+            phase_is_wrong(PhaseExpectation::MustReturn, None, Class::FaultedSilently),
             "a silent death of a function that must return is still a death"
         );
         assert!(
-            !phase_is_wrong(PhaseExpectation::MustReturn, None, true),
+            !phase_is_wrong(PhaseExpectation::MustReturn, None, Class::Returned),
             "the function returned, so there is nothing to refuse"
         );
     }
 
     #[test]
-    fn the_prologue_always_fails() {
-        assert!(phase_is_wrong(PhaseExpectation::In(0), Some(0), false));
+    fn the_smash_asserts_its_class_and_not_its_phase() {
         assert!(
-            phase_is_wrong(PhaseExpectation::PlatformDecides, Some(0), false),
+            !phase_is_wrong(
+                PhaseExpectation::CanaryReported,
+                None,
+                Class::CanaryReported
+            ),
+            "the shim's stack-check path reports no phase, and that is the class this arm asserts"
+        );
+        assert!(
+            phase_is_wrong(PhaseExpectation::CanaryReported, None, Class::Returned),
+            "the smash returned, so the canary was not reported"
+        );
+        assert!(
+            phase_is_wrong(
+                PhaseExpectation::CanaryReported,
+                Some(0),
+                Class::CanaryReported
+            ),
+            "a prologue read is refused in this state too"
+        );
+    }
+
+    #[test]
+    fn the_prologue_always_fails() {
+        assert!(phase_is_wrong(
+            PhaseExpectation::In(0),
+            Some(0),
+            Class::FaultedBaseLive
+        ));
+        assert!(
+            phase_is_wrong(
+                PhaseExpectation::PlatformDecides,
+                Some(0),
+                Class::FaultedBaseLost
+            ),
             "the prologue's read is the one the patch must have covered"
         );
         assert!(!phase_is_wrong(
             PhaseExpectation::PlatformDecides,
             Some(1),
-            false
+            Class::FaultedBaseLost
         ));
         assert!(!phase_is_wrong(
             PhaseExpectation::PlatformDecides,
             Some(2),
-            false
+            Class::FaultedBaseLive
         ));
     }
 }
@@ -307,7 +358,7 @@ fn main() {
             // Two platforms, two truths: off Windows there is no base to lose, so the classes are deterministic and are
             // asserted as they always were; on Windows the class follows the platform and the phase is what is asserted.
             let phase_wrong = if cfg!(windows) {
-                phase_is_wrong(want_phase, phase, class == Class::Returned)
+                phase_is_wrong(want_phase, phase, class)
             } else {
                 class != want
             };
@@ -406,6 +457,9 @@ fn main() {
                     PhaseExpectation::PlatformDecides => {
                         " (none: this function's fault location follows the platform)".to_string()
                     }
+                    PhaseExpectation::CanaryReported => {
+                        " (none: the class is asserted, the phase belongs to the shim's stack-check path)".to_string()
+                    }
                 },
                 phase_faults,
                 unasserted
@@ -415,6 +469,9 @@ fn main() {
             short += 1;
         }
     }
+    // One line, one spelling, its own greppable form (docs/DECISIONS.md entry 588): a detector that keys on an English
+    // sentence breaks the next time the sentence improves, and one did.
+    println!("guard: RESULT {}", if short == 0 { "PASS" } else { "FAIL" });
     if short == 0 {
         if cfg!(windows) {
             println!("guard: every repeat landed in the phase this row promises, and the base-state classes are reported above rather than asserted");

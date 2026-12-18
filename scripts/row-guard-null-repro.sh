@@ -43,8 +43,11 @@ while [ "$attempt" -le "$attempts" ]; do
   rc=$?
   null_line=$(grep -m1 '^guard guard_null: repeats:' "$out" || true)
   echo "attempt $attempt: exit $rc; ${null_line:-no guard_null tally line in this attempt}"
-  if grep -q 'had a repeat outside its expected class' "$out"; then
-    echo "REPRODUCED on attempt $attempt of $attempts: a repeat landed outside its expected class."
+  # The row prints one machine-readable line for its verdict, and this matches that token rather than an English sentence:
+  # 586 changed the sentence and left this detector matching a string that no longer existed, so a DID NOT REPRODUCE from
+  # here meant nothing (docs/DECISIONS.md entry 588).
+  if grep -q '^guard: RESULT FAIL$' "$out"; then
+    echo "REPRODUCED on attempt $attempt of $attempts: the guard row printed 'guard: RESULT FAIL'."
     echo "--- the failing attempt's whole output, which now carries the failing repeat's child output ---"
     cat "$out"
     echo "--- end of the failing attempt ---"
@@ -56,7 +59,7 @@ while [ "$attempt" -le "$attempts" ]; do
   attempt=$((attempt + 1))
 done
 
-echo "DID NOT REPRODUCE: $attempts attempts of the guard row, no repeat outside its expected class." >&2
+echo "DID NOT REPRODUCE: $attempts attempts of the guard row, and none printed 'guard: RESULT FAIL'." >&2
 echo "That is a result, not a pass. Either the failure is rarer than one in five, or this host never writes %fs" >&2
 echo "and the reproducer cannot run here at all. Raise the attempt count or run it on the Windows runner." >&2
 exit 1
