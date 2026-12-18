@@ -666,6 +666,7 @@ elif [ -n "$guest_line" ]; then
     fail "the fallthrough line is missing, so a guest answered by the host process would be invisible in the log"
   else
     echo "luanti value: the guest's answers from the host process as a fallthrough: $fallthrough_count"
+    echo "luanti value: the disallowed count covers answers from places this row does not allow, and a fallthrough answer is counted in its own bucket - so 0 here does not mean every guest answer came from the shim (docs/DECISIONS.md entry 541)"
   fi
   grep -q "0 from a place this row does not allow" <<<"$guest_line" \
     && echo "luanti value: every guest answer came from a place this row allows: $guest_line" \

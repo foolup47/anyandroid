@@ -28502,3 +28502,47 @@ either way, and this entry does not predict it.
 Executable tree: `6b0f763f04086291` over 879 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 541. One entry per unresolved name, the alias line a reader can trust, and the two wrappers that are not WinSock
+
+**1. The count and the names agree now.** The shim load reported `8 name(s)` for eight import sites over five names - `strdup`
+three times, `write` twice - so the count overstated the work by three, the same family as the 24-for-25 the previous bundle
+fixed. The unresolved list keeps one entry per name in first-seen order, so the number a reader counts is the number the message
+states.
+
+**2. The alias line prints names.** `scripts/build-shim-dll.sh` captured the `=` in its `sed`, so its line read
+`open = close = read =`; it captures the name alone now and prints `open close read write strdup`. A line a reader is meant to
+check against a `.def` has to be the line that is in the `.def`.
+
+**3. `write` and `strdup` are wrappers, not aliases to a CRT name.** Both are in `RUNTIME_SYMBOLS`, so the crate cannot define
+them and the DLL aliases functions of ours; both differ from their MSVC forms in width rather than in name. bionic's `write`
+takes a `size_t` and returns `ssize_t` where `_write` takes an `unsigned int` and returns `int`, so `msvc_write_count` refuses a
+count past `u32::MAX` instead of truncating it into a short write a caller would believe, and the return is widened rather than
+narrowed; `strdup` and `_strdup` agree, and the copy is freed by the CRT that made it. Tested:
+`a_write_count_that_does_not_fit_is_refused_rather_than_truncated` - zero, a megabyte, `u32::MAX` and `u32::MAX + 1` - in the
+gate's `cargo test --all` row, seven tests in the module now. `cargo check --target x86_64-pc-windows-gnu` exits 0.
+
+**4. The three WinSock names are a bundle of their own, and this is why.** `socket`, `inet_pton` and `inet_ntop` have no
+`_socket`, `_inet_pton` or `_inet_ntop` in the MSVC CRT: they live in WinSock, they need `WSAStartup` before first use, and
+their failure convention is `SOCKET_ERROR` with `WSAGetLastError` rather than `-1` with `errno`. bionic's callers read `errno`
+and expect bionic's return values, so each needs a real implementation that calls WinSock and translates both the return and
+the error - and the error translation is the part that is silently wrong if it is skipped, because a caller checking
+`errno == EINPROGRESS` learns nothing from a WSA code left somewhere else. That is more than this bundle, and it is the next one
+rather than half of this one.
+
+**5. The guest-only load's 74 is not a failure of the aliases.** A guest-only load has no DLL, so nothing aliases `open`,
+`close` or `read` there and they stay in its unresolved set; the A5 path is the shim load, and the guest-only number is the
+control it always was. Said here so the 74 is not read as the aliases not working.
+
+**6. `0 from a place this row does not allow` no longer means every answer came from the shim.** A fallthrough answer is counted
+in its own bucket, so that zero keeps passing while 22 answers arrive by fallthrough. The row prints the sentence beside the
+number, because a reader who takes the zero for the old meaning has been told something false by a line that is technically
+true.
+
+**What this entry does not establish.** That `write` and `strdup` are answered on Windows: the wrappers compile for the target
+and the alias file carries them, and nothing has linked. That the WinSock three are the last of the five: they are what the
+run's five names say, and the run after this one is what says whether it is.
+
+Executable tree: `86dd26fcb7a7c2e7` over 879 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

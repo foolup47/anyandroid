@@ -176,7 +176,7 @@ def_file=${TMPDIR:-/tmp}/anyandroid-shim-exports.def
 aliases=crates/shim/windows-forwarders.txt
 if [ -f "$aliases" ]; then
   sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*[[:space:]]*=[[:space:]]*[A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*$/\1/p' "$aliases" >> "$def_file"
-  echo "build-shim-dll: the export list is $(grep -c . "$def_file") line(s): $(grep -c . crates/shim/implemented.txt) from crates/shim/implemented.txt and $(sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*[[:space:]]*=\).*/\1/p' "$aliases" | tr '\n' ' ')from $aliases, at $def_file"
+  echo "build-shim-dll: the export list is $(grep -c . "$def_file") line(s): $(grep -c . crates/shim/implemented.txt) from crates/shim/implemented.txt and $(sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*=.*/\1/p' "$aliases" | tr '\n' ' ')from $aliases, at $def_file"
   echo "build-shim-dll: the aliased export names are: $(sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*=.*/\1/p' "$aliases" | tr '\n' ' ')"
 else
   echo "build-shim-dll: $aliases is missing, so a guest asking for open, close or read is answered by the fallthrough or by nothing"

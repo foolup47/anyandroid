@@ -143,6 +143,71 @@ unsafe fn read_msvc(_fd: c_int, _buf: *mut c_void, _count: usize) -> isize {
     -1
 }
 
+/// The count `_write` can take: bionic's `write` takes a `size_t` and returns `ssize_t`, MSVC's `_write` takes an
+/// `unsigned int` and returns `int`. A count past `u32::MAX` is refused rather than truncated into a smaller write that the
+/// caller would read as a short write, and a return is widened rather than narrowed (docs/DECISIONS.md entry 541).
+pub fn msvc_write_count(count: usize) -> Option<u32> {
+    if count > u32::MAX as usize {
+        None
+    } else {
+        Some(count as u32)
+    }
+}
+
+/// `write`, aliased to `write` in the DLL's export table.
+///
+/// # Safety
+///
+/// `buf` must point at `count` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn anyandroid_write(fd: c_int, buf: *const c_void, count: usize) -> isize {
+    let Some(count) = msvc_write_count(count) else {
+        println!(
+            "shim: anyandroid_write: a count of {count} byte(s) does not fit _write's unsigned int, so it was refused rather than truncated"
+        );
+        return -1;
+    };
+    write_msvc(fd, buf, count)
+}
+
+#[cfg(windows)]
+unsafe fn write_msvc(fd: c_int, buf: *const c_void, count: u32) -> isize {
+    extern "C" {
+        fn _write(fd: c_int, buf: *const c_void, count: u32) -> c_int;
+    }
+    _write(fd, buf, count) as isize
+}
+
+#[cfg(not(windows))]
+unsafe fn write_msvc(_fd: c_int, _buf: *const c_void, _count: u32) -> isize {
+    -1
+}
+
+/// `strdup`, aliased to `strdup` in the DLL's export table. Both sides return a `malloc`'d copy, so there is nothing to
+/// translate but the name - and the copy is freed by the same CRT that made it, which is why the alias is safe where a
+/// wrapper around a different allocator would not be.
+///
+/// # Safety
+///
+/// `text` must be a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn anyandroid_strdup(text: *const u8) -> *mut u8 {
+    strdup_msvc(text)
+}
+
+#[cfg(windows)]
+unsafe fn strdup_msvc(text: *const u8) -> *mut u8 {
+    extern "C" {
+        fn _strdup(text: *const u8) -> *mut u8;
+    }
+    _strdup(text)
+}
+
+#[cfg(not(windows))]
+unsafe fn strdup_msvc(_text: *const u8) -> *mut u8 {
+    core::ptr::null_mut()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,6 +277,16 @@ mod tests {
             0,
             "a translated O_CREAT must not leave MSVC's delete-on-close bit set"
         );
+    }
+
+    /// The width check the two wrappers exist for: a count that fits passes through unchanged, and one that does not is
+    /// refused rather than truncated into a short write the caller would believe.
+    #[test]
+    fn a_write_count_that_does_not_fit_is_refused_rather_than_truncated() {
+        assert_eq!(msvc_write_count(0), Some(0));
+        assert_eq!(msvc_write_count(1 << 20), Some(1 << 20));
+        assert_eq!(msvc_write_count(u32::MAX as usize), Some(u32::MAX));
+        assert_eq!(msvc_write_count(u32::MAX as usize + 1), None);
     }
 
     /// A flag word the table knows nothing about comes back as untranslated, not as zero.

@@ -12,3 +12,9 @@
 open = anyandroid_open
 close = anyandroid_close
 read = anyandroid_read
+#
+# The two the guest's fallthrough could not take: write and strdup are in RUNTIME_SYMBOLS as well, so the crate cannot define
+# them, and their Windows forms differ in width rather than in name - _write takes an unsigned int count and returns int where
+# bionic takes size_t and returns ssize_t (docs/DECISIONS.md entry 541).
+write = anyandroid_write
+strdup = anyandroid_strdup

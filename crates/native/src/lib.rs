@@ -1303,7 +1303,16 @@ impl Image {
                 self.needed.join(", ")
             )
         };
-        self.unresolved.push(record);
+        // One entry per name, in first-seen order: a name imported at eight sites is one name and eight relocations, and a
+        // count that says eight overstates the work by the number of sites - the same defect as a set whose printed size
+        // disagrees with its stated size (docs/DECISIONS.md entry 541).
+        if !self
+            .unresolved
+            .iter()
+            .any(|existing| existing.starts_with(&format!("{asked} ")))
+        {
+            self.unresolved.push(record);
+        }
         Ok(0)
     }
 
