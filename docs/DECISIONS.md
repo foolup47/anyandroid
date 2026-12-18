@@ -27544,3 +27544,45 @@ Executable tree: `c3d82da4b6167557` over 868 files, by `git ls-files -z | xargs 
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
+
+## 521. The three names, and a probe that says what it tried
+
+**1. The formatted-output calls are the underscore spellings now.** The first Windows run got further than any before it -
+`windows.c` compiled, `bcrypt.lib` went in, the `.dll.lib` and `.dll.exp` were written - and the link stopped on three
+unresolved externals that were all names. `snprintf` and `vsnprintf` are not what the MSVC CRT exports; `_snprintf` and
+`_vsnprintf` are, and both toolchains have the underscore forms, so `crates/shim/c/windows.c` uses them at its three call sites
+(`shim_log_emit`, `__android_log_vprint`, `__android_log_assert`) and the file still builds either way. Neither underscore form
+guarantees a terminator when it truncates, so each call now writes the last byte itself. That the note named only these three
+is itself the finding: `fopen_s`, `_fclose_nolock`, `_fread_nolock`, `_fgetc_nolock`, `vfprintf`, `_fileno`, `_errno`,
+`BCryptGenRandom` and `atexit` all resolved, so the rest of the file's CRT surface is right.
+
+**2. The probe now says which compiler it tried and why it was passed over.** It chose `cc` on the runner and the log did not
+say whether `cl` was absent from PATH or present and rejected, which is the difference between a broken toolchain and a broken
+invocation. Each candidate now prints one line: absent from PATH, or the path it was found at and accepted, or the path it was
+found at and rejected followed by the first five lines of its own output. `cl` is asked with the hyphen spellings
+(`-nologo -c -Fo<path>`) and with `MSYS2_ARG_CONV_EXCL='*'` set for the invocation, because every argument of the slashed form
+begins with `/` and that is the shape MSYS rewrote for `/DEF:` in 518; the same treatment went to the existing `cl` invocation
+for `strings.c`, which had the same shape and was there before tonight.
+
+**3. A mingw-built object inside an MSVC-linked DLL is now said out loud, not lived with.** `cl` is preferred, and the probe is
+what finds it. When `cc` is the compiler, the script prints that the object is mingw-built while the link uses the MSVC CRT, and
+that `FILE *` values cross that boundary - `fopen_s` returns one and `fread` and `fprintf` take it - so a clean link can still be
+followed by a corrupted first `fopen`. The entry says the same. This matters more than it did for `strings.c`: that object has
+been mingw-built on this runner all along (the compiler chain tried `cc` first) and it links cleanly because it carries no
+`FILE`; `windows.c` is the first object in this tree where a `FILE *` crosses between the two CRTs.
+
+**4. Measured here.** With the llvm-mingw clang in `/tmp/win`, `windows.c` still compiles for Windows after the change - a
+7546-byte object, no errors and no warnings. Running the script on this host prints, in order: `build-shim-dll: compiler probe:
+cl is not on PATH`, then `build-shim-dll: compiler probe: cc at /usr/bin/cc is on PATH and rejected the probe; its own words,
+first five lines:` with `/tmp/anyandroid-shim-winprobe.c:1:10: fatal error: windows.h: No such file or directory`, then the
+sentence that the file is not compiled here.
+
+**What this entry does not establish.** Whether `cl` is on that runner's PATH at all, or whether the hyphen forms are what its
+probe was failing on: the next run's probe lines are the evidence, and they now say which case it is. That the link then
+resolves: if `_snprintf` and `_vsnprintf` are the last three names, it links; if anything else is missing the note will name it.
+That the object in the image was built by `cl`: the log line says which compiler built it, and the entry does not assume.
+
+Executable tree: `279dff87216c0cd1` over 868 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

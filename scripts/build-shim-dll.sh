@@ -43,7 +43,7 @@ if [ -f crates/shim/c/strings.c ]; then
   if command -v cc >/dev/null 2>&1; then
     cc -c -o "$c_obj" crates/shim/c/strings.c || { echo "build-shim-dll: strings.c did not compile with cc" >&2; exit 1; }
   elif command -v cl >/dev/null 2>&1; then
-    cl /nologo /c "/Fo$c_obj" crates/shim/c/strings.c >/dev/null || { echo "build-shim-dll: strings.c did not compile with cl" >&2; exit 1; }
+    MSYS2_ARG_CONV_EXCL='*' cl -nologo -c -Fo"$c_obj" crates/shim/c/strings.c >/dev/null || { echo "build-shim-dll: strings.c did not compile with cl" >&2; exit 1; }
   else
     echo "build-shim-dll: no C compiler on PATH, so the DLL will lack the shim's own C implementations" >&2
   fi
@@ -71,22 +71,51 @@ link_args="$link_args -C link-arg=-DEF:$(win_path "$def_file")"
 # has a cc that cannot see <windows.h> and the runner's cl can.
 win_obj=""
 probe=${TMPDIR:-/tmp}/anyandroid-shim-winprobe.c
+probe_obj=${probe%.c}.obj
 printf '#include <windows.h>\n#include <bcrypt.h>\nint main(void) { return 0; }\n' > "$probe"
+# cl is asked with the hyphen spellings and with argument conversion switched off, because a leading `/` is what MSYS
+# rewrites into a path under its own root - 518 paid for that once with `/DEF:` - and every argument of the slashed form
+# begins with one. Each candidate says why it was passed over: a probe that falls back silently leaves the log unable to
+# say whether cl was missing or refused, which is the difference between a broken toolchain and a broken invocation
+# (docs/DECISIONS.md entry 521).
 win_cc=""
-if command -v cl >/dev/null 2>&1 && cl /nologo /c "/Fo${probe%.c}.obj" "$probe" >/dev/null 2>&1; then
-  win_cc=cl
-elif command -v cc >/dev/null 2>&1 && cc -c -o "${probe%.c}.obj" "$probe" >/dev/null 2>&1; then
-  win_cc=cc
+if command -v cl >/dev/null 2>&1; then
+  probe_out=$(MSYS2_ARG_CONV_EXCL='*' cl -nologo -c -Fo"$probe_obj" "$probe" 2>&1) || true
+  if [ -f "$probe_obj" ]; then
+    win_cc=cl
+    echo "build-shim-dll: compiler probe: cl at $(command -v cl) accepted a Windows object"
+  else
+    echo "build-shim-dll: compiler probe: cl at $(command -v cl) is on PATH and rejected the probe; its own words, first five lines:"
+    printf '%s\n' "$probe_out" | head -5
+  fi
+else
+  echo "build-shim-dll: compiler probe: cl is not on PATH"
 fi
-rm -f "$probe" "${probe%.c}.obj"
+if [ -z "$win_cc" ]; then
+  if command -v cc >/dev/null 2>&1; then
+    probe_out=$(cc -c -o "$probe_obj" "$probe" 2>&1) || true
+    if [ -f "$probe_obj" ]; then
+      win_cc=cc
+      echo "build-shim-dll: compiler probe: cc at $(command -v cc) accepted a Windows object"
+    else
+      echo "build-shim-dll: compiler probe: cc at $(command -v cc) is on PATH and rejected the probe; its own words, first five lines:"
+      printf '%s\n' "$probe_out" | head -5
+    fi
+  else
+    echo "build-shim-dll: compiler probe: cc is not on PATH"
+  fi
+fi
+rm -f "$probe" "$probe_obj"
 if [ -z "$win_cc" ]; then
   echo "build-shim-dll: no C compiler on this host can build a Windows object, so crates/shim/c/windows.c is not compiled here and the link will ask the image for names only that file supplies"
 elif [ "$win_cc" = cl ]; then
   win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
-  cl /nologo /c "/Fo$win_obj" crates/shim/c/windows.c >/dev/null || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cl" >&2; exit 1; }
+  MSYS2_ARG_CONV_EXCL='*' cl -nologo -c -Fo"$win_obj" crates/shim/c/windows.c || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cl" >&2; exit 1; }
+  echo "build-shim-dll: crates/shim/c/windows.c was compiled by cl at $(command -v cl), the same compiler family the MSVC link expects, so FILE * values cross no boundary"
 else
   win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
   cc -c -o "$win_obj" crates/shim/c/windows.c || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cc" >&2; exit 1; }
+  echo "build-shim-dll: WARNING: crates/shim/c/windows.c was compiled by cc at $(command -v cc), not cl. That object is mingw-built and this link uses the MSVC CRT, and FILE * values cross that boundary - fopen_s returns one and fread and fprintf take it. If the two CRT layouts differ, the link can be clean and the first guest fopen corrupts memory; this is a finding to report, not a state to live in"
 fi
 if [ -n "$win_obj" ]; then
   link_args="$link_args -C link-arg=$(win_path "$win_obj")"

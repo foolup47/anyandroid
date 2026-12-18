@@ -244,8 +244,13 @@ static const char *shim_log_priority(int prio) {
 
 static void shim_log_emit(int prio, const char *tag, const char *message) {
     char line[2048];
-    snprintf(line, sizeof line, "%s/%s: %s", shim_log_priority(prio), tag == NULL ? "(null)" : tag,
-             message == NULL ? "(null)" : message);
+    /* The underscore spellings, because those are the names the MSVC CRT exports: the three unresolved externals the
+     * first Windows link reported were these formatted-output calls, and `_snprintf` and `_vsnprintf` are present in
+     * both toolchains (docs/DECISIONS.md entry 521). Neither guarantees a terminator when it truncates, so the last
+     * byte is written here. */
+    _snprintf(line, sizeof line, "%s/%s: %s", shim_log_priority(prio), tag == NULL ? "(null)" : tag,
+              message == NULL ? "(null)" : message);
+    line[sizeof line - 1] = '\0';
     fprintf(stderr, "anyandroid-shim: %s\n", line);
     OutputDebugStringA("anyandroid-shim: ");
     OutputDebugStringA(line);
@@ -259,7 +264,8 @@ int __android_log_write(int prio, const char *tag, const char *text) {
 
 int __android_log_vprint(int prio, const char *tag, const char *fmt, va_list ap) {
     char message[1800];
-    vsnprintf(message, sizeof message, fmt, ap);
+    _vsnprintf(message, sizeof message, fmt, ap);
+    message[sizeof message - 1] = '\0';
     shim_log_emit(prio, tag, message);
     return 0;
 }
@@ -280,7 +286,8 @@ void __android_log_assert(const char *cond, const char *tag, const char *fmt, ..
     va_list ap;
     if (fmt != NULL) {
         va_start(ap, fmt);
-        vsnprintf(message, sizeof message, fmt, ap);
+        _vsnprintf(message, sizeof message, fmt, ap);
+        message[sizeof message - 1] = '\0';
         va_end(ap);
     } else {
         message[0] = '\0';
