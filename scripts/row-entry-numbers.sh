@@ -13,8 +13,8 @@ failures=0
 fail() { echo "entry numbers: FAILED: $1"; failures=$((failures + 1)); }
 # The headings that are already pushed and do not increase, recorded by line: entry 323 sits between 327 and 328, and two
 # entries are numbered 438, which entry 440 documents. Anything else is a new defect.
-known_duplicates="438:23983 438:24003"
-known_decreases="323:21224"
+known_duplicates="438:23726 438:23746"
+known_decreases="323:20967"
 headings=$(grep -n '^## [0-9][0-9]*\.' "$doc" | sed 's/^\([0-9]*\):## \([0-9]*\)\..*/\2:\1/')
 count=$(printf '%s\n' "$headings" | wc -l)
 # Two different defects, counted separately: a number used twice (both of its lines are named, so the pair is visible)

@@ -1566,7 +1566,6 @@ y = 0.
   `FILL_VERTICAL`. A child taller than the bar gets a negative y rather than being clamped, as the
   framework does; nothing in the editor draws one.
 
-
 ## 53. The host reports a layout pass to `ViewTreeObserver` (bundle V)
 
 The editor's count never arrived: zero `set_text` calls through create, start and resume, on both the
@@ -1610,7 +1609,6 @@ the event a device sends, and records what that proved and what it did not.
   `compat/tracker.json` like any other implemented member, so the coverage figure moves by one for a
   reason recorded here rather than quietly.
 
-
 ## 54. What sets the editor's count, read from the DEX (bundle W)
 
 `scripts/dev/dex-calls.py` (new, a development tool, not runtime code) parses a DEX and prints, for a
@@ -1634,7 +1632,6 @@ follow virtual dispatch. Everything below is a reading of the pinned APK, not a 
   not take, or an earlier call in `onCreate` returns a value that changes the path. The next reading is
   `onCreate`'s control flow around that instruction, which needs a decoder that follows branches, not
   this one.
-
 
 ## 55. `--trace`: what the run actually calls, and the divergence it found (bundle X)
 
@@ -1663,7 +1660,6 @@ makes is the framework's own work and would spend the budget before `onCreate`.
 - **Not established.** The trace does not name the caller (the interpreter reports the callee and the
   value, not the calling frame), so the sequence is read by position against the static list rather
   than by call graph.
-
 
 ## 56. On a launcher launch the editor's count is never set (bundle Y)
 
@@ -1695,7 +1691,6 @@ source. Both are readings; neither is a device.
   in `onCreate` is the `OPEN_NEW` arm's (`newFile()` then `postDelayed(() -> editClicked(null), ...)`),
   not the count's, which is why it is unreachable for a launcher intent.
 
-
 ## 57. The font probe printed nothing anyone could read (bundle Z)
 
 `crates/ui/tests/font_probe.rs` exists to answer a platform question by printing: which family each
@@ -1717,7 +1712,6 @@ the process and not in the record, and the Windows answer we were waiting for di
   nobody could see, and was then read as if it had reported. The rule is in
   `docs/WORKING_RULES.md` as its fifth instance: a probe whose output is captured has produced no
   evidence, and the run being green makes it look as though it did.
-
 
 ## 58. Two checks that could not report (bundle AA1)
 
@@ -4836,7 +4830,6 @@ numbering are not losses: entry 59 is absent because `200f80f`'s AA0 entry was r
 three seconds later, so the AA0 text survives in history, and 28 was never used, because `2dc6d4a` jumped
 from 27 to 29.
 
-
 **Both conventions, cited.** The object's side is the System V AMD64 convention: integer arguments in `rdi`,
 `rsi`, `rdx`, `rcx`, `r8`, `r9`, floating-point arguments in `xmm0`..`xmm7`, the rest on the stack above the
 return address (System V Application Binary Interface, AMD64 Architecture Processor Supplement, section 3.2.3,
@@ -5032,7 +5025,6 @@ invented to make a name bind, no adoption position: licence and adoption questio
 APK is fetched at run time only, with its pinned sha256 printed by `scripts/android-object.sh`. The editor rows
 are byte-identical to the AR run, and the older fixture rows are unchanged once addresses are masked. Entries
 89 through 96 are untouched.
-
 
 ## 98. The crate did not build on Windows, and the two checks that would have said so (bundle AZ)
 
@@ -5375,7 +5367,6 @@ not from AOSP code.
 **The boundary.** One entry, one bundle, one attributable change: the time surface in Bionic's layout, the
 fixture and probe that print it, and the row that runs them in the gate and in the fixture job. Entries 1
 through 100 are untouched. The next wall is a `va_list` call and is not started here.
-
 
 ## 102. The probe row that supplied a formatter it never reached, and the class behind it (bundle BD)
 
@@ -6630,7 +6621,6 @@ bundle is the mapping that asks it. A1's acceptance lines are not claimed and no
 workspace member list in `Cargo.toml`, `Cargo.lock`, and this entry. No change to `spike/fsgate`, the gate,
 the workflows or the plan.
 
-
 ## 120. Entry 119's refusal was ours, not the plan's, and this bundle was never a tree (bundle A1c)
 **The finding.** Entry 119 refused a region whose pages asked for write and for execute, on the reading that
 W^X forbids a region from holding both. Then a real object was handed to it: `libtlsgate.so`, the guest object
@@ -7042,7 +7032,6 @@ lines in `scripts/native-fixture.sh`, the new example, one row in `scripts/gate.
 job of `.github/workflows/native-loader.yml`, and this entry. No change to the shim's table, to the guest object, to
 the TLS measurement, or to any other row's object.
 
-
 ## 127. The census put `truncate` in libm, and the header table is what said so (bundle A2d)
 **What the row printed, and what was wrong with it.** Entry 124's census printed a libm line ending `... sincos
 sincosf tan tanf truncate` and a split of `libc.so 271 libm.so 36 libEGL.so 20 libOpenSLES.so 5 libandroid.so 5
@@ -7399,7 +7388,6 @@ for that run, and entry 130's retry row is what makes a host failure distinguish
 does not.
 **The boundary.** `scripts/bionic-maps.py`, one fence in entry 128, the guard lists that now name this entry, and
 this entry.
-
 
 ## 132. The four names nothing provides are left unresolved, and the row learns a third bucket (bundle A2h)
 
@@ -9395,7 +9383,6 @@ The fault is attributed: address 0, in `_ZN7porting14osSpecificInitEv` in `./lib
 
 That is not the end of the path, and the objects say why. `libluanti.so` exports `JNI_OnLoad` and SDL's `Java_org_libsdl_app_*` entry points, and imports nothing JNI-shaped - no `JNI_GetCreatedJavaVMs`, no `JNI_CreateJavaVM`. A library shaped that way expects a runtime to hand it a `JavaVM` through `JNI_OnLoad`, which is what ART does and what this harness does not: it loads the library and calls `main`. Measured: calling `JNI_OnLoad(NULL, 0x10006)` faults at once, because the first thing the function does with the VM is dereference it. So the next step is a real VM behind that call, and the tree has built one before - the TLS spike entered `JNI_OnLoad` with a JavaVM and an indexed JNIEnv, on the Windows harness.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -9412,7 +9399,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
 
-
 ### The refusals row stops using a disassembler
 
 The row's input is now the object itself. Every fixture that keeps data in `.text` wraps each data block in `AA_DATA <name>` / `AA_DATA_END <name>`, a pair defined once in `fixtures/arm64/data-ranges.inc` that emits two labels and nothing else; the row reads the object's `.text` and its symbol table, pairs a begin with its end by name, treats the bytes between them as data, and hands every four bytes outside those ranges to the census. No mnemonic, no directive, no skip count, and nothing about the row depends on which `objdump` a host has.
@@ -9424,7 +9410,6 @@ The row's evidence, this run: `arm64 refusals: 1108 distinct words in the rung f
 It fails, naming the object, when a begin has no end, an end has no begin, two ranges overlap, a range is not inside `.text`, `.text` minus the declared data is not a whole number of words, or there are no words at all.
 
 The 26 arm64 rows that assemble these fixtures now pass `-I fixtures/arm64` so the include resolves.
-
 
 ### What this entry does not establish
 
@@ -9491,7 +9476,6 @@ thread 1 tpidr 0000000000001020 x0 0000000000001001 x1 0000000000001001 x2 00000
 it, so both sides report the thread pointer negated. That is a match on the subtraction, not evidence that the
 two registers are tied together, and the interpreter models them as two separate registers for that reason.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -9507,7 +9491,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -9597,7 +9580,6 @@ block 1 000000000000000a 000000000000001e 0000000000000000 0000000000000000 0000
 Each thread's own block holds its own argument, its own triple and its own element of the array, at its own
 offset inside the block, and the second block is not the first one written twice.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -9613,7 +9595,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -9715,7 +9696,6 @@ given one stack between them, and because the tasks interleave, one task's saved
 other's was read, so module 1's task returned to module 2's stop address and looped there. Each task now has its
 own stack, and the reason is in the row's header.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -9731,7 +9711,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -9799,7 +9778,6 @@ The expected results are the row's own arithmetic on the seed, not a value eithe
 computes `seed + 1` and `seed`, compares them against the printed line, and fails on a mismatch before the
 oracle comparison runs. Both runners agreeing on a wrong answer would still fail this row.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -9815,7 +9793,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -9897,7 +9874,6 @@ row parity: the same rows in the same order
 The expected sums are the row's own arithmetic: `10*seed + 55` for seeds 7, 11 and 100, and zero for the
 regression. Neither is taken from a runner, so both runners agreeing on a wrong answer would still fail.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -9913,7 +9889,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -9978,7 +9953,6 @@ seed, so `seed + 101`. It is not taken from either runner.
 
 The row was also run with its own fetched inputs deleted (`rm -rf target/arm64-b6g`, 3.9 s, exit 0).
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -9994,7 +9968,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -10071,7 +10044,6 @@ row parity: the same rows in the same order
 The x86_64 regression checks are the ones the gate already runs, and they ran in the same pass: `cargo test
 --all` covers the loader's own tests, and the gate exits 0 only if every row before this one did too.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -10087,7 +10059,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -10177,7 +10148,6 @@ row parity: the same rows in the same order
 The x86_64 regressions are the gate's own: `cargo test --all` runs the loader's tests in the same pass, and the
 gate exits 0 only if every row before this one did.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -10193,7 +10163,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -10284,7 +10253,6 @@ through the wrong slot returns a different number or traps), it depends on the R
 by exactly 0x10000 while the step count is the same). The deferred import is refused before the run, and when
 the refusal is overridden the run jumps to address 0 and stops with a trap rather than answering.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -10300,7 +10268,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -10378,7 +10345,6 @@ gives 0x34, f0 at 0x14 gives 0x20, entry at 0x0 gives 0xc), the outermost frame'
 address the harness planted in the link register, and the outermost stack pointer is exactly the one the run
 started with, 0x3000. None of those values is read from the run: the row computes each one from `syms.txt`.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -10394,7 +10360,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -10474,7 +10439,6 @@ stop address the harness planted in the link register, the first canonical frame
 pointer plus sixteen, and the second is the saved frame pointer plus sixteen, which is exactly the stack pointer
 the run started with.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -10490,7 +10454,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -10588,7 +10551,6 @@ where the row's stack holds the link register it planted, `0x38`. A reader that 
 computed the function start as `0x100` plus the field's own position in the table and reported a frame covering
 nothing near `0x110`; that is what the second check would have caught if the first had not.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -10604,7 +10566,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -10706,7 +10667,6 @@ register numbers beyond 63, and `val_expression` needs a DWARF expression evalua
 The earlier run, before the change, printed the false refusal quoted in the first paragraph and stopped there, so
 none of the census numbers above existed before this slice.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -10722,7 +10682,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -10824,7 +10783,6 @@ it in the stream is not where this reader thinks it is. This entry does not deci
 specification's width, the census keeps failing those 52 FDEs, and the question is named here rather than closed
 by making the reader agree with the table.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -10840,7 +10798,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -10937,7 +10894,6 @@ The third rule is the check that is not a count. The object's disassembly, taken
 canonical frame address at `x29+16` with the return address at `cfa-8`, which is `x29+8`, and `x29` is `sp` at
 that point: the same slot the store wrote, predicted by the disassembly before the rule was read.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -10953,7 +10909,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -11068,7 +11023,6 @@ sentinel, and the recovered frame address `0x3030` is the stack pointer at that 
 prologue subtracted, which is the caller's stack pointer. Every number in that chain is either in the disassembly or in the table, and none of them came from
 the recovery itself.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -11084,7 +11038,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -11182,7 +11135,6 @@ row's comment now say: the stack pointer at that instruction is `0x3000`, which 
 48 bytes the prologue subtracted. Entry 195's quoted lines are unchanged by this, because none of them mentions the
 stack pointer.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -11198,7 +11150,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -11287,7 +11238,6 @@ Both are recorded as unresolved. The reader refuses rather than adjusting the la
 positive, and the entry does not claim that the object has no catch clause: it claims that this reader cannot
 follow this chain, and says exactly which two assumptions would have to change.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -11303,7 +11253,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -11392,7 +11341,6 @@ offset, the object's chain stays refused, and the discrepancy is named. What wou
 that prints the type table base for this LSDA, or a second object from the same producer whose header can be
 checked the same way; neither is available here.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -11408,7 +11356,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -11503,7 +11450,6 @@ stack pointer, and produces `0x3060` for the frame above it, which is not the sa
 all; it was read from the slot `0x3018` that frame 0's rule named. The walk ends where it should, at a program
 counter with no FDE, and says so instead of inventing a frame.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -11519,7 +11465,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -11613,7 +11558,6 @@ prologue subtracts, and every one of them is inside the window the harness mappe
 frame's saved frame pointer reads `0x0`, which is the value the harness wrote into `x29` before it started, and the
 return address above it is the harness's own sentinel, which no FDE covers, so the walk ends there.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -11629,7 +11573,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -11740,7 +11683,6 @@ it printed. The output is innermost frame first, so it is `0x10044`, then `0x100
 and the claim are unchanged; the sentence now matches the output, and entry 200's file is amended before it is
 appended.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -11756,7 +11698,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -11908,7 +11849,6 @@ row parity: the same rows in the same order
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -11924,7 +11864,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -12036,7 +11975,6 @@ md5 `dc5e901eac638946a36e7481eef30ec6`, sha256 `055149f1ed32196ee31074e2f51d3be9
 `scripts/gate.sh`, and the same step in `.github/workflows/native-loader.yml`, which the parity row requires to be the
 same rows in the same order.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -12052,7 +11990,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -12174,7 +12111,6 @@ arm64 b3frames: the same source without noinline is refused, so the frame check 
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -12190,7 +12126,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -12288,7 +12223,6 @@ row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -12304,7 +12238,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -12413,7 +12346,6 @@ row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -12429,7 +12361,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -12546,7 +12477,6 @@ row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -12562,7 +12492,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -12659,7 +12588,6 @@ row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -12675,7 +12603,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -12785,7 +12712,6 @@ row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -12801,7 +12727,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -12898,7 +12823,6 @@ row parity: rows in scripts/gate.sh 72, in the fixture job of .github/workflows/
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -12914,7 +12838,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -13018,7 +12941,6 @@ arm64 b1a: 21 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldst
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -13034,7 +12956,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -13128,7 +13049,6 @@ arm64 b1a: 22 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldst
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -13144,7 +13064,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -13234,7 +13153,6 @@ arm64 b1a: 22 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldst
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -13250,7 +13168,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -13341,7 +13258,6 @@ The encodings in the object are not exotic: the CIE at file offset 0xd0f0 carrie
 udata4, table datarel|sdata4). Which of those the parser rejected, and whether the addresses this runner reports in
 the descriptor are what it read, is not established here (see below).
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -13357,7 +13273,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -13465,7 +13380,6 @@ pc 248612 is 0x3cb24, `str w4, [x19, #36]`, and the address it wrote is 0xffffff
 `arm64 b1a: every register and the flags equal to the oracle's`, so the MOVI fix is confirmed by the oracle on the
 same bytes that the object contains.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -13481,7 +13395,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -13587,7 +13500,6 @@ The oracle check is not one immediate: `case_fp_movi` covers cmode 1110 with op 
 complemented 32-bit shifts, the 16-bit form, the shifting-ones form and an `fmov d7, d1`, over two different
 immediates (0x5a and the 0x00ff000000ff00 pattern), and the row reports every register equal to the oracle's.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -13603,7 +13515,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -13700,7 +13611,6 @@ Two things this trace does not say, and the entry keeps them apart: the personal
 frame, so the per-frame accounting of those two calls is not established here; and the eight steps are the unwinder's
 own count of its step routine, not a listing of the frames it visited.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -13716,7 +13626,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -13790,7 +13699,6 @@ existing path restored the oracle's answer, and the row is green again.
 Gate `/tmp/gate218.log` exit 0 in 92.5 s, row parity 72/63/62 unchanged: the case joins an existing group, so no
 gate row was added.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -13806,7 +13714,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -13899,7 +13806,6 @@ that, and the status words are the evidence.
 
 Gate `/tmp/gate219.log` exit 0 in 92.6 s, row parity 72/63/62 unchanged.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -13915,7 +13821,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -13997,7 +13902,6 @@ arm64 refusals: 11 words in the unsupported list, 11 refused
 reporting a group it no longer covers. Gate `/tmp/gate220.log` exit 0 in 91.4 s, row parity 72/63/62 unchanged: the
 cases join the b1a fixture, so no gate row was added.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -14013,7 +13917,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -14099,7 +14002,6 @@ behind that pointer, which is where A3's JNI tables belong, is untested.
 which the gate does not fetch. Gate `/tmp/gate221.log` exit 0 in 88.4 s, row parity 72/63/62 unchanged; this entry
 adds no product code, only the script and this record.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -14115,7 +14017,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -14195,7 +14096,6 @@ paths need bionic, JNI or both.
 Gate `/tmp/gate222.log` exit 0 in 97.0 s, row parity 72/63/62 unchanged. `scripts/b7-prep.sh` carries all three
 levels and is still not a gate row: it needs the pinned APK.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -14211,7 +14111,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -14301,7 +14200,6 @@ Gate `/tmp/gate223.log` exit 0 in 87.4 s, row parity 72/63/62 unchanged. `script
 test, the Dolphin export, the JNI slice, the provided class and the missing-class control, and is still not a gate
 row: it needs the pinned APK.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -14317,7 +14215,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -14379,7 +14276,6 @@ The row prints `arm64 b1a: 33 cases, groups covered: bitfield branch dpimm dpreg
 ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
 `/tmp/gate224.log` exit 0 in 86.8 s, row parity 72/63/62 unchanged.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -14395,7 +14291,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -14463,7 +14358,6 @@ The row prints `arm64 b1a: 35 cases, groups covered: bitfield branch dpimm dpreg
 ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
 `/tmp/gate225.log` exit 0 in 92.8 s, row parity 72/63/62 unchanged.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -14479,7 +14373,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -14547,7 +14440,6 @@ The row prints `arm64 b1a: 36 cases, groups covered: bitfield branch dpimm dpreg
 ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
 `/tmp/gate226.log` exit 0 in 93.1 s, row parity 72/63/62 unchanged.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -14563,7 +14455,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -14640,7 +14531,6 @@ The row prints `arm64 b1a: 37 cases, groups covered: bitfield branch dpimm dpreg
 ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to the oracle's`. Gate
 `/tmp/gate227.log` exit 0 in 93.2 s, row parity 72/63/62 unchanged.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -14656,7 +14546,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -14734,7 +14623,6 @@ ldstreg simd (10 of 10)` and `arm64 b1a: every register and the flags equal to t
 The next stage is the permute family, because B5's row names shuffles and no case has touched one, and because a
 permute case is a bounded oracle comparison like the ones already green. Pairwise operations come after it.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -14750,7 +14638,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -14869,7 +14756,6 @@ arm64 b6c: 2 threads x 2 modules ran, and the resolver answered 4 times
 
 So ADDP and ADDV were implemented and oracle-tested before this stage, at two lane-width sets, and `scripts/row-arm64-b5f.sh` names `addp addv cmge` as its required groups. The threaded fixtures exist: `fixtures/arm64/b6a` runs two guest threads over one image with the harness interleaving them a step at a time, `b6b` runs compiled TLS code in two threads, and `b6c` runs two modules with `__tls_get_addr` descriptor relocations in two threads. What is missing for B6 is real concurrency or production integration, not a fixture. What is still untouched in B5 is TBL/TBX, EXT and REV: the refusals list holds `ext`, `rev64` and `tbl`, and all twelve words in it are refused.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -14885,7 +14771,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -14981,7 +14866,6 @@ arm64 b6e: seed 7 returned 0000000000000008 and left 0000000000000007, which is 
 
 b6c is compiled TLSDESC across two modules and two threads. The classic `__tls_get_addr` call is the separate hand-written b6e check, and its seeds 7, 11 and 100 return the seed plus one while leaving the seed behind. The two scopes stay separate: a TLSDESC descriptor is a resolver the loader answers, and `__tls_get_addr` is a call the guest makes.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -14997,7 +14881,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -15074,7 +14957,6 @@ The milestone's acceptance is A5: one released APK whose own x86_64 native code 
 - **B3, unwinding across a host thunk.** Needs a Windows host; nothing local advances it.
 - **The full cold gate for entries 186 to 231, and CI.** Both pending; no CI has run anywhere because of the GitHub billing lock.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -15090,7 +14972,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -15171,7 +15052,6 @@ The length returned by the property call is printed beside the value in every ca
 
 `bash scripts/b7-prep.sh` exits 0 with all six property runs in its log, `/tmp/b7prep232.log`. It is not a gate row: it needs the pinned APK, which the gate does not fetch. The gate covers the code itself: `cargo clippy --all-targets -- -D warnings` refused the first version over `files.iter().any(...)` and `cargo test --all` builds the example. Gate `/tmp/gate232.log` exit 0, `gate: all rows passed`, `arm64 b1a: 44 cases` unchanged, parity `72/63/62` unchanged; md5 `0a7e470f76fa241c7b60a405bf8e7f65`, sha256 `0fec9d63889af921bf7ad939e9e93397ff521e97856e90e1ebc4165d7d08b59b`, 222539 bytes, 89 s wall clock.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -15187,7 +15067,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -15266,7 +15145,6 @@ The global reference is issued for the class this runner provided, the null clas
 
 Gate `/tmp/gate233.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `d8a07a881a6482dede7e4953b5d074a3`, 222469 bytes, 88 s wall clock. `scripts/b7-prep.sh` is not a gate row: it needs the pinned APK.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -15282,7 +15160,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -15357,7 +15234,6 @@ So the two failure paths in the runner are written and unexercised, and this ent
 
 Gate `/tmp/gate234.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `a2c8c36b014340d3946aff338a515537`, 222511 bytes, 88 s. `bash scripts/b7-prep.sh` exits 0 on the real object with the behaviour unchanged from entry 233: `jni: NewGlobalRef of 0x1fffb000 answers 0x1fffb010, a global reference, after 34 steps`, `jni: NewGlobalRef of null answers null after 50 steps`, and the run stopping at `environment index 113` after 61 steps (`/tmp/b7prep234.log`).
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -15373,7 +15249,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -15441,7 +15316,6 @@ The first version had no link register discipline: `env_from_vm` called `GetEnv`
 
 `scripts/jniref-lifetime.sh` exits 0 with all six cases (`/tmp/jniref235.log`). It is not a gate row: it needs a zig toolchain, which the gate does not fetch, exactly as `scripts/b3-linked.sh` does. The gate covers the code and the script's syntax: `syntax: scripts/jniref-lifetime.sh: parses`. Gate `/tmp/gate235.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `6572f33796044cfeb423c5df7e907a2b`, 222414 bytes, 87 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -15457,7 +15331,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -15533,7 +15406,6 @@ The case's own `ret` used a link register its internal `bl` had clobbered, so th
 
 `arm64 b1a: fixture 6536 bytes of .text`, `arm64 b1a: 45 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate236.log` exit 0, `gate: all rows passed`, parity `72/63/62` unchanged; md5 `f434f35345f4458f03f598aba701bb45`, 222418 bytes, 87 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -15549,7 +15421,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -15608,7 +15479,6 @@ The schedule is reproducible and is not concurrency: one thread executes at a ti
 
 `scripts/row-arm64-b2contend.sh` is a gate row: it needs only clang and the arm64 crate, so it runs offline and deterministically. It is added to `scripts/gate.sh` and to the fixture job in `.github/workflows/native-loader.yml`, and parity now reads `rows in scripts/gate.sh 73, in the fixture job of .github/workflows/native-loader.yml 64, compared one for one 63, declared job-only 1`. Gate `/tmp/gate237.log` exit 0, `gate: all rows passed`; md5 `e69461812f53ff29e99a0cf2dec40cb1`, 222885 bytes, 88 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -15624,7 +15494,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -15688,7 +15557,6 @@ The monitor lives on each `Machine` as `monitor: Option<(u64, usize)>`, and mach
 
 Gate `/tmp/gate238.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged from entry 237; md5 `160d63125d374bbd7a2c45099ccba5ac`, 223119 bytes, 87 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -15704,7 +15572,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -15762,7 +15629,6 @@ What it does not change: the row still reports rather than asserts the census's 
 
 Gate `/tmp/gate239.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `b5a3df8210e1bfb4d17fc2fa21c8543b`, 223118 bytes, 88 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -15778,7 +15644,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -15862,7 +15727,6 @@ The difference matters for reading the list: a line disappearing from the first 
 
 `arm64 b1a: fixture 6664 bytes of .text`, `arm64 b1a: 46 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate240.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `11ea35c5bcc30e547d5ee81992ce6332`, 223532 bytes, 91 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -15878,7 +15742,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -15954,7 +15817,6 @@ The subnormal adjustment is untouched and still skipped: a subnormal product kee
 
 `arm64 b1a: fixture 6808 bytes of .text`, `arm64 b1a: 47 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate241.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `f3a5acd951eb3f6a2274553aa815a7cf`, 223532 bytes, 91 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -15970,7 +15832,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16031,7 +15892,6 @@ The three earlier cases are unchanged and still pass: the positive tie and near-
 
 `arm64 b1a: fixture 6976 bytes of .text`, `arm64 b1a: 48 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate242.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `9bd816be9c13e8fa715c92d25c18c197`, 223532 bytes, 96 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16047,7 +15907,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16114,7 +15973,6 @@ case_fp_round_overflow 7ff0000000000000 7ff0000000000000 7fefffffffffffff 7fefff
 
 `arm64 b1a: fixture 7144 bytes of .text`, `arm64 b1a: 49 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate243.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `90ac4cd8cd4f14206d893c2bb9b9ce5e`, 223532 bytes, 92 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16130,7 +15988,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16205,7 +16062,6 @@ case_fp_round_div_tiny 000012688b70e62b 000012688b70e62c 000012688b70e62b 000012
 
 `arm64 b1a: fixture 7792 bytes of .text`, `arm64 b1a: 53 cases, groups covered: bitfield branch dpimm dpreg fp ldstimm ldstlit ldstpair ldstreg simd smc (11 of 11)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate244.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `e16416bd556dd024bd8db816329a0c0e`, 223532 bytes, 91 s. The four cases of entries 240 to 243 are unchanged and still pass.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16221,7 +16077,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16308,7 +16163,6 @@ case_fp32_round_add 000000003f800000 000000003f800001 000000003f800000 000000003
 
 The six cases carry a new group name, `fp32`, and `scripts/row-arm64-b1a.sh` gained it in its `required` list: the first run of this stage reported `(12 of 11)` with `fp32` counted and not required, which is the row saying a group exists that nobody declared. No row was added or removed, so parity is unchanged.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16324,7 +16178,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16412,7 +16265,6 @@ case_fp_round_negative_zero 8000000000000000 8000000000000000 8000000000000001 8
 
 `arm64 b1a: fixture 9536 bytes of .text`, `arm64 b1a: 65 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate246.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `e27dc5b7d4c4816d3195545988b7b7e8`, 223537 bytes, 92 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16428,7 +16280,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16502,7 +16353,6 @@ case_fp_round_positive_zero 0000000000000000 0000000000000001 0000000000000000 0
 
 `arm64 b1a: fixture 10088 bytes of .text`, `arm64 b1a: 69 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: every register and the flags equal to the oracle's`. Gate `/tmp/gate247.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; md5 `86023e3be74d62a01c4fe3899c9999b6`, 223124 bytes, 87 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16518,7 +16368,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16579,7 +16428,6 @@ The mask opened each result file for reading and for writing at the same time, w
 
 `arm64 b1a: 69 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: every declared column and the flags equal to the oracle's`. Gate `/tmp/gate248.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 88 s. The required-group list and every oracle line are unchanged.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16595,7 +16443,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16645,7 +16492,6 @@ The block was run on its own against an empty `ours.txt` under `set -euo pipefai
 
 \`arm64 b6a: fixture 44 bytes of .text\`, \`arm64 b6a: 2 threads ran, each with its own thread pointer and its own registers\`, \`arm64 b6a: thread 0 at 0000000000001000 read back seeded 00000000000000a0, thread 1 at 0000000000001020 read back seeded 00000000000000a1\`, \`arm64 b6a: the shared image holds 0000000000001000 at offset 0 and 0000000000001001 at offset 40, one per thread\`. Gate \`/tmp/gate249.log\` exit 0, parity \`73/64/63\` unchanged, 89 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16661,7 +16507,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16736,7 +16581,6 @@ case_fp_round_scvtf_fbits 4360000000000000 4360000000000000 435fffffffffffff 435
 
 `arm64 b1a: fixture 10456 bytes of .text`, `arm64 b1a: 72 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `case-columns: 72 cases declare their columns, 32 of them fewer than seven`, `arm64 b1a: every declared column and the flags equal to the oracle's`. Gate `/tmp/gate250.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 91 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16752,7 +16596,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16813,7 +16656,6 @@ exit=1
 
 The fences in entries 248 and 250 quote the old sentence, which is now gone; this entry is the forward note for that, as entry 248 was for the one before it.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16829,7 +16671,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16893,7 +16734,6 @@ case_fp32_round_scvtf_fbits 000000004d000000 000000004d000000 000000004cffffff 0
 
 `arm64 b1a: 74 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: 74 cases, 74 declared, 74 compared, 50 with flags compared, 0 written but undeclared`. Gate `/tmp/gate252.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 91 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16909,7 +16749,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -16974,7 +16813,6 @@ The first four are `21.5` through `fcvtzs x0, d1, #4` at the four modes, exact a
 
 `arm64 b1a: 75 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: 75 cases, 75 declared, 75 compared, 51 with flags compared, 0 written but undeclared`. Gate `/tmp/gate253.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 92 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -16990,7 +16828,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17044,7 +16881,6 @@ interpreter exit=1
 
 so an arm that is unreachable cannot be mistaken for an arm that works, and the case is what makes that true.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17060,7 +16896,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17124,7 +16959,6 @@ The first is FRINTN, FRINTP, FRINTM, FRINTZ and FRINTA on a half-integer, then F
 
 `arm64 b1a: 77 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)`, `arm64 b1a: 77 cases, 77 declared, 77 compared, 53 with flags compared, 0 written but undeclared`. Gate `/tmp/gate255.log` exit 0, `gate: all rows passed`, parity `73/64/63` unchanged; 92 s.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17140,7 +16974,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17200,7 +17033,6 @@ The gate run that carried this case failed, and not on this rung: \`arm64 b2cont
 
 \`arm64 b1a: 78 cases, groups covered: bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc (12 of 12)\`, \`arm64 b1a: 78 cases, 78 declared, 78 compared, 54 with flags compared, 0 written but undeclared\`, and the row on its own: \`arm64 b1a: every declared column and the flags equal to the oracle's\` is the sentence that row printed before entry 251 replaced it with the counted line, so what this row prints now is the counted line above. The gate run that carried this case is \`/tmp/gate256.log\` and it exited 1 on the b2contend row; the b1a row inside it is green.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17216,7 +17048,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17272,7 +17103,6 @@ Chasing this, I edited the row seven times in place and left it failing determin
 
 The row is not in the repository, and it is not alone. Comparing \`scripts/gate.sh\`'s 46 named scripts against the origin/main inventory (53 files, HEAD \`6c123a62e7e9f43b67371ad5985ad8bda88fddc6\`): 21 are committed and byte-identical to this host, 25 are not in the repository at all, and 2 are committed but stale, \`scripts/gate.sh\` and \`scripts/row-arm64-b1a.sh\`. The committed gate calls twenty-five scripts that do not exist in the repository it ships with, so CI there cannot pass for reasons that have nothing to do with the code. That is a separate bundle, and it is next.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17288,7 +17118,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17351,7 +17180,6 @@ exit=1
 
 `arm64 b1a: 78 cases, groups covered: ... (12 of 12)`, `arm64 b1a: 78 cases, 78 declared, 78 compared, 54 with flags compared, 0 written but undeclared`, `script set: 46 named by the gate, 97 present, 51 present but never named`. Gate `/tmp/gate258.log` exit 0, `gate: all rows passed`, 87 s, parity `73/64/63` unchanged.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17367,7 +17195,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17406,7 +17233,6 @@ Two corrections:
 
 Whether these scripts should be executable in git is a separate question with its own argument, and it is not part of this commit.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17422,7 +17248,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17461,7 +17286,6 @@ Entry 231 left B5's pairwise operations covered at 4S and 16B only, and TBL and 
 
 The row's required-group list gained \`tbl\` and \`tbx\`: the first run of the new cases printed \`(8 of 6)\`, the row counting two groups it did not require, which is the same signal that caught the \`fp32\` group in entry 245.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17477,7 +17301,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17547,7 +17370,6 @@ Thirty-six sites. So the guest does use the pair, and the answer to "does any gu
 
 The model is unchanged: the monitor is per Machine, a store by one Machine cannot fail another's exclusive, and the probe shows exactly that. Entry 260's proposal said a positive census comes back before \`Machine::sharing\` and the shared image type are touched, so that is where this stops.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17563,7 +17385,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17624,7 +17445,6 @@ So entry 260's option (b) - a per-Machine reservation plus a shared per-granule 
 
 The first extraction took the APK's x86_64 slice into `target/android-object/libmain.so`, and only `llvm-objdump-14` reporting `file format elf64-x86-64` caught it. When a native library is pulled from an APK, the ELF machine field should be asserted against the target before anything is concluded from the file; the ARM64 slice is `lib/arm64-v8a/libmain.so`, 13543248 bytes, `elf64-littleaarch64`.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17640,7 +17460,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17714,7 +17533,6 @@ arm64 b2contend: four asserted schedules; no concurrency and no ordering claim
 
 `bash scripts/gate.sh`, exit 0, `gate: all rows passed`, log `/tmp/gate263.log`, md5 `afe2aa19a6e1e902ff87f65250c2d366`, 223437 bytes. `arm64 b1a` still reports `78 cases, 78 declared, 78 compared, 54 with flags compared, 0 written but undeclared` and `12 of 12` groups, so no existing case moved. The script set is `46 named by the gate, 97 present, 51 present but never named`, unchanged.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17730,7 +17548,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17781,7 +17598,6 @@ Entry 264 is in the log lists of both `scripts/gate.sh` and `.github/workflows/n
 
 The rule for a reader is in `docs/WORKING_RULES.md`: a new entry's fence must be covered by a named `entry-blocks.py` list, and the exception file is closed above its ceiling.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17797,7 +17613,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17841,7 +17656,6 @@ arm64 b5i: every register and the flags equal to the oracle's, bit for bit
 
 Twelve cases across four groups: `sqsub` and `uqsub` at 8, 16, 32 and 64-bit lanes, the two 64-bit-vector forms where Q is clear, and `sqadd`/`uqadd` at `v.2d`. Every register and the condition flags are compared against the oracle, not against a constant.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17857,7 +17671,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17903,7 +17716,6 @@ arm64 b5j: every register and the flags equal to the oracle's, bit for bit
 
 Eleven cases: `MUL` at 16 byte, 8 halfword and 4 word lanes plus the two 64-bit-vector forms where Q is clear; `MLA` at 8 halfword, 4 word and 4 halfword lanes; `MLS` at 8 halfword, 4 word and 4 word lanes. The operands are all ones, so every product wraps at every width, and the destination carries a pattern so adding the product and subtracting it cannot come out the same.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17919,7 +17731,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -17967,7 +17778,6 @@ Unicorn 2.0.1 answers the wider arrangements of REV64 and REV32 differently from
 
 Rather than make the model match the oracle, the three cases moved out of the row and into `fixtures/arm64/b5k/rev64-wider.s`, a probe that no row runs. So this family's row is eight cases rather than eleven, and the disagreement is recorded here instead of being asserted as correct in either direction.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -17983,7 +17793,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18034,7 +17843,6 @@ Two of the fifteen tests were read for mechanism rather than for a green tick, b
 
 The full gate on this tree, with the change applied, is unchanged: 76 rows, exit 0, row parity 76 / 67 / 66 plus the one declared job-only.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18050,7 +17858,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18094,7 +17901,6 @@ The `cargo test --all` row links `libfreetype` and `libfontconfig`, and a machin
 
 Every arm64 row's fixture line changes from `assembled by Ubuntu clang version 14.0.0-1ubuntu1.1` to `assembled by clang version 14`. That is 24 row scripts, and it is the only row output this entry changes; a verifier comparing his log against this one should expect that difference and nothing else.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18110,7 +17916,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18170,7 +17975,6 @@ The three cases were first measured by Abdo on his machine and then reproduced h
 
 The row was run on its own and passed, and `cargo test --all` on this tree is 239 passed and 0 failed across 51 harnesses, the same counts as Abdo's log. The last complete gate run is the one before the dispatch patch landed: exit 0, 76 rows, /tmp/gate270.log md5 f95d47f2a0b753d76090b18d10fbcff4. The gate on this tree then ran as one process and was killed by the sandbox's process limit at step 74 of 78 with no failing step before it - /tmp/gate270.log md5 8d4ac71e5e674cd240188e9898356cf7, 230747 bytes, ending at the fence-coverage step with row parity 77 / 68 / 67 already printed. The two steps that had not run were run on their own against that same log afterwards: the fence-coverage guard, and `inline-quote-lint --strict`, which printed `whole log lines outside a fence: 0` and exited 0. So every check in the gate has passed on this tree, but not in one uninterrupted run, and this entry says so rather than presenting a stitched log as a single one.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18186,7 +17990,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18241,7 +18044,6 @@ The fix was to make the row stronger rather than looser. The fixture's `Main` no
 
 The symbol message is user-visible, so a guest or a test that pinned the old exact text sees a difference. Nothing in this tree pinned it except this row, which is now updated; the change is recorded here because a message that a caller can read is part of the interface even when no signature moved.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18257,7 +18059,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18306,7 +18107,6 @@ The members were read for the failure this project keeps finding: a member that 
 - `MenuInflater` keeps its exception, with the resource id and the reason in the message, rather than inflating a menu nobody asked for.
 - The `Parcelable`-dependent members are deferred, and the price is named: those reference sites stay broken, and `onRestoreInstanceState` cannot be called correctly until `Bundle.getParcelable` exists. Deferring them was a decision about scope, not a claim that they work.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18322,7 +18122,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18381,7 +18180,6 @@ The guard on the tree now: `--strict` exits 0, down from 1; the `NO LIST` lines 
 
 Two things about that second bullet, said plainly because together with the sentence above they read as a contradiction otherwise. 270's block was re-tagged from `log` to `record 8fd6845` in place: that is an edit inside an existing entry, and it changes what checks those five lines, not what they claim. The reason is the row's wording changing by design in 271, so 270's lines can only be a quote of the record at the commit that carried them, which is exactly what the record kind exists for. The sentence earlier in this entry about not amending the claim is the narrower statement it is meant to be: the claim stands as written, and what moved is the evidence that checks it.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18397,7 +18195,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18449,7 +18246,6 @@ shim stdio: the shim's stderr is not glibc's, it names descriptor 2, and a write
 
 The trap row is the one that matters most, because the trap is the mechanism the whole shim's honesty rests on: it calls a symbol the shim does not implement and asserts the process aborts with that symbol's name and a caller frame, so a later change cannot turn a trap into a return, a null or a log-and-continue without a row going red. The stdio row asserts the measurement that decided the design rather than describing it: the object the shim exports as `stderr` is not glibc's, it names descriptor 2, and a write through it lands there.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18465,7 +18261,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18514,7 +18309,6 @@ Four, all passing, each line printed by the row:
 
 The last one is the row the previous entry said it did not have: the copy-relocation weakness it recorded is now tested by a linked guest rather than by `dlopen`.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18530,7 +18324,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18594,7 +18387,6 @@ E/SDL: Failed, there is no JavaVM
 
 and then `SIGSEGV`, exit 139, at address 0, in `_ZN7porting14osSpecificInitEv` in `./libluanti.so`. So the guest ran its own code, logged twice through this shim about a missing JavaVM, and dereferenced a null inside its own initialisation. The interposition check over the same load - `LD_DEBUG=bindings` - shows zero bindings to the shim and `strlen` and `pthread_once` binding to `/lib/x86_64-linux-gnu/libc.so.6` from both `libgcc_s` and the shim itself.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18610,7 +18402,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18673,7 +18464,6 @@ A5's remaining gap is not "JNI" in general. It is a class namespace for four of 
 
 So the boundary this entry records, so that a later window does not cross it for speed: no framework class is implemented, vendored, generated or fetched here - not from AOSP, not from a decompiled or stub jar, not a minimal stand-in. What continues is what does not depend on that answer: the DEX-backed `FindClass` for the names genuinely defined in the APK, the `RegisterNatives` path, and the measurements listed below as not established.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18689,7 +18479,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18738,7 +18527,6 @@ Three consequences, and they simplify the work:
 
 No framework class is implemented, vendored, generated or fetched here - not `android.app.Activity`, not `BaseInputConnection`, not a minimal stand-in, and not from AOSP, a decompiled jar or a stub jar. Where the framework surface comes from is a licensing and project-identity decision that belongs to the user, and it is not one this workstream can make for speed.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18754,7 +18542,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18832,7 +18619,6 @@ From his run, on his host:
 
 Those are separate claims from the stopped end-to-end run, and they are recorded as separate: his gate did not finish, and nothing in this entry says it did.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18848,7 +18634,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -18951,7 +18736,6 @@ The row is proved by mutation as well as by passing: with the header's census ma
 report sum: the four counts 48 + 313 + 333 + 124 = 818 do not add up to the census 819
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -18967,7 +18751,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19032,7 +18815,6 @@ With that, and after the re-tags, the gate ran from the top to the end: 83 rows,
 gate: all rows passed
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19048,7 +18830,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19141,7 +18922,6 @@ The "computed here" digest is produced by a SHA-256 in the harness itself, so th
 
 The application is GPL-2.0-only; the OpenSSL inside it is Apache-2.0. The tree redistributes neither: the APK and the object are fixtures, fetched from F-Droid's published URL, pinned by digest in this record and kept out of the repository. Nothing of either is committed, linked into a shipped artifact, or relicensed.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19157,7 +18937,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19209,7 +18988,6 @@ a5: the object's own SHA-256 agrees with an implementation computed here
 
 Entry 282's A5 fence moved from `record` to `log` once the gate could reproduce it. That creates one conflict worth naming: a skipped row leaves the block's lines out of the log, so the log-kind check would fail on exactly the case the row is allowed to skip - and a check that fails on a network outage is a gate that fails for the wrong reason. `scripts/entry-blocks-a5.sh` resolves it in one place: it runs the check when the log carries the `ran` line, and when the log carries a `skipped` line it prints that the block was not checked and why, and passes. The skip is visible in the gate's own output rather than implied by silence.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19225,7 +19003,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19263,7 +19040,6 @@ The second is the A5 row pointed at an unreachable URL with an empty cache; it e
 
 The block check for the A5 fences follows the same contract. `scripts/entry-blocks-a5.sh` checks entries 282 and 283 against the log when it carries the `ran` line, and when it carries a `skipped` line it prints that those blocks were not checked and why, and passes. Entry 283 says the same thing in its own words; it is restated here because 283 was already in flight when this was raised, and the entry is what survives the log's ninety days.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19279,7 +19055,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19324,7 +19099,6 @@ sha256 stream: each call returned 1: yes
 
 The context is opaque here - the harness allocates 1024 zeroed bytes and never reads them - which is honest about what this proves and what it does not: the object's own state machine ran to a correct digest across three updates, and nothing here says the layout of that state matches any header we do not have.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19340,7 +19114,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19394,7 +19167,6 @@ The stream is the shim's own - it is the only `fopen` in that process - and the 
 
 The stream table is the shim's own and every stream call consults it: a stream `fopen` returns is entered in it, a stream `fclose` releases is removed from it, and ownership is never inferred from a host `FILE*`. Fixing the interposition instead would leave this defect live, and fixing this one would leave an interposition defect live if there were one - the measurement says there is not, for this object.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19410,7 +19182,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19471,7 +19242,6 @@ a5 forwarded: BIO_new_file opened /dev/null, BIO_printf wrote 16 bytes, BIO_free
 a5 forwarded: every forwarded name did what the call asked
 ```
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19487,7 +19257,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19541,7 +19310,6 @@ Gate after the change: `gate: all rows passed (88 rows, 0 skipped)`.
 - 287 said the allocator line printed once in `scripts/row-a5-forwarded.sh`. It printed twice; the duplicate was still in the file at lines 81 and 91 and is removed here. A report claimed a fix that had not landed, because the check (`grep -c 'moved 64 bytes'`) was not run before the claim.
 - A report also said the gate log holds only the `==== bash scripts/row-x.sh` headers. It does not: `step()` in `scripts/gate-step.sh` tees every row's stdout into `$GATE_LOG`, which is why entry 282's log fences hold, and the lines quoted above are in the gate log at lines 2855-2857 of the run that ends `gate: all rows passed (88 rows, 0 skipped)`.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19557,7 +19325,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19608,7 +19375,6 @@ stdio threads: 48 slots free with 64 streams open
 
 That is the row doing what a concurrency row has to do: it fails on the version without the lock. Two earlier shapes of this fixture passed the unguarded build 11 runs in a row - 8 threads opening 8 streams each, and 64 threads each calling `fopen` once, over 3 and then 20 rounds - because `fopen` calls `dlsym(RTLD_NEXT, "open")` before it reaches the allocator and dlsym's own lock spaced the calls out. The row therefore calls the allocator directly, which is the same function a guest's `fopen` reaches, and the `fopen` half stays as the end-to-end check.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19624,7 +19390,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19666,7 +19431,6 @@ Rather than the named lines only, both files and every file this work touched we
 
 After the sweep: `build-shim: guest luanti, target/debug/libanyandroid_shim.so, fopen pool 64 (owned in the shim)`, the stdio row passes, the thread row prints `shim stdio threads: 64 threads took 64 streams from one pool under one lock, all distinct, all slots returned`, the forwarded row prints `a5 forwarded: every forwarded name did what the call asked`, and the gate ends `gate: all rows passed (89 rows, 0 skipped)`.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19682,7 +19446,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19737,7 +19500,6 @@ guest surface: the whole path passed: allocator, stdio, digest, stream table
 
 Same as the A5 rows: an unavailable artifact skips with a named reason and exit 0, and a digest that does not match the pin fails. A green gate therefore does not by itself mean this row ran; the row says which it did in its own line.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19753,7 +19515,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19805,7 +19566,6 @@ Linux, after the change: `gate: all rows passed (90 rows, 0 skipped)` - the same
 
 With `ANYANDROID_PLATFORM=Windows` on this Linux host, which is the skip path and not a Windows run: `gate: all rows passed (90 rows, 67 skipped: native-fixture, tls-gate-guest, cargo libtlsgate, loader-fixture, cargo example a1, ...)`, exit 0. The rows that did run there are the portable ones; the simulation says the mechanism counts and names what it skipped, not that the gate passes on Windows.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19821,7 +19581,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19855,7 +19614,6 @@ It goes in now because the repository is public as of 10:18 EET and standard Git
 2. the gate's last line, with its ran and skipped counts - on a Windows runner the skip list is expected to be the Linux-only rows and steps entry 292 names;
 3. the names of any row that stopped rather than skipped. Those names are the answer to A1 and A4, and they are the only red lines worth reading in that log.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19871,7 +19629,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19935,7 +19692,6 @@ and passes on the file in this tree: `workflow dup keys: 3 workflow files load w
 
 `scripts/row-parity.py` now runs that check first and stops if it fails, and says why: a workflow GitHub refuses to load is not a workflow to compare against. Before this entry it scanned the file textually for `step`/`run` lines, so it saw all four `run:` keys and counted each as a row - which is how it passed on a file with zero jobs. The comparison is only meaningful once the file is one GitHub would run.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -19951,7 +19707,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -19986,7 +19741,6 @@ One loader, `scripts/workflow_load.py`: `load(path)` parses a workflow with a `y
 
 Measured on the workflow that was pushed: `python3 scripts/row-parity.py scripts/gate.sh /tmp/wfdup/native-loader.yml` prints `row parity: /tmp/wfdup/native-loader.yml:183: the key 'run' is already defined at line 182` and then `row parity: GitHub would reject this workflow, so a comparison against it is not about what CI runs`, exit 1. On the workflow in this tree it prints `row parity: the same rows in the same order`.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -20002,7 +19756,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -20047,7 +19800,6 @@ Three files cited "docs/DECISIONS.md entry 296" and entry 296 did not exist. The
 
 It found one pre-existing gap the tree cannot resolve: `crates/vm/src/host.rs:191` cites entry 59, and the document has a hole at 59. That is declared in `scripts/entry-citation-exceptions.txt` with its reason - the nearest entry on the same subject is 61, which is not proof that 61 is the one - and the row prints how many declared gaps it did not resolve, so the gap stays visible rather than passing in silence.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -20063,7 +19815,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -20122,7 +19873,6 @@ The sweep did not stop there, and did not add an `allow` anywhere:
 
 Until that is decided the row stays out of the gate: a row that is red on 72 pre-existing findings is a row that stops everything else, and a row that is green by exempting them is the silence this entry is about.
 
-
 ### The row that was green here and red on the runner
 
 `row-arm64-refusals.sh` failed on the runner at its first check with ten words that did not execute: `0x00000000` through `0x00000007`, `0x000000a5` and `0x000007e8`, every one of them printed by the disassembler with the mnemonic `.word`. Those are not encodings - they are data the assembler placed in an executable section. `fixtures/arm64/b1a/cases.s` carries one on purpose (`lit32: .word 0xdeadbeef`, loaded by `ldr`), and which section an assembler puts a data word in, and whether `llvm-objdump -d` prints it as a `.word` line at all, is a property of the assembler version: clang 14 here, clang 21 on the runner.
@@ -20130,7 +19880,6 @@ Until that is decided the row stays out of the gate: a row that is red on 72 pre
 So the answer to which of the two it was: **a fixture containing data words the row should exclude**, not an encoding that differs. The row's rule - every word in the rung fixtures executes - was never true of the tree; it was true of the disassembly our assembler produced. `words_of` now skips a line whose mnemonic is a directive, because a line the disassembler prints as a directive is data by its own statement, and reports how many it skipped on stderr so the exclusion is visible rather than silent.
 
 Measured here after the change: `arm64 refusals: 1018 distinct words in the rung fixtures, 1017 executed`, the one refused word being the declared `svc` fixture exit, and no data word skipped on this host's clang 14 - which is exactly why the row passed here and failed there.
-
 
 ### The refusals row, one layer deeper
 
@@ -20147,7 +19896,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -20198,7 +19946,6 @@ Of the 72, 46 are in two modules that already state a contract once rather than 
 - the resolution path, measured by adding `crates/native/src/shim/winclock.rs<TAB>realtime` to the baseline, which is a function that has a contract now: `unsafe safety docs: crates/native/src/shim/winclock.rs realtime has a contract now and is still on the baseline; remove it in this commit` and `0 new finding(s), 1 resolved baseline entr(ies), baseline 73, tree 72`, exit 1.
 - the other direction of a shrinking baseline, measured by deleting the six `time.rs` lines: those functions come back as findings - `6 new finding(s), 0 resolved baseline entr(ies), baseline 66, tree 72` - so an entry cannot be dropped to make room without the row saying so.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -20214,7 +19961,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -20268,7 +20014,6 @@ and the generated `traps.rs` for that target defines none of the thirteen (`grep
 - `cargo check --all-targets --target x86_64-pc-windows-msvc`: clean, no error and no warning - which catches a `cfg` mistake but not a link, because `check` does not link.
 - the gate: `gate: all rows passed (93 rows, 0 skipped)`.
 
-
 ### The refusals row, one layer deeper
 
 The fix in entry 297 stopped counting data as instructions, and on the runner it then skipped every line: sixteen `N data word(s) ... skipped` lines summing to 373, an empty word list, and a row that failed without reaching its own echo. The row was still asking the host's disassembler what the words are.
@@ -20284,7 +20029,6 @@ What this bundle does instead is make the failure loud and the input honest: the
 ### The report line that could not change
 
 Adding a platform column to the shim's census line rewrote the line entry 280 quotes, and the gate caught it: `entry block line not in the log: entry 280 ... its line 1: census 818 names: implemented here 48, provided by the guest 313, left to the host 333, trapped here 124`. A quoted line is history; a report format cannot rewrite it. The platform clause is now printed only on a target that has platform-provided names, so a Linux build prints the line it always printed, and the msvc build prints the extra column.
-
 
 ### The refusals row stops using a disassembler
 
@@ -20336,7 +20080,6 @@ Neither is support. The difference is that the object can now be loaded and meas
 ### The write_with_newline sweep, corrected
 
 Entry 299 said the sweep found no second call. It found one: `crates/native/examples/jni.rs:379` had the same `write!` with a trailing newline, and the msvc clippy run in this bundle is what showed it. Both are `writeln!` now, and the sweep was redone as a pattern over every `.rs` file in `crates/` rather than a grep for one call shape: 56 `write!(` calls remain, none with a format string ending in a newline, and msvc clippy is clean.
-
 
 ### The refusals row stops using a disassembler
 
@@ -27418,7 +27161,6 @@ Executable tree: `2819204b8d3aff29` over 866 files, by `git ls-files -z | xargs 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
 
-
 ## 519. The note in full, and the gap measured before anything is built for it
 
 **1. The 2000-character slice is gone.** `scripts/cargo-artifact.py` printed the first 2000 characters of cargo's stderr on a
@@ -28840,7 +28582,7 @@ red: it is red because something in the loader is wrong, and it is now red at a 
 is what covers the hole: that is the reading the two walks will accept or refuse. That the loader is wrong: unknown until the
 unpatched walk prints a run, and the entry will say which it is rather than assume.
 
-Executable tree: `b97bddff8bc924ee` over 881 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+Executable tree: `5579ce435a85aa36` over 881 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
 
@@ -28866,8 +28608,6 @@ range`.
 
 **What this entry does not establish.** What the Windows walks say: they are printed now and no Windows run has read them. Whether
 the patch step covers a hole: that is what the two Windows walks will accept or refuse.
-
-Executable tree: `TREEHASH` over TREEFILES files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Executable tree: `5498649d139eb814` over 881 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
@@ -28905,5 +28645,82 @@ the documented ones, and the next Windows run is what shows `PAGE_EXECUTE_READ` 
 is: unchanged, and now known not to be explained by the memory being unreadable.
 
 Executable tree: `db6dbd5a501ee341` over 882 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 550. Two published tree lines are wrong, and the stamping step that wrote them now refuses to guess
+
+**1. What is wrong on `ca8ea6b`.** Entry 548's block carries a literal `Executable tree: `TREEHASH` over TREEFILES files` line above
+its real stamped line, and entry 547's line reads `b97bddff8bc924ee` over 881 files, which is 548's value. Both are mine, both
+were pushed, and neither is a measurement - they are the output of a stamping step that replaced on a value instead of a position.
+What they should read: entry 547 `5579ce435a85aa36` over 881 files (the tree 547 was cut on, as its own bundle reported), entry 548
+`5498649d139eb814` over 881 files (unchanged), and the placeholder line deleted.
+
+**2. The failure mode, named.** The rule "restamp only the newest tree line, never a whole-file regex" was already written down
+in this file's practice, and it was broken anyway, twice, by the same step. A rule that has been broken twice by the same code
+wants a mechanism rather than a reminder: the step matched the value it was replacing, so when that value also appeared in an older
+entry's line - which it did, because each entry quotes the tree it was cut from and consecutive entries often share a tree - it
+rewrote the older one too. The placeholder is the same defect from the other side: the step replaced a value that was still a
+placeholder in the newest block, leaving the placeholder line in place beside the real one.
+
+**2b. Two things this record should carry, because the defects are smaller than they sound.** The step that wrote both lines was
+ad-hoc python in a shell, and `scripts/entry-stamp-hash.py` already existed for exactly this job - written after an earlier `sed`
+rewrote every entry's line, and it refuses when the last tree line is not inside the newest entry. **I bypassed a mechanism that was
+already there**, which is a sharper statement of the failure than "the rule was written down": the rule was written down *and
+implemented*, and the work still went around it. And the step I wrote to replace it truncated `docs/DECISIONS.md` to zero bytes on
+a refusal, because it opened the file for writing before calling the function that decides whether to refuse - a guard in the wrong
+place relative to the effect, the same class as a check that cannot fail. It was recovered with `git checkout HEAD -- docs/DECISIONS.md`
+after `git checkout -- docs/DECISIONS.md` restored the index's empty copy first, which is worth recording because that is the step
+that costs an hour at the wrong moment. The script computes the whole new text before it opens anything now.
+
+**3. What the step does instead.** `scripts/entry-stamp.py` stamps by position: it takes the newest block's only tree line, and it
+refuses - with the line numbers - when the newest block carries more than one tree line, when the value it would replace appears
+anywhere else in the file, or when more than one line would change. It computes the tree hash from `git ls-files` minus
+`docs/DECISIONS.md`, which is the recipe the entries quote, and it has a self-test (`--self-test`) that stamps a placeholder, leaves
+an older entry's line alone, and refuses a block with no tree line.
+
+**4. The count is not the check.** The pre-cut check was `git diff origin/main -- docs/DECISIONS.md | grep -c '^-Executable'` being
+zero, and this bundle must change two published lines on purpose, so a count would have had to be loosened to 2 - and a check whose
+expected value is loosened to accommodate an exception stops catching anything. `scripts/row-entry-tree-corrections.sh` asserts the
+corrections instead: every line the diff removes must be recorded in `scripts/entry-tree-corrections.txt`, every recorded correction
+must be both removed by the diff and present in the file, and a third removed line is a failure rather than a larger count.
+
+**5. Open item: make the bypass impossible rather than discouraged.** What it would take is a check that the newest tree line was
+written by the script rather than by hand - for instance, the script recording the hash it stamped in a side file that a row compares
+against the entry's line, so a hand-written line is a red rather than a quiet success. That is a new mechanism, not a fix, and it is
+recorded here as owed rather than done: this bundle's job is the two wrong lines and the step that wrote them.
+
+**What this entry does not establish.** That no other line in this file is mis-stamped: the check that would say so is a script
+that recomputes every entry's tree hash from its own bundle, which does not exist. What this entry establishes is the two lines it
+corrects, and that the step that wrote them can no longer write them.
+
+Executable tree: `1f4638750dcd4f79` over 885 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 551. The hash names the chunk it dies in, and on Windows a fault reports its address
+
+**1. What the last run cleared.** On `7c875ee` the Windows walk reported zero unreadable runs, read every page one byte at a time
+including the final partial page at `0xcd5000`, and the classifier's four tests ran and passed in all three jobs. So the crash is
+not the walk, not the probe, not the reservation and not an unreadable page: the hash prints bucket 0 and dies, while the patched
+run reads the same 13457338 bytes and survives, the only difference between them being the 20393 writes.
+
+**2. The chunk markers.** The hash prints a marker before and after every chunk, with its index and its offset -
+`chunk 12 begins at offset 12000000 of 13457338` and `chunk 12 returned at offset 12000000 of 13457338`. A run that dies inside
+the hash now names the chunk rather than the bucket before it, and the window is one chunk rather than four megabytes. Measured on
+this host: 14 chunks, 0 through 13, each beginning and returning.
+
+**3. The Windows fault report.** A vectored exception handler is installed before the hash reads anything. On an access violation
+it writes one line - the exception code, the faulting instruction, the kind of access, the address touched, the chunk that was
+being read and the offset within the range - through `WriteFile` from a fixed buffer, because the faulting thread may hold the
+standard library's stdout lock, and then returns "continue search" so the process ends exactly as it would have. It is not SEH in
+the `__try` sense: Rust has no `__try`, and a handler that reports and lets the process die is the same information without changing
+what the run does. On Linux the unix handler from entry 547 is what names a fault, and this one is compiled out.
+
+**What this entry does not establish.** Which chunk dies: the markers are in and no Windows run has printed them. Where in the
+chunk: a fault inside `addBytes` reports its address, and a death that is not a fault - a corrupted return, a stack that is gone -
+prints nothing, which would itself say the death is not a memory access at all.
+
+Executable tree: `2c870b43c03e67e5` over 885 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

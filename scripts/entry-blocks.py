@@ -396,6 +396,21 @@ def read_exceptions(path: str, found: dict, log_lines: list, kind: str, supersed
     return by_entry, declared_here, other_kind, defects, ceiling
 
 
+_POSITIONS: dict = {}
+
+
+def positions_for(log_lines: list) -> dict:
+    """Line to the positions it occupies in the log, built once for the log rather than once for every entry."""
+    key = id(log_lines)
+    index = _POSITIONS.get(key)
+    if index is None:
+        index = {}
+        for position, line in enumerate(log_lines):
+            index.setdefault(line, []).append(position)
+        _POSITIONS[key] = index
+    return index
+
+
 def check_log(entry: str, number: int, kind: str, log_lines: list, excepted: dict = None, superseded: dict = None) -> tuple:
     """(lines missing from the log, lines excused) for this entry, and one printed line per entry."""
     blocks = [(line, body) for line, info, body in blocks_in(entry, number) if kind_of(info) == kind]
@@ -405,9 +420,9 @@ def check_log(entry: str, number: int, kind: str, log_lines: list, excepted: dic
     # lines rather than the block as one string, because a block may gather lines from rows that are not
     # adjacent in the log; and whole lines rather than substrings, because an abridged line is a substring of
     # the printed one and a substring test would pass it.
-    positions = {}
-    for position, line in enumerate(log_lines):
-        positions.setdefault(line, []).append(position)
+    # The index is built once per log, not once per entry: the lookup below is already bisected, but the index itself was rebuilt
+    # for every entry, so the cost was entries times log and the row spent minutes on an 8302-line log (docs/DECISIONS.md entry 550).
+    positions = positions_for(log_lines)
     missing = 0
     excused = 0
     superseded_lines = 0

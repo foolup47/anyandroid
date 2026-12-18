@@ -619,6 +619,7 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-entry-citations.sh
           bash scripts/ci-log.sh bash scripts/row-pdata-evidence.sh
           bash scripts/ci-log.sh bash scripts/row-entry-numbers.sh
+          bash scripts/ci-log.sh bash scripts/row-entry-tree-corrections.sh
           bash scripts/ci-log.sh bash scripts/row-gate-row-budget.sh
           bash scripts/ci-log.sh bash scripts/row-unsafe-safety-docs.sh
           bash scripts/ci-log.sh bash scripts/row-gate-skip-count.sh

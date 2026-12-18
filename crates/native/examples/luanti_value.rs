@@ -469,6 +469,9 @@ fn main() {
         unsafe { std::mem::transmute(add_bytes) };
     let get_digest: unsafe extern "sysv64" fn(*mut u8, *mut u8) =
         unsafe { std::mem::transmute(get_digest) };
+    // The handler is installed before the hash reads anything, so a fault inside a chunk is reported with its address and
+    // exception code rather than becoming exit 139 (docs/DECISIONS.md entry 551).
+    pages::win_fault::install();
     let mut context = [0u8; 512];
     let mut digest = [0u8; 20];
     // The mechanism this tests: the loader may map .text in pieces, so the bytes between the first and the last are not all
@@ -509,6 +512,7 @@ fn main() {
     unsafe {
         ctor(context.as_mut_ptr());
         let mut offset = 0usize;
+        let mut index = 0usize;
         let mut last_bucket = usize::MAX;
         while offset < size {
             let chunk = std::cmp::min(1_000_000, size - offset);
@@ -520,11 +524,17 @@ fn main() {
                 println!("luanti-value: hashed {offset} of {size} byte(s)");
                 last_bucket = bucket;
             }
+            // A marker either side of every chunk, with its index and offset, so a run that dies inside the hash names the chunk
+            // rather than the bucket before it (docs/DECISIONS.md entry 551).
+            println!("luanti-value: chunk {index} begins at offset {offset} of {size}");
+            pages::win_fault::record(offset, index);
             add_bytes(
                 context.as_mut_ptr(),
                 (start + offset) as *const u8,
                 chunk as u32,
             );
+            println!("luanti-value: chunk {index} returned at offset {offset} of {size}");
+            index += 1;
             offset += chunk;
         }
         println!("luanti-value: hashed {size} of {size} byte(s), and the digest is next");
