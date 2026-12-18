@@ -552,6 +552,29 @@ fn main() {
             "luanti-value: the host-call ring has no file on this host, so its dump will not outlive a fault here"
         );
     }
+    // The ring must be on the path that writes the base, and this is the check that says so (docs/DECISIONS.md entry
+    // 578). If the row writes a base and the ring records nothing, then the hook is not on the writing path or the dump
+    // reads a different ring, and an empty dump would mean nothing at all - so the row fails here rather than letting
+    // an empty dump be read as evidence.
+    // A forced-empty mode, so this check's own failure can be seen: a check that has never failed is a check nobody has
+    // tested (docs/DECISIONS.md entry 578).
+    let force_empty = std::env::var("ANYANDROID_FORCE_RING_EMPTY").is_ok();
+    if guest_tcb != 0 || force_empty {
+        let recorded = anyandroid_native::hosttrace::recorded();
+        if recorded == 0 || force_empty {
+            eprintln!(
+                "luanti-value: FAILED: this row wrote the base and the host-call ring recorded nothing, so the ring is not on the path that writes it and an empty dump would mean nothing"
+            );
+        } else {
+            eprintln!(
+                "luanti-value: the host-call ring recorded {recorded} event(s) after the base was written, so the hook is on that path"
+            );
+        }
+    } else {
+        eprintln!(
+            "luanti-value: this row wrote no base, so the ring's count says nothing about the hook and this check does not apply"
+        );
+    }
     anyandroid_native::sys::trace_writes(true);
     eprintln!(
         "luanti-value: the %fs write trace is ON: every write through the loader's writer is printed with its sequence number, the value asked for and read back, the boundary depth and the thread"

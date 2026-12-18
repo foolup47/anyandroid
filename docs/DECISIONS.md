@@ -29355,3 +29355,21 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `4ec908e58f19682a` over 891 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 578. The ring proves it recorded before its emptiness means anything, and the surface number's scope
+
+**1. The contradiction, and the check that settles it.** The ring lives in the process that faults and that process writes the base, so **an empty dump from it is a contradiction**: if `write_fs_base` records, the ring cannot be empty where the base was written. Either the write goes through a path that does not record, or there are two rings and the dump reads the wrong one - both are the defect class of an instrument that measures something other than what it names.
+
+So the row now checks the instrument before its output is read: after the base is written, the example reports `the host-call ring recorded {n} event(s) after the base was written, so the hook is on that path`, and if `n` is zero it prints a `FAILED` line that the row refuses the run for. When the row writes no base at all - this host, where the C library owns the register - it says the check does not apply rather than passing silently.
+
+**2. The check can fail, and it was made to.** `ANYANDROID_FORCE_RING_EMPTY=1` forces the empty branch, and the run exits **1** with both the example's line and the row's: `the base was written and the host-call ring recorded nothing, so the ring is not on the writing path and an empty dump would mean nothing`. Without that forced run this check would be one that had never failed, which is the class this project keeps closing. The ordinary run on the same tree passes and prints that no base was written here.
+
+**3. What the 20393 means, and what it does not.** For **this object** the canary patch is not a workaround for the platform constraint - **it is the TLS virtualization**: every FS-relative operand in `libluanti.so` is one of the 20393 `%fs:0x28` guard reads it already rewrites, so the pass covers the object's whole TLS surface and the register-relative form fits in the space each site occupies.
+
+**The number is a floor and not a general answer.** One distinct offset means this object has no thread-local variables beyond the stack guard; a real game will have more, from SDL, from the GL driver, from `__thread` in the game's own code, and none of those are in this count. The next object measured should be one that has real thread-locals rather than another copy of this shape, and until then nobody should read 20393 as "TLS is solved".
+
+**What this entry does not establish.** That the Windows run will now have a non-empty ring: the check refuses a run whose ring is empty, so that run either shows the hook working or fails here rather than producing an empty dump that means nothing. That the hook is on every writing path: it is on `sys::write_fs_base`, and a base written anywhere else would not be recorded - which the check would catch only if such a write happened before it. That other objects look like this one: section 3 says the opposite is likely.
+
+Executable tree: `c3c6592902a8f0ad` over 891 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

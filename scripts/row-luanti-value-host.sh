@@ -496,6 +496,12 @@ run_example() {
       fail "the $label run exited $rc, so the process did not finish and its measurement is not a pass"
     fi
   fi
+  # The ring has to be on the path that writes the base, or an empty dump means nothing at all (docs/DECISIONS.md entry
+  # 578). The example says so itself, and this row refuses the run rather than reading the dump as evidence.
+  case "$out" in
+    *"this row wrote the base and the host-call ring recorded nothing"*)
+      fail "the base was written and the host-call ring recorded nothing, so the ring is not on the writing path and an empty dump would mean nothing" ;;
+  esac
 }
 
 # The canary patch rewrites guard reads in the text, so the bytes the object hashes would not be the file's. On this host
