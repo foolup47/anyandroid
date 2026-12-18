@@ -28328,3 +28328,44 @@ Executable tree: `e0c99de831ea6d5c` over 873 files, by `git ls-files -z | xargs 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
 the run that lands this entry.
 the run that lands this entry.
+
+## 537. `open`, `close` and `read` exist as functions of ours, with the flag word translated
+
+**1. Why they are not named `open`, `close` and `read`.** `build.rs`'s `RUNTIME_SYMBOLS` lists those three, and a crate may
+not define a name the Rust runtime already defines - the compiler refuses the definition, not just the export. On the ELF side
+that costs nothing, because the version script aliases the names and the loader binds them against the host. On Windows the
+DLL carries only what the crate implements, so these three are names a guest asks for and nothing answers. They are
+`anyandroid_open`, `anyandroid_close` and `anyandroid_read` in `crates/shim/src/posixfile.rs`, for the DLL's export table to
+alias (docs/DECISIONS.md entries 510 and 537).
+
+**2. The reason a wrapper is needed at all is the flags, not the signature.** bionic's `O_CREAT` is `0x40` and MSVC's
+`_O_CREAT` is `0x100`; bionic's `O_EXCL` is `0x80` and MSVC's `_O_EXCL` is `0x400`; bionic's `O_APPEND` is `0x400` and MSVC's
+`_O_APPEND` is `0x8`. A wrapper that passed the flag word through unchanged would open or create the wrong thing while looking
+right, and a rename with the same signature would have exactly the same bug. `msvc_open_flags` is the table: the access mode
+(low two bits) passes through because the two systems agree on it, `O_CREAT`, `O_EXCL`, `O_TRUNC`, `O_APPEND` and `O_CLOEXEC`
+map to `_O_CREAT`, `_O_EXCL`, `_O_TRUNC`, `_O_APPEND` and `_O_NOINHERIT`, `_O_BINARY` is set rather than left to the CRT's
+default, and `O_NONBLOCK` has no counterpart at all so it is returned as an untranslated bit and printed rather than dropped in
+silence.
+
+**3. Measured here.** Four unit tests, which run in the gate's `cargo test --all` row: `the_bits_that_differ_are_translated_one_
+by_one` (each of the three differing bits alone, plus a check that bionic's `0x40` cannot survive as itself),
+`the_round_trip_flags_translate_to_the_msvc_three` (`O_CREAT | O_WRONLY | O_TRUNC` becomes exactly `_O_CREAT | _O_WRONLY |
+_O_TRUNC` with no `_O_EXCL` or `_O_APPEND` appearing), `a_bit_with_no_counterpart_is_returned_rather_than_dropped`, and
+`an_unknown_bit_is_reported`. Clippy clean with `-D warnings`, and `cargo check -p anyandroid-shim --target
+x86_64-pc-windows-gnu` exits 0, so the `_open`, `_close` and `_read` declarations type-check against the Windows target.
+
+**4. What is not in this entry.** The export aliases and the 22 forwarders to `ucrtbase.<name>` are the next bundle: both are a
+`.def` handed to `link.exe` in `scripts/build-shim-dll.sh`, there is no `cl` or `link` here to hand it to, and a row that proves
+the flag translation by opening a file, writing to it and reading it back runs only on Windows. So these three functions are
+written, tested in their arithmetic, and not yet reachable from a guest - nothing exports them under the names a guest asks for
+until the `.def` lands.
+
+**What this entry does not establish.** That a guest can call any of the three: nothing exports them yet. That the translation
+is complete: it is complete for the flags this shim names, and a bionic flag it does not name is reported as untranslated rather
+than guessed at. That the `_open`, `_close` and `_read` calls behave as MSVC documents: they are declared and type-checked, not
+run.
+
+Executable tree: `10171bf150a2c4cb` over 874 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by
+the run that lands this entry.

@@ -13,6 +13,10 @@ mod assets;
 mod forward;
 mod locale;
 mod looper;
+// The flag constants and the three functions here are used from outside this crate - the DLL's export table aliases them -
+// so a build that only sees this crate calls nothing, and dead-code analysis is not evidence about them.
+#[allow(dead_code)]
+mod posixfile;
 mod pthread;
 mod stdio;
 mod window;
