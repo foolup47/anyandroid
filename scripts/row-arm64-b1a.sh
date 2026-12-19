@@ -76,7 +76,7 @@ fi
 # The sentence that used to stand here was a fixed string that claimed more than the run did; the counters line
 # printed by case-columns.py above is the row's statement now (docs/DECISIONS.md entry 251).
 if ! accounting=$(fixture_case_accounting fixtures/arm64/b1a/cases.s "$work/oracle.txt" "$work/ours.txt"); then
-  echo "arm64 b1a: FAILED: $accounting"
+  echo "arm64 b1a: $accounting"
   exit 1
 fi
 printf '%s\n' "$accounting" | sed 's/^/arm64 b1a: /'

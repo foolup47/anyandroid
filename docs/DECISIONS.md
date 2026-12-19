@@ -29952,3 +29952,19 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `feafef48e7e3bdd1` over 973 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 608. The second place a row prefixed a message the helper had already prefixed, found by its shape rather than by its name
+
+**1. What moved.** Sixteen rows printed the case-accounting failure as `FAILED: FAILED:`, because `fixture_case_accounting`'s own message begins with `FAILED:` and the row put another one in front of it: `echo "arm64 b1a: FAILED: $accounting"`. They now print the helper's message once. This is the same defect entry 607 fixed for the pins line, one line over, and it is the message a reader meets when the accounting check is the thing that broke.
+
+**2. The class, searched for rather than guessed.** The shape is "a row prefixes a message a helper already prefixed", so the search was for that shape and not for the two strings already known: every `FAILED: $` in `scripts/`, then every `: FAILED: $var` outside a row's own `fail()` function, then every call that passes a captured message into `fail()`. The sixteen accounting lines were the only instance; the three remaining `: FAILED: $var` lines are a row's own wording around its own words (`$log holds no gate lines`, `$name is imported and neither answered`, `$shim is a PE image`), not a message already carrying the word.
+
+**3. The fix exercised through the row's own echo, not described.** With one case dropped from a copy of b1a's committed golden, the accounting function refuses and the row's echo prints exactly one `FAILED`: `arm64 b1a: FAILED: the fixture defines 78 case(s), the oracle's output has 77 and the interpreter's has 78, so a case was skipped or invented on one side`.
+
+**What this entry does not establish.** That no row anywhere prefixes a helper message: the search covered `FAILED: $` in `scripts/` and the paths that feed a row's `fail()`, so a prefix built by a variable or assembled across two lines would not be in it. That the accounting failure is reachable in a real run: the proof above drops a case from the golden deliberately, which is the only way to reach it while every fixture agrees.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, as entries 594 to 607 declared.
+
+Executable tree: `f4aeb1147132fb2d` over 973 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

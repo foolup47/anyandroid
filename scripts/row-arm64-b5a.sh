@@ -71,7 +71,7 @@ if [ -n "$missing" ]; then
 fi
 
 if ! accounting=$(fixture_case_accounting fixtures/arm64/b5a/cases.s "$work/oracle.txt" "$work/ours.txt"); then
-  echo "arm64 b5a: FAILED: $accounting"
+  echo "arm64 b5a: $accounting"
   exit 1
 fi
 printf '%s\n' "$accounting" | sed 's/^/arm64 b5a: /'
