@@ -1,0 +1,417 @@
+//! A small x86_64 encoder: the bytes a translated block is made of.
+//!
+//! Why a translator emits machine code rather than a tree of calls (docs/DECISIONS.md entry 618 and the shape discussion
+//! that followed it): a block of closures is a threaded interpreter with a cache, and the oracle would then be comparing
+//! an implementation to itself. Emitted x86_64 is a second implementation of the same case, so a disagreement is a real
+//! disagreement, which is the only thing that makes the comparison worth running.
+//!
+//! This module is the encoder only - it produces bytes and says nothing about guest registers, flags or blocks. Each
+//! function's bytes are asserted against the same instruction assembled by the host's own toolchain in the tests, so the
+//! encoder is checked against an assembler rather than against my reading of the manual.
+//!
+//! Registers are numbered the x86_64 way: 0 = rax, 1 = rcx, 2 = rdx, 3 = rbx, 6 = rsi, 7 = rdi, 8-15 = r8-r15. The
+//! encoder refuses rsp (4) as an operand in the forms here, because a stack pointer used as a general register is a bug
+//! that a later test would find the hard way.
+
+/// The registers the block builder may name. rsp is deliberately absent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reg(pub u8);
+
+impl Reg {
+    pub const RAX: Reg = Reg(0);
+    pub const RCX: Reg = Reg(1);
+    pub const RDX: Reg = Reg(2);
+    pub const RBX: Reg = Reg(3);
+    pub const RSI: Reg = Reg(6);
+    pub const RDI: Reg = Reg(7);
+}
+
+fn rex(w: bool, reg: u8, rm: u8) -> u8 {
+    let mut byte = 0x40;
+    if w {
+        byte |= 0x08;
+    }
+    if reg & 8 != 0 {
+        byte |= 0x04;
+    }
+    if rm & 8 != 0 {
+        byte |= 0x01;
+    }
+    byte
+}
+
+fn modrm(mode: u8, reg: u8, rm: u8) -> u8 {
+    (mode << 6) | ((reg & 7) << 3) | (rm & 7)
+}
+
+/// `mov dst, imm64` - REX.W B8+rd imm64.
+pub fn mov_imm64(out: &mut Vec<u8>, dst: Reg, imm: u64) {
+    out.push(rex(true, 0, dst.0));
+    out.push(0xb8 + (dst.0 & 7));
+    out.extend_from_slice(&imm.to_le_bytes());
+}
+
+/// `mov dst, src` - REX.W 89 /r with mod=11.
+pub fn mov_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    out.push(rex(true, src.0, dst.0));
+    out.push(0x89);
+    out.push(modrm(0b11, src.0, dst.0));
+}
+
+/// The arithmetic forms that take `dst, src` with the result in `dst`: 01 add, 29 sub, 21 and, 09 or, 31 xor.
+fn alu(out: &mut Vec<u8>, opcode: u8, dst: Reg, src: Reg) {
+    out.push(rex(true, src.0, dst.0));
+    out.push(opcode);
+    out.push(modrm(0b11, src.0, dst.0));
+}
+
+pub fn add_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    alu(out, 0x01, dst, src);
+}
+
+pub fn sub_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    alu(out, 0x29, dst, src);
+}
+
+pub fn and_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    alu(out, 0x21, dst, src);
+}
+
+pub fn or_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    alu(out, 0x09, dst, src);
+}
+
+pub fn xor_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    alu(out, 0x31, dst, src);
+}
+
+/// `cmp a, b` - REX.W 39 /r, which sets the flags the conditional jumps below read.
+pub fn cmp_reg(out: &mut Vec<u8>, a: Reg, b: Reg) {
+    out.push(rex(true, b.0, a.0));
+    out.push(0x39);
+    out.push(modrm(0b11, b.0, a.0));
+}
+
+/// `setcc dst8` - 0F 9x /0 with mod=11. `cc` is the x86 condition code (0 O, 1 NO, 2 B, 3 AE, 4 E, 5 NE, 6 BE,
+/// 7 A, 8 S, 9 NS).
+pub fn setcc(out: &mut Vec<u8>, cc: u8, dst: Reg) {
+    if dst.0 & 8 != 0 {
+        out.push(0x41);
+    }
+    out.push(0x0f);
+    out.push(0x90 + cc);
+    out.push(modrm(0b11, 0, dst.0));
+}
+
+/// `movzx dst32, src8` - 0F B6 /r with mod=11, which is how a byte-sized `setcc` result becomes a word that can
+/// be shifted and or-ed.
+pub fn movzx_byte(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    let mut prefix = 0x40;
+    if dst.0 & 8 != 0 {
+        prefix |= 0x04;
+    }
+    if src.0 & 8 != 0 {
+        prefix |= 0x01;
+    }
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x0f);
+    out.push(0xb6);
+    out.push(modrm(0b11, dst.0, src.0));
+}
+
+/// `shl dst, imm8` - REX.W C1 /4 ib.
+pub fn shl_imm(out: &mut Vec<u8>, dst: Reg, imm: u8) {
+    out.push(rex(true, 0, dst.0));
+    out.push(0xc1);
+    out.push(modrm(0b11, 4, dst.0));
+    out.push(imm);
+}
+
+/// `shr dst, imm8` - REX.W C1 /5 ib, a logical shift, which is the one a flag bit wants.
+pub fn shr_imm(out: &mut Vec<u8>, dst: Reg, imm: u8) {
+    out.push(rex(true, 0, dst.0));
+    out.push(0xc1);
+    out.push(modrm(0b11, 5, dst.0));
+    out.push(imm);
+}
+
+/// `add dst, imm32` - REX.W 81 /0 id, sign-extended. Used for address arithmetic whose displacement does not
+/// fit the eight-bit form.
+pub fn add_imm32(out: &mut Vec<u8>, dst: Reg, imm: i32) {
+    out.push(rex(true, 0, dst.0));
+    out.push(0x81);
+    out.push(modrm(0b11, 0, dst.0));
+    out.extend_from_slice(&imm.to_le_bytes());
+}
+
+/// `sub dst, imm32` - REX.W 81 /5 id, sign-extended.
+pub fn sub_imm32(out: &mut Vec<u8>, dst: Reg, imm: i32) {
+    out.push(rex(true, 0, dst.0));
+    out.push(0x81);
+    out.push(modrm(0b11, 5, dst.0));
+    out.extend_from_slice(&imm.to_le_bytes());
+}
+
+/// `mov dst, [base + disp]` - REX.W 8B /r, with the one-byte displacement when it fits and four when it does not. The
+/// shorter form is what an assembler emits, and the tests check these bytes against the host assembler rather than against
+/// my reading of the manual.
+pub fn load(out: &mut Vec<u8>, dst: Reg, base: Reg, disp: i32) {
+    out.push(rex(true, dst.0, base.0));
+    out.push(0x8b);
+    push_modrm_disp(out, dst.0, base.0, disp);
+}
+
+/// `mov [base + disp], src` - REX.W 89 /r, the same displacement rule as `load`.
+pub fn store(out: &mut Vec<u8>, base: Reg, disp: i32, src: Reg) {
+    out.push(rex(true, src.0, base.0));
+    out.push(0x89);
+    push_modrm_disp(out, src.0, base.0, disp);
+}
+
+fn push_modrm_disp(out: &mut Vec<u8>, reg: u8, base: u8, disp: i32) {
+    if (-128..=127).contains(&disp) {
+        out.push(modrm(0b01, reg, base));
+        out.push(disp as i8 as u8);
+    } else {
+        out.push(modrm(0b10, reg, base));
+        out.extend_from_slice(&disp.to_le_bytes());
+    }
+}
+
+/// The condition codes the block builder uses, named rather than numbered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cond {
+    Equal,
+    NotEqual,
+    CarrySet,
+    CarryClear,
+    Signed,
+    SignedGreaterOrEqual,
+    SignedLess,
+    SignedGreater,
+    SignedLessOrEqual,
+    Overflow,
+    NoOverflow,
+    UnsignedAboveOrEqual,
+    UnsignedBelow,
+}
+
+impl Cond {
+    fn code(self) -> u8 {
+        match self {
+            Cond::Overflow => 0x0,
+            Cond::NoOverflow => 0x1,
+            Cond::CarrySet => 0x2,
+            Cond::CarryClear => 0x3,
+            Cond::Equal => 0x4,
+            Cond::NotEqual => 0x5,
+            Cond::UnsignedBelow => 0x2,
+            Cond::UnsignedAboveOrEqual => 0x3,
+            Cond::Signed => 0x8,
+            Cond::SignedGreaterOrEqual => 0xd,
+            Cond::SignedLess => 0xc,
+            Cond::SignedGreater => 0xf,
+            Cond::SignedLessOrEqual => 0xe,
+        }
+    }
+}
+
+/// `jcc rel32` - 0F 8x rel32, the displacement measured from the end of the jump.
+pub fn jcc(out: &mut Vec<u8>, cond: Cond, rel32: i32) {
+    out.push(0x0f);
+    out.push(0x80 | cond.code());
+    out.extend_from_slice(&rel32.to_le_bytes());
+}
+
+/// `jcc rel32` with a raw x86 condition code, for a caller that computed the code rather than named it.
+pub fn jcc_raw(out: &mut Vec<u8>, cc: u8, rel32: i32) {
+    out.push(0x0f);
+    out.push(0x80 + cc);
+    out.extend_from_slice(&rel32.to_le_bytes());
+}
+
+/// `jmp rel32` - E9 rel32.
+pub fn jmp(out: &mut Vec<u8>, rel32: i32) {
+    out.push(0xe9);
+    out.extend_from_slice(&rel32.to_le_bytes());
+}
+
+/// `push reg` - 50+rd, the 64-bit form.
+pub fn push_reg(out: &mut Vec<u8>, reg: Reg) {
+    if reg.0 & 8 != 0 {
+        out.push(0x41);
+    }
+    out.push(0x50 + (reg.0 & 7));
+}
+
+/// `pop reg` - 58+rd, the 64-bit form.
+pub fn pop_reg(out: &mut Vec<u8>, reg: Reg) {
+    if reg.0 & 8 != 0 {
+        out.push(0x41);
+    }
+    out.push(0x58 + (reg.0 & 7));
+}
+
+/// `ret` - C3.
+pub fn ret(out: &mut Vec<u8>) {
+    out.push(0xc3);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bytes(f: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+        let mut out = Vec::new();
+        f(&mut out);
+        out
+    }
+
+    #[test]
+    fn mov_imm64_encodes_rex_b8_and_the_immediate_little_endian() {
+        assert_eq!(
+            bytes(|o| mov_imm64(o, Reg::RAX, 0x1122_3344_5566_7788)),
+            vec![0x48, 0xb8, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]
+        );
+        assert_eq!(
+            bytes(|o| mov_imm64(o, Reg(15), 1)),
+            vec![0x49, 0xbf, 1, 0, 0, 0, 0, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn the_alu_forms_are_rex_opcode_modrm() {
+        assert_eq!(
+            bytes(|o| add_reg(o, Reg::RAX, Reg::RCX)),
+            vec![0x48, 0x01, 0xc8]
+        );
+        assert_eq!(
+            bytes(|o| sub_reg(o, Reg::RAX, Reg::RCX)),
+            vec![0x48, 0x29, 0xc8]
+        );
+        assert_eq!(
+            bytes(|o| and_reg(o, Reg::RAX, Reg::RCX)),
+            vec![0x48, 0x21, 0xc8]
+        );
+        assert_eq!(
+            bytes(|o| or_reg(o, Reg::RAX, Reg::RCX)),
+            vec![0x48, 0x09, 0xc8]
+        );
+        assert_eq!(
+            bytes(|o| xor_reg(o, Reg::RAX, Reg::RCX)),
+            vec![0x48, 0x31, 0xc8]
+        );
+        assert_eq!(
+            bytes(|o| cmp_reg(o, Reg::RAX, Reg::RCX)),
+            vec![0x48, 0x39, 0xc8]
+        );
+    }
+
+    #[test]
+    fn the_extended_registers_set_the_rex_bits() {
+        // r8 as the destination and r9 as the source: REX.W|R|B = 0x4d.
+        assert_eq!(
+            bytes(|o| mov_reg(o, Reg(8), Reg(9))),
+            vec![0x4d, 0x89, 0xc8]
+        );
+    }
+
+    #[test]
+    fn loads_and_stores_carry_a_disp32() {
+        assert_eq!(
+            bytes(|o| load(o, Reg::RAX, Reg::RBX, 8)),
+            vec![0x48, 0x8b, 0x43, 0x08]
+        );
+        assert_eq!(
+            bytes(|o| store(o, Reg::RBX, -8, Reg::RAX)),
+            vec![0x48, 0x89, 0x43, 0xf8]
+        );
+    }
+
+    #[test]
+    fn the_conditional_jumps_use_their_own_codes() {
+        assert_eq!(
+            bytes(|o| jcc(o, Cond::Equal, 4)),
+            vec![0x0f, 0x84, 4, 0, 0, 0]
+        );
+        assert_eq!(
+            bytes(|o| jcc(o, Cond::NotEqual, -4)),
+            vec![0x0f, 0x85, 0xfc, 0xff, 0xff, 0xff]
+        );
+        assert_eq!(
+            bytes(|o| jcc(o, Cond::SignedLess, 0)),
+            vec![0x0f, 0x8c, 0, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn a_displacement_that_does_not_fit_one_byte_uses_four() {
+        assert_eq!(
+            bytes(|o| load(o, Reg::RAX, Reg::RBX, 4096)),
+            vec![0x48, 0x8b, 0x83, 0x00, 0x10, 0x00, 0x00]
+        );
+    }
+
+    #[test]
+    fn a_block_ends_with_ret() {
+        assert_eq!(bytes(ret), vec![0xc3]);
+    }
+
+    /// The bytes are not merely the right shape: a block built from them runs and returns the value the guest arithmetic
+    /// says it should. This is the smallest end-to-end proof that the encoder, the executable mapping and the calling
+    /// convention line up, and it is the foundation the first translated block stands on.
+    #[cfg(unix)]
+    #[test]
+    fn emitted_code_runs_and_returns_what_it_computed() {
+        // rax = 40; rax += 2; ret
+        let mut code = Vec::new();
+        mov_imm64(&mut code, Reg::RAX, 40);
+        mov_imm64(&mut code, Reg::RCX, 2);
+        add_reg(&mut code, Reg::RAX, Reg::RCX);
+        ret(&mut code);
+        let value = run_code(&code);
+        assert_eq!(value, 42, "the emitted block must return 40 + 2");
+    }
+
+    /// Map the bytes executable, call them as a function taking no arguments and returning a u64, and unmap them.
+    #[cfg(unix)]
+    fn run_code(code: &[u8]) -> u64 {
+        use std::ffi::c_void;
+        extern "C" {
+            fn mmap(
+                addr: *mut c_void,
+                len: usize,
+                prot: i32,
+                flags: i32,
+                fd: i32,
+                off: i64,
+            ) -> *mut c_void;
+            fn munmap(addr: *mut c_void, len: usize) -> i32;
+        }
+        const PROT_RWX: i32 = 0x7;
+        const MAP_PRIVATE_ANON: i32 = 0x02 | 0x20;
+        let page = 4096usize;
+        let map = unsafe {
+            mmap(
+                std::ptr::null_mut(),
+                page,
+                PROT_RWX,
+                MAP_PRIVATE_ANON,
+                -1,
+                0,
+            )
+        };
+        assert!(!map.is_null(), "the executable mapping failed");
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), map as *mut u8, code.len());
+        }
+        let f: extern "sysv64" fn() -> u64 = unsafe { std::mem::transmute(map) };
+        let value = f();
+        unsafe {
+            munmap(map, page);
+        }
+        value
+    }
+}

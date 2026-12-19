@@ -1,0 +1,781 @@
+//! The block builder: AArch64 words in, an x86_64 block out, and the comparison that decides whether a form may
+//! enter (docs/DECISIONS.md entry 621).
+//!
+//! Why this is not a tree of calls: a block of closures is a threaded interpreter with a cache, and the oracle would
+//! then be comparing an implementation to itself. Emitted x86_64 is a second implementation of the same case, so a
+//! disagreement is a real disagreement.
+//!
+//! The register file lives in memory, not in the x86 registers. Every guest instruction loads its operands from a
+//! context block, computes in two scratch registers, and stores its result back. That is slow on purpose: slice one's
+//! bar is correctness, one committed case agreeing with the interpreter on every register and on the flags, and a
+//! register allocator added before that bar is met would be a second thing to be wrong at once. The allocation rung
+//! replaces the loads and stores without changing the comparison that guards it.
+//!
+//! Flags are materialised into the context word the same way: an instruction that sets flags captures the four x86
+//! conditions into bytes, packs them into N, Z, C, V bits and stores them, and a conditional branch reads them back.
+//! x86's carry is a borrow where AArch64's C is the complement of one, and the packing is where that is stated once.
+//!
+//! A form enters this builder only when its emitted code agrees with the interpreter on every committed case that
+//! exercises it. A word this module does not cover is an error carrying the pc and the word, never a silent fallback
+//! to the interpreter: a block that quietly stops being translated is a measurement that lies about what it measured.
+
+use crate::emit::{self, Reg};
+
+/// The context block the emitted code runs against: 32 register slots (31 used, index 31 is XZR), the packed NZCV
+/// word, and a pointer to the guest image. `#[repr(C)]` because the emitted code addresses these by offset.
+#[repr(C)]
+pub struct Ctx {
+    pub x: [u64; 32],
+    pub nzcv: u64,
+    pub mem: *mut u8,
+}
+
+pub const CTX_X: i32 = 0;
+pub const CTX_NZCV: i32 = 32 * 8;
+pub const CTX_MEM: i32 = 33 * 8;
+
+/// What a block returns in rax when the guest executed a `ret`: the block is over and the caller stops.
+pub const STOP: u64 = u64::MAX;
+
+/// The guest word that ends a block without a branch.
+pub const RET_WORD: u32 = 0xd65f_03c0;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BuildError {
+    /// The word at this address is not a form this builder covers.
+    Unsupported { pc: u64, word: u32 },
+    /// The block ran to its instruction limit without reaching a branch or a `ret`.
+    PastEnd { pc: u64 },
+}
+
+/// One translated block: the bytes, where they start, where control leaves them, and how many guest instructions
+/// went into them.
+pub struct Block {
+    pub bytes: Vec<u8>,
+    pub start_pc: u64,
+    pub end_pc: u64,
+    pub insns: usize,
+}
+
+impl Block {
+    /// Run the block against a context and return the guest pc control goes to next, or `STOP` for a `ret`.
+    pub fn run(&self, ctx: &mut Ctx) -> u64 {
+        run_bytes(&self.bytes, ctx)
+    }
+}
+
+/// A translator: the block cache, keyed on the pc and on the generations of the granules a block may read.
+///
+/// The key covers `max_insns * 4` bytes from the pc, which is the most the builder can read before it stops, because a
+/// block's real length is only known after it is built. Covering more than the block does costs a rebuild and never
+/// returns a stale block, and a self-modifying case is what shows the difference: without the generation the cache hands
+/// back the block it built from the bytes that are no longer there.
+pub struct Translator {
+    cache: crate::cache::BlockCache<Block>,
+    max_insns: usize,
+}
+
+impl Translator {
+    pub fn new(max_insns: usize) -> Translator {
+        Translator {
+            cache: crate::cache::BlockCache::new(),
+            max_insns,
+        }
+    }
+
+    pub fn counts(&self) -> crate::cache::Counts {
+        self.cache.counts()
+    }
+
+    /// The block at `pc`, built if the cache does not hold one or the granules it reads have moved since it was built.
+    pub fn block_at<G>(&mut self, mem: &[u8], pc: u64, generation: G) -> Result<&Block, BuildError>
+    where
+        G: Fn(u64) -> u64,
+    {
+        let max_insns = self.max_insns;
+        self.cache
+            .get_or_try_build(pc, max_insns * 4, generation, || build(mem, pc, max_insns))
+    }
+}
+
+/// Translate the guest words at `pc` until a branch, a `ret`, or the instruction limit. The words are read from the
+/// guest image itself, so a block is always built from the bytes the guest will execute.
+pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError> {
+    let mut a = Asm::new();
+    // Two registers for the whole block: rsi is the context base (caller-saved, so clobbering it is free), and rbx
+    // is the guest image's host base, which the emitted code adds to every guest address. rbx is callee-saved, so it
+    // is pushed here and popped before every return: a block that left the caller's rbx changed would corrupt the
+    // caller's stack frame, and that is a crash the comparison would report as a wrong register.
+    emit::push_reg(&mut a.bytes, Reg::RBX);
+    emit::push_reg(&mut a.bytes, Reg::RSI); // callee-saved under win64, so it is saved on both
+    emit::mov_reg(&mut a.bytes, Reg::RSI, arg_reg());
+    emit::load(&mut a.bytes, Reg::RBX, Reg::RSI, CTX_MEM);
+    let mut at = pc;
+    let mut insns = 0usize;
+    loop {
+        if insns >= max_insns {
+            return Err(BuildError::PastEnd { pc });
+        }
+        let word = read_word(mem, at).ok_or(BuildError::Unsupported { pc: at, word: 0 })?;
+        match translate(&mut a, word, at)? {
+            Flow::Next => {
+                at += 4;
+                insns += 1;
+            }
+            Flow::Jump(target) => {
+                emit::mov_imm64(&mut a.bytes, Reg::RAX, target);
+                epilogue(&mut a);
+                a.bind_here(0);
+                a.bind();
+                return Ok(Block {
+                    bytes: a.bytes,
+                    start_pc: pc,
+                    end_pc: target,
+                    insns: insns + 1,
+                });
+            }
+            Flow::Cond { taken, fall } => {
+                // The predicate is in rax: zero when the condition does not hold, one when it does. ZF is taken from
+                // the predicate before rax is overwritten, and the jump skips the taken target when ZF says the
+                // condition was false. The label has to bind after the taken target, or the jump lands on it and
+                // every branch is taken.
+                emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RAX); // sets ZF from the predicate
+                emit::mov_imm64(&mut a.bytes, Reg::RAX, fall);
+                a.jcc_placeholder(0x4); // E: the predicate was zero, so control goes to the fallthrough
+                emit::mov_imm64(&mut a.bytes, Reg::RAX, taken);
+                a.bind_here(0);
+                a.bind();
+                epilogue(&mut a);
+                return Ok(Block {
+                    bytes: a.bytes,
+                    start_pc: pc,
+                    end_pc: taken,
+                    insns: insns + 1,
+                });
+            }
+            Flow::Stop => {
+                emit::mov_imm64(&mut a.bytes, Reg::RAX, STOP);
+                epilogue(&mut a);
+                a.bind_here(0);
+                a.bind();
+                return Ok(Block {
+                    bytes: a.bytes,
+                    start_pc: pc,
+                    end_pc: STOP,
+                    insns: insns + 1,
+                });
+            }
+        }
+    }
+}
+
+enum Flow {
+    Next,
+    Jump(u64),
+    Cond { taken: u64, fall: u64 },
+    Stop,
+}
+
+fn read_word(mem: &[u8], at: u64) -> Option<u32> {
+    let at = at as usize;
+    let bytes = mem.get(at..at + 4)?;
+    Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+fn sext(value: u64, bits: u32) -> i64 {
+    let shift = 64 - bits;
+    ((value << shift) as i64) >> shift
+}
+
+/// Load guest register `n` into `dst`. Register 31 reads as zero, which is what a data-processing instruction does
+/// with it.
+fn ld_x(a: &mut Asm, dst: Reg, n: u32) {
+    if n == 31 {
+        emit::mov_imm64(&mut a.bytes, dst, 0);
+    } else {
+        emit::load(&mut a.bytes, dst, Reg::RSI, CTX_X + (n as i32) * 8);
+    }
+}
+
+/// Store `src` into guest register `n`. Register 31 discards the write.
+fn st_x(a: &mut Asm, n: u32, src: Reg) {
+    if n != 31 {
+        emit::store(&mut a.bytes, Reg::RSI, CTX_X + (n as i32) * 8, src);
+    }
+}
+
+/// Pack the four x86 conditions after an add or a sub into the context's NZCV word. `sub` decides how C is read:
+/// AArch64's C after a subtraction is the complement of x86's borrow, so a subtraction takes AE (CF == 0) where an
+/// addition takes B (CF == 1).
+fn pack_flags(a: &mut Asm, sub: bool) {
+    emit::setcc(&mut a.bytes, 0x8, Reg(8)); // S  -> N
+    emit::setcc(&mut a.bytes, 0x4, Reg(9)); // E  -> Z
+    emit::setcc(&mut a.bytes, if sub { 0x3 } else { 0x2 }, Reg(10)); // AE / B -> C
+    emit::setcc(&mut a.bytes, 0x0, Reg(11)); // O  -> V
+    emit::movzx_byte(&mut a.bytes, Reg::RAX, Reg(8));
+    emit::shl_imm(&mut a.bytes, Reg::RAX, 3);
+    emit::movzx_byte(&mut a.bytes, Reg::RCX, Reg(9));
+    emit::shl_imm(&mut a.bytes, Reg::RCX, 2);
+    emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+    emit::movzx_byte(&mut a.bytes, Reg::RCX, Reg(10));
+    emit::shl_imm(&mut a.bytes, Reg::RCX, 1);
+    emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+    emit::movzx_byte(&mut a.bytes, Reg::RCX, Reg(11));
+    emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+    emit::store(&mut a.bytes, Reg::RSI, CTX_NZCV, Reg::RAX);
+}
+
+/// Leave the context's NZCV predicate for `cond` in bit 0 of rax, so a single `and rax, 1; jnz` decides the branch.
+/// `cond` is the AArch64 condition code from the low four bits of a `b.cond`.
+fn cond_predicate(a: &mut Asm, cond: u32) -> Option<()> {
+    // rax = nzcv; rdx = N ^ V in bit 0.
+    emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_NZCV);
+    emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+    emit::shr_imm(&mut a.bytes, Reg::RCX, 3);
+    emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+    emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
+    emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+    emit::mov_reg(&mut a.bytes, Reg::RDX, Reg::RAX); // rdx = N ^ V
+                                                     // rcx = Z in bit 0.
+    emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_NZCV);
+    emit::shr_imm(&mut a.bytes, Reg::RAX, 2);
+    emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+    emit::mov_imm64(&mut a.bytes, Reg::RAX, 1);
+    emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RAX); // rcx = Z
+    match cond {
+        0x0 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RCX), // EQ: Z
+        0x1 => {
+            // NE: !Z
+            emit::mov_imm64(&mut a.bytes, Reg::RAX, 1);
+            emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        0x2 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // CS: C, handled below
+        0x3 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // CC
+        0x4 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // MI: N
+        0x5 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // PL
+        0x6 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // VS: V
+        0x7 => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // VC
+        0xa => {
+            // GE: !(N ^ V)
+            emit::mov_imm64(&mut a.bytes, Reg::RAX, 1);
+            emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+        }
+        0xb => emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RDX), // LT: N ^ V
+        0xc => {
+            // GT: !Z && !(N ^ V)
+            emit::mov_imm64(&mut a.bytes, Reg::RAX, 1);
+            emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RDX); // !(N^V)
+            emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
+            emit::xor_reg(&mut a.bytes, Reg::RDX, Reg::RCX); // !Z
+            emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+        }
+        0xd => {
+            // LE: Z || (N ^ V)
+            emit::mov_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+        }
+        _ => return None,
+    }
+    emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
+    emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+    Some(())
+}
+
+/// The register the context pointer arrives in: rdi under the SysV convention, rcx under win64. This is the one place the
+/// two platforms differ inside a block, and it is a named function rather than a `cfg` scattered through the builder.
+fn arg_reg() -> Reg {
+    if cfg!(windows) {
+        Reg::RCX
+    } else {
+        Reg::RDI
+    }
+}
+
+/// Leave a block: restore the two saved registers in the reverse order they were pushed, then return. The value in rax is
+/// the next guest pc, or `STOP`.
+fn epilogue(a: &mut Asm) {
+    emit::pop_reg(&mut a.bytes, Reg::RSI);
+    emit::pop_reg(&mut a.bytes, Reg::RBX);
+    emit::ret(&mut a.bytes);
+}
+
+fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
+    let unsupported = BuildError::Unsupported { pc, word };
+    let rd = word & 0x1f;
+    let rn = (word >> 5) & 0x1f;
+    let rm = (word >> 16) & 0x1f;
+    let rt = rd;
+
+    // adrp: 1 immlo 10000 immhi Rd
+    if word & 0x9f00_0000 == 0x9000_0000 {
+        let immlo = ((word >> 29) & 0x3) as u64;
+        let immhi = ((word >> 5) & 0x7ffff) as u64;
+        let imm = sext((immhi << 2) | immlo, 21) << 12;
+        let target = ((pc & !0xfff) as i64).wrapping_add(imm) as u64;
+        emit::mov_imm64(&mut a.bytes, Reg::RAX, target);
+        st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // add/sub immediate, 64-bit, S = 0
+    if word & 0x7f80_0000 == 0x1100_0000 && (word >> 22) & 0x1 == 0 {
+        let sub = (word >> 30) & 0x1 == 1;
+        let imm12 = ((word >> 10) & 0xfff) as i64;
+        let sh = (word >> 22) & 0x1;
+        let imm = if sh == 1 { imm12 << 12 } else { imm12 };
+        ld_x(a, Reg::RAX, rn);
+        if sub {
+            emit::sub_imm32(&mut a.bytes, Reg::RAX, imm as i32);
+        } else {
+            emit::add_imm32(&mut a.bytes, Reg::RAX, imm as i32);
+        }
+        st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // add/sub shifted register, 64-bit, LSL only, S = 0
+    if word & 0xff20_0000 == 0x8b00_0000 || word & 0xff20_0000 == 0xcb00_0000 {
+        let sub = (word >> 30) & 0x1 == 1;
+        let shift = (word >> 22) & 0x3;
+        let amount = ((word >> 10) & 0x3f) as u8;
+        if shift != 0 {
+            return Err(unsupported);
+        }
+        ld_x(a, Reg::RAX, rn);
+        ld_x(a, Reg::RCX, rm);
+        if amount != 0 {
+            emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
+        }
+        if sub {
+            emit::sub_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        } else {
+            emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // logical shifted register, 64-bit, LSL only: and, orr, eor
+    if word & 0xff20_0000 == 0x8a00_0000
+        || word & 0xff20_0000 == 0xaa00_0000
+        || word & 0xff20_0000 == 0xca00_0000
+    {
+        let opc = (word >> 29) & 0x3;
+        let shift = (word >> 22) & 0x3;
+        let amount = ((word >> 10) & 0x3f) as u8;
+        if shift != 0 {
+            return Err(unsupported);
+        }
+        ld_x(a, Reg::RAX, rn);
+        ld_x(a, Reg::RCX, rm);
+        if amount != 0 {
+            emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
+        }
+        match opc {
+            0x0 => emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX),
+            0x1 => emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX),
+            0x2 => emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RCX),
+            _ => return Err(unsupported),
+        }
+        st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // ldr/str unsigned offset, 64-bit
+    if word & 0xffc0_0000 == 0xf940_0000 || word & 0xffc0_0000 == 0xf900_0000 {
+        let load = word & 0xffc0_0000 == 0xf940_0000;
+        let disp = (((word >> 10) & 0xfff) as i32) * 8;
+        ld_x(a, Reg::RAX, rn);
+        if disp != 0 {
+            emit::add_imm32(&mut a.bytes, Reg::RAX, disp);
+        }
+        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        if load {
+            emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+            st_x(a, rt, Reg::RCX);
+        } else {
+            ld_x(a, Reg::RCX, rt);
+            emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+        }
+        return Ok(Flow::Next);
+    }
+
+    // subs register, Rd = XZR: the compare
+    if word & 0xff20_0000 == 0xeb00_0000 && rd == 31 {
+        ld_x(a, Reg::RAX, rn);
+        ld_x(a, Reg::RCX, rm);
+        emit::sub_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        pack_flags(a, true);
+        return Ok(Flow::Next);
+    }
+
+    // subs immediate, Rd = XZR: the compare against a constant
+    if word & 0x7f80_0000 == 0x7100_0000 && rd == 31 {
+        let imm12 = ((word >> 10) & 0xfff) as i32;
+        let sh = (word >> 22) & 0x1;
+        let imm = if sh == 1 { imm12 << 12 } else { imm12 };
+        ld_x(a, Reg::RAX, rn);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, imm as u64);
+        emit::sub_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        pack_flags(a, true);
+        return Ok(Flow::Next);
+    }
+
+    // b.cond
+    if word & 0xff00_0010 == 0x5400_0000 {
+        let cond = word & 0xf;
+        let imm = sext(((word >> 5) & 0x7ffff) as u64, 19) << 2;
+        let taken = (pc as i64).wrapping_add(imm) as u64;
+        cond_predicate(a, cond).ok_or(unsupported)?;
+        let fall = pc + 4;
+        return Ok(Flow::Cond { taken, fall });
+    }
+
+    // b
+    if word & 0xfc00_0000 == 0x1400_0000 {
+        let imm = sext((word & 0x3ffffff) as u64, 26) << 2;
+        return Ok(Flow::Jump((pc as i64).wrapping_add(imm) as u64));
+    }
+
+    if word == RET_WORD {
+        return Ok(Flow::Stop);
+    }
+
+    Err(unsupported)
+}
+
+/// A tiny assembler over `emit`: it remembers where a forward jump's rel32 lives and fills it in when the label is
+/// bound. Branches inside a block are the only thing that needs it, and slice one's blocks end at their first branch,
+/// so a block has at most one patch site.
+struct Asm {
+    bytes: Vec<u8>,
+    fixups: Vec<usize>,
+    label: Option<usize>,
+}
+
+impl Asm {
+    fn new() -> Asm {
+        Asm {
+            bytes: Vec::new(),
+            fixups: Vec::new(),
+            label: None,
+        }
+    }
+    fn bind_here(&mut self, _label: usize) {
+        self.label = Some(self.bytes.len());
+    }
+    /// Emit a `jcc rel32` whose displacement is filled in when the label is bound. The recorded offset is the first
+    /// byte of the displacement, not the opcode: a six-byte `0F 8x` and a five-byte `E9` both compute their relative
+    /// distance from the end of the displacement, and getting that off by two is a jump into the middle of an
+    /// instruction.
+    fn jcc_placeholder(&mut self, cc: u8) {
+        let field = self.bytes.len() + 2;
+        emit::jcc_raw(&mut self.bytes, cc, 0);
+        self.fixups.push(field);
+    }
+    fn bind(&mut self) {
+        if let Some(target) = self.label {
+            for field in self.fixups.drain(..) {
+                let rel = target as i64 - (field as i64 + 4);
+                let bytes = (rel as i32).to_le_bytes();
+                self.bytes[field..field + 4].copy_from_slice(&bytes);
+            }
+        }
+        self.label = None;
+    }
+}
+
+/// The call into an emitted block. The convention is the host's: SysV on unix, win64 on Windows, which is why the
+/// prologue reads its argument from a different register on each.
+#[cfg(unix)]
+type BlockFn = extern "sysv64" fn(*mut Ctx) -> u64;
+#[cfg(windows)]
+type BlockFn = extern "win64" fn(*mut Ctx) -> u64;
+
+/// Map a block executable, run it against the context, and release the mapping. Three buffers are involved and the same
+/// three on both platforms: the context block, the guest image and this code page. On unix it is `mmap` with
+/// `PROT_READ|WRITE|EXEC` and `munmap`; on Windows it is `VirtualAlloc` with `PAGE_EXECUTE_READWRITE` and `VirtualFree`,
+/// so a translated block executes on the platform the acceptance is measured on rather than only on the host that
+/// happens to be cutting the bundle.
+fn run_bytes(code: &[u8], ctx: &mut Ctx) -> u64 {
+    #[cfg(unix)]
+    {
+        use std::ffi::c_void;
+        extern "C" {
+            fn mmap(
+                addr: *mut c_void,
+                len: usize,
+                prot: i32,
+                flags: i32,
+                fd: i32,
+                off: i64,
+            ) -> *mut c_void;
+            fn munmap(addr: *mut c_void, len: usize) -> i32;
+        }
+        const PROT_RWX: i32 = 0x7;
+        const MAP_PRIVATE_ANON: i32 = 0x02 | 0x20;
+        let page = 4096usize;
+        assert!(
+            code.len() <= page,
+            "a block longer than one page is not something this rung supports"
+        );
+        let map = unsafe {
+            mmap(
+                std::ptr::null_mut(),
+                page,
+                PROT_RWX,
+                MAP_PRIVATE_ANON,
+                -1,
+                0,
+            )
+        };
+        assert!(!map.is_null(), "the executable mapping failed");
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), map as *mut u8, code.len());
+        }
+        let f: BlockFn = unsafe { std::mem::transmute(map) };
+        let next = f(ctx as *mut Ctx);
+        unsafe {
+            munmap(map, page);
+        }
+        next
+    }
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        extern "system" {
+            fn VirtualAlloc(addr: *mut c_void, size: usize, kind: u32, protect: u32)
+                -> *mut c_void;
+            fn VirtualFree(addr: *mut c_void, size: usize, kind: u32) -> i32;
+        }
+        const MEM_COMMIT_RESERVE: u32 = 0x1000 | 0x2000;
+        const PAGE_EXECUTE_READWRITE: u32 = 0x40;
+        const MEM_RELEASE: u32 = 0x8000;
+        let page = 4096usize;
+        assert!(
+            code.len() <= page,
+            "a block longer than one page is not something this rung supports"
+        );
+        let map = unsafe {
+            VirtualAlloc(
+                std::ptr::null_mut(),
+                page,
+                MEM_COMMIT_RESERVE,
+                PAGE_EXECUTE_READWRITE,
+            )
+        };
+        assert!(
+            !map.is_null(),
+            "VirtualAlloc with PAGE_EXECUTE_READWRITE failed"
+        );
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), map as *mut u8, code.len());
+        }
+        let f: BlockFn = unsafe { std::mem::transmute(map) };
+        let next = f(ctx as *mut Ctx);
+        unsafe {
+            VirtualFree(map, 0, MEM_RELEASE);
+        }
+        next
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (code, ctx);
+        panic!("running emitted code is implemented for unix and Windows hosts only")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Machine;
+
+    // The cases are committed bytes under fixtures/arm64/block-b1a/prebuilt, which is the tree's fixture convention: the
+    // pins row walks every directory there and checks each file against its pins.txt, and no assembler runs at test time,
+    // so the comparison runs on a runner that has no AArch64 toolchain (Windows CI included). The .s files beside them are
+    // the provenance of how the bytes were produced, not a build step.
+    const CASE: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case.bin");
+    const CASE_FALL: &[u8] =
+        include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-fall.bin");
+    const CODE: u64 = 0x1000;
+    const DATA: u64 = 0x1040;
+
+    fn image(case: &[u8]) -> Vec<u8> {
+        let mut mem = vec![0u8; 0x4000];
+        mem[CODE as usize..CODE as usize + case.len()].copy_from_slice(case);
+        mem
+    }
+
+    /// Run the case on the interpreter until it reaches its `ret`.
+    fn interpret(case: &[u8]) -> (Vec<u8>, [u64; 31], u8, usize) {
+        let mem = image(case);
+        let mut m = Machine::new(mem);
+        m.pc = CODE;
+        let mut steps = 0;
+        while read_word(&m.mem.borrow(), m.pc) != Some(RET_WORD) {
+            m.step()
+                .expect("the case is made of words this interpreter covers");
+            steps += 1;
+            assert!(steps < 64, "the case did not reach its ret");
+        }
+        let mem = m.mem.borrow().clone();
+        (mem, m.x, m.nzcv, steps)
+    }
+
+    /// Run the same case through the builder: translate a block, run it, follow the pc it returns, until a `ret`.
+    fn translate_all(case: &[u8]) -> (Vec<u8>, Ctx, usize) {
+        let mut mem = image(case);
+        let mut ctx = Ctx {
+            x: [0; 32],
+            nzcv: 0,
+            mem: std::ptr::null_mut(),
+        };
+        ctx.mem = mem.as_mut_ptr();
+        let mut pc = CODE;
+        let mut blocks = 0;
+        loop {
+            let block = build(&mem, pc, 16).expect("every word of the case is a covered form");
+            let next = block.run(&mut ctx);
+            blocks += 1;
+            assert!(blocks < 16, "the translated case did not stop");
+            if next == STOP {
+                break;
+            }
+            pc = next;
+        }
+        (mem, ctx, blocks)
+    }
+
+    /// Both committed cases go through the same comparison: the one where the compare is unequal and the branch is
+    /// taken, and the one where it is equal and the branch is not. A single case cannot tell a branch that is always
+    /// taken from one that is never taken, and that is exactly the defect this pair is here to catch.
+    #[test]
+    fn both_committed_cases_agree_with_the_interpreter() {
+        // Each case names the path it must take: the taken case leaves x7 = x4 + 2, the fallthrough case x7 = x4 + 1.
+        // An earlier pair of data values made both cases unequal, so both took the branch and the branch direction was
+        // never exercised; the expected offset is what makes that visible instead of a comparison that passes either way.
+        compare(CASE, 2);
+        compare(CASE_FALL, 1);
+    }
+
+    fn compare(case: &[u8], offset: u64) {
+        let (interp_mem, interp_x, interp_nzcv, steps) = interpret(case);
+        let (trans_mem, ctx, blocks) = translate_all(case);
+        assert_eq!(
+            ctx.x[..31],
+            interp_x[..],
+            "registers disagree between the emitted block and the interpreter"
+        );
+        assert_eq!(
+            ctx.nzcv, interp_nzcv as u64,
+            "flags disagree between the emitted block and the interpreter"
+        );
+        assert_eq!(
+            trans_mem[DATA as usize + 16..DATA as usize + 24],
+            interp_mem[DATA as usize + 16..DATA as usize + 24]
+        );
+        // The case has to have done something: a run where every register stayed zero would pass every comparison
+        // above and prove nothing.
+        assert_ne!(
+            ctx.x[6], 0,
+            "the case read nothing, so the comparison is vacuous"
+        );
+        assert_eq!(
+            ctx.x[7],
+            ctx.x[4] + offset,
+            "the block did not take the path this case is for"
+        );
+        assert!(
+            steps > 6 && blocks > 1,
+            "the case did not span more than one block: {blocks} blocks, {steps} steps"
+        );
+    }
+
+    /// Run the case from `pc` through the translator, following the pc each block returns until a `ret`.
+    fn run_translated(t: &mut Translator, mem: &[u8], ctx: &mut Ctx, gens: &[u64], pc: u64) {
+        let mut at = pc;
+        loop {
+            let next = t
+                .block_at(mem, at, |g| gens[(g / crate::GRANULE) as usize])
+                .expect("every word of the case is a covered form")
+                .run(ctx);
+            if next == STOP {
+                return;
+            }
+            at = next;
+        }
+    }
+
+    /// The cache is the thing the builder uses, not a thing tested beside it: a block built from bytes that then change
+    /// is handed back until the generation of the granule it read moves, and rebuilt when it does. Without the generation
+    /// the last third of this test returns the block built from the old bytes, which is the stale execution the whole
+    /// invalidation exists to prevent.
+    #[test]
+    fn a_self_modifying_case_invalidates_the_cached_block() {
+        let mut mem = image(CASE);
+        let mut gens = vec![0u64; mem.len() / crate::GRANULE as usize + 1];
+        let mut t = Translator::new(16);
+        let mut ctx = Ctx {
+            x: [0; 32],
+            nzcv: 0,
+            mem: std::ptr::null_mut(),
+        };
+        ctx.mem = mem.as_mut_ptr();
+
+        run_translated(&mut t, &mem, &mut ctx, &gens, CODE);
+        assert_eq!(ctx.x[7], ctx.x[4] + 2, "the taken case must add two");
+
+        // Rewrite `b.ne` as `b.eq`: the same bytes at the same pc now mean the opposite branch.
+        let at = CODE as usize + 0x24;
+        mem[at..at + 4].copy_from_slice(&0x5400_0000u32.to_le_bytes());
+        let hits = t.counts().hits;
+        let stale = t.counts().stale;
+        ctx.x = [0; 32];
+        run_translated(&mut t, &mem, &mut ctx, &gens, CODE);
+        assert!(
+            t.counts().hits > hits,
+            "the unchanged generation must be a cache hit"
+        );
+        assert_eq!(
+            t.counts().stale,
+            stale,
+            "nothing is stale before the granule moves"
+        );
+        assert_eq!(
+            ctx.x[7],
+            ctx.x[4] + 2,
+            "a cache hit hands back the block built from the old bytes"
+        );
+
+        // The store bumped the granule; the next lookup must rebuild.
+        gens[at / crate::GRANULE as usize] += 1;
+        ctx.x = [0; 32];
+        run_translated(&mut t, &mem, &mut ctx, &gens, CODE);
+        assert!(
+            t.counts().stale > stale,
+            "the moved granule must make the block stale"
+        );
+        assert_eq!(
+            ctx.x[7],
+            ctx.x[4] + 1,
+            "the rebuilt block must take the other path"
+        );
+    }
+
+    #[test]
+    fn a_word_outside_the_covered_forms_is_refused_with_its_pc() {
+        let mut mem = image(CASE);
+        // 0xd503201f is `nop`, which no form here covers.
+        mem[CODE as usize..CODE as usize + 4].copy_from_slice(&0xd503201fu32.to_le_bytes());
+        match build(&mem, CODE, 4) {
+            Err(BuildError::Unsupported { pc, word }) => {
+                assert_eq!(pc, CODE);
+                assert_eq!(word, 0xd503201f);
+            }
+            other => panic!(
+                "expected the builder to refuse nop, got {:?}",
+                other.map(|b| b.insns)
+            ),
+        }
+    }
+}

@@ -21,9 +21,14 @@
 //! instructions below register 31 reads as zero and discards a write, which is what those
 //! instructions do with it, and in the ones that take a stack pointer it is the stack pointer.
 //!
+pub mod block;
+pub mod cache;
+pub mod emit;
+
 /// One AArch64 machine: 31 general registers, a stack pointer, the condition flags, a program
 /// counter, and a flat memory.
 #[derive(Clone)]
+
 pub struct Machine {
     /// `x[0..=30]`. Register 31 in an encoding is XZR here, not the stack pointer; see the note at
     /// the top of the file.

@@ -7,8 +7,9 @@
 # the log as a raw line, and the summary must be recomputable from those lines - which is what scripts/p0-timing.sh refuses a
 # run without.
 #
-# The workload is `mbedtls_des3_crypt_ecb`: 2792 bytes of the object's own code, no branch into .plt and no adrp into any data
-# section, so no GOT slot stands behind the figure. It is a ceiling - nothing executes faster than the interpreter steps - and
+# The workload is `mbedtls_des3_crypt_ecb`: 2792 bytes of the object's own code, no branch into .plt and no adrp into any
+# writable data section (entry 621 measured it: the body's 48 adrp all land inside .rodata), so no GOT slot stands behind the
+# figure. It is a ceiling - nothing executes faster than the interpreter steps - and
 # the entry says so wherever the number is quoted.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
