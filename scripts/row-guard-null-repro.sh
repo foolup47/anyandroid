@@ -12,16 +12,21 @@
 # whole output rather than only its fault lines. The handler's line supplies the base at the fault, so the two
 # bracket the call.
 #
-# A loop that reaches its cap without a failure FAILS. That is the point: "the reproducer did not reproduce in N
-# attempts" is a result, and a script that exits 0 on it would be the check-that-cannot-fail defect again.
+# What this row is for, since the two readings are easy to confuse and one of them was wrong for a while (entry 603):
+# it detects the flake coming back. A reproduction is the failure and reds the job; reaching the cap without one is the
+# good news, and is green with the attempt count and the probability of that many clean attempts printed as the evidence
+# it is. It used to be the other way round - "prove the guard row can fail", where no reproduction failed - which was
+# right while the flake was live and became a permanently red row once it stopped, which is how continue-on-error got
+# attached to it and how a reproduction came to be green in every job. Whether the detector can fire at all is answered
+# deterministically by scripts/row-guard-null-repro-detector.sh, which is a better proof than a flake hunt.
 #
 # Usage: bash scripts/row-guard-null-repro.sh [attempts] [object]
 #   attempts  default 40; each attempt is the whole five-function row, five repeats per function
 #   object    default target/native-fixture/libguardfixture.so
 #
-# Host: this row only asserts the Windows classes on Windows. On a host whose C library owns %fs the row never
-# writes the register, so a lost base cannot appear and the cap will be reached - which this script reports as a
-# failure, because on that host the reproducer cannot run at all. Run it on the Windows runner.
+# Host: the condition this probe looks for can only appear on a Windows host, where the guard row counts a repeat
+# faulting in a phase it does not promise. On any other host the row skips by name rather than reaching the cap and
+# reporting a "did not reproduce" over something that host cannot produce (entries 602 and 603).
 set -u
 . "$(dirname "$0")/platform.sh"
 cd "$(dirname "$0")/.."
@@ -39,6 +44,31 @@ classify() {
   grep -q '^guard: RESULT FAIL' "$1"
 }
 
+# The verdict, in one place so a recorded output can be put through it: a reproduction reds, and it says what it saw.
+judge() {
+  out=$1
+  attempt=$2
+  if ! classify "$out"; then
+    return 0
+  fi
+  if [ "${attempts:-0}" = "0" ]; then
+    where="in the recorded replay"
+  else
+    where="on attempt $attempt of $attempts"
+  fi
+  echo "REPRODUCED $where: the guard row printed 'guard: RESULT FAIL'."
+  echo "--- the failing attempt's whole output, which now carries the failing repeat's child output ---"
+  cat "$out"
+  echo "--- end of the failing attempt ---"
+  grep -n 'landed in .* where .* was expected' "$out" | sed 's/^/the mismatch: /'
+  grep -n '^repeat [0-9]*: at entry, thread id' "$out" | sed 's/^/entry readings: /'
+  grep -n 'jni: fault:' "$out" | sed 's/^/the fault: /'
+  echo "guard-null-repro: FAILED, the guard row faulted in a phase it does not promise $where, so the flake is back"
+  exit 1
+}
+
+
+
 if [ "${1:-}" = "--classify" ]; then
   if [ -z "${2:-}" ] || [ ! -f "$2" ]; then
     echo "guard-null-repro: --classify needs a file to read" >&2
@@ -50,6 +80,17 @@ if [ "${1:-}" = "--classify" ]; then
   fi
   echo "guard-null-repro: classify: not reproduced, the file carries no 'guard: RESULT FAIL'"
   exit 1
+fi
+
+if [ "${1:-}" = "--replay" ]; then
+  if [ -z "${2:-}" ] || [ ! -f "$2" ]; then
+    echo "guard-null-repro: --replay needs a file to read" >&2
+    exit 2
+  fi
+  attempts=0
+  judge "$2" replay
+  echo "guard-null-repro: replay of $2 carries no 'guard: RESULT FAIL', so it is not a reproduction"
+  exit 0
 fi
 
 case "$platform" in
@@ -84,20 +125,11 @@ while [ "$attempt" -le "$attempts" ]; do
   # here meant nothing (docs/DECISIONS.md entry 588).
   # Matched on its prefix deliberately, with no end anchor: a line that arrives with a trailing carriage return would stop
   # matching an anchored pattern, and a detector that goes quiet is reported as "did not reproduce" (entry 589).
-  if classify "$out"; then
-    echo "REPRODUCED on attempt $attempt of $attempts: the guard row printed 'guard: RESULT FAIL'."
-    echo "--- the failing attempt's whole output, which now carries the failing repeat's child output ---"
-    cat "$out"
-    echo "--- end of the failing attempt ---"
-    grep -n 'landed in .* where .* was expected' "$out" | sed 's/^/the mismatch: /'
-    grep -n '^repeat [0-9]*: at entry, thread id' "$out" | sed 's/^/entry readings: /'
-    grep -n 'jni: fault:' "$out" | sed 's/^/the fault: /'
-    exit 0
-  fi
+  judge "$out" "$attempt"
   attempt=$((attempt + 1))
 done
 
-echo "DID NOT REPRODUCE: $attempts attempts of the guard row, and none printed 'guard: RESULT FAIL'." >&2
-echo "That is a result, not a pass. Either the failure is rarer than one in five, or this host never writes %fs" >&2
-echo "and the reproducer cannot run here at all. Raise the attempt count or run it on the Windows runner." >&2
-exit 1
+echo "NOT REPRODUCED: $attempts attempts of the guard row, and none printed 'guard: RESULT FAIL'."
+python3 -c 'import sys; a = int(sys.argv[1]); p = 0.8 ** a; print("guard-null-repro: at the one-in-five rate entry 558 recorded, {} clean attempts have probability {:.6g}, {:.4g} percent".format(a, p, p * 100))' "$attempts"
+echo "guard-null-repro: this is the good news and not a skipped check: the detector was shown firing by scripts/row-guard-null-repro-detector.sh, so a quiet probe is a statement about the condition"
+exit 0

@@ -29854,3 +29854,23 @@ The third line is entry 589's lesson made an assertion: the match is on the pref
 Executable tree: `4478b31d149e3b0d` over 957 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 603. The probe's verdict is inverted: a reproduction reds the job, and twenty clean attempts are green with their evidence
+
+**1. What was wrong with the row as it stood.** `scripts/row-guard-null-repro.sh` was written to prove the guard row *can* fail, so reaching its attempt cap without a reproduction exited 1. That was right while the flake was live and became a row that is permanently red once it stopped - which is why its CI step carried `continue-on-error: true`, and with that attached a Windows run that printed `REPRODUCED` would have been green in every job, because `probe-guard` reads nothing from the probe. A row whose red is swallowed is a row that cannot fail, and the twenty clean attempts the probe job reported were a log line rather than a verdict.
+
+**2. Which purpose it serves, and why inverting it does not weaken anything.** It detects the flake coming back. A reproduction now reds the job: the attempt's whole output, the mismatched repeat, the entry readings and the fault lines are printed, then `guard-null-repro: FAILED, the guard row faulted in a phase it does not promise ..., so the flake is back`, exit 1. Reaching the cap is green and prints what it is worth, in the loop's own words - `NOT REPRODUCED: 20 attempts of the guard row, and none printed 'guard: RESULT FAIL'`, then `guard-null-repro: at the one-in-five rate entry 558 recorded, 20 clean attempts have probability 0.0115292, 1.153 percent`, then `guard-null-repro: this is the good news and not a skipped check: the detector was shown firing by scripts/row-guard-null-repro-detector.sh, so a quiet probe is a statement about the condition`. Those three lines come from the loop's after-cap path and from nowhere else: `--replay` with a clean file does not print the probability at all, it prints `guard-null-repro: replay of <file> carries no 'guard: RESULT FAIL', so it is not a reproduction` and exits 0, because the replay path is there to exercise the verdict rather than to report a rate. `continue-on-error: true` is off that step, so the verdict lands in the job's result.
+
+The "can the detector fire at all" question was the reason the old purpose existed, and it is now answered deterministically instead of by a flake hunt: `scripts/row-guard-null-repro-detector.sh` shows the detector firing on a failing output, staying quiet on a passing one, still firing when the line carries a carriage return, and the probe's own verdict following it in both directions. A proof that runs in a second beats a proof that depends on a one-in-five event.
+
+**3. What a green probe means and what a red one means, since that is what was confused.** Green: twenty attempts ran on a host that can produce the condition, none reproduced it, and at the historical rate that outcome has probability 1.15 percent - so the flake is not present at anything like its old rate. Red: the guard row faulted in a phase it does not promise, and the attempt's output is in the log.
+
+**4. The host guard from entry 602 still stands.** Off Windows the row skips by name, because the guard row only counts a wrong-phase repeat inside `cfg!(windows)`; `ANYANDROID_PLATFORM` overrides it so the loop and the verdict can be exercised on a Linux host.
+
+**What this entry does not establish.** That the flake is gone: this entry changes what the row reports, not what the guard row does. That the probe's twenty attempts were on a host that can produce the condition: the probe job runs on `windows-latest` and that is the parent's check, not one this bundle re-ran. That the inversion has been seen on a runner: the workflow change has not run yet.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, as entries 594 to 602 declared.
+
+Executable tree: `0e30652242455f6b` over 957 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

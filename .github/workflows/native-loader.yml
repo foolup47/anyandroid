@@ -585,13 +585,12 @@ jobs:
       # fault. Twenty attempts, because each attempt is five functions at five repeats apiece and twenty is a
       # reasonable slice of a job; raise it only with a reason.
       #
-      # continue-on-error, deliberately: this step cannot pass or fail the build. Most attempts will not
-      # reproduce, and a row that reds whenever the bug is absent teaches everyone to ignore it. A reproduction
-      # shows up in the log and in the attempt number; its absence shows up as "did not reproduce in 20 attempts".
-      # Neither is a verdict, and the script keeps its own exit code so a hand run still tells the truth.
-      - name: The guard_null reproducer, which prints and does not judge
+      # This one is a verdict now (docs/DECISIONS.md entry 603): a reproduction reds this job, and reaching the cap
+      # without one is green with the attempt count and the probability of that many clean attempts printed beside it.
+      # continue-on-error came off with the inversion, because a row whose red is swallowed is a row that cannot fail -
+      # which is how a reproduction would have been green in every job.
+      - name: The guard_null reproducer, which reds this job if the flake comes back
         if: always()
-        continue-on-error: true
         run: bash scripts/ci-log.sh bash scripts/row-guard-null-repro.sh 20 target/native-fixture/libguardfixture.so
       # Whether this host preserves a user-written %fs across a scheduling event (docs/DECISIONS.md entry 566). A
       # measurement and not a check: the row prints a rate for each event kind and exits 0 either way, because "the

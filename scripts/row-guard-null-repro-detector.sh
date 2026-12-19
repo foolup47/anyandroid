@@ -38,7 +38,22 @@ else
   status=1
 fi
 
+# The row's own verdict, on the same two files: a reproduction reds the job, a clean attempt greens it. The verdict is
+# what the probe exists to produce, so it is exercised here rather than only the grep under it (entry 603).
+if bash scripts/row-guard-null-repro.sh --replay "$work/fail.log" >"$work/d.log" 2>&1; then
+  echo "FAILED: replaying a failing output did not red the probe"
+  status=1
+else
+  echo "verdict: a reproduction reds: $(grep -m1 'FAILED' "$work/d.log")"
+fi
+if bash scripts/row-guard-null-repro.sh --replay "$work/pass.log" >"$work/e.log" 2>&1; then
+  echo "verdict: a clean attempt greens: $(tail -1 "$work/e.log")"
+else
+  echo "FAILED: replaying a passing output red the probe"
+  status=1
+fi
+
 if [ "$status" -eq 0 ]; then
-  echo "detector: it fires on a failing output and not on a passing one, so a quiet probe is a statement about the condition"
+  echo "detector: it fires on a failing output and not on a passing one, and the probe's verdict follows it, so a quiet probe is a statement about the condition"
 fi
 exit "$status"
