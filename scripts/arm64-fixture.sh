@@ -38,8 +38,9 @@ fixture_stage() {
   if [ -f "$dir/cases2.text" ]; then
     cp "$dir/cases2.text" "$work/cases2.text"
     cp "$dir/cases2.syms" "$work/syms2.txt"
+    if [ -f "$dir/oracle2.txt" ]; then cp "$dir/oracle2.txt" "$work/oracle2.txt"; else rm -f "$work/oracle2.txt"; fi
   else
-    rm -f "$work/cases2.text" "$work/syms2.txt"
+    rm -f "$work/cases2.text" "$work/syms2.txt" "$work/oracle2.txt"
   fi
 }
 
@@ -61,6 +62,7 @@ fixture_provenance() {
   local dir=$1 work=$2 cc=$3 src=$4 extractor i runs host_id recorded
   local -a invocations call
   local compile=1
+  extractor=${FIXTURE_OBJ_SCRIPT:-scripts/arm64-obj.py}
   # A file left over from an earlier run is not this run's evidence: the extractor's own words are removed before the compile
   # decision, so a row that prints them prints what this run produced (docs/DECISIONS.md entry 609).
   rm -f "$work/extract.txt" "$work/extract2.txt" "$work/asm.text" "$work/asm.syms" "$work/asm2.text" "$work/asm2.syms"
@@ -76,14 +78,10 @@ fixture_provenance() {
     if [ "$host_id" != "$recorded" ]; then
       compile=0
       echo "assembled .text against the committed bytes: NOT RUN, the committed bytes came from \"$recorded\" and this host's compiler is \"$host_id\""
-      if [ -n "${FIXTURE_SECOND_SOURCE:-}" ]; then
-        echo "the second module's .text against the committed bytes: NOT RUN, for the same reason"
-      fi
     fi
   fi
   if [ "$compile" -eq 1 ]; then
     "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 ${FIXTURE_CC_ARGS[@]+"${FIXTURE_CC_ARGS[@]}"} -c "$src" -o "$work/cases.o"
-    extractor=${FIXTURE_OBJ_SCRIPT:-scripts/arm64-obj.py}
     python3 "$extractor" "$work/cases.o" ${FIXTURE_OBJ_ARGS[@]+"${FIXTURE_OBJ_ARGS[@]}"} "$work/asm.text" "$work/asm.syms" > "$work/extract.txt"
     # An extractor that resolves relocations says which ones it patched, and those lines are the row's to assert on; the plain
     # extractor copies a section and says nothing, so this line appears only where there is something to say.
@@ -96,21 +94,50 @@ fixture_provenance() {
       echo "FAILED: the assembled fixture differs from the committed bytes, so $src and $dir/cases.text describe different code"
       return 1
     fi
-    # A two-module fixture is compiled twice by the same compiler with the same flags and a different module id, and each
-    # module's bytes are compared to their own committed file (docs/DECISIONS.md entry 610).
-    if [ -n "${FIXTURE_SECOND_SOURCE:-}" ]; then
-      "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 ${FIXTURE_CC_ARGS[@]+"${FIXTURE_CC_ARGS[@]}"} -c "$FIXTURE_SECOND_SOURCE" -o "$work/cases2.o"
+  fi
+  # The second fixture, where there is one. Two shapes share this: b6c's second module is the same fixture compiled again by
+  # the same compiler with a different module id, so it inherits the first one's gate; b6f's second fixture is independent -
+  # its own source, its own oracle runs, its own golden - so it is gated on its own compiler2.txt and compared even where the
+  # first fixture's compiler does not match (docs/DECISIONS.md entries 610 and 611).
+  if [ -n "${FIXTURE_SECOND_SOURCE:-}" ]; then
+    local noun=${FIXTURE_SECOND_NOUN:-module} second_gate=1 recorded2="" host2=""
+    local -a second_flags
+    if [ -f "$dir/compiler2.txt" ]; then
+      recorded2=$(head -1 "$dir/compiler2.txt")
+      host2=$("$cc" --version 2>/dev/null | sed -n 's/.*\(clang version [^ ]*\).*/\1/p' | head -1)
+      host2=${host2:-a compiler whose version could not be read}
+      if [ "$host2" != "$recorded2" ]; then second_gate=0; fi
+    fi
+    if [ "${FIXTURE_SECOND_INDEPENDENT:-0}" != "1" ]; then
+      second_gate=$compile
+    fi
+    if [ "$second_gate" -eq 1 ]; then
+      # The second fixture's flags are its own where it names them and the first fixture's where it does not: b6c's second
+      # module is the same source shape compiled the same way, and b6f's second fixture is an assembly file that takes none.
+      if [ -n "${FIXTURE_SECOND_HAS_OWN_FLAGS:-}" ]; then
+        second_flags=(${FIXTURE_SECOND_CC_ARGS[@]+"${FIXTURE_SECOND_CC_ARGS[@]}"})
+      else
+        second_flags=(${FIXTURE_CC_ARGS[@]+"${FIXTURE_CC_ARGS[@]}"})
+      fi
+      "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 ${second_flags[@]+"${second_flags[@]}"} -c "$FIXTURE_SECOND_SOURCE" -o "$work/cases2.o"
       python3 "$extractor" "$work/cases2.o" ${FIXTURE_SECOND_OBJ_ARGS[@]+"${FIXTURE_SECOND_OBJ_ARGS[@]}"} "$work/asm2.text" "$work/asm2.syms" > "$work/extract2.txt"
       if cmp -s "$work/asm2.text" "$dir/cases2.text"; then
-        echo "the second module's .text against the committed bytes: RAN and equal, $(wc -c < "$work/asm2.text") bytes"
+        echo "the second $noun's .text against the committed bytes: RAN and equal, $(wc -c < "$work/asm2.text") bytes"
       else
-        echo "FAILED: the second module's bytes differ from the committed bytes, so $FIXTURE_SECOND_SOURCE and $dir/cases2.text describe different code"
+        echo "FAILED: the second $noun's bytes differ from the committed bytes, so $FIXTURE_SECOND_SOURCE and $dir/cases2.text describe different code"
         return 1
       fi
+    elif [ -n "$recorded2" ]; then
+      echo "the second $noun's .text against the committed bytes: NOT RUN, the committed bytes came from \"$recorded2\" and this host's compiler is \"$host2\""
+    else
+      echo "the second $noun's .text against the committed bytes: NOT RUN, for the same reason"
     fi
   fi
   if [ "$(python3 -c 'import platform; print(platform.system())' 2>/dev/null)" != "Linux" ]; then
     echo "live oracle against the committed golden: NOT RUN, the oracle is a manylinux wheel and this host is not Linux"
+    if [ -n "${FIXTURE_SECOND_ORACLE_RUNS+x}" ]; then
+      echo "the second ${FIXTURE_SECOND_NOUN:-module}'s live oracle against the committed golden: NOT RUN, the oracle is a manylinux wheel and this host is not Linux"
+    fi
     return 0
   fi
   . scripts/arm64-oracle.sh
@@ -140,6 +167,31 @@ fixture_provenance() {
   else
     echo "FAILED: the live oracle's output differs from the committed golden, so the golden describes a different run"
     return 1
+  fi
+  if [ -n "${FIXTURE_SECOND_ORACLE_RUNS+x}" ]; then
+    local noun=${FIXTURE_SECOND_NOUN:-module} runs2 i2
+    local -a call2 runs2_list
+    runs2_list=(${FIXTURE_SECOND_ORACLE_RUNS[@]+"${FIXTURE_SECOND_ORACLE_RUNS[@]}"})
+    if [ "${#runs2_list[@]}" -eq 0 ]; then runs2_list=(""); fi
+    runs2=${#runs2_list[@]}
+    call2=(${FIXTURE_SECOND_ORACLE_CALL[@]+"${FIXTURE_SECOND_ORACLE_CALL[@]}"})
+    if [ "${#call2[@]}" -eq 0 ]; then call2=("$work/cases2.text" 0x0 "$work/syms2.txt"); fi
+    : > "$work/oracle-live2.txt"
+    i2=0
+    while [ "$i2" -lt "$runs2" ]; do
+      python3 "${FIXTURE_ORACLE_SCRIPT:-scripts/arm64-oracle.py}" ${FIXTURE_ORACLE_ARGS[@]+"${FIXTURE_ORACLE_ARGS[@]}"} "${call2[@]}" ${runs2_list[$i2]} >> "$work/oracle-live2.txt"
+      i2=$((i2 + 1))
+    done
+    if cmp -s "$work/oracle-live2.txt" "$dir/oracle2.txt"; then
+      if [ "$runs2" -eq 1 ]; then
+        echo "the second $noun's live oracle against the committed golden: RAN and equal"
+      else
+        echo "the second $noun's live oracle against the committed golden: RAN and equal over $runs2 invocations"
+      fi
+    else
+      echo "FAILED: the second $noun's live oracle output differs from its committed golden, so that golden describes a different run"
+      return 1
+    fi
   fi
 }
 
