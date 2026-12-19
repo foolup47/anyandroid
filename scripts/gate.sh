@@ -280,6 +280,9 @@ step_linux "reads /proc/<pid>/maps" python3 scripts/bionic-maps-retry-test.py
 # Rung B1 of the ARM64 execution layer, bundle B1a (docs/DECISIONS.md entry 164): the integer data-processing and
 # branch groups, assembled once by clang and run twice, by the interpreter in crates/arm64 and by the oracle, at
 # the same addresses, with every register and the condition flags compared case by case.
+# Every committed ARM64 fixture matches its pinned digest (docs/DECISIONS.md entry 589): the fixtures are bytes in the
+# tree now, so what says which bytes they are has to be a row.
+step bash scripts/row-arm64-fixture-pins.sh
 step bash scripts/row-arm64-b1a.sh
 # Rung B2 of the same layer (docs/DECISIONS.md entry 167): the load and store exclusives with their monitor,
 # the LSE read-modify-write family, compare-and-swap, the load-acquire and store-release pair, the barriers and

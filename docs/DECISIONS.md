@@ -29538,3 +29538,21 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `b8cbe2191c32bd67` over 890 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 589. The first ARM64 fixture is bytes in the tree with a pin, so the interpreter can run where the acceptance is measured
+
+**1. Why this is first.** Every ARM64 row skips on Windows: 26 of the 27 call `require_linux` with the reason that they build an AArch64 fixture with the host assembler and read the object it produced, and the 27th is the oracle-failure row. So the 206 oracle cases, the thread and TLS fixtures, the unwinder and the loader-image rows have all run only on Linux, and the platform 6b's acceptance is measured on has never executed the interpreter at all.
+
+**2. What changed, for rung B1.** The fixture is committed as bytes beside its source: `fixtures/arm64/b1a/prebuilt/cases.text` (11960 bytes of assembled code), `cases.syms`, and `oracle.txt`, the oracle's own output for those cases, with `pins.txt` holding a sha256 for each of the three. The row verifies the pins before it does anything else and fails if they do not match. Where an assembler exists it still assembles `cases.s`, and then requires two more things: the assembled `.text` is byte for byte the committed bytes, and the live oracle's output is byte for byte the committed golden - so the source, the bytes and the golden cannot describe different fixtures without this row saying so. Where no assembler and no oracle exist it runs the committed bytes and compares the interpreter against the golden, and prints which half ran.
+
+**3. The drift this was written to catch was caught on its first run, by me.** The first golden I committed was a stale file: its rows carried five value columns where the live oracle writes eight. The row refused it with `the live oracle's output differs from the committed golden`, I regenerated the golden from the live oracle and re-pinned, and the row now prints `the live oracle's output is byte for byte the committed golden`. That is the check doing the job rather than a claim that it would.
+
+**4. The pin is its own row.** `scripts/row-arm64-fixture-pins.sh` walks every `fixtures/arm64/*/prebuilt` directory, requires a `pins.txt` beside the bytes, refuses a directory that has bytes and no pins, refuses a set that matches nothing (`no committed fixture was checked`), and proves its own refusal on a copy whose bytes were changed under a pin. It is in the gate and in the fixture job; the gate went from 171 to **172** rows and `scripts/row-parity.py` reports the same rows in the same order.
+
+**5. The scope is one rung, said plainly.** Only B1's fixture is committed in this bundle. The other 26 rows still assemble on the host and still skip on Windows, so the interpreter's Windows coverage is one rung's worth of cases after this bundle, not all 206.
+
+**What this entry does not establish.** That the interpreter now runs on Windows: the row's no-assembler path is written and unexercised, and the next Windows run is the first thing that will say whether it does. That the golden is the oracle's answer for ever: it is compared against a live oracle wherever one runs, which is Linux, so a change in the oracle itself would move both sides on that host and neither on Windows. That the other fixtures are safe from drift: nothing pins them yet, which is what the next bundles of this shape are for. That the committed bytes are the only description of the fixture: the source is still `cases.s`, and the row requires the two to agree wherever it can assemble.
+
+Executable tree: `6254d0e46061b75a` over 895 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

@@ -11,7 +11,18 @@
 # group of every case it ran, prints them with an `(n of m)`, and fails when a group in the list has no case.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-require_linux "arm64 b1a" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
+# The fixture is committed as bytes as well as source, with a digest over each file (docs/DECISIONS.md entry 589): a row that
+# can only run where a host assembler exists never runs on the platform 6b's acceptance is measured on, and a committed blob
+# that nothing pins is a file that can drift while every row downstream keeps passing against it. On a host with the
+# assembler the row still assembles, and then requires the assembled bytes to match the pin - so the source and the committed
+# bytes cannot disagree without this row saying so. Without the assembler it uses the committed bytes and says which half ran.
+fixture=fixtures/arm64/b1a/prebuilt
+if ! (cd "$fixture" && sha256sum -c pins.txt >/dev/null 2>&1); then
+  echo "arm64 b1a: FAILED: the committed fixture does not match its pins in $fixture/pins.txt:"
+  (cd "$fixture" && sha256sum -c pins.txt 2>&1 | grep -v ': OK$') || true
+  exit 1
+fi
+echo "arm64 b1a: the committed fixture matches its pins: $(wc -l < "$fixture/pins.txt") file(s), $(sed -n '1s/ .*//p' "$fixture/pins.txt") for cases.text"
 cd "$(dirname "$0")/.."
 # This host keeps its LLVM in $HOME/llvm; CI installs clang and LLVM on the path instead.
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
@@ -23,9 +34,10 @@ cc=""
 for c in clang clang-14 clang-15 clang-16 clang-17; do
   if command -v "$c" >/dev/null 2>&1; then cc=$c; break; fi
 done
-if [ -z "$cc" ]; then
-  echo "arm64 b1a: no clang to assemble the fixture with"
-  exit 1
+assembled=0
+if [ -n "$cc" ]; then assembled=1; fi
+if [ "$assembled" -eq 0 ]; then
+  echo "arm64 b1a: no clang on this host, so the committed fixture is used as it is - the assembled half of this row did not run here"
 fi
 
 # The oracle, installed into the cold-run directory so a cold gate removes it with the other fetched inputs.
@@ -33,14 +45,37 @@ fi
 # identity is not a function of this tree: the log has to say which bytes judged the tests, not which version
 # string was asked for. This is a print, not a check: a hash mismatch does not fail the row yet
 # (docs/DECISIONS.md entry 165).
-. scripts/arm64-oracle.sh
-install_arm64_oracle "$work" "arm64 b1a"
+if [ "$assembled" -eq 1 ]; then
+  . scripts/arm64-oracle.sh
+  install_arm64_oracle "$work" "arm64 b1a"
 
-"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b1a/cases.s -o "$work/cases.o"
-python3 scripts/arm64-obj.py "$work/cases.o" "$work/cases.text" "$work/syms.txt"
+  "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b1a/cases.s -o "$work/cases.o"
+  python3 scripts/arm64-obj.py "$work/cases.o" "$work/cases.text" "$work/syms.txt"
 
-echo "arm64 b1a: fixture $(wc -c < "$work/cases.text") bytes of .text, assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
-python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/syms.txt" > "$work/oracle.txt"
+  echo "arm64 b1a: fixture $(wc -c < "$work/cases.text") bytes of .text, assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
+  # The source and the committed bytes have to agree, or one of them is describing a fixture the other is not.
+  if ! cmp -s "$work/cases.text" "$fixture/cases.text"; then
+    echo "arm64 b1a: FAILED: the assembled fixture differs from the committed bytes, so fixtures/arm64/b1a/cases.s and $fixture/cases.text describe different code"
+    exit 1
+  fi
+  echo "arm64 b1a: the assembled .text is byte for byte the committed fixture"
+  python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/syms.txt" > "$work/oracle.txt"
+  # And the committed oracle output has to be what the live oracle says now, or the golden file is a memory of a different
+  # fixture rather than this one's answer.
+  if ! cmp -s "$work/oracle.txt" "$fixture/oracle.txt"; then
+    echo "arm64 b1a: FAILED: the live oracle's output differs from the committed golden, so the golden describes a different run"
+    exit 1
+  fi
+  echo "arm64 b1a: the live oracle's output is byte for byte the committed golden"
+else
+  # No assembler and no oracle on this host: the interpreter runs the committed bytes and is compared with the golden the
+  # oracle produced where the oracle exists. That comparison is the same one the Linux half makes, against a file instead of
+  # a process - which is weaker in one way and stronger in another, and the entry says which.
+  cp "$fixture/cases.text" "$work/cases.text"
+  cp "$fixture/cases.syms" "$work/syms.txt"
+  cp "$fixture/oracle.txt" "$work/oracle.txt"
+  echo "arm64 b1a: running the committed fixture and comparing against the committed golden, because this host has no AArch64 assembler and no oracle"
+fi
 cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/syms.txt" > "$work/ours.txt"
 
 if grep -q TRAP "$work/ours.txt"; then

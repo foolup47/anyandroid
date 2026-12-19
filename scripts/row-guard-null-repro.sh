@@ -46,7 +46,9 @@ while [ "$attempt" -le "$attempts" ]; do
   # The row prints one machine-readable line for its verdict, and this matches that token rather than an English sentence:
   # 586 changed the sentence and left this detector matching a string that no longer existed, so a DID NOT REPRODUCE from
   # here meant nothing (docs/DECISIONS.md entry 588).
-  if grep -q '^guard: RESULT FAIL$' "$out"; then
+  # Matched on its prefix deliberately, with no end anchor: a line that arrives with a trailing carriage return would stop
+  # matching an anchored pattern, and a detector that goes quiet is reported as "did not reproduce" (entry 589).
+  if grep -q '^guard: RESULT FAIL' "$out"; then
     echo "REPRODUCED on attempt $attempt of $attempts: the guard row printed 'guard: RESULT FAIL'."
     echo "--- the failing attempt's whole output, which now carries the failing repeat's child output ---"
     cat "$out"
