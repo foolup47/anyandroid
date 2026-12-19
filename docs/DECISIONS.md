@@ -29800,3 +29800,30 @@ That is the one line the gate ends with, so a reader of a snapshot run can tell 
 Executable tree: `48cd563f7d1f6cf2` over 955 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 601. The row that exists to print a number could not print why it failed, and now every one of its failures is a sentence
+
+**1. The defect, exactly.** `scripts/row-shim-versions-numbers.sh` captures the line it is about with `line=$(SHIM_GUEST="$guest" python3 scripts/shim-versions.py 2>&1 | grep -E 'required at LIBC' | tail -1)` under `set -euo pipefail`. When `grep` matches nothing it exits 1, `pipefail` makes the pipeline exit 1, and `set -e` aborts the assignment - so the row exited before reaching the `if [ -z "$line" ]` branch that prints `shim versions numbers: scripts/shim-versions.py printed no 'required at LIBC' line for guest luanti`. A row whose whole purpose is that the four numbers have a log line behind them could fail with no line at all.
+
+**2. The fix.** The capture is separated from the test: the script's output and its exit status are captured first, `status=0; output=$(...) || status=$?`, and the grep runs afterwards with `|| true` so it cannot end the row. Three failures are now distinguished and each prints its own sentence: the script printed no line with the numbers in it; the script died, in which case its exit status and the last two lines of its output are printed with it; and the tree has no shim build at `target/shim-build/versions_gen.c`, which is what a snapshot showed, so the row says `there is no shim build at target/shim-build/versions_gen.c, so nothing was measured for guest luanti; the rows that build the shim run earlier in the gate`.
+
+**3. That last one is a failure rather than a skip, and why.** In a full gate run the rows that build the shim run before this one, so a missing `versions_gen.c` there means the build broke - and a skip would let a broken build pass as "not applicable". The row names the absence instead, which is what the requirement was: not silent.
+
+**4. All three branches are exercised, not described.** `scripts/row-shim-versions-numbers-mutations.sh` builds a scratch tree with a stub for the script the row reads and runs each branch:
+
+- `shim versions mutations: no line in the output reds with: shim versions numbers: scripts/shim-versions.py printed no 'required at LIBC' line for guest luanti`
+- `shim versions mutations: a dying script reds with: shim versions numbers: scripts/shim-versions.py exited 1 and printed no 'required at LIBC' line for guest luanti: Traceback (most recent call last): FileNotFoundError: [Errno 2] No such file or directory: 'target/shim-build/versions_gen.c'`
+- `shim versions mutations: a tree with no shim build reds with: shim versions numbers: there is no shim build at target/shim-build/versions_gen.c, so nothing was measured for guest luanti; the rows that build the shim run earlier in the gate`
+- `shim versions mutations: every branch prints its own reason and exits 1, so a failure of this row is a sentence`
+
+The row still passes where it did: `shim versions numbers: guest luanti: build-shim: 378 required at LIBC, implemented 46, forwarded 332, trapped 0`, then `required 378, implemented 46, forwarded 332, trapped 0, printed here so the entry's quote is row output`.
+
+**5. A procedure note, from a mistake made on this bundle's predecessor.** A tree extracted from a bundle carries `SNAPSHOT` at its root, and committing that tree commits the marker: the first pass did exactly that and `entry-tree-hash` caught it, 956 files against the entry's 955. The hash line stays as it is, because that is the check working; the procedure is that extracting a bundle leaves `SNAPSHOT` in the working tree and it is removed before anything is committed.
+
+**What this entry does not establish.** That this script is a gate row: like the two mutation scripts before it, it is not, for the reason entry 596 gives, so it runs when someone runs it. That the four numbers themselves are right: this entry is about the row's ability to report, not about the counts it reports.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, as entries 594 to 600 declared.
+
+Executable tree: `2857ac6d9ce148db` over 956 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
