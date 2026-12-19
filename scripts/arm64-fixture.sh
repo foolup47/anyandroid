@@ -33,6 +33,14 @@ fixture_stage() {
   cp "$dir/cases.text" "$work/cases.text"
   cp "$dir/cases.syms" "$work/syms.txt"
   cp "$dir/oracle.txt" "$work/oracle.txt"
+  # A rung whose fixture is two modules stages both; one that is a single module removes what an earlier run of a two-module
+  # rung left, so a leftover pair is never read as this fixture's second half (docs/DECISIONS.md entry 610).
+  if [ -f "$dir/cases2.text" ]; then
+    cp "$dir/cases2.text" "$work/cases2.text"
+    cp "$dir/cases2.syms" "$work/syms2.txt"
+  else
+    rm -f "$work/cases2.text" "$work/syms2.txt"
+  fi
 }
 
 # fixture_provenance <dir> <work> <cc> <source>: assemble the source, require the assembled .text to be the committed bytes,
@@ -51,11 +59,11 @@ fixture_stage() {
 #                       several seeds' output says so here instead of the count living only on a command line.
 fixture_provenance() {
   local dir=$1 work=$2 cc=$3 src=$4 extractor i runs host_id recorded
-  local -a invocations
+  local -a invocations call
   local compile=1
   # A file left over from an earlier run is not this run's evidence: the extractor's own words are removed before the compile
   # decision, so a row that prints them prints what this run produced (docs/DECISIONS.md entry 609).
-  rm -f "$work/extract.txt" "$work/asm.text" "$work/asm.syms"
+  rm -f "$work/extract.txt" "$work/extract2.txt" "$work/asm.text" "$work/asm.syms" "$work/asm2.text" "$work/asm2.syms"
   # A fixture whose bytes are compiled rather than assembled carries the identity of the compiler that produced them, because
   # two clang versions do not emit the same code for the same source and a byte comparison across them compares two different
   # programs (docs/DECISIONS.md entry 609). Where the host's compiler is not the recorded one, the byte assertion is named NOT
@@ -68,6 +76,9 @@ fixture_provenance() {
     if [ "$host_id" != "$recorded" ]; then
       compile=0
       echo "assembled .text against the committed bytes: NOT RUN, the committed bytes came from \"$recorded\" and this host's compiler is \"$host_id\""
+      if [ -n "${FIXTURE_SECOND_SOURCE:-}" ]; then
+        echo "the second module's .text against the committed bytes: NOT RUN, for the same reason"
+      fi
     fi
   fi
   if [ "$compile" -eq 1 ]; then
@@ -85,6 +96,18 @@ fixture_provenance() {
       echo "FAILED: the assembled fixture differs from the committed bytes, so $src and $dir/cases.text describe different code"
       return 1
     fi
+    # A two-module fixture is compiled twice by the same compiler with the same flags and a different module id, and each
+    # module's bytes are compared to their own committed file (docs/DECISIONS.md entry 610).
+    if [ -n "${FIXTURE_SECOND_SOURCE:-}" ]; then
+      "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 ${FIXTURE_CC_ARGS[@]+"${FIXTURE_CC_ARGS[@]}"} -c "$FIXTURE_SECOND_SOURCE" -o "$work/cases2.o"
+      python3 "$extractor" "$work/cases2.o" ${FIXTURE_SECOND_OBJ_ARGS[@]+"${FIXTURE_SECOND_OBJ_ARGS[@]}"} "$work/asm2.text" "$work/asm2.syms" > "$work/extract2.txt"
+      if cmp -s "$work/asm2.text" "$dir/cases2.text"; then
+        echo "the second module's .text against the committed bytes: RAN and equal, $(wc -c < "$work/asm2.text") bytes"
+      else
+        echo "FAILED: the second module's bytes differ from the committed bytes, so $FIXTURE_SECOND_SOURCE and $dir/cases2.text describe different code"
+        return 1
+      fi
+    fi
   fi
   if [ "$(python3 -c 'import platform; print(platform.system())' 2>/dev/null)" != "Linux" ]; then
     echo "live oracle against the committed golden: NOT RUN, the oracle is a manylinux wheel and this host is not Linux"
@@ -98,10 +121,14 @@ fixture_provenance() {
   invocations=(${FIXTURE_ORACLE_RUNS[@]+"${FIXTURE_ORACLE_RUNS[@]}"})
   if [ "${#invocations[@]}" -eq 0 ]; then invocations=(""); fi
   runs=${#invocations[@]}
+  # The oracle's positional arguments are the caller's where it names them, because the rungs do not agree on them: most take
+  # a blob, a load address and the symbols, and the two-module fixture takes both blobs and no address at all.
+  call=(${FIXTURE_ORACLE_CALL[@]+"${FIXTURE_ORACLE_CALL[@]}"})
+  if [ "${#call[@]}" -eq 0 ]; then call=("$work/cases.text" 0x0 "$work/syms.txt"); fi
   : > "$work/oracle-live.txt"
   i=0
   while [ "$i" -lt "$runs" ]; do
-    python3 "${FIXTURE_ORACLE_SCRIPT:-scripts/arm64-oracle.py}" ${FIXTURE_ORACLE_ARGS[@]+"${FIXTURE_ORACLE_ARGS[@]}"} "$work/cases.text" 0x0 "$work/syms.txt" ${invocations[$i]} >> "$work/oracle-live.txt"
+    python3 "${FIXTURE_ORACLE_SCRIPT:-scripts/arm64-oracle.py}" ${FIXTURE_ORACLE_ARGS[@]+"${FIXTURE_ORACLE_ARGS[@]}"} "${call[@]}" ${invocations[$i]} >> "$work/oracle-live.txt"
     i=$((i + 1))
   done
   if cmp -s "$work/oracle-live.txt" "$dir/oracle.txt"; then

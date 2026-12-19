@@ -17,9 +17,14 @@
 # thread pointer, and each task runs on its own stack. A resolver that answered for the wrong module would put
 # both modules' values in one block; one that answered for the wrong thread would put two threads' values in one
 # block; and a stack shared between two tasks of one thread would return one task to the other's stop address.
+#
+# The fixture is committed as bytes as well as source, with a digest over each file (docs/DECISIONS.md entries 589-592 and
+# 610). Both modules are compiled, so the fixture also records the compiler their bytes came from: where this host's compiler
+# is not that one, the two byte comparisons are named NOT RUN with both identities and the oracle half still runs over the
+# committed bytes. The two texts are staged as a pair, and the oracle takes both of them and no load address, which is why the
+# helper lets a rung name the oracle's own arguments.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-require_linux "arm64 b6c" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
@@ -30,36 +35,59 @@ cc=""
 for c in clang clang-14 clang-15 clang-16 clang-17; do
   if command -v "$c" >/dev/null 2>&1; then cc=$c; break; fi
 done
-if [ -z "$cc" ]; then
-  echo "arm64 b6c: no clang to compile the fixture with"
+assembled=0
+if [ -n "$cc" ]; then assembled=1; fi
+
+. scripts/arm64-fixture.sh
+fixture=fixtures/arm64/b6c/prebuilt
+if ! pins_line=$(fixture_pins "$fixture"); then
+  echo "arm64 b6c: $pins_line"
   exit 1
 fi
-
-. scripts/arm64-oracle.sh
-install_arm64_oracle "$work" "arm64 b6c"
-export PYTHONPATH="$work/py:${PYTHONPATH:-}"
-
-
-echo "arm64 b6c: fixtures compiled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
-for m in a b; do
-  "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -O2 -ffreestanding -fPIC -ftls-model=global-dynamic \
-    -c "fixtures/arm64/b6c/mod_$m.c" -o "$work/mod_$m.o"
-done
-python3 scripts/arm64-tlsdesc.py "$work/mod_a.o" 1 0x0000 0x2000 0x3000 "$work/a.text" "$work/a.syms" | tee "$work/tlsdesc.txt"
-python3 scripts/arm64-tlsdesc.py "$work/mod_b.o" 2 0x1000 0x2020 0x3008 "$work/b.text" "$work/b.syms" | tee -a "$work/tlsdesc.txt"
-patches=$(grep -c 'kind 0x23[234]' "$work/tlsdesc.txt")
-echo "arm64 b6c: $patches descriptor relocations applied across 2 modules, $(wc -c < "$work/a.text") and $(wc -c < "$work/b.text") bytes of code"
-if [ "$patches" -ne 6 ]; then
-  echo "arm64 b6c: expected three patched relocations per module, saw $patches"
-  exit 1
+echo "arm64 b6c: the committed fixture: $pins_line"
+fixture_stage "$fixture" "$work"
+if [ "$assembled" -eq 1 ]; then
+  FIXTURE_CC_ARGS=(-O2 -ffreestanding -fPIC -ftls-model=global-dynamic)
+  FIXTURE_OBJ_SCRIPT=scripts/arm64-tlsdesc.py
+  FIXTURE_OBJ_ARGS=(1 0x0000 0x2000 0x3000)
+  FIXTURE_SECOND_SOURCE=fixtures/arm64/b6c/mod_b.c
+  FIXTURE_SECOND_OBJ_ARGS=(2 0x1000 0x2020 0x3008)
+  FIXTURE_ORACLE_SCRIPT=scripts/arm64-b6c-tlsdesc.py
+  FIXTURE_ORACLE_CALL=("$work/cases.text" "$work/syms.txt" "$work/cases2.text" "$work/syms2.txt")
+  FIXTURE_ORACLE_RUNS=(2)
+  if ! provenance=$(fixture_provenance "$fixture" "$work" "$cc" fixtures/arm64/b6c/mod_a.c); then
+    echo "arm64 b6c: $provenance"
+    exit 1
+  fi
+  printf '%s\n' "$provenance" | sed 's/^/arm64 b6c: /'
+  # Three patched relocations per module, read out of the objects this host compiled; where it compiled none, the claim that
+  # runs everywhere is the one below, taken from the committed golden.
+  if [ -s "$work/extract.txt" ]; then
+    cat "$work/extract.txt" "$work/extract2.txt" > "$work/tlsdesc.txt"
+    patches=$(grep -c 'kind 0x23[234]' "$work/tlsdesc.txt")
+    echo "arm64 b6c: $patches descriptor relocations applied across 2 modules, $(wc -c < "$work/cases.text") and $(wc -c < "$work/cases2.text") bytes of code"
+    if [ "$patches" -ne 6 ]; then
+      echo "arm64 b6c: expected three patched relocations per module, saw $patches"
+      exit 1
+    fi
+  else
+    echo "arm64 b6c: the descriptor relocations: NOT RUN, they are read from objects this host's compiler did not produce"
+  fi
+else
+  echo "arm64 b6c: assembled .text against the committed bytes: NOT RUN, this host has no AArch64 compiler"
+  echo "arm64 b6c: the second module's .text against the committed bytes: NOT RUN, this host has no AArch64 compiler"
+  echo "arm64 b6c: live oracle against the committed golden: NOT RUN, this host has no AArch64 compiler and no oracle"
+  echo "arm64 b6c: the descriptor relocations: NOT RUN, they are read from objects this host's compiler did not produce"
 fi
 
-python3 scripts/arm64-b6c-tlsdesc.py "$work/a.text" "$work/a.syms" "$work/b.text" "$work/b.syms" 2 > "$work/oracle.txt"
-cargo run -q -p anyandroid-arm64 --example tlsdesc -- "$work/a.text" "$work/a.syms" "$work/b.text" "$work/b.syms" 2 > "$work/ours.txt"
-
+cargo run -q -p anyandroid-arm64 --example tlsdesc -- "$work/cases.text" "$work/syms.txt" "$work/cases2.text" "$work/syms2.txt" 2 > "$work/ours.txt"
 if grep -q TRAP "$work/ours.txt"; then
   echo "arm64 b6c: a task trapped in the interpreter:"
   grep TRAP "$work/ours.txt"
+  exit 1
+fi
+if [ ! -s "$work/ours.txt" ]; then
+  echo "arm64 b6c: the interpreter produced no result lines, so no task was compared"
   exit 1
 fi
 
@@ -91,9 +119,9 @@ for m in 1 2; do
 done
 
 if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
-  echo "arm64 b6c: every task's return value and every block equal to the oracle's, bit for bit"
+  echo "arm64 b6c: assertions - interpreter against the committed golden: RAN and agreed, every task's return value and every block"
 else
-  echo "arm64 b6c: the interpreter and the oracle disagree:"
+  echo "arm64 b6c: assertions - interpreter against the committed golden: RAN and DISAGREED, and the diff follows"
   head -20 "$work/diff.txt"
   exit 1
 fi
