@@ -29908,3 +29908,25 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `e258da7cdaf1ec7b` over 957 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 606. B6's first slice is a committed fixture: the thread pointer rung runs its portable half on every host
+
+**1. What moved.** `row-arm64-b6a.sh` assembled its fixture with the host's clang, ran the oracle and the interpreter, and skipped on every other host: `require_linux "arm64 b6a" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"`. B6a's fixture is now committed as bytes with pins, like the fifteen rungs before it, so the rung's own assertions run wherever the interpreter runs: `fixtures/arm64/b6a/prebuilt/` holds `cases.text` (44 bytes), `cases.syms`, `oracle.txt` and `pins.txt`, and the row stages them, checks the pins, asserts the assembled bytes and the live oracle against the committed golden where an assembler and the oracle exist, and compares the interpreter's output to the golden everywhere.
+
+**2. The one new mechanism, and why it is in the shared helper rather than the row.** B6a's fixture is two threads over one memory image, so its oracle is `scripts/arm64-b6-threads.py` rather than `scripts/arm64-oracle.py`, and `fixture_provenance` ran the one-machine oracle for every rung. It now runs `${FIXTURE_ORACLE_SCRIPT:-scripts/arm64-oracle.py}`, so a rung whose fixture is more than one machine names its own oracle and the provenance assertion runs the same oracle the golden came from - a golden re-derived by a different script is not the same assertion. B6a sets it to `scripts/arm64-b6-threads.py`.
+
+That oracle also required a thread count as its fourth argument, which the helper does not pass, so the count now defaults to the two threads this fixture runs rather than being supplied only on a command line. A golden that nothing re-derives is the defect the provenance assertion exists to prevent, and a fixture whose count lived only in the caller would have had exactly that.
+
+**3. What the row asserts, and that it can fail.** The pins line is printed before anything runs; the assembled `.text` is compared to the committed bytes (`RAN and equal, 44 bytes`); the live oracle is compared to the golden (`RAN and equal`); the interpreter runs the committed bytes and its output is compared to the golden line for line. On top of that the row keeps its own two claims about the fixture: the two threads must have different thread pointers and different seeded words, and the shared region must hold one value per thread - a body that ignored `TPIDR_EL0` would put both threads in one block and the row says so rather than reporting the oracle's agreement with a broken image.
+
+**4. The pins row grew by three files, not one.** `arm64 fixture pins: 48 file(s) in the tree match their pins, and the walk refuses both kinds of drift` - up from 45, because B6a's three committed files are walked like every other rung's, and a new fixture directory with no pins would be refused.
+
+**5. What this changes on Windows.** B6a no longer carries `require_linux`, so its portable half runs there and the skipped count on `gate-windows` should read **84** where it read 85. If it still reads 85, b6a did not run and that number is the proof.
+
+**What this entry does not establish.** That B6a's portable half has run on Windows: it is the next run's to report, and the skipped count is how it is checked. That the nine rungs still carrying `require_linux` - b2contend, b3cfi, b3frames, b6b, b6c, b6e, b6f, b6g, b7a and the refusal rows - are convertible the same way: each needs its own oracle checked against the helper's arguments, which is what B6a's conversion turned up.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, as entries 594 to 605 declared.
+
+Executable tree: `523ddaffa0b0503d` over 961 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

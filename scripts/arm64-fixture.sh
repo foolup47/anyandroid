@@ -55,7 +55,10 @@ fixture_provenance() {
   fi
   . scripts/arm64-oracle.sh
   install_arm64_oracle "$work" "this row"
-  python3 scripts/arm64-oracle.py ${FIXTURE_ORACLE_ARGS[@]+"${FIXTURE_ORACLE_ARGS[@]}"} "$work/cases.text" 0x0 "$work/syms.txt" > "$work/oracle-live.txt"
+  # Which oracle script: most rungs run one machine over the fixture and use scripts/arm64-oracle.py, and the rungs whose
+  # fixture is more than one machine carry their own (b6a runs two threads, docs/DECISIONS.md entry 606). The caller names
+  # it in FIXTURE_ORACLE_SCRIPT so the provenance assertion runs the same oracle the golden came from.
+  python3 "${FIXTURE_ORACLE_SCRIPT:-scripts/arm64-oracle.py}" ${FIXTURE_ORACLE_ARGS[@]+"${FIXTURE_ORACLE_ARGS[@]}"} "$work/cases.text" 0x0 "$work/syms.txt" > "$work/oracle-live.txt"
   if cmp -s "$work/oracle-live.txt" "$dir/oracle.txt"; then
     echo "live oracle against the committed golden: RAN and equal"
   else

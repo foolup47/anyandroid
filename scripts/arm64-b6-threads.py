@@ -29,7 +29,10 @@ REGION_LEN = 0x100
 
 
 def main(argv):
-    if len(argv) < 5:
+    # The count defaults to the two threads this fixture runs: the provenance assertion runs the oracle through
+    # scripts/arm64-fixture.sh, which passes the blob, the base and the symbols and nothing else, and a rung whose count
+    # were supplied only on the command line would have a golden nothing re-derived (docs/DECISIONS.md entry 606).
+    if len(argv) < 4:
         print(__doc__.strip(), file=sys.stderr)
         return 2
     blob = open(argv[1], "rb").read()
@@ -41,7 +44,7 @@ def main(argv):
             where[parts[2]] = int(parts[0], 16)
         elif len(parts) == 2:
             where[parts[0]] = int(parts[1], 16)
-    count = int(argv[4])
+    count = int(argv[4]) if len(argv) > 4 else 2
     if "thread_body" not in where or "stop_point" not in where:
         print("arm64: the fixture has no thread_body or stop_point symbol", file=sys.stderr)
         return 1
