@@ -695,7 +695,11 @@ jobs:
     env:
       GATE_LOG: ${{ github.workspace }}/native-loader-gate-windows.log
     steps:
+      # Full history, for the same reason as ci.yml's gate-linux: the record row checks a quote against the commits that
+      # held it, and a depth-1 checkout turns that into a fence that verifies itself (docs/DECISIONS.md entry 595).
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: The Rust toolchain the gate builds with
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -800,7 +804,12 @@ jobs:
     env:
       GATE_LOG: ${{ github.workspace }}/native-loader-gate-cold-windows.log
     steps:
+      # Full history, because this job runs the whole row set and the record row checks a quote against the commits
+      # that held it: a depth-1 checkout turns that into a fence that verifies itself (docs/DECISIONS.md entry 595).
+      # Every job that runs the full row set carries this line, not only the two that run it on a push.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: The Rust toolchain the gate builds with
         uses: dtolnay/rust-toolchain@stable
         with:

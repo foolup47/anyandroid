@@ -503,6 +503,18 @@ def check_record(
         print("record quotes in entry {}: {}, not checked: no repository in this tree".format(number, len(record_blocks)))
         return 0, 0, len(record_blocks)
 
+    # A record quote with no sha is checked against this file's history, and a shallow clone has no history: every line
+    # in the tip document was "added" by the one commit it carries, so `git log -S` finds that commit for a line that
+    # never existed and the row reports a clean sweep over quotes it never searched (docs/DECISIONS.md entry 595). The
+    # row says so instead, and fails, because a green that measured nothing is the defect this file exists to catch.
+    code, shallow = git(root, ["rev-parse", "--is-shallow-repository"])
+    if code == 0 and shallow.strip() == "true":
+        print(
+            "entry-blocks: this repository is a shallow clone, so it has no history to search and these {} record "
+            "quote(s) measured nothing; the history form needs a full clone".format(len(record_blocks))
+        )
+        sys.exit(1)
+
     missing = 0
     for line_number, info, body in record_blocks:
         sha = info[len("record") :].strip()
