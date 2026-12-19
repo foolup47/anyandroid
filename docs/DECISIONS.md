@@ -30034,3 +30034,23 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `ad92b753a16adca3` over 989 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 612. B7a is a committed fixture with no golden, because its expectations are computed from its own symbols
+
+**1. What moved.** `row-arm64-b7a.sh` - walking a frame chain and recovering each frame's return address and stack pointer (entry 189) - is a committed fixture: `fixtures/arm64/b7a/prebuilt/` holds `cases.text` and `cases.syms` with pins, and the row drops `require_linux`. Four arm64 rows still carry it: b2contend, b3cfi, b3frames and the refusal rows.
+
+**2. Why this fixture has two files where the others have three or four.** B7a has no oracle. Its expected values are computed inside the row from the fixture's own symbols - a return address is the calling function's start plus `0xc`, the stack pointers descend by sixteen from the one the run started with - so there is no golden to commit and nothing for a live oracle to re-derive. The helper now stages a golden only where the fixture has one and removes a leftover where it does not, and where there is none it prints `live oracle against the committed golden: NOT RUN, this fixture has no golden because no oracle runs it` rather than pretending the assertion ran or omitting it.
+
+**3. What the row asserts.** `arm64 b7a: the committed fixture: 2 file(s) match their pins, 0a9bf256ec8027d63aa75811a7cab7c205bccd6a5a90616f0ca5b018a6df6144 for the text`; `assembled .text against the committed bytes: RAN and equal, 120 bytes`; the no-golden line above; and then the six checks the row computes from the committed symbols, closing with `assertions - the interpreter's frame chain against the values computed from the committed symbols: RAN and agreed, five frames`. The checks are the ones the row always made: the innermost frame returns into f2 sixteen bytes below f1's frame, each frame returns into the one above it, the outermost returns to the stop address with the stack pointer the run started with, and the walk ends at the zero frame pointer after five frames.
+
+**4. The refusal, exercised.** A one-instruction change to the fixture's source reds the bytes and nothing else: `FAILED: the assembled fixture differs from the committed bytes, so fixtures/arm64/b7a/frames.s and fixtures/arm64/b7a/prebuilt/cases.text describe different code`. That is the only compiler-side assertion this rung has, which is why the fixture's symbols are committed beside its bytes: the six checks are computed from the staged `cases.syms`, so a committed symbol table that drifted would move the expectations with it and the run would still agree. What stops that is the pins, and the byte comparison wherever an assembler exists.
+
+**5. Pins and Windows.** `arm64 fixture pins: 73 file(s) in the tree match their pins, and the walk refuses both kinds of drift` - up from 71, since b7a's two files are walked like every other rung's. With b7a converted, `gate-windows`' skipped count should read **78** where 611's run should read 79.
+
+**What this entry does not establish.** That the six checks are independent of the committed symbols: they are computed from them, so this rung's portable half proves the interpreter agrees with a table it reads, not that the table is right - the byte comparison and the pins are what hold the table, and on a host without an assembler neither of those runs. That b2contend, b3cfi, b3frames and the refusal rows convert the same way: they have not been read against the helper yet, and b3frames and b3cfi carry exception-handling tables and a CFI evaluator rather than one text blob.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, as entries 594 to 611 declared.
+
+Executable tree: `271977681c687378` over 992 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

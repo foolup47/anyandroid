@@ -32,7 +32,9 @@ fixture_stage() {
   local dir=$1 work=$2
   cp "$dir/cases.text" "$work/cases.text"
   cp "$dir/cases.syms" "$work/syms.txt"
-  cp "$dir/oracle.txt" "$work/oracle.txt"
+  # A fixture with no oracle has no golden: the stage copies one where there is one and removes a leftover where there is
+  # not, so a rung without an oracle never reads an earlier run's (docs/DECISIONS.md entry 612).
+  if [ -f "$dir/oracle.txt" ]; then cp "$dir/oracle.txt" "$work/oracle.txt"; else rm -f "$work/oracle.txt"; fi
   # A rung whose fixture is two modules stages both; one that is a single module removes what an earlier run of a two-module
   # rung left, so a leftover pair is never read as this fixture's second half (docs/DECISIONS.md entry 610).
   if [ -f "$dir/cases2.text" ]; then
@@ -132,6 +134,10 @@ fixture_provenance() {
     else
       echo "the second $noun's .text against the committed bytes: NOT RUN, for the same reason"
     fi
+  fi
+  if [ ! -f "$dir/oracle.txt" ]; then
+    echo "live oracle against the committed golden: NOT RUN, this fixture has no golden because no oracle runs it"
+    return 0
   fi
   if [ "$(python3 -c 'import platform; print(platform.system())' 2>/dev/null)" != "Linux" ]; then
     echo "live oracle against the committed golden: NOT RUN, the oracle is a manylinux wheel and this host is not Linux"

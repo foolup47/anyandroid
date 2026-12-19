@@ -15,9 +15,12 @@
 # This is not exception handling. No CFI is read, nothing is unwound in the sense a C++ throw unwinds, and no
 # personality routine or landing pad is involved: it is the frame chain, which is what a debugger or a profiler
 # walks first.
+#
+# The fixture is committed as bytes as well as source, with a digest over each file (docs/DECISIONS.md entries 589-592 and
+# 612). This rung has no oracle: its expected values are computed from the fixture's own symbols by this row, so the fixture
+# carries bytes and symbols and no golden, and the helper names the oracle half as not applicable rather than as skipped.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-require_linux "arm64 b7a" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
@@ -28,16 +31,35 @@ cc=""
 for c in clang clang-14 clang-15 clang-16 clang-17; do
   if command -v "$c" >/dev/null 2>&1; then cc=$c; break; fi
 done
-if [ -z "$cc" ]; then
-  echo "arm64 b7a: no clang to assemble the fixture with"
+assembled=0
+if [ -n "$cc" ]; then assembled=1; fi
+
+. scripts/arm64-fixture.sh
+fixture=fixtures/arm64/b7a/prebuilt
+if ! pins_line=$(fixture_pins "$fixture"); then
+  echo "arm64 b7a: $pins_line"
   exit 1
 fi
+echo "arm64 b7a: the committed fixture: $pins_line"
+fixture_stage "$fixture" "$work"
+if [ "$assembled" -eq 1 ]; then
+  FIXTURE_OBJ_SCRIPT=scripts/arm64-reloc.py
+  if ! provenance=$(fixture_provenance "$fixture" "$work" "$cc" fixtures/arm64/b7a/frames.s); then
+    echo "arm64 b7a: $provenance"
+    exit 1
+  fi
+  printf '%s\n' "$provenance" | sed 's/^/arm64 b7a: /'
+else
+  echo "arm64 b7a: assembled .text against the committed bytes: NOT RUN, this host has no AArch64 assembler"
+  echo "arm64 b7a: live oracle against the committed golden: NOT RUN, this fixture has no golden because no oracle runs it"
+fi
 
-"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b7a/frames.s -o "$work/frames.o"
-echo "arm64 b7a: fixture assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
-python3 scripts/arm64-reloc.py "$work/frames.o" "$work/frames.text" "$work/syms.txt" | tail -1
 cargo build -q -p anyandroid-arm64 --example frames
-./target/debug/examples/frames "$work/frames.text" 0x0 "$work/syms.txt" | tee "$work/ours.txt"
+./target/debug/examples/frames "$work/cases.text" 0x0 "$work/syms.txt" | tee "$work/ours.txt"
+if [ ! -s "$work/ours.txt" ]; then
+  echo "arm64 b7a: the interpreter produced no result lines, so no frame was compared"
+  exit 1
+fi
 
 sym() { awk -v n="$1" '$1==n{print $2}' "$work/syms.txt"; }
 entry=$(sym entry); f0=$(sym f0); f1=$(sym f1); f2=$(sym f2); stop=$(sym stop_point)
@@ -60,3 +82,4 @@ check "frames 5 chain ends at 0x0" "the walk stopped at the zero frame pointer a
 if [ "$status" -ne 0 ]; then
   exit 1
 fi
+echo "arm64 b7a: assertions - the interpreter's frame chain against the values computed from the committed symbols: RAN and agreed, five frames"
