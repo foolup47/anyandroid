@@ -68,12 +68,18 @@ if [ -n "$missing" ]; then
   exit 1
 fi
 
-# Each case declares the columns it writes, and only those are compared, so a column a case does not write is
-# not compared at all rather than compared as whatever the runner left there (docs/DECISIONS.md entry 248).
-python3 scripts/case-columns.py fixtures/arm64/b1a/cases.s "$work/oracle.txt" "$work/ours.txt"
+# Each case declares the columns it writes, and only those are compared, so a column a case does not write is not compared at
+# all rather than compared as whatever the runner left there (docs/DECISIONS.md entry 248). The declaration is applied and
+# asserted inside fixture_case_accounting, once: running it twice on already-masked files fails, which this row did on the
+# first cut of entry 593.
 
 # The sentence that used to stand here was a fixed string that claimed more than the run did; the counters line
 # printed by case-columns.py above is the row's statement now (docs/DECISIONS.md entry 251).
+if ! accounting=$(fixture_case_accounting fixtures/arm64/b1a/cases.s "$work/oracle.txt" "$work/ours.txt"); then
+  echo "arm64 b1a: FAILED: $accounting"
+  exit 1
+fi
+printf '%s\n' "$accounting" | sed 's/^/arm64 b1a: /'
 if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
   echo "arm64 b1a: assertions - interpreter against the committed golden: RAN and agreed, every case"
 else

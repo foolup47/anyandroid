@@ -108,12 +108,31 @@ def main(argv):
     flags = sum(1 for c in decl.values() if 7 in c)
     # The row's own sentence is assembled here, from what the run did, so it cannot claim more than the check
     # counted (docs/DECISIONS.md entry 251).
+    # The label is the caller's, not this file's: a literal here printed one rung's name in every other rung's log once the
+    # line was made universal (docs/DECISIONS.md entry 593).
+    label = os.environ.get("CASE_COLUMNS_LABEL", "case-columns")
     print(
-        "arm64 b1a: %d cases, %d declared, %d compared, %d with flags compared, %d written but undeclared"
-        % (len(decl), len(decl), kept, flags, undeclared)
+        "%s: %d cases, %d declared, %d compared, %d with flags compared, %d written but undeclared"
+        % (label, len(decl), len(decl), kept, flags, undeclared)
     )
     if review:
-        print("case-columns: the capture cannot be followed from the instructions in: " + " ".join(sorted(review)))
+        print("%s: the capture cannot be followed from the instructions in: %s" % (label, " ".join(sorted(review))))
+    # The counters are the assertion, not a description of one (entry 593): a declared case that never appeared in the results,
+    # or a register written that the declaration does not cover, is a failure of the row that asked for this report.
+    if len(decl) != kept:
+        print(
+            "%s: FAILED: %d case(s) declared and %d compared, so a declared case was not compared"
+            % (label, len(decl), kept),
+            file=sys.stderr,
+        )
+        return 1
+    if undeclared:
+        print(
+            "%s: FAILED: %d register(s) written but undeclared, so something was written that nothing checks"
+            % (label, undeclared),
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 

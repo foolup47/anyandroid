@@ -63,3 +63,53 @@ fixture_provenance() {
     return 1
   fi
 }
+
+# fixture_case_accounting <source> <oracle> <ours>: every case the fixture defines was compared, on both sides, with the same
+# number of columns, and - where the fixture declares its columns - every case declared one and nothing was written that the
+# declaration does not cover. Printed and asserted, not printed only: a rung that silently skipped a declared case, or compared
+# a truncated row, would otherwise pass (docs/DECISIONS.md entry 593).
+fixture_case_accounting() {
+  local src=$1 oracle=$2 ours=$3
+  local defined oracle_cases ours_cases bad_columns
+  defined=$(grep -oE '^[[:space:]]*(case_[a-z0-9_]+):' "$src" | sed 's/[[:space:]]*//; s/:$//' | sort -u | wc -l)
+  oracle_cases=$(grep -c '^case_' "$oracle")
+  ours_cases=$(grep -c '^case_' "$ours")
+  if [ "$defined" -eq 0 ]; then
+    echo "FAILED: the fixture $src defines no case labels, so nothing says which cases were meant to run"
+    return 1
+  fi
+  if [ "$oracle_cases" -ne "$defined" ] || [ "$ours_cases" -ne "$defined" ]; then
+    echo "FAILED: the fixture defines $defined case(s), the oracle's output has $oracle_cases and the interpreter's has $ours_cases, so a case was skipped or invented on one side"
+    return 1
+  fi
+  # Column counts per case, so a truncated or padded row is a failure rather than a comparison that happens to agree on the
+  # columns both sides wrote.
+  bad_columns=$(awk 'FNR==NR { if ($1 ~ /^case_/) want[$1]=NF; next }
+                     $1 ~ /^case_/ && ($1 in want) && NF != want[$1] { print $1 }' "$oracle" "$ours" | head -5 | tr '\n' ' ')
+  if [ -n "$bad_columns" ]; then
+    echo "FAILED: these cases have a different number of columns in the interpreter's output than in the oracle's: $bad_columns"
+    return 1
+  fi
+  if grep -q '// compare:' "$src"; then
+    local columns
+    if ! columns=$(CASE_COLUMNS_LABEL="case columns" python3 scripts/case-columns.py "$src" "$oracle" "$ours" 2>&1); then
+      echo "FAILED: the column report refused this run: $columns"
+      return 1
+    fi
+    local declared compared undeclared
+    declared=$(sed -n 's/.*, \([0-9]*\) declared,.*/\1/p' <<<"$columns")
+    compared=$(sed -n 's/.*, \([0-9]*\) compared,.*/\1/p' <<<"$columns")
+    undeclared=$(sed -n 's/.*, \([0-9]*\) written but undeclared$/\1/p' <<<"$columns")
+    if [ -z "$declared" ] || [ -z "$compared" ] || [ -z "$undeclared" ]; then
+      echo "FAILED: the column report could not be read, so its counters were not asserted: $columns"
+      return 1
+    fi
+    if [ "$declared" -ne "$compared" ] || [ "$undeclared" -ne 0 ]; then
+      echo "FAILED: $declared declared, $compared compared and $undeclared written but undeclared, so a declared case was not compared or something was written that nothing declares"
+      return 1
+    fi
+    echo "$columns" | sed 's/^case-columns: //' | sed '$ s/$/ (asserted: declared equals compared, and nothing written but undeclared)/'
+  else
+    echo "$defined case(s) in the fixture, $defined compared on both sides with the same column count; this fixture declares no compare directives, so every column the oracle writes is compared"
+  fi
+}

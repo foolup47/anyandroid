@@ -70,6 +70,11 @@ if [ -n "$missing" ]; then
   exit 1
 fi
 
+if ! accounting=$(fixture_case_accounting fixtures/arm64/b2/cases.s "$work/oracle.txt" "$work/ours.txt"); then
+  echo "arm64 b2: FAILED: $accounting"
+  exit 1
+fi
+printf '%s\n' "$accounting" | sed 's/^/arm64 b2: /'
 if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
   echo "arm64 b2: assertions - interpreter against the committed golden: RAN and agreed, every register and the flags"
 else

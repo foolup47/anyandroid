@@ -29602,3 +29602,21 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `fc1b7f7e9579d9aa` over 920 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 593. The counter line is universal and asserted, and eight more rungs are committed
+
+**1. The counters are a check now, not a sentence.** `scripts/case-columns.py` printed its numbers and exited 0 on both of the defects it exists to find - a case that declares `x0` and writes `x3` gave `1 written but undeclared` and exit 0, and a declared case missing from both result files gave `2 declared, 1 compared` and exit 0. It now exits 1 on each, naming which: `FAILED: 1 register(s) written but undeclared, so something was written that nothing checks`, and `FAILED: 2 case(s) declared and 1 compared, so a declared case was not compared`. Both were produced by construction before this entry was written, on a fixture of two cases.
+
+**2. The label was b1a's, printed by every rung.** The sentence carried a literal `arm64 b1a:`; it now comes from `CASE_COLUMNS_LABEL`, so the row that asks for the report is the row the report names.
+
+**3. Every rung now asserts case accounting.** `fixture_case_accounting` in the shared helper checks, for every rung: the number of `case_` labels the fixture defines equals the number of case lines in the oracle's output and in the interpreter's; every case has the same number of columns on both sides, so a truncated row is a failure rather than a comparison that happens to agree; and, where the fixture carries `// compare:` directives, the declared count equals the compared count and nothing is written undeclared, with the row failing on either. Where a fixture declares no directives the line says so and says what is still checked - the label count and the column counts - rather than implying a declaration was applied.
+
+**4. Eight more rungs, and the bookkeeping that proves they ran.** B5d, B5e, B5f, B5g, B5h, B5i, B5j and B5k are committed as bytes with pins, converted to the helper, and print the accounting line. The pin row now checks **45 files across 15 fixture directories** and still refuses both mutants. Fifteen rungs are committed; the skipped count on 592's run was **93**, and if all eight run their portable half on the runner it is **85**. Any other number is the number of rungs that did not run.
+
+**5. The directives are not written yet, and that is a decision rather than an omission.** Only B1's fixture carries `// compare:` directives; the other fourteen declare nothing, and their rows print the honest line in section 3. Writing them means declaring, for each of ~100 cases across fourteen fixtures, exactly which of the eight compared registers and the flags that case writes - and a wrong declaration either hides a write (the defect the directive exists to prevent) or fails a correct run. That is not work to do by reading 100 cases quickly at the end of a run. The next bundle derives the declarations from each fixture's own instructions and reviews the diff, so the declaration is a tool's output that a person checked rather than a person's reading that nothing checks.
+
+**What this entry does not establish.** That the eight new rungs ran on Windows: that is the next run's, and the skipped count is how it is checked. That the declared path is exercised anywhere but B1: it is not, and section 5 says why. That the column-count check catches a case whose row is padded with extra columns: it catches a difference between the two sides, and a case padded identically on both would pass - the directives are what catch that.
+
+Executable tree: `409b3047d647bded` over 952 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
