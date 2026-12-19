@@ -9,7 +9,8 @@ What it checks: the newest entry states a hash and a file count for the executab
 `git ls-files` - and this recomputes both over the tree it is run in. It used to be a hand-written `find` over four
 directories and five extensions, which certified 426 of the tree's 797 files and missed `.cpp`, `.s`, `.h`, `.java` and
 everything outside those four directories: a bundle that changed only assembly or a Java fixture moved nothing, and the
-number still read like the whole tree (docs/DECISIONS.md entry 457). The hash is the sha256 of the sorted `sha256sum` lines, first 16 hex characters, which is the shape the entries
+number still read like the whole tree (docs/DECISIONS.md entry 457). The recipe it prints is the one it runs, exclusions
+included, since entry 616; entries 458 to 615 quote the older line, which named the command and not what it leaves out. The hash is the sha256 of the sorted `sha256sum` lines, first 16 hex characters, which is the shape the entries
 quote. A tree that differs from the entry's number is red, and the line names both values so a reader sees which changed.
 
 A file that is not staged is not in `git ls-files` and so is not in the hash: a new file is invisible until `git add`. That
@@ -64,8 +65,14 @@ def tree_hash(paths):
     return hashlib.sha256(("\n".join(lines) + "\n").encode()).hexdigest()[:16]
 
 
+# The recipe printed beside the number has to be the whole recipe: a reader who follows the printed line and gets a
+# different value has been told a false thing by a check that is right. It was missing both of its own exclusions - the file
+# that carries the entry, and the truncation to 16 hex characters - so the printed command alone gives a different number
+# over a different file count (docs/DECISIONS.md entry 616).
 RECIPE = (
-    "git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum"
+    "git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum, over every tracked file except "
+    "docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), taking the first 16 hex "
+    "characters of the digest"
 )
 
 

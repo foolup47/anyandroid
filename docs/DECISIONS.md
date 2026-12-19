@@ -30162,3 +30162,52 @@ call window closed with the run's log past twelve thousand lines, so that one ro
 Executable tree: `efefcfa112791340` over 998 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 616. The tree-hash recipe states its own exclusions, and the interpreter's ceiling is recorded from three hosts
+
+**1. A recipe that could not be followed.** The line `scripts/entry-tree-hash.py` printed beside every tree hash named the command it ran and nothing else, and the two facts needed to arrive at the same number lived only in the script's source: the file carrying the entry, docs/DECISIONS.md, is left out of the hash because an entry cannot certify a hash that writing the entry would change, and the digest is cut to its first 16 hex characters. Followed literally on this tree the printed command gives 7065838236c670261df74c052b4ee8ce4bf77c943b202a60e81ffc2e8f117443 over 999 files, where the entry states a different value over 998. The value was never wrong and the check always computed it the right way; the sentence telling a reader how to get there was.
+
+**2. The line now says both.** It names the excluded file and the truncation, so a reader holding only the printed line can reproduce the number. Entries 458 to 615 carry the older line, which named the command and not what it leaves out, and a reader who follows one of those literally will get a different value for a reason that is now written down rather than guessed at.
+
+**3. Three hosts, one workload.** The same row, the same 2792-byte function, the same 20 iterations and 4130 steps per
+iteration, release on all three. On this host, an AMD EPYC 9655 with one core visible and the cgroup limit not readable,
+119,088,812 guest instructions per second at the median. On the Linux CI job that ran the pushed 615, an AMD EPYC 9V45
+96-Core Processor with four cores and the cgroup limit not readable, kernel Linux 7.0.0-1024-azure x86_64, the row's own
+lines read median_nanos 34242 and a median of 120,612,114. On the verifier's container, an Intel Xeon 6975P-C with one
+core visible and its cgroup limit unreadable, 92,704,826, with a second run there at 92,412,343. The two named EPYC hosts
+agree to within 1.3%; the single-core container sits about 1.3 times below both. The CI and verifier figures are their
+runs' and are recorded here as reported, not produced in this tree.
+
+**4. What the three figures together say, and what they do not.** Two named hosts, one of them CI's own, put the
+interpreter's ceiling at 119 to 121 million guest instructions per second, and the single figure far below that comes from
+a container with one core visible and no readable quota. The bottom row of the table written before any of this was
+measured is 100,000,000, for a one-million-instruction frame in 10 ms: the two named hosts sit 19% and 21% above it and
+the container sits 7% below it. What survives all three is that the interpreter clears the row on a named host and that the
+low figure belongs to a host whose quota is unknown, which is why the row's own last line says the threshold is not
+asserted where it runs and why the decision wants a figure from a host whose quota is known.
+
+**5. What is not solid.** Neither container's quota is known, so a quota or a busy neighbour can depress a figure and the
+1.3-fold gap is not attributed to the CPU model. This entry does not conclude that the ceiling is below the bottom row; it
+records one container 7% under it on a host whose quota is unknown, which is the weaker statement and the one that
+survives being checked.
+
+**6. What entry 615 said about Windows was wrong, and this is the correction.** 615 said the powershell fallback had
+never run on Windows and would answer there. It did not: MSYS implements `/proc/cpuinfo`, so on the Windows runner the file
+exists, answers first, and the model string comes from a file Git Bash synthesises rather than from Windows itself, which
+means the fallback was written for and not taken. What the row does give a reader is provenance: it prints which source
+answered, so a run under Git Bash and a run under pwsh are distinguishable in the log. The Windows figure is measured and is recorded in the
+closing paragraph below; what this entry does not do is rest on it, because a figure from a shared container whose cgroup
+limit is unreadable cannot separate a slow interpreter from a slow runner, and the shape decision waits for the native
+control.
+
+**7. The guard was right and the log was wrong.** Rows 147-168 failed twice on the two entry-block guards, reporting `entry block line not in the log` for lines quoted in entries 282, 283 and 285. Three facts settle which side was at fault: the path the guard opened was `target/gate.log`; the bytes it searched for were the block's first line; and that exact line is in that file twice, at lines 18916 and 18978, with no trailing whitespace that could explain a mismatch. What was wrong was the file's shape rather than its contents: it held 11485 lines accumulated across many partial chunk runs of one pass, and the same five chunks run against a fresh per-pass log passed, both guards included. A gate pass therefore needs a log of its own, one pass to a file, and a chunked run that reuses a log from earlier attempts can report a quoted line as missing while it sits in the file.
+
+**What this entry does not establish.** That the Windows figure is attributable: it is measured - 59,339,080 guest instructions per second at the median on the
+Windows runner, an AMD EPYC 7763 container with four cores and an unreadable cgroup limit - and nothing in that log separates
+a slow interpreter from a slow runner, which is what the native control in the next entry is for. That 119 M/s or 92.7 M/s is the interpreter's speed on any machine with a known quota: both figures come from containers, and the row's own last line says the threshold is not asserted where it runs. That the spread is the CPU model: it is not attributed, and section 5 says so.
+
+**Gate coverage, and a declaration that was too narrow.** All 174 rows of the gate ran locally in the repository against this tree, in five chunks that tile 1-174, and the merge accepted the set: `all rows passed (174 rows, 2 skipped: shim windows census, windows guest), run in 5 chunks`. Row 169, the record row that entries 594 to 615 called CI's to report, is among them and checked the record quotes without finding one missing, so that earlier sentence overstated what only CI could do and should not be copied forward again. In a snapshot cut from a bundle the same row does not vanish either: it prints that the tree carries no history to check against, names the sha it was cut from, and is counted as a skip, which a snapshot run here printed as `gate: chunk rows 169-174, all rows passed (6 rows, 1 skipped: entry-blocks)`.
+
+Executable tree: `64d1ed0f9485ae80` over 998 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
