@@ -54,9 +54,18 @@ if [ -z "$shim" ]; then
     shim=$(bash scripts/build-shim-dll.sh 2>&1 | tail -1) || true
   fi
 fi
+# zlib by the same search the value row uses, on every platform: the P0 row used to guess a Linux path, so on Windows it
+# exported an empty ANYANDROID_ZLIB and the object's DT_NEEDED for libz.so resolved to nothing (docs/DECISIONS.md entry 619).
+. "$(dirname "$0")/find-zlib.sh"
 zlib=${ANYANDROID_ZLIB:-}
-if [ -z "$zlib" ] && [ "$platform" = "Linux" ]; then
-  zlib=$(ls /lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libz.so.1 2>/dev/null | head -1)
+if [ -z "$zlib" ]; then
+  if find_zlib "p0 ceiling"; then
+    zlib=$ZLIB
+    echo "p0 ceiling: zlib is $zlib, $ZLIB_KIND"
+  else
+    echo "p0 ceiling: FAILED: this host has no zlib its own loader can load, and the x86_64 object asks for libz.so, so the control cannot load. The attempts above are the whole list it tried."
+    exit 1
+  fi
 fi
 echo "p0 ceiling: the native control loads $work/libluanti-x86_64.so with shim ${shim:-none} and zlib ${zlib:-none}"
 native_rc=0
@@ -85,4 +94,20 @@ paste <(sed -n 's/^p0 raw iteration \([0-9]*\) steps [0-9]* nanos \([0-9]*\)/\1 
       <(sed -n 's/^p0 native raw iteration \([0-9]*\) nanos \([0-9]*\)/\1 \2/p' "$work/native.log") |
   awk '$1 == $3 && $4 > 0 { printf "%.6f\n", $2 / $4 }' | sort -n |
   awk '{a[NR]=$1} END { if (NR > 0) printf "p0 ceiling: slowdown_median_of_paired_ratios %.2f over %d paired iterations\n", a[int(NR/2)+1], NR; else print "p0 ceiling: no iteration was paired on both sides, so the paired statistic is not printed" }'
+# The row has to be able to fail for the reason it names: point the zlib at a path that does not exist and require the
+# control to refuse with libz named. A row that cannot be reddened this way cannot tell a working control from a broken one
+# (docs/DECISIONS.md entry 619).
+mut_rc=0
+ANYANDROID_SHIM="$shim" ANYANDROID_ZLIB="$work/no-such-libz.so" cargo run -q --release -p anyandroid-native --example p0_control -- \
+  "$work/libluanti-x86_64.so" mbedtls_des3_crypt_ecb 1 > "$work/native-mutation.log" 2>&1 || mut_rc=$?
+if [ "$mut_rc" -eq 0 ]; then
+  echo "p0 ceiling: FAILED: the control accepted a zlib path that does not exist, so this row cannot tell a working control from a broken one"
+  exit 1
+fi
+if ! grep -qi 'libz' "$work/native-mutation.log"; then
+  echo "p0 ceiling: FAILED: the control refused a missing zlib without naming libz, so the failure does not say what is missing:"
+  tail -3 "$work/native-mutation.log" | sed 's/^/p0 ceiling: /'
+  exit 1
+fi
+echo "p0 ceiling: the missing-zlib mutation was refused and named the module: $(grep -im1 'libz' "$work/native-mutation.log")"
 echo "p0 ceiling: the figures above are this host's, from $work/timing.log and $work/native.log, and the threshold is not asserted here"

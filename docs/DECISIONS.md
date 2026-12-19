@@ -30278,3 +30278,34 @@ separation is not clean and is not claimed.
 Executable tree: `9adb3ab33f9dcb8f` over 1002 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), taking the first 16 hex characters of the digest, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 619. The P0 row could not find zlib on Windows, and the fix is one search that both rows share
+
+**1. What was red and why.** The Windows gate ran the P0 row and the native control did not load: `p0_control:  could not be loaded into this process`, with an empty path and no module named. The cause was the row, not the measurement: `scripts/row-p0-ceiling.sh` discovered zlib only when the platform was Linux, so on Windows it exported an empty `ANYANDROID_ZLIB`, `p0_control` registered nothing for `libz.so`, and the x86_64 object's `DT_NEEDED` for that soname resolved to nothing. The value row loads the same object on the same runner on every push and is green, because it has a Windows search the P0 row never had. A red main at the start of a five-to-seven week build is the worst state this tree can be in: every later red becomes ambiguous.
+
+**2. One search, shared.** The value row's search is now `scripts/find-zlib.sh`, sourced by both rows. It carries the proven attempts unchanged - on Windows `zlib1.dll`, `libz.dll`, `z.dll` and `zlib.dll` by path through the directories this shell can see, then the same four by bare name through the loader's own search; elsewhere `ctypes.util.find_library`, `ldconfig`, and the two multiarch paths - and it prints every attempt with its outcome, because a runner with no zlib at all and a runner with one its loader cannot use are different problems with different fixes. The caller passes its own label, so a log line still says which row is talking, and the P0 row now discovers zlib on every platform instead of guessing a Linux path.
+
+**3. The failure names its cause.** An empty `ANYANDROID_ZLIB` is no longer registered as a path. The control prints `p0 native zlib none: ANYANDROID_ZLIB is unset or empty, so libz.so must be answered by the shim or the load will name it as unresolved`, and a path that fails to register is reported with the path and the loader's own words rather than with an empty field. That is the same class as everything else this tree fixed today: a message that cannot say why is a message that costs an afternoon.
+
+**4. The row proves it can fail for the right reason.** After a successful control run, the row repeats it with `ANYANDROID_ZLIB` pointed at a path that does not exist and requires two things: the control must refuse, and the refusal must name `libz`. On this host it prints `p0_control: libz.so could not be registered from target/p0-ceiling/no-such-libz.so: ... cannot open shared object file: No such file or directory`. A row that cannot be reddened this way cannot tell a working control from a broken one, and this one could not be reddened at all before this entry.
+
+**5. The row still measures.** On this host, in the run that exercised the mutation, the three statistics read `slowdown_of_medians 178.90 (guest median 37570 ns / native median 210 ns)`, `slowdown_of_mins 186.80 (guest min 37360 ns / native min 200 ns)` and `slowdown_median_of_paired_ratios 178.90 over 20 paired iterations`, with every input recomputed from the raw lines on its own side.
+
+**6. The translator's bar, written before any of its code exists.** A threshold chosen after the number is not a threshold, so
+this one is fixed here. The interpreter costs 90 to 190 times native across the hosts measured, a block translator is
+expected to land in the 5 to 20 times native range, and the target for 6b is 10 times native on the P0 benchmark - a 9 to
+19 fold improvement over the interpreter, and the number that has to be beaten for the stage to be worth its weeks. This is
+a target and not a measurement: it comes from what a block translator normally achieves rather than from anything this tree
+has run, and no run of a translator exists to check it against. The statistic is fixed with it, in the form the verifier
+refined today: translated nanoseconds per iteration over interpreter nanoseconds per iteration, on the same case, in the
+same run, on the same host - not an absolute rate and not a comparison across pushes, because the same named CI job read a
+guest median of 34,242 ns in one run and 60,553 ns an hour later. The interpreter's own ratio to native is printed beside it
+in the same row, so a reader sees both slowdowns against one denominator. Slice one is exempt from the bar: it is
+correctness - one committed case passing both ways with its registers and flags compared, the ratio printed, and no gate on
+its value.
+
+**What this entry does not establish.** That the Windows runner is green: the next push is the first run with this search on that host, and the control's figures there are the run's to report. That the shared search is the only place zlib can be found: it is the value row's proven list plus nothing, and a runner that finds zlib another way will say so through the attempts. That the three statistics are comparable across hosts: they are not, which is what entry 618's section 1 records.
+
+Executable tree: `7fe49152ccdaa725` over 1003 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), taking the first 16 hex characters of the digest, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

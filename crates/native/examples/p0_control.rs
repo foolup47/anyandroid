@@ -88,11 +88,19 @@ fn main() {
             }
         }
     }
-    if let Ok(zlib_path) = std::env::var("ANYANDROID_ZLIB") {
-        if let Err(e) = register_host_library("libz.so", &zlib_path) {
-            eprintln!("p0_control: {e}");
-            std::process::exit(2);
+    // An empty ANYANDROID_ZLIB is not a path: registering one produced "could not be loaded into this process" with an
+    // empty path and no name, which says nothing about which module was missing (docs/DECISIONS.md entry 619). Absent, the
+    // variable is reported as absent and the load either finds libz elsewhere or names the DT_NEEDED entry it could not
+    // answer.
+    match std::env::var("ANYANDROID_ZLIB") {
+        Ok(zlib_path) if !zlib_path.trim().is_empty() => {
+            if let Err(e) = register_host_library("libz.so", &zlib_path) {
+                eprintln!("p0_control: libz.so could not be registered from {zlib_path}: {e}");
+                std::process::exit(2);
+            }
+            println!("p0 native zlib {zlib_path}");
         }
+        _ => println!("p0 native zlib none: ANYANDROID_ZLIB is unset or empty, so libz.so must be answered by the shim or the load will name it as unresolved"),
     }
     let mut table = shim::table();
     table.with_guest_fallthrough();

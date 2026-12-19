@@ -113,7 +113,10 @@ def check_closer_against_figures(entry):
     denies = re.search(r"\b(unmeasured|not measured|not recorded|nowhere in this file)\b", closer)
     if not denies:
         return []
-    printed = re.search(r"\d{1,3}(?:,\d{3}){2,}", entry["body"])
+    # Any figure of three digits or more, with or without separators: the check is about an entry that prints a number and
+    # then says the number is not measured, and a narrow pattern let a closer through on an entry whose figures are
+    # nanoseconds rather than instruction rates (docs/DECISIONS.md entry 619).
+    printed = re.search(r"\b\d[\d,]{2,}\b", entry["body"])
     if printed:
         return [
             "entry %d closes by calling a figure %s while the entry prints %s"

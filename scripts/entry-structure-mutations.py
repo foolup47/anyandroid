@@ -42,21 +42,27 @@ def main() -> int:
     start, end = newest_span(text)
     newest = text[start:end]
 
-    # 1. The defect that happened: a section written for the newest entry lands inside an old one.
-    stray = section(newest, 6)
+    # 1. The defect that happened: a section written for the newest entry lands inside an old one. The section is the
+    # newest entry's last numbered one rather than a fixed number, so this mutation follows the entry it is given.
+    numbers = [int(n) for n in re.findall(r"^\*\*(\d+)\. ", newest, re.M)]
+    if not numbers:
+        print("entry structure mutation stray: the newest entry has no numbered section to move")
+        return 1
+    stray = section(newest, max(numbers))
     if stray is None:
-        print("entry structure mutation stray: the newest entry has no section 6 to move")
+        print("entry structure mutation stray: the newest entry's last section could not be read")
         return 1
     old = re.search(r"^## 438\. ", text, re.M)
     insert_at = text.index("\n\n", old.end()) + 2
-    write(out, "stray", text[:insert_at] + stray + "\n\n" + text[insert_at:], "section 6 of the newest entry pasted into entry 438")
+    write(out, "stray", text[:insert_at] + stray + "\n\n" + text[insert_at:], "the newest entry's last section pasted into entry 438")
 
-    # 2. A numbering gap inside the newest entry.
-    write(out, "gap", text.replace("**4. ", "**9. ", 1) if newest.find("**4. ") < 0 else text[:start] + newest.replace("**4. ", "**9. ", 1) + text[end:], "the newest entry's section 4 renumbered to 9")
+    # 2. A numbering gap inside the newest entry: the second section renumbered past the last.
+    target = 2 if 2 in numbers else numbers[0]
+    write(out, "gap", text[:start] + newest.replace("**%d. " % target, "**%d. " % (max(numbers) + 3), 1) + text[end:], "section %d renumbered past the last one" % target)
 
     # 3. One number used twice inside the newest entry.
-    four = section(newest, 4)
-    write(out, "twice", text[:start] + newest.replace(four, four + "\n\n" + four, 1) + text[end:], "the newest entry's section 4 duplicated")
+    dup = section(newest, numbers[-1])
+    write(out, "twice", text[:start] + newest.replace(dup, dup + "\n\n" + dup, 1) + text[end:], "the last section duplicated under its own number")
 
     # 4. A title that outlives the framing its body carries.
     first_line_end = newest.index("\n")

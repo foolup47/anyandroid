@@ -350,71 +350,15 @@ done
 # soname (`libz.so.1` on Linux, a bare DLL name on Windows) and `os.path.isfile` on that is false, which is why the first
 # candidate never matched and the row reported no zlib on a host that has one. The winner is printed as what it is - a path
 # or a name the loader resolves - rather than as a description of the strategy (docs/DECISIONS.md entry 508).
-zlib=""
-zlib_kind=""
-host_os=$(uname -s 2>/dev/null || echo unknown)
-# On Windows there is no soname to ask for: `ctypes.util.find_library` returns a name the loader will not resolve on its
-# own, `ldconfig` does not exist, and the /lib paths cannot exist. So the search is the one a Windows loader does - the
-# directories this shell can see it looking in - and every attempt is printed with its outcome, because "no zlib" and "a
-# zlib this loader cannot use" are different problems with different fixes (docs/DECISIONS.md entry 525).
-find_zlib_windows() {
-  local d n cand err dirs
-  # Parameter expansion, not `tr`: an instrument that reports what PATH contains must not need a tool that lives on PATH,
-  # and with tr absent dirs would be empty and every PATH directory would be skipped without a word (docs/DECISIONS.md
-  # entry 525).
-  dirs=${PATH//:/ }
-  if command -v cc >/dev/null 2>&1; then
-    local cc_dir
-    cc_dir=$(dirname "$(command -v cc)")
-    dirs="$dirs $cc_dir $(dirname "$cc_dir")/bin $(dirname "$cc_dir")/lib"
-  fi
-  dirs="$dirs /c/Windows/System32 /c/Windows/SysWOW64"
-  for d in $dirs; do
-    [ -d "$d" ] || continue
-    for n in zlib1.dll libz.dll z.dll zlib.dll; do
-      cand="$d/$n"
-      [ -f "$cand" ] || continue
-      if err=$(python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "$cand" 2>&1); then
-        echo "luanti value: zlib attempt $cand -> loaded"
-        zlib=$cand
-        zlib_kind="a path this host's loader loaded"
-        return 0
-      fi
-      echo "luanti value: zlib attempt $cand -> the loader said: ${err##*$'\n'}"
-    done
-  done
-  # The loader's own search, by bare name, as a last attempt: that is how Windows resolves a dependency in practice.
-  for n in zlib1.dll libz.dll z.dll zlib.dll; do
-    if err=$(python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "$n" 2>&1); then
-      echo "luanti value: zlib attempt $n (bare name, the loader's own search) -> loaded"
-      zlib=$n
-      zlib_kind="a name the host loader resolves"
-      return 0
-    fi
-    echo "luanti value: zlib attempt $n (bare name, the loader's own search) -> the loader said: ${err##*$'\n'}"
-  done
-  return 1
-}
-case "$host_os" in
-  MINGW*|MSYS*|CYGWIN*)
-    find_zlib_windows || true
-    ;;
-  *)
-    for c in "$(python3 -c 'import ctypes.util; print(ctypes.util.find_library("z") or "")' 2>/dev/null)" \
-             "$(ldconfig -p 2>/dev/null | awk '/libz\.so\.1 /{print $NF; exit}')" \
-             /lib/x86_64-linux-gnu/libz.so.1 /usr/lib/x86_64-linux-gnu/libz.so.1; do
-      [ -n "$c" ] || continue
-      if [ -f "$c" ]; then zlib=$c; zlib_kind="a path"; break; fi
-      if python3 -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$c" 2>/dev/null; then
-        zlib=$c; zlib_kind="a name the host loader resolves"; break
-      fi
-    done
-    ;;
-esac
-if [ -z "$zlib" ]; then
-  echo "luanti value: FAILED: this host has no zlib that its own loader can load, and libluanti.so asks for libz.so, so the load would stop at a dependency this row cannot answer. On a Windows host the attempts above are the whole list it tried; a runner with no zlib at all and a runner with one this loader cannot use both look like this, and the attempts say which."
+# One answer to "which zlib does this host have", shared with every other row that loads this object: the search and the
+# reporting live in scripts/find-zlib.sh so the value row and the P0 row cannot disagree again (docs/DECISIONS.md entry 619).
+. "$(dirname "$0")/find-zlib.sh"
+if ! find_zlib "luanti value"; then
+  echo "luanti value: FAILED: this host has no zlib that its own loader can load, and libluanti.so asks for libz.so, so the load would stop at a dependency this row cannot answer. The attempts above are the whole list it tried; a runner with no zlib at all and a runner with one this loader cannot use both look like this, and the attempts say which."
   exit 1
 fi
+zlib=$ZLIB
+zlib_kind=$ZLIB_KIND
 echo "luanti value: zlib is $zlib, $zlib_kind"
 echo "luanti value: soname libz.so -> the host's zlib ($zlib)"
 export ANYANDROID_ZLIB=$zlib
