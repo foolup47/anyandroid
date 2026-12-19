@@ -30080,3 +30080,23 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `08a5e956543ad507` over 994 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 614. The quote lint now sees an identity wherever it is quoted, and requires the fixture it names to be the one that records it
+
+**1. What moved.** Two boundaries of entry 613's row are closed. First, an identity is checked wherever a backtick span quotes one, not only where a `came from` or `compiler is` phrase introduces it: the most natural way to write one - "the fixture records `clang version 14.0.0-1ubuntu1.1`" - was invisible to the row while its title said a quoted identity is checked. Second, where the sentence names a fixture directory, that fixture's own `compiler.txt` has to be the identity quoted, so b6b's bytes can no longer be attributed to b6f's compiler and pass because the identity is recorded somewhere.
+
+**2. How a span is read now.** Three questions, each the answer to a way an entry has already been wrong: an identity the span says the committed bytes came from must be one a fixture records; an identity quoted with neither phrase is a claim about a recorded identity and must be recorded too; and an identity the span names as this host's compiler need not be recorded - but if it is, and the one said to be recorded is not, the halves are the reverse experiment and the span is refused unless the sentence calls it one. The host's identity being unrecorded is the normal case, which is why the two phrases had to be told apart rather than all identities treated alike.
+
+**3. The third boundary is left disclosed, as asked.** The word "experiment" in a sentence still excuses a quote there, including a sentence that says the line is not an experiment. A negation test on that sentence is fragile and a wrong negation test is worse than an honest limit, so the row keeps the limit and the entry keeps it visible.
+
+**4. The refusals, exercised.** Four shapes, each through the same program: an identity the committed bytes are said to have come from that nothing records, the reverse experiment with its labelling stripped, an identity quoted with no phrase in front of it at all, and an entry naming one fixture while quoting another's. The last two are new here, and the fourth is built on two synthetic fixtures with different recorded compilers so that "recorded somewhere" cannot satisfy it. Its refusal reads, as a synthetic case and therefore an experiment rather than a recorded identity: `names fixtures/arm64/aa, which records clang version 11.1.1, and quotes clang version 22.2.2 instead`. The row's counts print one excused quote beside them, which is that case.
+
+**5. A defect this widening found in the checker.** The three lists of identities - the ones after `came from`, the ones after `compiler is`, and the bare ones - were bound with `came = host = bare = []`, which is one list with three names, so every identity landed in all three and a legitimate host identity was refused as if it were claimed to be recorded. The landed entry 611 is what caught it: its not-run line names a recorded identity and a host one, and the checker refused it. The lists are three lists now, and 611's paragraph passes with one quote checked and one excused.
+
+**What this entry does not establish.** That quoted row output which is not a compiler identity is attributable: it is not checked, as entry 613 said and this entry does not change. That the recorded identities are right: the row reads each fixture's `compiler.txt` rather than verifying it against a compiler. That a sentence saying "experiment" is telling the truth: that boundary stays disclosed.
+
+**Gate coverage, declared rather than implied.** Rows 1:167 of the 173-row gate passed locally against this tree; rows 168:173 hold the record row and were not run locally, as entries 594 to 613 declared.
+
+Executable tree: `7d4517e11c7a8ba1` over 994 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

@@ -17,11 +17,13 @@ import pathlib
 import re
 import sys
 
+IDENTITY = re.compile(r'clang version [^"`\n]+')
+FIXTURE = re.compile(r'fixtures/arm64/([a-z0-9]+)/')
 CLASSES = {
-    'compiler identity': {
-        'recorded': re.compile(r'came from "(clang version [^"]*)"'),
-        'host': re.compile(r'compiler is "(clang version [^"]*)"'),
-    },
+    # One class today: a compiler identity. A span is checked for every identity it quotes, not only the ones a `came from`
+    # or `compiler is` phrase introduces, because the most natural way to write one - "the fixture records X" - would
+    # otherwise be invisible to this row (entry 614).
+    'compiler identity': {},
 }
 
 
@@ -33,13 +35,14 @@ def newest_entry(text):
 
 
 def recorded(fixtures):
-    """The identities the tree records, one per fixture that carries one."""
-    known = set()
+    """The identity each fixture records, by rung, for every fixture that carries one."""
+    known = {}
     for path in pathlib.Path(fixtures).glob('arm64/*/prebuilt/compiler*.txt'):
+        rung = path.parent.parent.name
         for line in path.read_text().splitlines():
             line = line.strip()
             if line:
-                known.add(line)
+                known.setdefault(rung, set()).add(line)
     return known
 
 
@@ -64,23 +67,41 @@ def spans(entry):
 def attributable(span, sentence, known, cls='compiler identity'):
     """None where the quote is attributable, or the reason it is not.
 
-    A quote is attributable when the identity it names as recorded is one the tree records. It is excused when the
-    sentence carrying it says it is an experiment, and the caller counts excused quotes separately so an entry cannot
-    excuse its way to a green without the count showing it.
+    Three things are asked of a span, and each is the answer to a way an entry has already been wrong. An identity the span
+    says the committed bytes came from must be one a fixture records. An identity quoted with neither phrase - "the fixture
+    records X" - is a claim about a recorded identity and must be recorded too, which is the widening of entry 614. An
+    identity the span names as this host's compiler need not be recorded, but if it is, and the one said to be recorded is
+    not, the halves are the reverse experiment and the span is refused unless the sentence calls it one. Where the sentence
+    names a fixture directory, that fixture's own record has to be among the identities quoted.
     """
-    rules = CLASSES[cls]
-    came = rules['recorded'].search(span)
-    host = rules['host'].search(span) if 'host' in rules else None
-    if not came and not host:
+    identities = IDENTITY.findall(span)
+    if not identities:
         return None
     if 'experiment' in sentence.lower():
         return 'EXCUSED'
-    from_id = came.group(1) if came else None
-    host_id = host.group(1) if host else None
-    if from_id and from_id not in known:
-        return 'quotes "%s" as the identity the committed bytes came from, and no fixture records it' % from_id
-    if host_id and host_id in known and (from_id is None or from_id not in known):
-        return 'names "%s" as this host\'s compiler, which is an identity the tree records, so the two halves are the reverse experiment' % host_id
+    every = set()
+    for ids in known.values():
+        every |= ids
+    came, host, bare = [], [], []
+    for m in IDENTITY.finditer(span):
+        before = span[:m.start()]
+        if re.search(r'compiler is\s*"?$', before):
+            host.append(m.group(0))
+        elif re.search(r'came from\s*"?$', before):
+            came.append(m.group(0))
+        else:
+            bare.append(m.group(0))
+    for identity in came + bare:
+        if identity not in every:
+            return 'quotes "%s" as an identity the tree records, and no fixture records it' % identity
+    if host and any(h in every for h in host) and not any(c in every for c in came):
+        return 'names "%s" as this host\'s compiler, which is an identity the tree records, so the two halves are the reverse experiment' % host[0]
+    named = FIXTURE.search(sentence)
+    if named:
+        rung = named.group(1)
+        if rung in known and not (set(identities) & known[rung]):
+            return 'names fixtures/arm64/%s, which records %s, and quotes %s instead' % (
+                rung, ' and '.join(sorted(known[rung])), ', '.join(identities))
     return None
 
 
@@ -98,7 +119,7 @@ def main(argv):
     for span, sentence in spans(entry):
         verdict = attributable(span, sentence, known)
         if verdict is None:
-            if CLASSES['compiler identity']['recorded'].search(span) or CLASSES['compiler identity']['host'].search(span):
+            if IDENTITY.findall(span):
                 checked += 1
             continue
         checked += 1
@@ -115,7 +136,7 @@ def main(argv):
     if checked == 0:
         print("entry-quote-identities: the newest entry quotes no compiler identity, so there was nothing to attribute")
         return 0
-    print("entry-quote-identities: %d quoted identit(ies) checked against %d recorded, %d excused as experiments, 0 unattributable" % (checked, len(known), excused))
+    print("entry-quote-identities: %d quoted identit(ies) checked against %d fixtures' records, %d excused as experiments, 0 unattributable" % (checked, len(known), excused))
     return 0
 
 

@@ -25,9 +25,10 @@ else
   printf '%s\n' "$out" | sed 's/^/entry quote identities: /'
 fi
 
-# The refusals, through the same program, on copies: the 610 shape (an identity nothing records) and the 611 shape (the
-# reverse experiment with its labelling stripped). Each must be refused, and the entry that quotes no identity must be a
-# stated empty rather than a pass that claims a check ran.
+# The refusals, through the same program, on copies: the 610 shape (an identity nothing records), the 611 shape (the reverse
+# experiment with its labelling stripped), the shape the widening was for (an identity quoted with no `came from` or
+# `compiler is` in front of it), and the shape that names a fixture while quoting another fixture's record. Each must be
+# refused, and the entry that quotes no identity must be a stated empty rather than a pass that claims a check ran.
 python3 - "$work" <<'PY'
 import pathlib
 import sys
@@ -39,14 +40,27 @@ reverse = entry.replace('The reverse experiment - this box with `compiler.txt` h
 reverse = reverse.replace('; it is an experiment and not a log line', '')
 (work / 'reverse.md').write_text(reverse)
 (work / 'empty.md').write_text('## 999. An entry that quotes no identity\n\nNothing to attribute here.\n')
+(work / 'bare.md').write_text('## 999. A bare identity\n\nThe fixture records `clang version 55.5.5`, and nothing in the tree does.\n')
+# Two synthetic fixtures recording different compilers, so "recorded somewhere" is not enough: the fixture the sentence
+# names has to be the one that records the identity it quotes.
+for rung, identity in (('aa', 'clang version 11.1.1'), ('bb', 'clang version 22.2.2')):
+    d = work / 'fixtures' / 'arm64' / rung / 'prebuilt'
+    d.mkdir(parents=True)
+    (d / 'compiler.txt').write_text(identity + '\n')
+(work / 'scoped.md').write_text('## 999. The wrong fixture\n\nfixtures/arm64/aa/ records `clang version 22.2.2`, which is bb\'s.\n')
 PY
-for case in fabricated reverse; do
+for case in fabricated reverse bare; do
   if python3 scripts/entry-quote-identities.py "$work/$case.md" fixtures > "$work/$case.out" 2>&1; then
     fail "the $case entry was accepted, so a quoted identity nothing records is not a check this row runs"
   else
     echo "entry quote identities: the $case entry was refused: $(grep -m1 'unattributable' "$work/$case.out" | sed 's/^entry-quote-identities: //')"
   fi
 done
+if python3 scripts/entry-quote-identities.py "$work/scoped.md" "$work/fixtures" > "$work/scoped.out" 2>&1; then
+  fail "an entry naming one fixture and quoting another fixture's compiler was accepted, so the check is still 'recorded somewhere'"
+else
+  echo "entry quote identities: the scoped entry was refused: $(grep -m1 'names fixtures' "$work/scoped.out" | sed 's/^entry-quote-identities: //')"
+fi
 if ! empty=$(python3 scripts/entry-quote-identities.py "$work/empty.md" fixtures 2>&1); then
   fail "an entry that quotes no identity was refused rather than reported as an empty check"
 else
@@ -57,4 +71,4 @@ if [ "$failures" -ne 0 ]; then
   echo "entry quote identities: verdict - $failures check(s) failed"
   exit 1
 fi
-echo "entry quote identities: the newest entry's quoted compiler identities are attributable, and both refusals were exercised rather than described"
+echo "entry quote identities: the newest entry's quoted compiler identities are attributable, and every refusal this row names was exercised rather than described"
