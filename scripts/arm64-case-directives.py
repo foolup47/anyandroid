@@ -126,6 +126,27 @@ def main(argv):
                 continue
             macros[in_macro].append(text)
 
+    # A case that already carries a directive is not overwritten silently: --write used to insert a second one above the
+    # label, leaving the file with two claims about the same case and the checker reading whichever came first. The
+    # refusal names the cases, and --replace is the explicit way to say the old declarations are what is being replaced
+    # (docs/DECISIONS.md entry 598).
+    replace = "--replace" in argv[2:]
+    already = []
+    for index, line in enumerate(lines):
+        if re.match(r"^case_[A-Za-z0-9_]+:", line.strip()):
+            for back in (1, 2):
+                if index - back >= 0 and re.match(r"^// compare:", lines[index - back].strip()):
+                    already.append(line.strip().rstrip(":"))
+                    break
+    if write and already and not replace:
+        print(
+            "arm64 directives: %d case(s) already carry a directive and --write would add a second one: %s"
+            % (len(already), " ".join(already)),
+            file=sys.stderr,
+        )
+        print("arm64 directives: nothing was written; pass --replace to replace the existing declarations", file=sys.stderr)
+        return 1
+
     derived = 0
     failures = []
     out = list(preamble)
@@ -144,11 +165,15 @@ def main(argv):
         if not written:
             # An explicit `none` rather than a refusal: the case is real, it simply carries nothing out through a compared
             # register, and the checker counts those separately from a case that forgot its directive (entry 596).
+            if replace and out and re.match(r"^// compare:", out[-1].strip()):
+                out.pop()
             out.append("// compare: none")
             out.append(label)
             out.extend(body)
             derived += 1
             continue
+        if replace and out and re.match(r"^// compare:", out[-1].strip()):
+            out.pop()
         out.append("// compare: %s" % " ".join("x%d" % n for n in sorted(written)))
         out.append(label)
         out.extend(body)

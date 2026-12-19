@@ -29732,3 +29732,25 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `2561d2b5fc7f7d21` over 954 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 598. Two tools that could not say no now can, and the stronger record form is proved before any fence uses it
+
+**1. `arm64-case-directives.py --write` added a second directive instead of refusing.** The tool always inserted its line above the case label, so running it over a fixture that already carried directives left each case with two `// compare:` lines and the checker reading whichever came first. That is the shape of every defect this run has chased: a tool that reports success while making the file mean something nobody chose. `--write` now refuses when any case already carries a directive, names them, writes nothing, and exits 1; `--replace` is the explicit way to say the old declarations are the ones being replaced. Proved both ways on B5a: `--write` printed `arm64 directives: 8 case(s) already carry a directive and --write would add a second one: case_ldst_round case_ldst_offset case_umov_b case_umov_h case_umov_s case_umov_d case_movins_b case_movins_s` and `nothing was written; pass --replace to replace the existing declarations`; `--write --replace` on a copy printed `8 case(s) derived from their instructions and written into /tmp/b5a-replace.s` and `diff -q` against the fixture was empty, so a re-derivation of an already-derived fixture is a no-op rather than a second layer.
+
+**2. The `record <sha>` form, proved before it is used.** The docstring of `scripts/entry-blocks.py` calls `record <sha>` the stronger form, and no fence in the tree uses it, because a sha typed into this file would be a value from memory. Before converting any fence, the form has to be shown to fail when it should: a well-formed sha this repository does not carry must red the row rather than skip the quote, which is the same requirement the shallow-clone guard of entry 595 met. `scripts/entry-record-sha-proof.sh` asserts both halves against a scratch entry inside the tree, and its run:
+
+- `sha proof: a well-formed sha this repository does not carry reds: record quote: entry 999 of docs/DECISIONS.md, block at line 3: the sha 0123456789abcdef0123456789abcdef01234567 does not resolve in this repository`
+- `sha proof: the same fence with a commit that carries its line is green: record quotes: 1 checked, 0 with a line not in the record, 0 not checked here`
+- `sha proof: an absent sha reds and a real one greens, so the stronger form can be trusted where a fence is converted`
+
+The scratch entry is written under `target/sha-proof/` rather than a temporary directory, and that is a finding rather than tidiness: outside a repository the row prints `record quotes in entry 999: 1, not checked: no repository in this tree` and exits 0, so a proof run from `/tmp` would have reported a green over a sha it never looked up. The first version of this script did exactly that and the second line of its output was the tell.
+
+**3. What converting the fences would cost, since this entry does not convert any.** A fence tagged `record <sha>` is checked with `git show <sha>:docs/DECISIONS.md`, so the sha must carry every line of that fence. For a fence quoting text this file no longer holds - the reason the bare form exists - the right sha is the commit that held it, which is one `git log -S` per fence rather than one per line. That is a separate change with its own proof, and the proof above is what makes it safe to attempt.
+
+**What this entry does not establish.** That the two new scripts are gate rows: they are not, for the reason entry 596 gives (the row list is mirrored by the CI chunk plan), so both run when someone runs them. That any fence will be converted: none is, and section 3 says what that would take.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, as entries 594 to 597 declared.
+
+Executable tree: `a54fca71e02f0529` over 955 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
