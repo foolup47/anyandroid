@@ -500,6 +500,21 @@ def check_record(
     if not record_blocks:
         return 0, 0, 0
     if not repo:
+        # A snapshot is a tree cut from a commit and sent without .git, so it cannot check a quote against history. It
+        # says which commit it is and skips with that reason, and the gate counts the skip; a tree with no repository and
+        # no marker is a broken checkout, not a snapshot, and fails (docs/DECISIONS.md entry 600).
+        marker = os.path.join(root, "SNAPSHOT")
+        if os.path.isfile(marker):
+            cut = ""
+            for line in open(marker, encoding="utf-8", errors="replace"):
+                if line.startswith("commit "):
+                    cut = line.split(None, 1)[1].strip()
+            if cut:
+                print(
+                    "entry-blocks: skipped, this tree is a snapshot cut from {} and carries no history to check its "
+                    "record quotes against".format(cut)
+                )
+                return 0, 0, len(record_blocks)
         if not allow_missing:
             print(
                 "entry-blocks: entry {} carries {} record quote(s) and this tree has no repository to check them "

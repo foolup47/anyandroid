@@ -29772,3 +29772,31 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `b881fb17f0cdfa15` over 955 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 600. A snapshot says which commit it is, and the record row skips by name instead of failing or passing over nothing
+
+**1. What entry 599 left open.** A tree with no repository now fails the record row rather than reporting a clean sweep, which is right for a broken checkout and wrong for the trees this repository actually sends: the bundle drops `.git` by its own exclusion list, so every snapshot handed to the independent verifier has no history and would red on that row from 599 onward. A failure that is always red tells a reader no more than a green that never looked - both stop distinguishing "checked and clean" from "could not check".
+
+**2. The marker.** `scripts/bundle.sh` now writes a `SNAPSHOT` file into the tarball, not into the tree, naming the commit the bundle was cut from, the bundle number and the cut time. It is a file in the bundle, so it is a row in the manifest too - the script compares the tarball's contents with the manifest and would refuse a marker the manifest did not describe. Its three lines read, for this bundle's own test cut, `commit 91c222af1f724bb41f34b126f328e7d5e52ee533`, `bundle 999`, `cut 2026-12-19T06:20:25Z`.
+
+**3. What the row does with it.** In a tree with no repository and a marker, `check_record` prints `entry-blocks: skipped, this tree is a snapshot cut from <sha> and carries no history to check its record quotes against` and returns the quotes as skipped rather than checked. The gate's skip counter reads that line, so the chunk summary counts the row as skipped and names it. In a tree with no repository and no marker, the row exits 1 exactly as entry 599 makes it: a missing repository with no marker is a broken checkout, not a snapshot.
+
+**4. Proved on real data, in a tree extracted from this bundle.** The gate was run in an extracted snapshot, not in a copy arranged to suit it. With the marker:
+
+`gate: chunk rows 167-167, all rows passed (1 rows, 1 skipped: entry-blocks)`
+
+and with `SNAPSHOT` deleted from the same extracted tree:
+
+`gate: chunk rows 167-167, 1 rows, 0 skipped, 1 failed: python3 scripts/entry-blocks.py docs/DECISIONS.md target/gate.log --kind record --entry 93 --entry 94 --entry 95 --`
+
+That is the one line the gate ends with, so a reader of a snapshot run can tell a skip from a pass without reading the log.
+
+**5. What this costs, in the terms it should be stated in.** A snapshot cannot verify the record. The record row's real verification is CI's run, on a full clone, against history; a snapshot green never means the record was checked, and a snapshot run that shows this row skipped has measured nothing about it. The marker makes that state attributable - this tree is commit X and it cannot check its own quotes - rather than convenient.
+
+**What this entry does not establish.** That the independent verifier's snapshot runs are otherwise clean: running rows 167:172 in the extracted snapshot also red `row-shim-versions-numbers.sh`, which exits 1 there without printing a line, and that is a separate finding about what a snapshot carries rather than something this entry changes. That including `.git` was considered and rejected on correctness: it was rejected on size, because the handover channel has a per-message limit and the history is much larger than the bundle.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, and the snapshot proofs above are the row's behaviour in a tree with no history rather than a local green.
+
+Executable tree: `48cd563f7d1f6cf2` over 955 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

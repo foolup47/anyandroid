@@ -36,7 +36,17 @@ while IFS= read -r p; do
   printf '%s  %s  %s\n' "$(sha256sum "$p" | cut -d' ' -f1)" "$(stat -c %s "$p")" "$p" >> "$manifest"
   count=$((count + 1))
 done < <(find . \( -name target -o -name .git -o -name __pycache__ \) -prune -o -type f ! -name '*.pyc' -print | sed 's|^\./||' | sort)
-tar --exclude=./target --exclude=target --exclude=./.git --exclude=__pycache__ --exclude='*.pyc' --exclude='./assets/fonts/*.ttf' -czf "$out/anyandroid-$n.tar.gz" -C . . || exit 1
+# A snapshot carries a marker naming the commit it was cut from, and it is written into the tarball rather than into the
+# tree: the bundle drops .git, so a tree extracted from it has no history and the record row cannot check a quote against
+# anything. Without the marker that row's only honest answer is a failure; with it the row says which commit this tree is
+# and skips with that reason, which the gate counts as skipped rather than passing (docs/DECISIONS.md entry 600).
+markerdir=$(mktemp -d)
+printf 'commit %s\nbundle %s\ncut %s\n' "$(git rev-parse HEAD)" "$n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$markerdir/SNAPSHOT"
+# The marker is a file in the bundle, so it is a row in the manifest too: the two are compared below, and a marker the
+# manifest did not describe would be the drift this script exists to refuse.
+printf '%s  %s  %s\n' "$(sha256sum "$markerdir/SNAPSHOT" | cut -d' ' -f1)" "$(stat -c %s "$markerdir/SNAPSHOT")" "SNAPSHOT" >> "$manifest"
+tar --exclude=./target --exclude=target --exclude=./.git --exclude=__pycache__ --exclude='*.pyc' --exclude='./assets/fonts/*.ttf' -czf "$out/anyandroid-$n.tar.gz" -C "$markerdir" SNAPSHOT -C "$(pwd)" . || { rm -rf "$markerdir"; exit 1; }
+rm -rf "$markerdir"
 # The tarball and the manifest have to hold the same files, and that is checked rather than assumed: two exclusion
 # lists that drift apart would give a bundle that is not the tree its manifest describes, which is the defect this
 # script was written for. A mismatch names the files on each side.
