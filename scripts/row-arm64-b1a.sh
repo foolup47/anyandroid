@@ -45,37 +45,49 @@ fi
 # identity is not a function of this tree: the log has to say which bytes judged the tests, not which version
 # string was asked for. This is a print, not a check: a hash mismatch does not fail the row yet
 # (docs/DECISIONS.md entry 165).
+# Two assertions, and both always run where they can (docs/DECISIONS.md entry 590). The portable one is the one 6b needs on
+# every platform: the interpreter executes the committed bytes and agrees with the golden case by case. The provenance ones
+# need an AArch64 assembler and the oracle, and they say the committed bytes are what the source assembles to and the golden is
+# what the oracle says now. Selecting between them by platform was the defect: the Windows runner has clang, so the portable
+# path - the one written for platforms without an assembler - would never have run there either.
+cp "$fixture/cases.text" "$work/cases.text"
+cp "$fixture/cases.syms" "$work/syms.txt"
+cp "$fixture/oracle.txt" "$work/oracle.txt"
+portable="interpreter against the committed golden: RAN"
+
+provenance_bytes="assembled .text against the committed bytes: NOT RUN"
+provenance_oracle="live oracle against the committed golden: NOT RUN"
 if [ "$assembled" -eq 1 ]; then
-  . scripts/arm64-oracle.sh
-  install_arm64_oracle "$work" "arm64 b1a"
-
   "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b1a/cases.s -o "$work/cases.o"
-  python3 scripts/arm64-obj.py "$work/cases.o" "$work/cases.text" "$work/syms.txt"
-
-  echo "arm64 b1a: fixture $(wc -c < "$work/cases.text") bytes of .text, assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
-  # The source and the committed bytes have to agree, or one of them is describing a fixture the other is not.
-  if ! cmp -s "$work/cases.text" "$fixture/cases.text"; then
+  python3 scripts/arm64-obj.py "$work/cases.o" "$work/asm.text" "$work/asm.syms"
+  echo "arm64 b1a: the source assembles to $(wc -c < "$work/asm.text") bytes of .text, assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
+  if cmp -s "$work/asm.text" "$fixture/cases.text"; then
+    provenance_bytes="assembled .text against the committed bytes: RAN and equal"
+  else
     echo "arm64 b1a: FAILED: the assembled fixture differs from the committed bytes, so fixtures/arm64/b1a/cases.s and $fixture/cases.text describe different code"
     exit 1
   fi
-  echo "arm64 b1a: the assembled .text is byte for byte the committed fixture"
-  python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/syms.txt" > "$work/oracle.txt"
-  # And the committed oracle output has to be what the live oracle says now, or the golden file is a memory of a different
-  # fixture rather than this one's answer.
-  if ! cmp -s "$work/oracle.txt" "$fixture/oracle.txt"; then
-    echo "arm64 b1a: FAILED: the live oracle's output differs from the committed golden, so the golden describes a different run"
-    exit 1
+  # The oracle is a manylinux wheel, so it is installed where its platform is Linux and named as not run everywhere else -
+  # the provenance assertion that needs it is then absent rather than silently passed (docs/DECISIONS.md entry 590).
+  if [ "$(python3 -c 'import platform; print(platform.system())' 2>/dev/null)" = "Linux" ]; then
+    . scripts/arm64-oracle.sh
+    install_arm64_oracle "$work" "arm64 b1a"
+    python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/syms.txt" > "$work/oracle-live.txt"
+    if cmp -s "$work/oracle-live.txt" "$fixture/oracle.txt"; then
+      provenance_oracle="live oracle against the committed golden: RAN and equal"
+    else
+      echo "arm64 b1a: FAILED: the live oracle's output differs from the committed golden, so the golden describes a different run"
+      exit 1
+    fi
+  else
+    provenance_oracle="live oracle against the committed golden: NOT RUN, the oracle is a manylinux wheel and this host is not Linux"
   fi
-  echo "arm64 b1a: the live oracle's output is byte for byte the committed golden"
 else
-  # No assembler and no oracle on this host: the interpreter runs the committed bytes and is compared with the golden the
-  # oracle produced where the oracle exists. That comparison is the same one the Linux half makes, against a file instead of
-  # a process - which is weaker in one way and stronger in another, and the entry says which.
-  cp "$fixture/cases.text" "$work/cases.text"
-  cp "$fixture/cases.syms" "$work/syms.txt"
-  cp "$fixture/oracle.txt" "$work/oracle.txt"
-  echo "arm64 b1a: running the committed fixture and comparing against the committed golden, because this host has no AArch64 assembler and no oracle"
+  provenance_bytes="assembled .text against the committed bytes: NOT RUN, this host has no AArch64 assembler"
+  provenance_oracle="live oracle against the committed golden: NOT RUN, this host has no AArch64 assembler and no oracle"
 fi
+echo "arm64 b1a: assertions - $portable; $provenance_bytes; $provenance_oracle"
+
 cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/syms.txt" > "$work/ours.txt"
 
 if grep -q TRAP "$work/ours.txt"; then
