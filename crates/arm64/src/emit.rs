@@ -170,6 +170,40 @@ pub fn store(out: &mut Vec<u8>, base: Reg, disp: i32, src: Reg) {
     push_modrm_disp(out, src.0, base.0, disp);
 }
 
+/// `mov dst32, [base + disp]` - 8B /r with a 32-bit operand size, which zero-extends into the 64-bit register. That
+/// zero-extension is what an AArch64 `ldr w` does, so the two agree without an extra instruction.
+pub fn load32(out: &mut Vec<u8>, dst: Reg, base: Reg, disp: i32) {
+    let mut prefix = 0x40;
+    if dst.0 & 8 != 0 {
+        prefix |= 0x04;
+    }
+    if base.0 & 8 != 0 {
+        prefix |= 0x01;
+    }
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x8b);
+    push_modrm_disp(out, dst.0, base.0, disp);
+}
+
+/// `mov [base + disp], src32` - 89 /r with a 32-bit operand size, which writes four bytes and leaves the rest of the
+/// guest register alone.
+pub fn store32(out: &mut Vec<u8>, base: Reg, disp: i32, src: Reg) {
+    let mut prefix = 0x40;
+    if src.0 & 8 != 0 {
+        prefix |= 0x04;
+    }
+    if base.0 & 8 != 0 {
+        prefix |= 0x01;
+    }
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x89);
+    push_modrm_disp(out, src.0, base.0, disp);
+}
+
 fn push_modrm_disp(out: &mut Vec<u8>, reg: u8, base: u8, disp: i32) {
     if (-128..=127).contains(&disp) {
         out.push(modrm(0b01, reg, base));
@@ -236,6 +270,22 @@ pub fn jcc_raw(out: &mut Vec<u8>, cc: u8, rel32: i32) {
 pub fn jmp(out: &mut Vec<u8>, rel32: i32) {
     out.push(0xe9);
     out.extend_from_slice(&rel32.to_le_bytes());
+}
+
+/// `bswap dst32` - 0F C8+rd, which reverses four bytes and zero-extends into the 64-bit register.
+pub fn bswap32(out: &mut Vec<u8>, dst: Reg) {
+    if dst.0 & 8 != 0 {
+        out.push(0x41);
+    }
+    out.push(0x0f);
+    out.push(0xc8 + (dst.0 & 7));
+}
+
+/// `bswap dst64` - REX.W 0F C8+rd, which reverses eight.
+pub fn bswap64(out: &mut Vec<u8>, dst: Reg) {
+    out.push(rex(true, 0, dst.0));
+    out.push(0x0f);
+    out.push(0xc8 + (dst.0 & 7));
 }
 
 /// `push reg` - 50+rd, the 64-bit form.

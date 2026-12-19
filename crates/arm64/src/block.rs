@@ -317,8 +317,13 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
-    // add/sub immediate, 64-bit, S = 0
+    // add/sub immediate, 64-bit, S = 0. Register 31 is the stack pointer in this group, not XZR, so a form that names it
+    // on either side is refused: the builder's register file has no SP, and translating `add sp, sp, #16` as a write to a
+    // zero register would drop the adjustment silently. Refusing is what keeps SP safe while it is outside the comparison.
     if word & 0x7f80_0000 == 0x1100_0000 && (word >> 22) & 0x1 == 0 {
+        if rn == 31 || rd == 31 {
+            return Err(unsupported);
+        }
         let sub = (word >> 30) & 0x1 == 1;
         let imm12 = ((word >> 10) & 0xfff) as i64;
         let sh = (word >> 22) & 0x1;
@@ -333,8 +338,12 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
-    // add/sub shifted register, 64-bit, LSL only, S = 0
+    // add/sub shifted register, 64-bit, LSL only, S = 0. Same rule as the immediate form: register 31 here is the stack
+    // pointer, so a form naming it is refused rather than translated against a zero register.
     if word & 0xff20_0000 == 0x8b00_0000 || word & 0xff20_0000 == 0xcb00_0000 {
+        if rn == 31 || rd == 31 {
+            return Err(unsupported);
+        }
         let sub = (word >> 30) & 0x1 == 1;
         let shift = (word >> 22) & 0x3;
         let amount = ((word >> 10) & 0x3f) as u8;
@@ -381,21 +390,38 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
-    // ldr/str unsigned offset, 64-bit
-    if word & 0xffc0_0000 == 0xf940_0000 || word & 0xffc0_0000 == 0xf900_0000 {
-        let load = word & 0xffc0_0000 == 0xf940_0000;
-        let disp = (((word >> 10) & 0xfff) as i32) * 8;
+    // ldr/str unsigned offset, 32- and 64-bit: `ldr w` and `str w` are the forms the DES body uses for its round keys,
+    // and a 32-bit load zero-extends into the 64-bit register exactly as `mov r32, [addr]` does, so the two agree without
+    // an extra instruction.
+    let size = (word >> 30) & 0x3;
+    let wide = match word & 0xffc0_0000 {
+        0xf940_0000 => Some((true, 8)),
+        0xf900_0000 => Some((false, 8)),
+        0xb940_0000 => Some((true, 4)),
+        0xb900_0000 => Some((false, 4)),
+        _ => None,
+    };
+    if let Some((load, scale)) = wide {
+        let disp = (((word >> 10) & 0xfff) as i32) * scale;
         ld_x(a, Reg::RAX, rn);
         if disp != 0 {
             emit::add_imm32(&mut a.bytes, Reg::RAX, disp);
         }
         emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
         if load {
-            emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+            if size == 2 {
+                emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+            } else {
+                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+            }
             st_x(a, rt, Reg::RCX);
         } else {
             ld_x(a, Reg::RCX, rt);
-            emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+            if size == 2 {
+                emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+            } else {
+                emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+            }
         }
         return Ok(Flow::Next);
     }
@@ -597,6 +623,7 @@ mod tests {
     const CASE: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case.bin");
     const CASE_FALL: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-fall.bin");
+    const CASE_W: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-w.bin");
     const CODE: u64 = 0x1000;
     const DATA: u64 = 0x1040;
 
@@ -654,11 +681,14 @@ mod tests {
         // Each case names the path it must take: the taken case leaves x7 = x4 + 2, the fallthrough case x7 = x4 + 1.
         // An earlier pair of data values made both cases unequal, so both took the branch and the branch direction was
         // never exercised; the expected offset is what makes that visible instead of a comparison that passes either way.
-        compare(CASE, 2);
-        compare(CASE_FALL, 1);
+        compare(CASE, 2, true);
+        compare(CASE_FALL, 1, true);
+        // The 32-bit case: x4 = 5 + 7 = 12, stored as a word, read back as 64 bits, so the compare is equal and the
+        // fallthrough path leaves x7 = x5 + 1.
+        compare(CASE_W, 1, false);
     }
 
-    fn compare(case: &[u8], offset: u64) {
+    fn compare(case: &[u8], offset: u64, reads_the_table: bool) {
         let (interp_mem, interp_x, interp_nzcv, steps) = interpret(case);
         let (trans_mem, ctx, blocks) = translate_all(case);
         assert_eq!(
@@ -674,12 +704,27 @@ mod tests {
             trans_mem[DATA as usize + 16..DATA as usize + 24],
             interp_mem[DATA as usize + 16..DATA as usize + 24]
         );
-        // The case has to have done something: a run where every register stayed zero would pass every comparison
-        // above and prove nothing.
-        assert_ne!(
-            ctx.x[6], 0,
-            "the case read nothing, so the comparison is vacuous"
+        // The sentinel word at +12: the 32-bit case stores four bytes at +8, and a store that wrote eight would clear
+        // this word. Comparing the memory as well as the registers is what makes a wrong store width visible, since the
+        // value read back at +8 is the same either way.
+        assert_eq!(
+            trans_mem[DATA as usize + 12..DATA as usize + 16],
+            interp_mem[DATA as usize + 12..DATA as usize + 16]
         );
+        // The case has to have done something: a run where every register stayed zero would pass every comparison
+        // above and prove nothing. The two table cases prove it through x6, the word they masked out of the load; the
+        // 32-bit case does not touch x6, so it proves the same thing through x5, the value it stored and read back.
+        if reads_the_table {
+            assert_ne!(
+                ctx.x[6], 0,
+                "the case read nothing, so the comparison is vacuous"
+            );
+        } else {
+            assert_eq!(
+                ctx.x[5], 12,
+                "the 32-bit case did not store 5 + 7 and read it back, so the comparison is vacuous"
+            );
+        }
         assert_eq!(
             ctx.x[7],
             ctx.x[4] + offset,
@@ -773,6 +818,32 @@ mod tests {
             ctx.x[4] + 1,
             "the rebuilt block must take the other path"
         );
+    }
+
+    /// The stack pointer is not in the builder's register file, and register 31 in an add or subtract is SP, not XZR. A
+    /// form that names it on either side is refused, so it falls back to the interpreter, which has SP and handles it. The
+    /// three words are the assembler's own output for the three shapes that reach this code path.
+    #[test]
+    fn every_form_that_names_the_stack_pointer_is_refused() {
+        let words: [(u32, &str); 3] = [
+            (0x9100_43ff, "add sp, sp, #16"),
+            (0x9100_43e0, "add x0, sp, #16"),
+            (0x8b21_63ff, "add sp, sp, x1"),
+        ];
+        for (word, text) in words {
+            let mut mem = image(CASE);
+            mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+            match build(&mem, CODE, 4) {
+                Err(BuildError::Unsupported { pc, word: w }) => {
+                    assert_eq!(pc, CODE);
+                    assert_eq!(w, word);
+                }
+                other => panic!(
+                    "`{text}` was not refused, so it would be translated with SP read as zero: {:?}",
+                    other.map(|b| b.insns)
+                ),
+            }
+        }
     }
 
     #[test]
