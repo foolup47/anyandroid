@@ -12,8 +12,10 @@
 # bit is the whole point. Every one of them is compared against the oracle, not against a constant.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-require_linux "arm64 b4b" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
+# The fixture is committed as bytes as well as source, with a digest over each file (docs/DECISIONS.md entries 589-592). The
+# helper carries the pins, the staging and the provenance assertions, and prints each only after it has run.
 cd "$(dirname "$0")/.."
+# This host keeps its LLVM in $HOME/llvm; CI installs clang and LLVM on the path instead.
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
 work=target/arm64-b4b
@@ -23,21 +25,31 @@ cc=""
 for c in clang clang-14 clang-15 clang-16 clang-17; do
   if command -v "$c" >/dev/null 2>&1; then cc=$c; break; fi
 done
-if [ -z "$cc" ]; then
-  echo "arm64 b4b: no clang to assemble the fixture with"
+assembled=0
+if [ -n "$cc" ]; then assembled=1; fi
+
+. scripts/arm64-fixture.sh
+fixture=fixtures/arm64/b4b/prebuilt
+if ! pins_line=$(fixture_pins "$fixture"); then
+  echo "arm64 b4b: FAILED: $pins_line"
   exit 1
 fi
+echo "arm64 b4b: the committed fixture: $pins_line"
+fixture_stage "$fixture" "$work"
+if [ "$assembled" -eq 1 ]; then
+  FIXTURE_CC_ARGS=()
+  FIXTURE_ORACLE_ARGS=()
+  if ! provenance=$(fixture_provenance "$fixture" "$work" "$cc" fixtures/arm64/b4b/cases.s); then
+    echo "arm64 b4b: $provenance"
+    exit 1
+  fi
+  printf '%s\n' "$provenance" | sed 's/^/arm64 b4b: /'
+else
+  echo "arm64 b4b: assembled .text against the committed bytes: NOT RUN, this host has no AArch64 assembler"
+  echo "arm64 b4b: live oracle against the committed golden: NOT RUN, this host has no AArch64 assembler and no oracle"
+fi
+cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/syms.txt" > "$work/ours.txt"
 
-. scripts/arm64-oracle.sh
-install_arm64_oracle "$work" "arm64 b4b"
-export PYTHONPATH="$work/py:${PYTHONPATH:-}"
-
-
-"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b4b/cases.s -o "$work/cases.o"
-python3 scripts/arm64-obj.py "$work/cases.o" "$work/cases.text" "$work/syms.txt"
-
-echo "arm64 b4b: fixture $(wc -c < "$work/cases.text") bytes of .text, assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
-python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/syms.txt" > "$work/oracle.txt"
 cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/syms.txt" > "$work/ours.txt"
 
 if grep -q TRAP "$work/ours.txt"; then
@@ -59,9 +71,9 @@ if [ -n "$missing" ]; then
 fi
 
 if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
-  echo "arm64 b4b: every register and the flags equal to the oracle's, bit for bit"
+  echo "arm64 b4b: assertions - interpreter against the committed golden: RAN and agreed, every case"
 else
-  echo "arm64 b4b: the interpreter and the oracle disagree:"
+  echo "arm64 b4b: assertions - interpreter against the committed golden: RAN and DISAGREED, and the diff follows"
   head -20 "$work/diff.txt"
   exit 1
 fi

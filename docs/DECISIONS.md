@@ -29586,3 +29586,19 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `3f6c761320b64ae3` over 900 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 592. Five more rungs committed in one bundle, and what the skipped count has to do to prove they ran
+
+**1. The batch.** Rungs B4 (scalar floating point), B4b (conversions and rounding), B5a (vector lanes), B5b (integer arithmetic across lanes) and B5c (duplicate, move-immediate, pair load/store) are committed as bytes with pins: `fixtures/arm64/{b4,b4b,b5a,b5b,b5c}/prebuilt`, each with `cases.text`, `cases.syms` and `oracle.txt`, pinned by sha256. The pin row now checks **21** files across **7** fixture directories (B1, B2 and these five) and still refuses both mutants. Each row was converted to the shared helper and keeps its own group list and case checks: b4 11 cases over 7 of 7 groups, b4b 20 over 9 of 9, b5a 8 over 3 of 3, b5b 9 over 8 of 8, b5c 9 over 5 of 5.
+
+**2. What each row prints, and where.** Every one of the five prints, in this order and only after each has run: `the committed fixture: 3 file(s) match their pins`, `assembled .text against the committed bytes: RAN and equal, N bytes`, `live oracle against the committed golden: RAN and equal`, its case and group line, and `assertions - interpreter against the committed golden: RAN and agreed, every case`. On the Windows runner the first, the case line and the portable assertion are the ones that run; the two provenance lines are `RAN and equal` only where clang and a Linux oracle exist, and the oracle line is `NOT RUN` there with the platform named, because the oracle is a manylinux wheel.
+
+**3. The bookkeeping this bundle is judged by.** Seven rungs are committed after this bundle, two of them already proven on Windows by 591's run. The skipped count on that run was **98**; if all five of these run their portable half on the runner, it is **93**. The entry states the expectation rather than the result because the run that lands this entry is the one that produces it - and if the number is not 93, the difference is the number of rungs that did not run, which is the thing to read first.
+
+**4. No rung in this batch can only be exercised on Linux.** All five take the portable path on any platform the interpreter builds for; the provenance path is the only part that needs Linux, and it says so by name when it does not run.
+
+**What this entry does not establish.** That the five executed on Windows: that is the next run's, and the skipped count is how it is checked. That the committed bytes are what the sources assemble to on the runner: the provenance assertion proves that on Linux, and on the runner it proves the assembled bytes equal the committed ones only if clang there can target AArch64 - which 591's run showed for one fixture and not yet for these five. That the remaining 20 rungs are the same shape: they are by inspection, and the next batch is where that is tested.
+
+Executable tree: `fc1b7f7e9579d9aa` over 920 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
