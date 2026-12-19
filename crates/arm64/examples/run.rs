@@ -72,12 +72,18 @@ fn main() -> ExitCode {
     }
 
     const STOP: u64 = 0xdead_beef_dead_beef;
+    /// The stack pointer both runners start a case at: the same value scripts/arm64-oracle.py writes into
+    /// UC_ARM64_REG_SP. It is above every mapping either runner makes, so a case that adjusts and reads SP never touches
+    /// unmapped memory. Without it the two disagreed - Unicorn at 0x2d88 and this runner at 0 - and no case noticed
+    /// because none read SP (docs/DECISIONS.md entry 626).
+    const STACK_POINTER: u64 = 0x1_0000_0000;
     let mut failed = false;
     for (name, addr) in symbols.iter().filter(|(n, _)| n.starts_with("case_")) {
         let mut m = Machine::new(blob.clone());
         m.pc = *addr;
         m.x[..8].copy_from_slice(&inputs);
         m.x[30] = STOP;
+        m.sp = STACK_POINTER;
         match m.run(STOP, 10_000) {
             Ok(()) => {
                 let mut line = name.to_string();

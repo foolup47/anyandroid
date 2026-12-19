@@ -19,6 +19,7 @@ import sys
 from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_CODE
 from unicorn.arm64_const import (
     UC_ARM64_REG_PC,
+    UC_ARM64_REG_SP,
     UC_ARM64_REG_LR,
     UC_ARM64_REG_NZCV,
     UC_ARM64_REG_FPCR,
@@ -27,6 +28,9 @@ from unicorn.arm64_const import (
 )
 
 STOP = 0xDEADBEEFDEADBEEF
+# The stack pointer both runners start a case at. It is above every mapping either of them makes, so a case that only
+# adjusts and reads it never touches unmapped memory, and a case that stores through it would fault in both.
+STACK_POINTER = 0x100000000
 
 
 def main(argv):
@@ -79,6 +83,10 @@ def main(argv):
         for i, v in enumerate(inputs):
             uc.reg_write(UC_ARM64_REG_X0 + i, v)
         uc.reg_write(UC_ARM64_REG_LR, STOP)
+        # The stack pointer is set to the same constant the interpreter's runner uses, because a case that reads SP
+        # compares a value the two runners otherwise disagree about: Unicorn starts it at 0x2d88 and the interpreter at 0,
+        # and no existing case read it, so the difference had never shown (docs/DECISIONS.md entry 626).
+        uc.reg_write(UC_ARM64_REG_SP, STACK_POINTER)
         # Every case starts from flags zero on both sides, so a case that does not touch the flags reports the
         # zero it started from rather than the flags the case before it left behind.
         uc.reg_write(UC_ARM64_REG_NZCV, 0)

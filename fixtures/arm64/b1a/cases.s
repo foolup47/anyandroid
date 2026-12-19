@@ -57,11 +57,13 @@ _start:
     CASE case_dpimm_ccmp
     CASE case_bitfield_insert
     CASE case_dpreg_sp
+    CASE case_dp1src_rev
+    CASE case_dpimm_sp
 
     // write(1, out, 72 * cases)
     mov x0, #1
     adr x1, out
-    mov x2, #(72 * 19)
+    mov x2, #(72 * 21)
     mov x8, #64
     svc #0
 
@@ -2763,3 +2765,28 @@ scratch:
     AA_DATA b1a_11
     .space 512
     AA_DATA_END b1a_11
+
+// The data-processing 1-source group: the scalar reverses, the bit reverse and the two counts. Every operand is chosen so
+// that a wrong answer differs from the right one in more than one bit, which is what makes a case worth having.
+// compare: x1 x2 x3 x5 x6 x7
+case_dp1src_rev:
+    rev     w1, w0
+    rev     x2, x1
+    rev16   w3, w0
+    rbit    w5, w0
+    clz     x6, x0
+    cls     w7, w0
+    ret
+
+// The stack pointer in an add immediate: register 31 is SP in this group, not XZR, and the translated path refuses the form,
+// so the interpreter's handling of SP is the only thing standing between `add sp, sp, #N` and a silently wrong stack. Both
+// runners now start SP at the same constant, so this case can assert the absolute value as well as the adjustment: x0 is SP
+// after the add, x1 the adjustment, and x2 is zero when the restore put SP back exactly.
+// compare: x0 x1 x2
+case_dpimm_sp:
+    add     sp, sp, #0x30
+    mov     x0, sp
+    sub     sp, sp, #0x30
+    mov     x2, sp
+    sub     x1, x0, x2
+    ret

@@ -56,7 +56,7 @@ if grep -q TRAP "$work/ours.txt"; then
   exit 1
 fi
 
-required="bitfield branch dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc"
+required="bitfield branch dp1src dpimm dpreg fp fp32 ldstimm ldstlit ldstpair ldstreg simd smc"
 groups=$(grep '^case_' "$work/ours.txt" | awk '{print $1}' | cut -d_ -f2 | sort -u | tr '\n' ' ')
 missing=""
 for g in $required; do

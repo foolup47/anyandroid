@@ -1488,6 +1488,59 @@ impl Machine {
                 self.w(rd, out & mask);
             }
 
+            // Data processing (1 source): sf 1 0 11010110 00000 opcode 10000 Rn Rd. The group the DES body's `rev`
+            // instructions live in, and the one the interpreter was missing until a translated block disagreed with it
+            // on a `rev w` (docs/DECISIONS.md entry 626): the SIMD reverse was covered and the scalar one was not, so
+            // every claim that this interpreter is correct on that body was narrower than it read.
+            _ if insn & 0xffc0_0000 == 0x5ac0_0000 || insn & 0xffc0_0000 == 0xdac0_0000 => {
+                let opc = (insn >> 10) & 0x3f;
+                let rn = (insn >> 5) & 0x1f;
+                let rd = insn & 0x1f;
+                let a = self.r(rn) & mask;
+                let res = match (opc, sf) {
+                    // RBIT
+                    (0b000000, false) => (a as u32).reverse_bits() as u64,
+                    (0b000000, true) => a.reverse_bits(),
+                    // REV16: reverse the bytes inside each 16-bit element
+                    (0b000001, false) => {
+                        let v = a as u32;
+                        (((v & 0x00ff_00ff) << 8) | ((v >> 8) & 0x00ff_00ff)) as u64
+                    }
+                    (0b000001, true) => {
+                        ((a & 0x00ff_00ff_00ff_00ff) << 8) | ((a >> 8) & 0x00ff_00ff_00ff_00ff)
+                    }
+                    // opcode 2 is REV in the 32-bit encoding and REV32 in the 64-bit one: REV32 reverses the bytes
+                    // inside each 32-bit element of a 64-bit value, and it has no 32-bit form of its own.
+                    (0b000010, false) => (a as u32).swap_bytes() as u64,
+                    (0b000010, true) => a.rotate_right(32),
+                    // opcode 3 is REV in the 64-bit encoding, which reverses all eight bytes.
+                    (0b000011, true) => a.swap_bytes(),
+                    // CLZ
+                    (0b000100, false) => (a as u32).leading_zeros() as u64,
+                    (0b000100, true) => a.leading_zeros() as u64,
+                    // CLS: the count of leading bits equal to the sign bit, which is the leading zeros of the value
+                    // exclusive-ored with itself shifted left by one, with the all-sign-bits case one short of the width.
+                    (0b000101, false) => {
+                        let t = (a as u32) ^ ((a as u32) << 1);
+                        if t == 0 {
+                            31
+                        } else {
+                            t.leading_zeros() as u64
+                        }
+                    }
+                    (0b000101, true) => {
+                        let t = a ^ (a << 1);
+                        if t == 0 {
+                            63
+                        } else {
+                            t.leading_zeros() as u64
+                        }
+                    }
+                    _ => return Err(Trap::Unimplemented { pc, word: insn }),
+                };
+                self.w(rd, res & mask);
+            }
+
             // Add/subtract (shifted register): sf op S 01011 shift 0 Rm imm6 Rn Rd
             _ if insn & 0x1f20_0000 == 0x0b00_0000 => {
                 let op = insn >> 30 & 1 == 1;

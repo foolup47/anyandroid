@@ -13,6 +13,10 @@
 // Widening arithmetic, the form that takes a wide first operand: SADDL and its neighbours are implemented
 // and covered by a case in the b1a fixture, this one is not (docs/DECISIONS.md entry 220).
     uaddw v0.4s, v1.4s, v2.4h
+// The scalar data-processing 1-source words (rbit, rev, rev16, rev32, clz, cls) were on this list until the interpreter
+// gained that group (docs/DECISIONS.md entry 626); they are exercised by case_dp1src_rev in fixtures/arm64/b1a/cases.s
+// now, which is where a supported form belongs.
+//
 // Permute and table. The three reversals are implemented now, so the words kept from that family are the
 // arrangements the architecture leaves undefined: REV64 at 2D, and REV16 outside the byte arrangements
 // (docs/DECISIONS.md entry 267).
@@ -92,8 +96,6 @@
     .inst 0xd50324ff   // hint
     .inst 0xd503219f   // hint
     .inst 0xfc626900   // ldr
-    .inst 0x5ac00129   // rbit
-    .inst 0x5ac01129   // clz
     .inst 0xd53bd0b0   // mrs
     .inst 0xe1206200   // <unknown>
     .inst 0x04305830   // <unknown>
