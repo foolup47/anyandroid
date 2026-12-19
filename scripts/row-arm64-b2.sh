@@ -13,7 +13,8 @@
 # those words, so the default would report the fixture as illegal rather than run it.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-require_linux "arm64 b2" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
+# The fixture is committed as bytes as well as source, with a digest over each file (docs/DECISIONS.md entries 589-591). The
+# helper carries the pins, the staging and the provenance assertions, and prints each only after it has run.
 cd "$(dirname "$0")/.."
 # This host keeps its LLVM in $HOME/llvm; CI installs clang and LLVM on the path instead.
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
@@ -25,21 +26,30 @@ cc=""
 for c in clang clang-14 clang-15 clang-16 clang-17; do
   if command -v "$c" >/dev/null 2>&1; then cc=$c; break; fi
 done
-if [ -z "$cc" ]; then
-  echo "arm64 b2: no clang to assemble the fixture with"
+assembled=0
+if [ -n "$cc" ]; then assembled=1; fi
+
+. scripts/arm64-fixture.sh
+fixture=fixtures/arm64/b2/prebuilt
+if ! pins_line=$(fixture_pins "$fixture"); then
+  echo "arm64 b2: FAILED: $pins_line"
   exit 1
 fi
-
-# The oracle, installed into this row's cold directory with its digest printed, for the reason entry 165 gives:
-# the bytes that judged the tests have to be in the log, not the version string that was asked for.
-. scripts/arm64-oracle.sh
-install_arm64_oracle "$work" "arm64 b2"
-
-"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -march=armv8.2-a -c fixtures/arm64/b2/cases.s -o "$work/cases.o"
-python3 scripts/arm64-obj.py "$work/cases.o" "$work/cases.text" "$work/syms.txt"
-
-echo "arm64 b2: fixture $(wc -c < "$work/cases.text") bytes of .text, assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*') for armv8.2-a"
-python3 scripts/arm64-oracle.py --cpu=max "$work/cases.text" 0x0 "$work/syms.txt" > "$work/oracle.txt"
+echo "arm64 b2: the committed fixture: $pins_line"
+fixture_stage "$fixture" "$work"
+if [ "$assembled" -eq 1 ]; then
+  # The atomics need the widest CPU model the oracle offers, and the fixture is assembled for the same one.
+  FIXTURE_CC_ARGS=(-march=armv8.2-a)
+  FIXTURE_ORACLE_ARGS=(--cpu=max)
+  if ! provenance=$(fixture_provenance "$fixture" "$work" "$cc" fixtures/arm64/b2/cases.s); then
+    echo "arm64 b2: $provenance"
+    exit 1
+  fi
+  printf '%s\n' "$provenance" | sed 's/^/arm64 b2: /'
+else
+  echo "arm64 b2: assembled .text against the committed bytes: NOT RUN, this host has no AArch64 assembler"
+  echo "arm64 b2: live oracle against the committed golden: NOT RUN, this host has no AArch64 assembler and no oracle"
+fi
 cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/syms.txt" > "$work/ours.txt"
 
 if grep -q TRAP "$work/ours.txt"; then
@@ -61,9 +71,9 @@ if [ -n "$missing" ]; then
 fi
 
 if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
-  echo "arm64 b2: every register and the flags equal to the oracle's"
+  echo "arm64 b2: assertions - interpreter against the committed golden: RAN and agreed, every register and the flags"
 else
-  echo "arm64 b2: the interpreter and the oracle disagree:"
+  echo "arm64 b2: assertions - interpreter against the committed golden: RAN and DISAGREED, and the diff follows"
   head -20 "$work/diff.txt"
   exit 1
 fi

@@ -29570,3 +29570,19 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `ebab38122d288674` over 895 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 591. An assertion is printed after it has run, and the fixture path lives in one place so the rungs cannot drift apart
+
+**1. The line came before the call that could die.** 590's row printed `assertions - interpreter against the committed golden: RAN` before the interpreter ran, so on a host where cargo then failed the log said the assertion had run and the row exited non-zero with cargo's error - the same defect as a line printed before the call that dies, on the platform where the interpreter had never executed and where a reader would trust that line most. Each state is now printed after its assertion completes: the portable one reads `RAN and agreed, every case`, or `RAN and DISAGREED` with the diff and the row's failure, and the provenance ones print from the helper as each step finishes. A row that dies before an assertion completes prints nothing about it.
+
+**2. The path is one file now.** `scripts/arm64-fixture.sh` holds the three steps every rung needs - `fixture_pins` verifies the pins and names the bytes, `fixture_stage` puts exactly the pinned bytes and the golden where the interpreter and the comparison read them, `fixture_provenance` assembles the source, requires the assembled `.text` to be the committed bytes, and requires the live oracle's output to be the golden - with the assembler's extra flags and the oracle's coming from two arrays the row sets, because the two take different flags for the same rung. Rung B1 and rung B2 both use it. Copying that logic into 27 rows would have been 27 places for it to drift.
+
+**3. B2 is committed and no longer skips.** `fixtures/arm64/b2/prebuilt` holds a 1640-byte `.text`, its symbols and the oracle's output for the 8 atomics cases, pinned by sha256; the row prints `3 file(s) match their pins`, then `assembled .text against the committed bytes: RAN and equal, 1640 bytes`, `live oracle against the committed golden: RAN and equal`, and `interpreter against the committed golden: RAN and agreed, every register and the flags`. Its `require_linux` is gone: the row now runs wherever the interpreter builds, and where there is no assembler it says which provenance assertions did not run and why.
+
+**4. Two of twenty-seven rungs are committed.** B1 and B2 are bytes in the tree with pins; the other 25 rows still assemble on the host and still skip where there is no assembler. The pattern and the helper are what this bundle establishes, not the coverage.
+
+**What this entry does not establish.** That the portable path passes on Windows for either rung: it is the path that will run there, and no Windows run has executed it yet. That the provenance path works on the Windows runner: clang is there, but assembling an AArch64 fixture on that image has not happened. That the helper's three functions are the whole of what a rung needs: B1 and B2 need exactly these, and a rung with a multi-threaded fixture may need a fourth.
+
+Executable tree: `3f6c761320b64ae3` over 900 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
