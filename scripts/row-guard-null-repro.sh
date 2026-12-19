@@ -23,6 +23,42 @@
 # writes the register, so a lost base cannot appear and the cap will be reached - which this script reports as a
 # failure, because on that host the reproducer cannot run at all. Run it on the Windows runner.
 set -u
+. "$(dirname "$0")/platform.sh"
+cd "$(dirname "$0")/.."
+
+# The condition this probe exists to create is a repeat faulting in a phase the row does not promise, and the example
+# only counts those on Windows: `phase_faults` is incremented inside a `cfg!(windows)` block, so on any other host the
+# row cannot print `guard: RESULT FAIL` however many attempts are run. A probe that burns its attempts on such a host and
+# reports "did not reproduce" is a check that cannot fail for the reason it names, so it says which host it needs instead
+# (docs/DECISIONS.md entry 602). ANYANDROID_PLATFORM overrides the detection, as everywhere else.
+
+
+# The detector, in one place so it can be exercised on its own: `--classify <file>` answers whether that output says the
+# row failed. The probe's own loop calls it for every attempt.
+classify() {
+  grep -q '^guard: RESULT FAIL' "$1"
+}
+
+if [ "${1:-}" = "--classify" ]; then
+  if [ -z "${2:-}" ] || [ ! -f "$2" ]; then
+    echo "guard-null-repro: --classify needs a file to read" >&2
+    exit 2
+  fi
+  if classify "$2"; then
+    echo "guard-null-repro: classify: REPRODUCED, the file carries 'guard: RESULT FAIL'"
+    exit 0
+  fi
+  echo "guard-null-repro: classify: not reproduced, the file carries no 'guard: RESULT FAIL'"
+  exit 1
+fi
+
+case "$platform" in
+  Windows|MINGW*|MSYS*|CYGWIN*) ;;
+  *)
+    echo "guard-null-repro: skipped, the condition this probe reproduces is a repeat faulting in an unpromised phase, which the guard row only counts on Windows where a lost %fs base can appear - this host is $platform"
+    exit 0
+    ;;
+esac
 
 attempts=${1:-40}
 object=${2:-target/native-fixture/libguardfixture.so}
@@ -48,7 +84,7 @@ while [ "$attempt" -le "$attempts" ]; do
   # here meant nothing (docs/DECISIONS.md entry 588).
   # Matched on its prefix deliberately, with no end anchor: a line that arrives with a trailing carriage return would stop
   # matching an anchored pattern, and a detector that goes quiet is reported as "did not reproduce" (entry 589).
-  if grep -q '^guard: RESULT FAIL' "$out"; then
+  if classify "$out"; then
     echo "REPRODUCED on attempt $attempt of $attempts: the guard row printed 'guard: RESULT FAIL'."
     echo "--- the failing attempt's whole output, which now carries the failing repeat's child output ---"
     cat "$out"

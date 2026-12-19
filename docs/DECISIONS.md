@@ -29827,3 +29827,30 @@ The row still passes where it did: `shim versions numbers: guest luanti: build-s
 Executable tree: `2857ac6d9ce148db` over 956 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 602. The guard probe could only ever say "did not reproduce" on a host that cannot produce it, and its detector had never been seen firing
+
+**1. What the probe tries to create.** A repeat of the guard row that faults in a phase the row does not promise: the row runs five functions five times each against the guard fixture and expects every repeat's fault location to match what it promises for that function. The failure it is chasing is the one entry 558 recorded, where the base was lost in the epilogue of a call-free function, so a repeat faulting in an unpromised phase is the signature.
+
+**2. How it creates it, and the defect in that.** It runs `cargo run -q -p anyandroid-native --example guard -- <object>` in a loop, up to forty attempts, and looks for `guard: RESULT FAIL`. But the verdict is built from `short`, and `short` is incremented from `phase_faults` inside a `cfg!(windows)` block: on any host that is not Windows the example cannot print `guard: RESULT FAIL` at all. So on a Linux host the probe burns its attempts and reports `DID NOT REPRODUCE: 20 attempts of the guard row, and none printed 'guard: RESULT FAIL'`, which is a check that cannot fail for the reason it names - the same shape as every other defect this run has chased.
+
+**3. So it now says which host it needs.** The probe reads `scripts/platform.sh` and, on anything but Windows, prints `guard-null-repro: skipped, the condition this probe reproduces is a repeat faulting in an unpromised phase, which the guard row only counts on Windows where a lost %fs base can appear - this host is Linux` and exits 0, which the gate counts as skipped and names. `ANYANDROID_PLATFORM` still overrides the detection, so the loop can be exercised deliberately on a Linux host.
+
+**4. The detector has now been seen firing.** No run in the record carries `guard: RESULT FAIL` - one occurrence of that string exists in `docs/DECISIONS.md`, in entry 588, and it is a description of the token rather than a run that printed it. That left two silences indistinguishable, so the detector is now one function with a `--classify <file>` mode, and `scripts/row-guard-null-repro-detector.sh` exercises it on three synthetic outputs:
+
+- `detector: a failing output is classified as reproduced: guard-null-repro: classify: REPRODUCED, the file carries 'guard: RESULT FAIL'`
+- `detector: a passing output is not: guard-null-repro: classify: not reproduced, the file carries no 'guard: RESULT FAIL'`
+- `detector: a failing line with a carriage return still fires: guard-null-repro: classify: REPRODUCED, the file carries 'guard: RESULT FAIL'`
+- `detector: it fires on a failing output and not on a passing one, so a quiet probe is a statement about the condition`
+
+The third line is entry 589's lesson made an assertion: the match is on the prefix, so a Windows carriage return cannot silence it.
+
+**5. What a quiet probe on Windows now means, stated as a number rather than as reassurance.** If the flake were still one attempt in five, twenty clean attempts would happen with probability `0.8**20 = 0.011529215046068483`, which is 1.15 percent. So the probe job's twenty clean attempts are strong evidence that the condition no longer occurs on that host - not proof, and not the same statement as "the guard row is fixed", because what changed between the flake and now is not in this entry. The forty-attempt cap would put it at 0.0133 percent.
+
+**What this entry does not establish.** That the flake is fixed: this entry measures the probe, not the guard row's history. That the probe has ever reproduced on a Windows host: it has not been seen doing so, and section 5 says what twenty clean attempts are worth rather than claiming more.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, as entries 594 to 601 declared.
+
+Executable tree: `4478b31d149e3b0d` over 957 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
