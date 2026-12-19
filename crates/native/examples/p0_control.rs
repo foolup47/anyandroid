@@ -1,0 +1,158 @@
+//! The native half of P0's measurement: the same function, out of the same object, called through this tree's own loader.
+//!
+//! Why this exists: a guest instruction rate on its own cannot separate a slow interpreter from a slow host. The pair of
+//! rates can, and the ratio of the two per-iteration times says what the interpreter costs relative to the same code run
+//! natively here (docs/DECISIONS.md entry 617). The object is the x86_64 `libluanti.so` from the pinned APK - the same
+//! source, the same NDK build and the same function the interpreter runs, so the two sides differ in the engine and in
+//! nothing else.
+//!
+//! The call goes through `Image::load_with`, the same path `luanti_value` uses on Windows, because the object is an
+//! Android ELF with bionic's versioned imports and neither host's `dlopen` will take it.
+use anyandroid_native::{
+    alias_module, inspect, load_host_image, register_host_library, register_host_module, shim,
+    Image,
+};
+
+/// The sonames bionic asks for that this shim answers under the names the object uses.
+const BIONIC_SONAMES: [&str; 8] = [
+    "libc.so",
+    "libm.so",
+    "libdl.so",
+    "liblog.so",
+    "libandroid.so",
+    "libGLESv2.so",
+    "libGLESv1_CM.so",
+    "libOpenSLES.so",
+];
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 4 {
+        eprintln!("usage: p0_control <object> <symbol> <iterations>");
+        std::process::exit(2);
+    }
+    let iterations: usize = match args[3].parse() {
+        Ok(n) if n > 0 => n,
+        _ => {
+            eprintln!("p0_control: iterations must be a positive integer");
+            std::process::exit(2);
+        }
+    };
+    let data = match std::fs::read(&args[1]) {
+        Ok(data) => data,
+        Err(e) => {
+            eprintln!("p0_control: the object {} could not be read: {e}", args[1]);
+            std::process::exit(2);
+        }
+    };
+    let facts = match inspect(&data) {
+        Ok(facts) => facts,
+        Err(e) => {
+            eprintln!("p0_control: the object is not an ELF object this loader reads: {e}");
+            std::process::exit(2);
+        }
+    };
+    for name in &facts.needed {
+        register_host_module(name);
+    }
+    // The shim's own shared object as a module, the way `luanti_value` loads it: one implementation of the shim surface,
+    // registered under the sonames the object asks for, instead of a second registry kept in step with it.
+    // The shim's own shared object is a glibc one, so its dependencies are the host's modules and have to be registered
+    // before it is loaded, exactly as the object's own are above.
+    for name in [
+        "libc.so.6",
+        "libm.so.6",
+        "libdl.so.2",
+        "libpthread.so.0",
+        "librt.so.1",
+        "libgcc_s.so.1",
+        "ld-linux-x86-64.so.2",
+        "libstdc++.so.6",
+    ] {
+        register_host_module(name);
+    }
+    if let Ok(shim_path) = std::env::var("ANYANDROID_SHIM") {
+        match load_host_image(&shim_path) {
+            Ok(module) => {
+                for name in BIONIC_SONAMES {
+                    alias_module(&module, name);
+                }
+                println!(
+                    "p0 native shim {shim_path} answering {} sonames",
+                    BIONIC_SONAMES.len()
+                );
+            }
+            Err(e) => {
+                eprintln!("p0_control: the shim module {shim_path} did not load: {e}");
+                std::process::exit(2);
+            }
+        }
+    }
+    if let Ok(zlib_path) = std::env::var("ANYANDROID_ZLIB") {
+        if let Err(e) = register_host_library("libz.so", &zlib_path) {
+            eprintln!("p0_control: {e}");
+            std::process::exit(2);
+        }
+    }
+    let mut table = shim::table();
+    table.with_guest_fallthrough();
+    let image = match Image::load_with(&args[1], data, &table) {
+        Ok(image) => image,
+        Err(e) => {
+            eprintln!("p0_control: the object did not load: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("p0 native host {}", std::env::consts::OS);
+    println!(
+        "p0 native object {} bytes base {:#x} symbols_resolved {}",
+        image.size,
+        image.base,
+        image.resolutions.len()
+    );
+    let address = match image.symbol(&args[2]) {
+        Ok((address, kind)) => {
+            println!("p0 native symbol_kind {kind}");
+            address
+        }
+        Err(e) => {
+            eprintln!(
+                "p0_control: {} is not a symbol this load can call: {e}",
+                args[2]
+            );
+            std::process::exit(1);
+        }
+    };
+    println!("p0 native symbol_address {address:#x}");
+    let call: unsafe extern "sysv64" fn(*mut u8, *const u8, *mut u8) -> i32 =
+        unsafe { std::mem::transmute(address) };
+    // The same three zeroed scratch buffers the interpreter is given, zeroed once and reused, so the two sides differ in
+    // the engine rather than in what they were handed.
+    let mut context = vec![0u8; 4096];
+    let input = vec![0u8; 4096];
+    let mut output = vec![0u8; 4096];
+    let mut nanos: Vec<u128> = Vec::with_capacity(iterations);
+    for iteration in 0..iterations {
+        let before = std::time::Instant::now();
+        let _ = unsafe { call(context.as_mut_ptr(), input.as_ptr(), output.as_mut_ptr()) };
+        let elapsed = before.elapsed().as_nanos();
+        nanos.push(elapsed);
+        println!("p0 native raw iteration {iteration} nanos {elapsed}");
+    }
+    let mut sorted = nanos.clone();
+    sorted.sort_unstable();
+    let median = sorted[sorted.len() / 2];
+    let min = sorted[0];
+    println!("p0 native iterations {iterations}");
+    println!("p0 native median_nanos {median}");
+    println!("p0 native min_nanos {min}");
+    if median > 0 {
+        println!(
+            "p0 native calls_per_second_median {:.0}",
+            1e9 / median as f64
+        );
+    }
+    if min > 0 {
+        println!("p0 native calls_per_second_min {:.0}", 1e9 / min as f64);
+    }
+}

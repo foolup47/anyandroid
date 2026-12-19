@@ -464,6 +464,9 @@ step bash scripts/row-workflow-yaml.sh
 step bash scripts/row-entry-citations.sh
 step bash scripts/row-entry-quote-identities.sh
 step bash scripts/row-entry-numbers.sh
+# The newest entry holds together as an entry: numbering, a supported title, a closer that agrees with its figures, and
+# no paragraph that belongs to another entry (docs/DECISIONS.md entry 617).
+step bash scripts/row-entry-structure.sh
 step bash scripts/row-entry-tree-corrections.sh
 step bash scripts/row-gate-row-budget.sh
 step bash scripts/row-unsafe-safety-docs.sh
