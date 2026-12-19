@@ -29754,3 +29754,21 @@ The scratch entry is written under `target/sha-proof/` rather than a temporary d
 Executable tree: `a54fca71e02f0529` over 955 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 599. The record row passed a tree with no repository in it, and the snapshot we hand to the independent verifier has none
+
+**1. The switch was `not os.environ.get("CI")`.** `parse_arguments` returned `not os.environ.get("CI")` as the value that decides whether a record quote may be skipped when the tree has no repository, so the same tree behaved differently on a runner and on a machine: on a runner a missing repository failed the row, and anywhere else it printed `record quotes in entry 93: 1, not checked: no repository in this tree` and exited 0. A tree with no repository, asked to check quotes against history it does not have, reported a clean sweep. That is the same defect as entry 595's shallow clone one level further out, and it was reachable by the one path that matters: an exported tree.
+
+**2. It is reachable in practice, and by the verifier whose job is to catch what this machine hides.** The bundle this repository sends is a tarball of the tree with `.git` excluded, by `scripts/bundle.sh`'s own exclusion list. Checked rather than assumed: `tar -tzf /downloads/anyandroid-598.tar.gz | grep -c '^\./\.git/\|^\.git/'` prints `0`, and extracting that bundle gives a tree with no `.git` in it. Running the record row as that tree arrives, with entry 598's code, prints `record quotes: 0 checked, 0 with a line not in the record, 4 not checked here` and exits 0. So every snapshot handed over has been reporting a pass over quotes it never looked up, and nothing here could see it.
+
+**3. The fix, in entry 595's shape: not checked is never a pass.** The CI environment no longer decides anything. A tree with no repository now prints `entry-blocks: entry 93 carries 1 record quote(s) and this tree has no repository to check them against` and exits 1, and the only way to get the old behaviour is to pass `--allow-missing-repo` explicitly - which is a named skip rather than a silence, and nothing in this tree passes it. Proved on both trees: against the extracted 598 snapshot the row exits 1 with that line; against this repository it prints `record quotes: 4 checked, 0 with a line not in the record, 0 not checked here` and exits 0, unchanged.
+
+**4. What that means for the handover, stated rather than fixed.** The snapshot we send cannot check its own record quotes, because the history those quotes are checked against is not in it. With this entry the row says so and fails instead of passing, which is the property that was missing. Including `.git` in the bundle would make the row real there and is not done here: it would multiply the transfer by the size of the history, and the verifier's run is not the record of what this tree did - CI's run is. The honest statement for a snapshot is "this row cannot run here, and here is the line that says so", not a green.
+
+**What this entry does not establish.** That the independent verifier's runs were otherwise sound: only this row's behaviour is known, and only for the trees we sent. That including `.git` would be wrong: it is a size decision, not a correctness one, and it is the parent's to make.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, as entries 594 to 598 declared.
+
+Executable tree: `b881fb17f0cdfa15` over 955 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

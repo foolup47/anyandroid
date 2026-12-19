@@ -62,7 +62,9 @@ def parse_arguments() -> tuple:
     arguments = sys.argv[1:]
     kind = None
     entries = []
-    allow_missing_repo = False
+    allow_missing_repo = "--allow-missing-repo" in arguments
+    while "--allow-missing-repo" in arguments:
+        arguments.remove("--allow-missing-repo")
     exceptions = None
     supersessions = None
     while "--supersessions" in arguments:
@@ -99,7 +101,11 @@ def parse_arguments() -> tuple:
             sys.exit(2)
     if exceptions is None:
         exceptions = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry-block-exceptions.txt")
-    return arguments[0], arguments[1], kind, entries, not os.environ.get("CI"), exceptions, supersessions
+    # `not os.environ.get("CI")` used to decide this, so the same tree passed on a developer's machine and failed on a
+    # runner: outside CI a tree with no repository printed "not checked here" and exited 0, which is a green over quotes
+    # nothing looked up. It is now the explicit flag only, and nothing in this tree passes it (docs/DECISIONS.md entry
+    # 599).
+    return arguments[0], arguments[1], kind, entries, allow_missing_repo, exceptions, supersessions
 
 
 def entries_in(text: str) -> dict:
