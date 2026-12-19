@@ -36,7 +36,7 @@ fi
 
 # The tests by name first: a comparison that was renamed away must not leave this row green.
 cargo test -q -p anyandroid-arm64 --lib block:: -- --list > "$work/list.txt" 2>&1
-for want in both_committed_cases_agree_with_the_interpreter a_word_outside_the_covered_forms_is_refused_with_its_pc; do
+for want in both_committed_cases_agree_with_the_interpreter a_self_modifying_case_invalidates_the_cached_block a_word_outside_the_covered_forms_is_refused_with_its_pc; do
   if grep -q "${want}: test" "$work/list.txt"; then
     echo "arm64 block: the test $want is present"
   else
@@ -47,7 +47,7 @@ done
 if cargo test -q -p anyandroid-arm64 --lib block:: > "$work/test.txt" 2>&1; then
   tail -3 "$work/test.txt" | sed 's/^/arm64 block: /'
   passed=$(grep -o '[0-9]* passed' "$work/test.txt" | tail -1 | cut -d' ' -f1)
-  if [ "${passed:-0}" -lt 2 ]; then
+  if [ "${passed:-0}" -lt 3 ]; then
     fail "the run reported $passed passing test(s), so the comparison did not run"
   fi
 else
@@ -59,4 +59,4 @@ if [ "$failures" -ne 0 ]; then
   echo "arm64 block: verdict - $failures check(s) failed"
   exit 1
 fi
-echo "arm64 block: the committed cases match their pins and the comparison against the interpreter passed on both"
+echo "arm64 block: the committed cases match their pins and the comparison against the interpreter passed on all three tests it names"

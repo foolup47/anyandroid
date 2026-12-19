@@ -285,6 +285,7 @@ step_linux "reads /proc/<pid>/maps" python3 scripts/bionic-maps-retry-test.py
 step bash scripts/row-arm64-fixture-pins.sh
 step bash scripts/row-arm64-b1a.sh
 step bash scripts/row-arm64-block.sh
+step bash scripts/row-arm64-translate-bench.sh
 step bash scripts/row-arm64-adrp-sections.sh
 # Rung B2 of the same layer (docs/DECISIONS.md entry 167): the load and store exclusives with their monitor,
 # the LSE read-modify-write family, compare-and-swap, the load-acquire and store-release pair, the barriers and

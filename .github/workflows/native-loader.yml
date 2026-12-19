@@ -174,8 +174,12 @@ jobs:
       # (docs/DECISIONS.md entry 621). Both read committed bytes and the pinned object; neither needs an assembler.
       - name: The translated block, against the interpreter
         run: bash scripts/ci-log.sh bash scripts/row-arm64-block.sh
+      - name: P0 through the translator, against the interpreter
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-translate-bench.sh
       - name: Where the benchmark body's adrp instructions point, by section
         run: bash scripts/ci-log.sh bash scripts/row-arm64-adrp-sections.sh
+      # P0 through the translator against the interpreter in one run (docs/DECISIONS.md entry 623): the fraction, the
+      # block count, the average block length and the two medians on one line, with the ratio labelled by its fraction.
       # The exclusives, the atomics and the barriers (docs/DECISIONS.md entry 167). The oracle is asked for its
       # widest CPU model here: the library's default predates the LSE atomics and would refuse the fixture.
       - name: The ARM64 rung B2 atomics, against the oracle

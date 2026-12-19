@@ -24,11 +24,15 @@ work=target/arm64-adrp
 mkdir -p "$work"
 failures=0
 fail() { echo "arm64 adrp: FAILED: $1"; failures=$((failures + 1)); }
-expected=${ADRP_EXPECT:-48}
+# The count is an argument, not an environment variable: an override a caller can set to zero would reopen the hole this
+# row exists to close, and the row prints the count it was given so a second caller cannot change it quietly.
+expected=48
 start=0x10b5890
 stop=0x10b6378
+if [ "${1:-}" = "--expect" ]; then expected=${2:?--expect needs a count}; shift 2; fi
 if [ "${1:-}" = "--probe-empty" ]; then empty=--empty; else empty=""; fi
 if [ "${1:-}" = "--probe-got" ]; then got_probe=1; else got_probe=0; fi
+echo "arm64 adrp: the count this row was given is $expected"
 
 if [ ! -f "$work/libluanti.so" ]; then
   bash scripts/a5-apk.sh > "$work/apk.txt" 2>&1 || { echo "arm64 adrp: the pinned APK is not available:"; tail -3 "$work/apk.txt"; exit 1; }

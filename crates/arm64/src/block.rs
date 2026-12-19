@@ -102,10 +102,10 @@ impl Translator {
 /// guest image itself, so a block is always built from the bytes the guest will execute.
 pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError> {
     let mut a = Asm::new();
-    // Two registers for the whole block: rsi is the context base (caller-saved, so clobbering it is free), and rbx
-    // is the guest image's host base, which the emitted code adds to every guest address. rbx is callee-saved, so it
-    // is pushed here and popped before every return: a block that left the caller's rbx changed would corrupt the
-    // caller's stack frame, and that is a crash the comparison would report as a wrong register.
+    // Two registers for the whole block: rsi is the context base and rbx is the guest image's host base, which the
+    // emitted code adds to every guest address. Both are callee-saved under win64 (rsi is caller-saved only under SysV),
+    // so both are pushed here and popped before every return: a block that left either changed would corrupt its
+    // caller's frame on one platform or the other, and that is a crash the comparison would report as a wrong register.
     emit::push_reg(&mut a.bytes, Reg::RBX);
     emit::push_reg(&mut a.bytes, Reg::RSI); // callee-saved under win64, so it is saved on both
     emit::mov_reg(&mut a.bytes, Reg::RSI, arg_reg());
@@ -692,15 +692,28 @@ mod tests {
     }
 
     /// Run the case from `pc` through the translator, following the pc each block returns until a `ret`.
+    /// The most guest instructions a translated run of one committed case may execute. A case here is a dozen
+    /// instructions, so this is generous by two orders of magnitude; its job is to turn a translation that never
+    /// reaches a `ret` into a named failure with a bound in it, because a hung job tells a reader nothing at all.
+    const RUN_BOUND: u64 = 4096;
+
     fn run_translated(t: &mut Translator, mem: &[u8], ctx: &mut Ctx, gens: &[u64], pc: u64) {
         let mut at = pc;
+        let mut executed: u64 = 0;
         loop {
-            let next = t
+            let block = t
                 .block_at(mem, at, |g| gens[(g / crate::GRANULE) as usize])
-                .expect("every word of the case is a covered form")
-                .run(ctx);
+                .expect("every word of the case is a covered form");
+            let insns = block.insns as u64;
+            let next = block.run(ctx);
             if next == STOP {
                 return;
+            }
+            executed += insns;
+            if executed > RUN_BOUND {
+                panic!(
+                    "the translated run passed {RUN_BOUND} guest instructions without reaching a ret, at pc 0x{next:x}; the bound is in this test because a translation that loops forever must fail with a sentence rather than hang the job"
+                );
             }
             at = next;
         }
