@@ -32,7 +32,7 @@ if [ -n "$cc" ]; then assembled=1; fi
 . scripts/arm64-fixture.sh
 fixture=fixtures/arm64/b6a/prebuilt
 if ! pins_line=$(fixture_pins "$fixture"); then
-  echo "arm64 b6a: FAILED: $pins_line"
+  echo "arm64 b6a: $pins_line"
   exit 1
 fi
 echo "arm64 b6a: the committed fixture: $pins_line"

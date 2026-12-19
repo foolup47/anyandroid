@@ -13,9 +13,12 @@
 #
 # What this does not do: no host code runs. The boundary is an address the harness watches for, and the "host"
 # side is this program's own bookkeeping. It is the shape of a thunk, not a real one.
+#
+# The fixture is committed as bytes as well as source, with a digest over each file (docs/DECISIONS.md entries 589-592 and
+# 607). The golden is the oracle's output for three seeds in order, named here rather than living only on a command line
+# nothing re-runs, and the bytes are the text scripts/arm64-reloc.py produces from the assembled object.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-require_linux "arm64 b6g" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
@@ -26,25 +29,38 @@ cc=""
 for c in clang clang-14 clang-15 clang-16 clang-17; do
   if command -v "$c" >/dev/null 2>&1; then cc=$c; break; fi
 done
-if [ -z "$cc" ]; then
-  echo "arm64 b6g: no clang to assemble the fixture with"
+assembled=0
+if [ -n "$cc" ]; then assembled=1; fi
+
+. scripts/arm64-fixture.sh
+fixture=fixtures/arm64/b6g/prebuilt
+if ! pins_line=$(fixture_pins "$fixture"); then
+  echo "arm64 b6g: $pins_line"
   exit 1
 fi
+echo "arm64 b6g: the committed fixture: $pins_line"
+fixture_stage "$fixture" "$work"
+if [ "$assembled" -eq 1 ]; then
+  FIXTURE_OBJ_SCRIPT=scripts/arm64-reloc.py
+  FIXTURE_ORACLE_SCRIPT=scripts/arm64-b6g-thunk.py
+  FIXTURE_ORACLE_RUNS=(0 7 100)
+  if ! provenance=$(fixture_provenance "$fixture" "$work" "$cc" fixtures/arm64/b6g/thunk.s); then
+    echo "arm64 b6g: $provenance"
+    exit 1
+  fi
+  printf '%s\n' "$provenance" | sed 's/^/arm64 b6g: /'
+  echo "arm64 b6g: $(wc -c < "$work/cases.text") bytes of code"
+else
+  echo "arm64 b6g: assembled .text against the committed bytes: NOT RUN, this host has no AArch64 assembler"
+  echo "arm64 b6g: live oracle against the committed golden: NOT RUN, this host has no AArch64 assembler and no oracle"
+fi
 
-. scripts/arm64-oracle.sh
-install_arm64_oracle "$work" "arm64 b6g"
-export PYTHONPATH="$work/py:${PYTHONPATH:-}"
-
-
-"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b6g/thunk.s -o "$work/thunk.o"
-echo "arm64 b6g: fixture assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
-python3 scripts/arm64-reloc.py "$work/thunk.o" "$work/thunk.text" "$work/syms.txt" | tee "$work/relocs.txt"
-echo "arm64 b6g: $(wc -c < "$work/thunk.text") bytes of code"
-
+# The interpreter's output is written fresh each run: the golden beside the bytes is three lines, so a file left over
+# from an earlier run would be compared against it and the row would fail for the wrong reason.
+: > "$work/ours.txt"
 status=0
 for seed in 0 7 100; do
-  python3 scripts/arm64-b6g-thunk.py "$work/thunk.text" 0x0 "$work/syms.txt" "$seed" >> "$work/oracle.txt"
-  cargo run -q -p anyandroid-arm64 --example thunk -- "$work/thunk.text" 0x0 "$work/syms.txt" "$seed" >> "$work/ours.txt"
+  cargo run -q -p anyandroid-arm64 --example thunk -- "$work/cases.text" 0x0 "$work/syms.txt" "$seed" >> "$work/ours.txt"
   want=$(printf '%016x' $((seed + 101)))
   line=$(grep "^probe seed $seed " "$work/ours.txt" || true)
   case "$line" in
@@ -61,11 +77,15 @@ if grep -q TRAP "$work/ours.txt"; then
   grep TRAP "$work/ours.txt"
   exit 1
 fi
+if [ ! -s "$work/ours.txt" ]; then
+  echo "arm64 b6g: the interpreter produced no result lines, so no seed was compared"
+  exit 1
+fi
 
 if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
-  echo "arm64 b6g: every seed's return value and crossing count equal to the oracle's, bit for bit"
+  echo "arm64 b6g: assertions - interpreter against the committed golden: RAN and agreed, every seed's return value and crossing count"
 else
-  echo "arm64 b6g: the interpreter and the oracle disagree:"
+  echo "arm64 b6g: assertions - interpreter against the committed golden: RAN and DISAGREED, and the diff follows"
   head -20 "$work/diff.txt"
   exit 1
 fi

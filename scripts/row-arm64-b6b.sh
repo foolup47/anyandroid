@@ -13,9 +13,13 @@
 # the function stores its argument into its own `__thread` variables and reads them back, and its volatile
 # locals live on the stack, so a machine that shared one thread pointer or one stack between threads would
 # report one block filled and the other empty, or a sum built from another thread's slots.
+#
+# The fixture is committed as bytes as well as source, with a digest over each file (docs/DECISIONS.md entries 589-592 and
+# 607). The bytes are the relocated text: this object leaves its TLS offsets as TPREL relocations, so the script that applies
+# them the way a static linker does is named here as the extractor, and the provenance assertion compares what that script
+# produces - the same program the committed bytes and the golden came from - rather than the object's unrelocated section.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-require_linux "arm64 b6b" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
@@ -26,38 +30,49 @@ cc=""
 for c in clang clang-14 clang-15 clang-16 clang-17; do
   if command -v "$c" >/dev/null 2>&1; then cc=$c; break; fi
 done
-if [ -z "$cc" ]; then
-  echo "arm64 b6b: no clang to compile the fixture with"
+assembled=0
+if [ -n "$cc" ]; then assembled=1; fi
+
+. scripts/arm64-fixture.sh
+fixture=fixtures/arm64/b6b/prebuilt
+if ! pins_line=$(fixture_pins "$fixture"); then
+  echo "arm64 b6b: $pins_line"
   exit 1
 fi
-
-. scripts/arm64-oracle.sh
-install_arm64_oracle "$work" "arm64 b6b"
-export PYTHONPATH="$work/py:${PYTHONPATH:-}"
-
-
-"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -O2 -ffreestanding -fno-pic -ftls-model=local-exec \
-  -c fixtures/arm64/b6b/tls.c -o "$work/tls.o"
-echo "arm64 b6b: fixture compiled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*')"
-python3 scripts/arm64-tprel.py "$work/tls.o" "$work/tls.text" "$work/syms.txt" | tee "$work/tprel.txt"
-patches=$(grep -c 'tprel' "$work/tprel.txt")
-echo "arm64 b6b: $patches TLS relocations applied, $(wc -c < "$work/tls.text") bytes of code"
-
-# The three variables must sit at three different offsets, or the fixture could not tell one from another.
-offsets=$(grep -o 'tprel 0x[0-9a-f]*' "$work/tprel.txt" | awk '{print $2}' | sort -u | tr '\n' ' ')
-distinct=$(echo "$offsets" | wc -w)
-echo "arm64 b6b: the compiled code reaches its variables at offsets:$offsets($distinct distinct)"
-if [ "$distinct" -lt 3 ]; then
-  echo "arm64 b6b: fewer than three distinct TLS offsets, so the program does not use three variables"
-  exit 1
+echo "arm64 b6b: the committed fixture: $pins_line"
+fixture_stage "$fixture" "$work"
+if [ "$assembled" -eq 1 ]; then
+  FIXTURE_CC_ARGS=(-O2 -ffreestanding -fno-pic -ftls-model=local-exec)
+  FIXTURE_OBJ_SCRIPT=scripts/arm64-tprel.py
+  FIXTURE_ORACLE_SCRIPT=scripts/arm64-b6b-tls.py
+  FIXTURE_ORACLE_RUNS=(2)
+  if ! provenance=$(fixture_provenance "$fixture" "$work" "$cc" fixtures/arm64/b6b/tls.c); then
+    echo "arm64 b6b: $provenance"
+    exit 1
+  fi
+  printf '%s\n' "$provenance" | sed 's/^/arm64 b6b: /'
+  # The three variables must sit at three different offsets, or the fixture could not tell one from another.
+  offsets=$(grep -o 'tprel 0x[0-9a-f]*' "$work/extract.txt" | awk '{print $2}' | sort -u | tr '\n' ' ')
+  distinct=$(echo "$offsets" | wc -w)
+  echo "arm64 b6b: the compiled code reaches its variables at offsets:$offsets($distinct distinct)"
+  if [ "$distinct" -lt 3 ]; then
+    echo "arm64 b6b: fewer than three distinct TLS offsets, so the program does not use three variables"
+    exit 1
+  fi
+else
+  echo "arm64 b6b: assembled .text against the committed bytes: NOT RUN, this host has no AArch64 compiler"
+  echo "arm64 b6b: live oracle against the committed golden: NOT RUN, this host has no AArch64 compiler and no oracle"
+  echo "arm64 b6b: the compiled code's TLS offsets: NOT RUN, they are in the object the compiler produced"
 fi
 
-python3 scripts/arm64-b6b-tls.py "$work/tls.text" 0x0 "$work/syms.txt" 2 > "$work/oracle.txt"
-cargo run -q -p anyandroid-arm64 --example tlsprobe -- "$work/tls.text" 0x0 "$work/syms.txt" 2 > "$work/ours.txt"
-
+cargo run -q -p anyandroid-arm64 --example tlsprobe -- "$work/cases.text" 0x0 "$work/syms.txt" 2 > "$work/ours.txt"
 if grep -q TRAP "$work/ours.txt"; then
   echo "arm64 b6b: a thread trapped in the interpreter:"
   grep TRAP "$work/ours.txt"
+  exit 1
+fi
+if [ ! -s "$work/ours.txt" ]; then
+  echo "arm64 b6b: the interpreter produced no result lines, so the two threads were never compared"
   exit 1
 fi
 
@@ -89,9 +104,9 @@ fi
 echo "arm64 b6b: thread 0 kept a=$a0 b=$b0, thread 1 kept a=$a1 b=$b1, in blocks at $t0 and $t1"
 
 if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
-  echo "arm64 b6b: every thread's return value and both TLS blocks equal to the oracle's, bit for bit"
+  echo "arm64 b6b: assertions - interpreter against the committed golden: RAN and agreed, every thread's return value and both TLS blocks"
 else
-  echo "arm64 b6b: the interpreter and the oracle disagree:"
+  echo "arm64 b6b: assertions - interpreter against the committed golden: RAN and DISAGREED, and the diff follows"
   head -20 "$work/diff.txt"
   exit 1
 fi

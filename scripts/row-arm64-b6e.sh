@@ -14,9 +14,13 @@
 # The expected results are written out in this row as arithmetic on the seed, not taken from either runner, so a
 # wrong answer from both would still fail: the fixture stores the seed at the resolved address, reads it back,
 # and adds one, and the variable must hold the seed at offset 0x18 of the thread's block.
+#
+# The fixture is committed as bytes as well as source, with a digest over each file (docs/DECISIONS.md entries 589-592 and
+# 607). The bytes are the text with its call to the resolver relocated, so the extractor named here is
+# scripts/arm64-tlsgd.py at the same resolver address the committed bytes were built with, and the golden is the oracle's
+# output for three seeds in order - named here rather than living only on a command line nothing re-runs.
 set -euo pipefail
 . "$(dirname "$0")/platform.sh"
-require_linux "arm64 b6e" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
@@ -27,33 +31,48 @@ cc=""
 for c in clang clang-14 clang-15 clang-16 clang-17; do
   if command -v "$c" >/dev/null 2>&1; then cc=$c; break; fi
 done
-if [ -z "$cc" ]; then
-  echo "arm64 b6e: no clang to assemble the fixture with"
+assembled=0
+if [ -n "$cc" ]; then assembled=1; fi
+
+. scripts/arm64-fixture.sh
+fixture=fixtures/arm64/b6e/prebuilt
+if ! pins_line=$(fixture_pins "$fixture"); then
+  echo "arm64 b6e: $pins_line"
   exit 1
 fi
-
-. scripts/arm64-oracle.sh
-install_arm64_oracle "$work" "arm64 b6e"
-export PYTHONPATH="$work/py:${PYTHONPATH:-}"
-
-
-"$cc" --target=aarch64-linux-gnu -I fixtures/arm64 -c fixtures/arm64/b6e/tlsgd.s -o "$work/tlsgd.o"
-echo "arm64 b6e: fixture assembled by $("$cc" --version | head -1 | grep -o 'clang version [0-9]*'), $(wc -c < "$work/tlsgd.o") bytes of object"
-python3 scripts/arm64-tlsgd.py "$work/tlsgd.o" 0x3000 "$work/tlsgd.text" "$work/syms.txt" | tee "$work/relocs.txt"
-calls=$(grep -c 'call to resolver' "$work/relocs.txt")
-echo "arm64 b6e: $calls call to __tls_get_addr relocated, $(wc -c < "$work/tlsgd.text") bytes of code"
-if [ "$calls" -ne 1 ]; then
-  echo "arm64 b6e: expected one call to the resolver, saw $calls"
-  exit 1
+echo "arm64 b6e: the committed fixture: $pins_line"
+fixture_stage "$fixture" "$work"
+if [ "$assembled" -eq 1 ]; then
+  FIXTURE_OBJ_SCRIPT=scripts/arm64-tlsgd.py
+  FIXTURE_OBJ_ARGS=(0x3000)
+  FIXTURE_ORACLE_SCRIPT=scripts/arm64-b6e-tlsgd.py
+  FIXTURE_ORACLE_RUNS=(7 11 100)
+  if ! provenance=$(fixture_provenance "$fixture" "$work" "$cc" fixtures/arm64/b6e/tlsgd.s); then
+    echo "arm64 b6e: $provenance"
+    exit 1
+  fi
+  printf '%s\n' "$provenance" | sed 's/^/arm64 b6e: /'
+  calls=$(grep -c 'call to resolver' "$work/extract.txt" || true)
+  echo "arm64 b6e: $calls call to __tls_get_addr relocated, $(wc -c < "$work/cases.text") bytes of code"
+  if [ "$calls" -ne 1 ]; then
+    echo "arm64 b6e: expected one call to the resolver, saw $calls"
+    exit 1
+  fi
+else
+  echo "arm64 b6e: assembled .text against the committed bytes: NOT RUN, this host has no AArch64 assembler"
+  echo "arm64 b6e: live oracle against the committed golden: NOT RUN, this host has no AArch64 assembler and no oracle"
+  echo "arm64 b6e: the call to __tls_get_addr: NOT RUN, it is a relocation in the object the assembler produced"
 fi
 
+# The interpreter's output is written fresh each run: the golden beside the bytes is three lines, so a file left over
+# from an earlier run would be compared against it and the row would fail for the wrong reason.
+: > "$work/ours.txt"
 status=0
 for seed in 7 11 100; do
-  python3 scripts/arm64-b6e-tlsgd.py "$work/tlsgd.text" 0x0 "$work/syms.txt" "$seed" >> "$work/oracle.txt"
-  cargo run -q -p anyandroid-arm64 --example tlsgd -- "$work/tlsgd.text" 0x0 "$work/syms.txt" "$seed" >> "$work/ours.txt"
+  cargo run -q -p anyandroid-arm64 --example tlsgd -- "$work/cases.text" 0x0 "$work/syms.txt" "$seed" >> "$work/ours.txt"
   want_ret=$(printf '%016x' $((seed + 1)))
   want_var=$(printf '%016x' "$seed")
-  line=$(grep "^probe seed $seed " "$work/ours.txt")
+  line=$(grep "^probe seed $seed " "$work/ours.txt" || true)
   case "$line" in
     *"offset 0x18"*) ;;
     *) echo "arm64 b6e: seed $seed resolved an offset other than 0x18: $line"; status=1 ;;
@@ -77,11 +96,15 @@ if grep -q TRAP "$work/ours.txt"; then
   grep TRAP "$work/ours.txt"
   exit 1
 fi
+if [ ! -s "$work/ours.txt" ]; then
+  echo "arm64 b6e: the interpreter produced no result lines, so no seed was compared"
+  exit 1
+fi
 
 if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
-  echo "arm64 b6e: every seed's return value, offset and variable equal to the oracle's, bit for bit"
+  echo "arm64 b6e: assertions - interpreter against the committed golden: RAN and agreed, every seed's return value, offset and variable"
 else
-  echo "arm64 b6e: the interpreter and the oracle disagree:"
+  echo "arm64 b6e: assertions - interpreter against the committed golden: RAN and DISAGREED, and the diff follows"
   head -20 "$work/diff.txt"
   exit 1
 fi

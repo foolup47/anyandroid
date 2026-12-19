@@ -39,10 +39,27 @@ fixture_stage() {
 # run the live oracle and require its output to be the golden. The assembler's extra arguments come from the caller's
 # FIXTURE_CC_ARGS array and the oracle's from FIXTURE_ORACLE_ARGS, because the two take different flags for the same rung.
 # Each result is printed after it is known.
+#
+# Three things a rung can name, because a golden re-derived by a different program is not the same assertion (docs/DECISIONS.md
+# entries 606 and 607):
+#   FIXTURE_OBJ_SCRIPT  the program that turns the object into the bytes and the symbols, default scripts/arm64-obj.py. A rung
+#                       whose object still carries relocations - a TLS offset, a `bl` - names the script that applies them, the
+#                       same one the committed bytes came from, or the comparison would be against an unrelocated section.
+#   FIXTURE_OBJ_ARGS    that program's own arguments, inserted between the object and the two output paths, because
+#                       arm64-tlsdesc.py takes a module id and three addresses there and arm64-tlsgd.py a resolver address.
+#   FIXTURE_ORACLE_RUNS the trailing arguments, one oracle invocation each, concatenated in order. A rung whose golden is
+#                       several seeds' output says so here instead of the count living only on a command line.
 fixture_provenance() {
-  local dir=$1 work=$2 cc=$3 src=$4
+  local dir=$1 work=$2 cc=$3 src=$4 extractor i runs
+  local -a invocations
   "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 ${FIXTURE_CC_ARGS[@]+"${FIXTURE_CC_ARGS[@]}"} -c "$src" -o "$work/cases.o"
-  python3 scripts/arm64-obj.py "$work/cases.o" "$work/asm.text" "$work/asm.syms"
+  extractor=${FIXTURE_OBJ_SCRIPT:-scripts/arm64-obj.py}
+  python3 "$extractor" "$work/cases.o" ${FIXTURE_OBJ_ARGS[@]+"${FIXTURE_OBJ_ARGS[@]}"} "$work/asm.text" "$work/asm.syms" > "$work/extract.txt"
+  # An extractor that resolves relocations says which ones it patched, and those lines are the row's to assert on; the plain
+  # extractor copies a section and says nothing, so this line appears only where there is something to say.
+  if [ -s "$work/extract.txt" ]; then
+    echo "the bytes came from $(basename "$extractor"), which reported $(wc -l < "$work/extract.txt") line(s) of its own"
+  fi
   if cmp -s "$work/asm.text" "$dir/cases.text"; then
     echo "assembled .text against the committed bytes: RAN and equal, $(wc -c < "$work/asm.text") bytes"
   else
@@ -58,9 +75,21 @@ fixture_provenance() {
   # Which oracle script: most rungs run one machine over the fixture and use scripts/arm64-oracle.py, and the rungs whose
   # fixture is more than one machine carry their own (b6a runs two threads, docs/DECISIONS.md entry 606). The caller names
   # it in FIXTURE_ORACLE_SCRIPT so the provenance assertion runs the same oracle the golden came from.
-  python3 "${FIXTURE_ORACLE_SCRIPT:-scripts/arm64-oracle.py}" ${FIXTURE_ORACLE_ARGS[@]+"${FIXTURE_ORACLE_ARGS[@]}"} "$work/cases.text" 0x0 "$work/syms.txt" > "$work/oracle-live.txt"
+  invocations=(${FIXTURE_ORACLE_RUNS[@]+"${FIXTURE_ORACLE_RUNS[@]}"})
+  if [ "${#invocations[@]}" -eq 0 ]; then invocations=(""); fi
+  runs=${#invocations[@]}
+  : > "$work/oracle-live.txt"
+  i=0
+  while [ "$i" -lt "$runs" ]; do
+    python3 "${FIXTURE_ORACLE_SCRIPT:-scripts/arm64-oracle.py}" ${FIXTURE_ORACLE_ARGS[@]+"${FIXTURE_ORACLE_ARGS[@]}"} "$work/cases.text" 0x0 "$work/syms.txt" ${invocations[$i]} >> "$work/oracle-live.txt"
+    i=$((i + 1))
+  done
   if cmp -s "$work/oracle-live.txt" "$dir/oracle.txt"; then
-    echo "live oracle against the committed golden: RAN and equal"
+    if [ "$runs" -eq 1 ]; then
+      echo "live oracle against the committed golden: RAN and equal"
+    else
+      echo "live oracle against the committed golden: RAN and equal over $runs invocations"
+    fi
   else
     echo "FAILED: the live oracle's output differs from the committed golden, so the golden describes a different run"
     return 1
