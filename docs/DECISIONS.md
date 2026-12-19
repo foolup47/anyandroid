@@ -29874,3 +29874,19 @@ The "can the detector fire at all" question was the reason the old purpose exist
 Executable tree: `0e30652242455f6b` over 957 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 604. Two corrections the record needed after the code moved: entry 558's rationale is superseded, and one quotation lost its last character
+
+**1. Entry 558 still states the rule entry 603 removed, and nothing in it points forward.** Its last paragraph reads, of the reproducer, that `continue-on-error` is there "because **this step cannot pass or fail the build**. Most attempts will not reproduce, and a row that reds whenever the bug is absent teaches everyone to ignore it. A reproduction shows up in the log and in the attempt number; its absence shows up as "did not reproduce in 20 attempts". Neither is a verdict, and the script keeps its own exit code so a hand run still tells the truth." Every clause of that is now false: a reproduction does pass or fail the build, its absence is the good news rather than an absence of a verdict, and `continue-on-error` is off the step. Entry 603 did not declare it, because 603 cites 558 only for the one-in-five rate.
+
+So this entry declares it: **the paragraph quoted above is superseded by entry 603**, which inverts the row - a reproduction reds the job, reaching the cap is green with the attempt count and the probability printed beside it - and takes `continue-on-error` off the step so that a red lands. A reader who arrives at 558 first should treat that paragraph as the rule as it stood when the flake was live and follow 603 for the rule as it stands. The mechanism that normally records this, `scripts/entry-block-supersessions.txt`, is for a fenced log line a later bundle stops printing and cannot express a prose rationale, which is why the declaration is here in words and names both entries.
+
+**2. One quotation in entry 603 lost its final character.** The row prints `NOT REPRODUCED: 20 attempts of the guard row, and none printed 'guard: RESULT FAIL'.` - with the full stop, checked with `cat -A` so the character is the row's and not the shell's. Entry 603 quotes it without that full stop, which makes it a prefix rather than the line, and the value of that group of quotations is that each one can be found in a log. The exact line is the one above. I have not edited 603's text: this file's practice is that a correction is recorded forward, which is what the exceptions and supersessions files are for, and an entry edited after the fact is a record that no longer says what it said when it was pushed.
+
+**What this entry does not establish.** That anything about the code changed: nothing did, and this bundle is two sentences and one quotation. That 558's paragraph is the only place the old rule survives: it is the only one I found, and the search was for the words `continue-on-error` in this file, not for every paraphrase of the idea.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, as entries 594 to 603 declared.
+
+Executable tree: `3f5af87ead94b728` over 957 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

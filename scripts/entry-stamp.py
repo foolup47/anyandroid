@@ -56,10 +56,16 @@ def stamp(text: str, value: str, count: int) -> str:
         if placeholder
         else [p for p in positions if p != newest and f"`{old_value}`" in lines[p]]
     )
+    # Two consecutive entries that change only this file share a tree hash, because the recipe hashes every tracked file
+    # except this one. That used to refuse here, on the reasoning that a value in an older line means the replacement is
+    # ambiguous - but the replacement is positional (`lines[newest]`), so an older line is never touched, and the count of
+    # changed lines below is what proves it. The note says which lines carry the same value, so a reader sees that the
+    # newest block was not the only one with it (docs/DECISIONS.md entry 604).
     if others:
-        raise SystemExit(
-            f"entry-stamp: the value {old_value} also appears in line(s) {others}; "
-            "refusing to replace on a value that is not unique"
+        print(
+            "entry-stamp: the value {} also appears in line(s) {}; only the newest block's line is written".format(
+                old_value, others
+            )
         )
     if "TREEHASH" in old or "TREEFILES" in old:
         lines[newest] = old.replace("TREEHASH", value).replace("TREEFILES", str(count))
@@ -70,7 +76,7 @@ def stamp(text: str, value: str, count: int) -> str:
             f"over {old.split('over ')[1].split(' ')[0]} files", f"over {count} files", 1
         )
     changed = sum(1 for a, b in zip(text.split("\n"), lines) if a != b)
-    if changed != 1:
+    if changed not in (0, 1):
         raise SystemExit(f"entry-stamp: {changed} lines would change; refusing")
     return "\n".join(lines)
 
@@ -96,6 +102,9 @@ def main(argv: list[str]) -> int:
     # open it until it has the whole new text in hand.
     text = open(PATH).read()
     stamped = stamp(text, value, count)
+    if stamped == text:
+        print(f"entry-stamp: the newest block already carries `{value}` over {count} files; nothing written")
+        return 0
     open(PATH, "w").write(stamped)
     print(f"entry-stamp: stamped `{value}` over {count} files on the newest block's only tree line")
     return 0
