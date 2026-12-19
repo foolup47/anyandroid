@@ -50,21 +50,41 @@ fixture_stage() {
 #   FIXTURE_ORACLE_RUNS the trailing arguments, one oracle invocation each, concatenated in order. A rung whose golden is
 #                       several seeds' output says so here instead of the count living only on a command line.
 fixture_provenance() {
-  local dir=$1 work=$2 cc=$3 src=$4 extractor i runs
+  local dir=$1 work=$2 cc=$3 src=$4 extractor i runs host_id recorded
   local -a invocations
-  "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 ${FIXTURE_CC_ARGS[@]+"${FIXTURE_CC_ARGS[@]}"} -c "$src" -o "$work/cases.o"
-  extractor=${FIXTURE_OBJ_SCRIPT:-scripts/arm64-obj.py}
-  python3 "$extractor" "$work/cases.o" ${FIXTURE_OBJ_ARGS[@]+"${FIXTURE_OBJ_ARGS[@]}"} "$work/asm.text" "$work/asm.syms" > "$work/extract.txt"
-  # An extractor that resolves relocations says which ones it patched, and those lines are the row's to assert on; the plain
-  # extractor copies a section and says nothing, so this line appears only where there is something to say.
-  if [ -s "$work/extract.txt" ]; then
-    echo "the bytes came from $(basename "$extractor"), which reported $(wc -l < "$work/extract.txt") line(s) of its own"
+  local compile=1
+  # A file left over from an earlier run is not this run's evidence: the extractor's own words are removed before the compile
+  # decision, so a row that prints them prints what this run produced (docs/DECISIONS.md entry 609).
+  rm -f "$work/extract.txt" "$work/asm.text" "$work/asm.syms"
+  # A fixture whose bytes are compiled rather than assembled carries the identity of the compiler that produced them, because
+  # two clang versions do not emit the same code for the same source and a byte comparison across them compares two different
+  # programs (docs/DECISIONS.md entry 609). Where the host's compiler is not the recorded one, the byte assertion is named NOT
+  # RUN with both identities - not skipped in silence and not failed, since a different compiler is not a defect - and the
+  # oracle half below still runs, over the committed bytes, saying nothing about this host's compiler.
+  if [ -f "$dir/compiler.txt" ]; then
+    recorded=$(head -1 "$dir/compiler.txt")
+    host_id=$("$cc" --version 2>/dev/null | sed -n 's/.*\(clang version [^ ]*\).*/\1/p' | head -1)
+    host_id=${host_id:-a compiler whose version could not be read}
+    if [ "$host_id" != "$recorded" ]; then
+      compile=0
+      echo "assembled .text against the committed bytes: NOT RUN, the committed bytes came from \"$recorded\" and this host's compiler is \"$host_id\""
+    fi
   fi
-  if cmp -s "$work/asm.text" "$dir/cases.text"; then
-    echo "assembled .text against the committed bytes: RAN and equal, $(wc -c < "$work/asm.text") bytes"
-  else
-    echo "FAILED: the assembled fixture differs from the committed bytes, so $src and $dir/cases.text describe different code"
-    return 1
+  if [ "$compile" -eq 1 ]; then
+    "$cc" --target=aarch64-linux-gnu -I fixtures/arm64 ${FIXTURE_CC_ARGS[@]+"${FIXTURE_CC_ARGS[@]}"} -c "$src" -o "$work/cases.o"
+    extractor=${FIXTURE_OBJ_SCRIPT:-scripts/arm64-obj.py}
+    python3 "$extractor" "$work/cases.o" ${FIXTURE_OBJ_ARGS[@]+"${FIXTURE_OBJ_ARGS[@]}"} "$work/asm.text" "$work/asm.syms" > "$work/extract.txt"
+    # An extractor that resolves relocations says which ones it patched, and those lines are the row's to assert on; the plain
+    # extractor copies a section and says nothing, so this line appears only where there is something to say.
+    if [ -s "$work/extract.txt" ]; then
+      echo "the bytes came from $(basename "$extractor"), which reported $(wc -l < "$work/extract.txt") line(s) of its own"
+    fi
+    if cmp -s "$work/asm.text" "$dir/cases.text"; then
+      echo "assembled .text against the committed bytes: RAN and equal, $(wc -c < "$work/asm.text") bytes"
+    else
+      echo "FAILED: the assembled fixture differs from the committed bytes, so $src and $dir/cases.text describe different code"
+      return 1
+    fi
   fi
   if [ "$(python3 -c 'import platform; print(platform.system())' 2>/dev/null)" != "Linux" ]; then
     echo "live oracle against the committed golden: NOT RUN, the oracle is a manylinux wheel and this host is not Linux"

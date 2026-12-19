@@ -51,13 +51,20 @@ if [ "$assembled" -eq 1 ]; then
     exit 1
   fi
   printf '%s\n' "$provenance" | sed 's/^/arm64 b6b: /'
-  # The three variables must sit at three different offsets, or the fixture could not tell one from another.
-  offsets=$(grep -o 'tprel 0x[0-9a-f]*' "$work/extract.txt" | awk '{print $2}' | sort -u | tr '\n' ' ')
-  distinct=$(echo "$offsets" | wc -w)
-  echo "arm64 b6b: the compiled code reaches its variables at offsets:$offsets($distinct distinct)"
-  if [ "$distinct" -lt 3 ]; then
-    echo "arm64 b6b: fewer than three distinct TLS offsets, so the program does not use three variables"
-    exit 1
+  # The three variables must sit at three different offsets, or the fixture could not tell one from another. Those offsets are
+  # read out of an object a compiler produced, so they are printed only where this host's compiler is the one the committed
+  # bytes came from; the claim that runs on every host is taken from the committed golden instead, and says the same thing
+  # about the fixture without encoding any compiler's choice as an expectation (docs/DECISIONS.md entry 609).
+  if [ -s "$work/extract.txt" ]; then
+    offsets=$(grep -o 'tprel 0x[0-9a-f]*' "$work/extract.txt" | awk '{print $2}' | sort -u | tr '\n' ' ')
+    distinct=$(echo "$offsets" | wc -w)
+    echo "arm64 b6b: the compiled code reaches its variables at offsets:$offsets($distinct distinct)"
+    if [ "$distinct" -lt 3 ]; then
+      echo "arm64 b6b: fewer than three distinct TLS offsets, so the program does not use three variables"
+      exit 1
+    fi
+  else
+    echo "arm64 b6b: the compiled code's TLS offsets: NOT RUN, they are read from an object this host's compiler did not produce"
   fi
 else
   echo "arm64 b6b: assembled .text against the committed bytes: NOT RUN, this host has no AArch64 compiler"
@@ -102,6 +109,17 @@ if [ "$a0" = "0000000000000000" ] || [ "$a1" = "0000000000000000" ] || [ "$a0" =
   exit 1
 fi
 echo "arm64 b6b: thread 0 kept a=$a0 b=$b0, thread 1 kept a=$a1 b=$b1, in blocks at $t0 and $t1"
+
+# The golden itself must show three values written at three places in a thread's block, or the fixture would not be the
+# program this row claims; the interpreter's own blocks are then required to match the golden word for word by the diff below.
+for t in 0 1; do
+  written=$(awk -v t="$t" '$1=="block" && $2==t {for (i=3; i<=NF; i++) if ($i != "0000000000000000") n++} END {print n+0}' "$work/oracle.txt")
+  if [ "$written" -ne 3 ]; then
+    echo "arm64 b6b: the committed golden shows $written value(s) in thread $t's block where the program writes three"
+    exit 1
+  fi
+done
+echo "arm64 b6b: the committed golden shows three values at three places in each thread's block, and the interpreter's blocks are compared to it word for word"
 
 if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
   echo "arm64 b6b: assertions - interpreter against the committed golden: RAN and agreed, every thread's return value and both TLS blocks"
