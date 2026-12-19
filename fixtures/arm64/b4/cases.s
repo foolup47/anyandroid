@@ -16,6 +16,7 @@ _start:
     ret
 
 // qNaN + sNaN: the signaling operand is quieted and wins, so the payload has to be the sNaN's.
+// compare: x0
 case_add_snan:
     fmov d0, x0
     fmov d1, x1
@@ -24,6 +25,7 @@ case_add_snan:
     ret
 
 // qNaN + 1.0: the quiet NaN wins and keeps its payload.
+// compare: x0
 case_add_qnan:
     fmov d0, x0
     fmov d1, x3
@@ -32,6 +34,7 @@ case_add_qnan:
     ret
 
 // -0.0 + -0.0: the sign survives.
+// compare: x0
 case_add_negzero:
     fmov d0, x5
     fmov d1, x5
@@ -39,6 +42,7 @@ case_add_negzero:
     fmov x0, d2
     ret
 
+// compare: x0
 case_sub:
     fmov d0, x3
     fmov d1, x2
@@ -47,6 +51,7 @@ case_sub:
     ret
 
 // The smallest denormal times 1.0 stays denormal, which a flush-to-zero implementation would lose.
+// compare: x0
 case_mul_denorm:
     fmov d0, x4
     fmov d1, x2
@@ -55,6 +60,7 @@ case_mul_denorm:
     ret
 
 // 1.0 / 0.0 is +infinity and not a trap.
+// compare: x0
 case_div_inf:
     fmov d0, x2
     fmov d1, x5
@@ -63,6 +69,7 @@ case_div_inf:
     ret
 
 // 1.0 / 3.0: the last bit of the quotient is the whole point.
+// compare: x0
 case_div_third:
     fmov d0, x2
     fmov d1, x3
@@ -71,6 +78,7 @@ case_div_third:
     ret
 
 // FMAX with a NaN operand returns the other operand.
+// compare: x0
 case_max_nan:
     fmov d0, x0
     fmov d1, x3
@@ -79,6 +87,7 @@ case_max_nan:
     ret
 
 // FMIN of two negative zeros keeps the negative sign.
+// compare: x0
 case_min_zeros:
     fmov d0, x5
     fmov d1, x5
@@ -87,6 +96,7 @@ case_min_zeros:
     ret
 
 // Single precision: 1.0f + 3.0f, loaded as words and moved into the lanes.
+// compare: x0
 case_single_add:
     ldr x9, lit_one_s
     fmov s0, w9
@@ -97,6 +107,7 @@ case_single_add:
     ret
 
 // 1.0f / 3.0f, where a double-precision detour would give the wrong last bit.
+// compare: x0
 case_single_div:
     ldr x9, lit_one_s
     fmov s0, w9

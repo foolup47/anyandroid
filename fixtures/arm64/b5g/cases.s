@@ -20,12 +20,15 @@ _start:
     ret
 .endm
 
+// compare: x0 x1
 case_cmle_s:
     PAIR cmle v2.4s, v0.4s, v1.4s
 
+// compare: x0 x1
 case_cmlt_s:
     PAIR cmlt v2.4s, v0.4s, v1.4s
 
+// compare: x0 x1
 case_srshr_h:
     adr x9, in
     ldr q0, [x9]
@@ -36,6 +39,7 @@ case_srshr_h:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_urshr_b:
     adr x9, in
     ldr q0, [x9]

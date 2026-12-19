@@ -28,58 +28,69 @@ _start:
 .endm
 
 // MUL at every width it exists at. There is no 64-bit lane form, so the widths are 8, 16 and 32.
+// compare: x0 x1
 case_mul_b:
     LOADQ 0, 16, 32
     mul v2.16b, v0.16b, v1.16b
     STORE
 
+// compare: x0 x1
 case_mul_h:
     LOADQ 0, 16, 32
     mul v2.8h, v0.8h, v1.8h
     STORE
 
+// compare: x0 x1
 case_mul_s:
     LOADQ 0, 16, 32
     mul v2.4s, v0.4s, v1.4s
     STORE
 
 // The 64-bit-vector forms, where only the low half of the destination is written.
+// compare: x0 x1
 case_mul_8b:
     LOADQ 0, 16, 32
     mul v2.8b, v0.8b, v1.8b
     STORE
 
+// compare: x0 x1
 case_mul_4h:
     LOADQ 0, 16, 32
     mul v2.4h, v0.4h, v1.4h
     STORE
 
 // MLA adds the product to the destination's own lanes, MLS subtracts it.
+// compare: x0 x1
 case_mla_h:
     LOADQ 0, 16, 32
     mla v2.8h, v0.8h, v1.8h
     STORE
 
+// compare: x0 x1
 case_mla_s:
     LOADQ 0, 16, 32
     mla v2.4s, v0.4s, v1.4s
     STORE
 
+// compare: x0 x1
 case_mla_4h:
     LOADQ 0, 16, 32
     mla v2.4h, v0.4h, v1.4h
     STORE
 
+// compare: x0 x1
 case_mls_h:
     LOADQ 0, 16, 32
     mls v2.8h, v0.8h, v1.8h
     STORE
 
+// compare: x0 x1
 case_mls_s:
     LOADQ 0, 16, 32
     mls v2.4s, v0.4s, v1.4s
     STORE
 
+// compare: x0 x1
 case_mls_4s:
     LOADQ 0, 16, 32
     mls v2.4s, v0.4s, v1.4s

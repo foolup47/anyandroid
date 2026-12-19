@@ -24,27 +24,30 @@ DEST_FIRST = {
     "mov", "movz", "movk", "movn", "adr", "adrp", "ldr", "ldrb", "ldrh", "ldrsw", "ldur",
     "add", "adds", "sub", "subs", "and", "ands", "orr", "eor", "bic", "orn", "eon", "bics",
     "lsl", "lsr", "asr", "ror", "mul", "madd", "msub", "smulh", "umulh", "udiv", "sdiv",
-    "neg", "negs", "mvn", "ubfx", "sbfx", "ubfiz", "sbfiz", "extr", "clz", "rbit", "rev",
+    "neg", "negs", "mvn", "ubfx", "sbfx", "ubfiz", "sbfiz", "bfi", "bfxil", "bfc", "extr", "clz", "rbit", "rev",
     "rev16", "rev32", "umov", "smov", "csel", "csinc", "csinv", "csneg", "cset", "csetm",
-    "fcvtzs", "fcvtzu", "scvtf", "ucvtf", "fmov", "abs", "cmn",
+    "fcvtzs", "fcvtzu", "scvtf", "ucvtf", "fmov", "abs",
 }
 NO_DEST = {
     "ret", "str", "strb", "strh", "stur", "stp", "ldp", "msr", "svc", "bl", "blr", "br",
-    "cmp", "tst", "nop", "b", "brk", "dmb", "dsb", "isb", "yield", "hint",
+    "cmp", "cmn", "ccmp", "ccmn", "tst", "nop", "b", "brk", "dmb", "dsb", "isb", "yield", "hint",
+    "stlr", "stlrb", "stlrh", "stnp", "sturb", "sturh",
     "stlr", "stlrb", "stlrh", "stnp", "sturb", "sturh",
 }
 REG = re.compile(r"^([xw])(\d+)$")
 
 
-def derive(lines, macros=None):
+def derive(lines, macros=None, call=None):
     """The compared registers a case's instruction lines write, as the directive's tokens."""
     written = set()
     unknown = []
     macros = macros or {}
     for text in lines:
+        if text.startswith("\\") and call:
+            text = ", ".join(call)
         if text.startswith(".") or text.startswith("//"):
             continue
-        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*:", text) or not text[:1].islower():
+        if re.match(r"^([A-Za-z_][A-Za-z0-9_]*|[0-9]+):", text) or text[:1] in ("\t", "#"):
             continue
         parts = text.split(None, 1)
         mnemonic = parts[0].split(".")[0]
@@ -61,8 +64,9 @@ def derive(lines, macros=None):
             continue
         elif mnemonic in macros:
             # A macro this fixture defines is read by its own body, so PAIR in the b5 slices declares the x0 and x1 its
-            # ldr lines write rather than being refused or guessed from its name (entry 594).
-            inner, inner_unknown = derive(macros[mnemonic], macros)
+            # ldr lines write rather than being refused or guessed from its name (entry 594). A body line that starts
+            # with a parameter is the call's own instruction, so the call's arguments are substituted and read.
+            inner, inner_unknown = derive(macros[mnemonic], macros, call=operands)
             written |= inner
             unknown.extend(inner_unknown)
             continue
@@ -138,7 +142,13 @@ def main(argv):
             failures.append("%s: instructions this tool does not read, so it cannot say what it writes: %s"
                             % (name, " ".join(sorted(set(unknown)))))
         if not written:
-            failures.append("%s: no instruction writes a compared register, so its directive would declare nothing" % name)
+            # An explicit `none` rather than a refusal: the case is real, it simply carries nothing out through a compared
+            # register, and the checker counts those separately from a case that forgot its directive (entry 596).
+            out.append("// compare: none")
+            out.append(label)
+            out.extend(body)
+            derived += 1
+            continue
         out.append("// compare: %s" % " ".join("x%d" % n for n in sorted(written)))
         out.append(label)
         out.extend(body)

@@ -13,6 +13,7 @@ _start:
     ret
 
 // A vector in and out of memory, at the two halves.
+// compare: x0 x1
 case_ldst_round:
     adr x9, in
     ldr q0, [x9]
@@ -23,6 +24,7 @@ case_ldst_round:
     ret
 
 // The same with an immediate offset, so the scaling is exercised rather than assumed.
+// compare: x0 x1
 case_ldst_offset:
     adr x9, in
     ldr q0, [x9, #16]
@@ -33,6 +35,7 @@ case_ldst_offset:
     ret
 
 // Every lane width out of the same vector.
+// compare: x0 x1
 case_umov_b:
     adr x9, in
     ldr q0, [x9]
@@ -40,6 +43,7 @@ case_umov_b:
     umov w1, v0.b[15]
     ret
 
+// compare: x0 x1
 case_umov_h:
     adr x9, in
     ldr q0, [x9]
@@ -47,6 +51,7 @@ case_umov_h:
     umov w1, v0.h[7]
     ret
 
+// compare: x0 x1
 case_umov_s:
     adr x9, in
     ldr q0, [x9]
@@ -54,6 +59,7 @@ case_umov_s:
     umov w1, v0.s[3]
     ret
 
+// compare: x0 x1
 case_umov_d:
     adr x9, in
     ldr q0, [x9]
@@ -62,6 +68,7 @@ case_umov_d:
     ret
 
 // An insert touches the lane it names and nothing else.
+// compare: x0 x1
 case_movins_b:
     adr x9, in
     ldr q0, [x9]
@@ -72,6 +79,7 @@ case_movins_b:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_movins_s:
     adr x9, in
     ldr q0, [x9]

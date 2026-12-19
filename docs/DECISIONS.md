@@ -29679,3 +29679,34 @@ Proved both ways after the change: against the depth-1 clone the row prints that
 Executable tree: `3a4fa8b14b7ee808` over 953 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 596. The column checker was reading first operands, not instructions, and B1a's hand-written directives had been fitted to its mistakes
+
+**1. What the checker got wrong.** `case-columns.py` decided what a case writes from a pattern that takes the register in the first operand position, and that pattern is not a model of the instruction. Five separate ways it was wrong, each of which had produced a verdict:
+- `str x0, [x9]` counted as a write of `x0`. A store reads its first operand. This is the defect entry 594 found, and it is why every B2 case reported one register written but undeclared.
+- `cmp x0, x2` counted as a write of `x0`, and so did `cmn`, `tst`, `ccmp` and `ccmn`. That is why `case_dpreg_cond` and `case_dpimm_ccmp` declared `x0` they never wrote.
+- `ldp x2, x3, [x9]` counted `x2` and not `x3`, so a case that declared the pair was refused for declaring a register nothing writes.
+- A case's body ended at its first bare `ret`, so `case_branch_call`, which calls one label and returns into another, hid `x0` and `x2` from both counters.
+- A case written through the fixture's own macro was invisible: `PAIR`, `LOAD` and `STORE` write `x0` and `x1`, and the checker saw nothing, so those cases were filed as writing nothing and their declarations were never checked.
+
+**2. What that did to the directives.** B1a's 78 hand-written directives had been fitted to those mistakes rather than to the instructions. Re-deriving them with a checker that reads the instruction changed eight and dropped one: `case_dpreg_cond` `x0 x1 x3 x4 x5 x6 x7` to `x1 x3 x4 x5 x6 x7`, `case_branch_call` `x1` to `x0 x1 x2`, `case_ldstimm_widths` `x0 x1 x2 x3 x4 x5 x6 x7` to `x4 x5 x6 x7`, `case_ldstimm_index` `x0 x1 x2 x3` to `x1 x2 x3`, `case_ldstreg` `x0 x1 x2 x3` to `x2 x3`, `case_ldstpair` `x0 x2 x4 x6` to `x2 x3 x6 x7`, `case_fp_single_d` `x0 x1 x2 x3 x4 x5 x6 x7` to `x0 x1 x2 x3 x6 x7`, `case_dpimm_ccmp` `x0 x1 x2` to `x1 x2`. Each was read against the case's instructions, not accepted from the tool: in every one the dropped registers are the ones the case stores or compares and the added ones are the ones its loads and its second return path write. `case_fp_movi` writes only vector and floating-point registers, so it now declares `// compare: none` - an explicit statement that it carries nothing out through a compared register, which the row counts and names instead of the silent absence that let a seven-register false declaration sit there.
+
+**3. The derivation pass, over every fixture.** 206 directives across fifteen fixtures: B1a 78, B2 8, B4 11, B4b 20, B5a 8, B5b 9, B5c 9, B5d 8, B5e 4, B5f 4, B5g 4, B5h 12, B5i 12, B5j 11, B5k 8. Every row prints its accounting line and passes, with `0 written but undeclared` in all fifteen. The tool learned what the checker learned: the fixture's own macros expanded with the call's arguments substituted for the parameters, numeric local labels skipped as labels, `bfi`, `bfxil` and `bfc` read as destinations rather than as branches, and `cmp`, `cmn`, `tst`, `ccmp` and `ccmn` read as no destination.
+
+**4. The reorder, and the two mutations that make it a check.** The missing check used to run after the review branch, and the review branch caught every case that wrote nothing: a case gutted until it wrote nothing at all reached it with its declaration intact and passed, so removing the only write from one of these small cases was a green edit - the same edit as removing one of two writes, which did red. The missing check now runs first and the review branch is only for a case that declares nothing, so `// compare: none` still passes (B1a's `case_fp_movi`) and a case whose declaration names registers it no longer writes reds.
+
+That is asserted rather than described. `scripts/arm64-case-columns-mutations.sh` copies B5a's fixture, checks the unmodified copy is green, then makes two mutations and requires each to red: one write removed from a case that still writes another (`case_ldst_offset`), and the only write removed from a case that writes nothing else (`case_umov_b`). Its run, line by line:
+
+- `mutations: the unmodified fixture is green, as it must be to make the two mutations meaningful`
+- `mutations: one write removed from a case that still writes another reds: case-columns: case_ldst_offset declares columns [0] that no instruction in it writes`
+- `mutations: the only write removed from a case that writes nothing else reds: case-columns: case_umov_b declares columns [0, 1] that no instruction in it writes`
+- `mutations: the baseline is green and both mutations red, so the missing check fires on the edit that used to pass`
+
+
+The second line in that block is the one that was green before this entry. **The script is not a gate row**, and the gate's 172 rows do not cover it: the row list is mirrored by the CI chunk plan, so adding a row is its own change rather than something to fold into this one, and until that change the proof runs when someone runs it. The gutted-case test from entry 594 still reds with the directive in place as well. The directives are comment lines, so nothing moved: `arm64 fixture pins: 45 file(s) in the tree match their pins, and the walk refuses both kinds of drift`, and every row's assembled-bytes assertion still reads RAN and equal. And the counters now bite where they were blind: B5h's twelve cases went from "declare nothing" to `12 cases, 12 declared, 12 compared, 0 written but undeclared` once the checker expanded `LOAD`/`STORE`, so their declarations are checked rather than excused.
+
+**What this entry does not establish.** That each declaration matches the case's intent rather than its instructions: what is checked is that the declaration and the instructions agree, and a case whose intent differs from what it does is a fixture question no checker can see. That the vector and floating-point results in B4, B4b and the B5 slices are compared: they are not, because the harness compares x0 to x7 and the flags, so a declaration covers only what a case carries out through those, and `none` in B1a's `case_fp_movi` is the honest statement of that limit rather than a gap in this pass.
+
+Executable tree: `c3710fba21c34c85` over 954 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

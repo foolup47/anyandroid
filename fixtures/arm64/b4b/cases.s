@@ -13,6 +13,7 @@ _start:
     ret
 
 // 1/3 narrowed to a single, in each of the four rounding modes.
+// compare: x0 x1
 case_fcvt_rn:
     ldr x9, lit_rn
     msr fpcr, x9
@@ -22,6 +23,7 @@ case_fcvt_rn:
     mrs x1, fpcr
     ret
 
+// compare: x0 x1
 case_fcvt_rp:
     ldr x9, lit_rp
     msr fpcr, x9
@@ -31,6 +33,7 @@ case_fcvt_rp:
     mrs x1, fpcr
     ret
 
+// compare: x0 x1
 case_fcvt_rm:
     ldr x9, lit_rm
     msr fpcr, x9
@@ -40,6 +43,7 @@ case_fcvt_rm:
     mrs x1, fpcr
     ret
 
+// compare: x0 x1
 case_fcvt_rz:
     ldr x9, lit_rz
     msr fpcr, x9
@@ -50,18 +54,21 @@ case_fcvt_rz:
     ret
 
 // The saturation bounds, in both directions.
+// compare: x0 x1
 case_cvtz_inf:
     fmov d0, x6
     fcvtzs w0, d0
     fcvtzs x1, d0
     ret
 
+// compare: x0 x1
 case_cvtz_nan:
     fmov d0, x0
     fcvtzs w0, d0
     fcvtzs x1, d0
     ret
 
+// compare: x0 x1
 case_cvtz_neg:
     ldr x9, lit_neg15
     fmov d0, x9
@@ -69,6 +76,7 @@ case_cvtz_neg:
     fcvtzs x1, d0
     ret
 
+// compare: x0 x1
 case_cvtzu_neg:
     ldr x9, lit_neg15
     fmov d0, x9
@@ -76,6 +84,7 @@ case_cvtzu_neg:
     fcvtzu x1, d0
     ret
 
+// compare: x0 x1
 case_cvtzu_inf:
     fmov d0, x6
     fcvtzu w0, d0
@@ -83,6 +92,7 @@ case_cvtzu_inf:
     ret
 
 // Integers back to floating point, both widths, both signs.
+// compare: x0 x1 x2
 case_scvtf_neg:
     ldr x9, lit_neg15
     fmov d0, x9
@@ -93,6 +103,7 @@ case_scvtf_neg:
     fmov x1, d4
     ret
 
+// compare: x0 x1 x2
 case_ucvtf:
     mov w2, #7
     ucvtf s3, w2
@@ -102,6 +113,7 @@ case_ucvtf:
     ret
 
 // The compare, in its three outcomes and against a NaN.
+// compare: x0
 case_cmp_lt:
     fmov d0, x7
     fmov d1, x3
@@ -109,12 +121,14 @@ case_cmp_lt:
     mrs x0, nzcv
     ret
 
+// compare: x0
 case_cmp_eq:
     fmov d0, x2
     fcmp d0, d0
     mrs x0, nzcv
     ret
 
+// compare: x0
 case_cmp_nan:
     fmov d0, x0
     fmov d1, x3
@@ -123,6 +137,7 @@ case_cmp_nan:
     ret
 
 // The select follows the flags the compare left.
+// compare: x0
 case_sel_eq:
     fmov d0, x2
     fmov d1, x3
@@ -131,6 +146,7 @@ case_sel_eq:
     fmov x0, d2
     ret
 
+// compare: x0
 case_sel_ne:
     fmov d0, x2
     fmov d1, x3
@@ -139,6 +155,7 @@ case_sel_ne:
     fmov x0, d2
     ret
 
+// compare: x0
 case_sqrt:
     fmov d0, x3
     fsqrt d2, d0
@@ -146,6 +163,7 @@ case_sqrt:
     ret
 
 // Round to integral: ties to even, toward zero, and the mode-directed form under round-toward-minus-infinity.
+// compare: x0
 case_frint_n:
     ldr x9, lit_twofive
     fmov d0, x9
@@ -153,6 +171,7 @@ case_frint_n:
     fmov x0, d2
     ret
 
+// compare: x0
 case_frint_z:
     ldr x9, lit_neg15
     fmov d0, x9
@@ -160,6 +179,7 @@ case_frint_z:
     fmov x0, d2
     ret
 
+// compare: x0 x1
 case_frint_mode:
     ldr x9, lit_rm
     msr fpcr, x9

@@ -133,7 +133,7 @@ case_dpreg_arith:
     ret
 
 // Conditional select in all four forms, and the CSET/CINC aliases.
-// compare: x0 x1 x3 x4 x5 x6 x7
+// compare: x1 x3 x4 x5 x6 x7
 case_dpreg_cond:
     cmp x0, x2
     csel x1, x0, x2, gt
@@ -171,7 +171,7 @@ case_dpreg_longmul:
 // The modified immediate into vector lanes, in the forms that are not a plain complement: cmode 1110 with op 1
 // shifts the byte by eight and does not complement it, which is the form the unwinder uses to write
 // 0x00ff000000ff00 into its CIE info (docs/DECISIONS.md entry 215).
-// compare: x0 x1 x2 x3 x4 x5 x6
+// compare: none
 case_fp_movi:
     movi d1, #0x00ff000000ff00
     movi v2.16b, #0x5a
@@ -2539,7 +2539,7 @@ case_branch_cond:
     ret
 
 // Branches: BL and RET, then BR through a register.
-// compare: x1
+// compare: x0 x1 x2
 case_branch_call:
     mov x9, x30
     adr x11, 1f
@@ -2555,7 +2555,7 @@ case_branch_call:
 
 // Loads and stores, unsigned immediate: the four widths, stored then read back, with the loads that
 // zero-extend and the loads that sign-extend.
-// compare: x0 x1 x2 x3 x4 x5 x6 x7
+// compare: x4 x5 x6 x7
 case_ldstimm_widths:
     adr x9, scratch
     str x0, [x9, #0]
@@ -2569,7 +2569,7 @@ case_ldstimm_widths:
     ret
 
 // Loads and stores, pre-index, post-index and a negative signed offset.
-// compare: x0 x1 x2 x3
+// compare: x1 x2 x3
 case_ldstimm_index:
     adr x9, scratch
     add x9, x9, #32
@@ -2580,7 +2580,7 @@ case_ldstimm_index:
     ret
 
 // Loads and stores, register offset, with and without the scaled shift.
-// compare: x0 x1 x2 x3
+// compare: x2 x3
 case_ldstreg:
     adr x9, scratch
     add x9, x9, #96
@@ -2592,7 +2592,7 @@ case_ldstreg:
     ret
 
 // The pair forms, 64-bit and 32-bit.
-// compare: x0 x2 x4 x6
+// compare: x2 x3 x6 x7
 case_ldstpair:
     adr x9, scratch
     add x9, x9, #128
@@ -2625,7 +2625,7 @@ case_fp_pair_d:
 
 // Single s and d register stores and loads, with the bytes on either side checked: what the store wrote, what the
 // load read back, and that the neighbours are untouched (docs/DECISIONS.md entry 211).
-// compare: x0 x1 x2 x3 x4 x5 x6 x7
+// compare: x0 x1 x2 x3 x6 x7
 case_fp_single_d:
     adr x9, scratch
     add x9, x9, #224
@@ -2697,7 +2697,7 @@ case_dpreg_extend:
     ret
 
 // Conditional compare, both polarities, register and immediate.
-// compare: x0 x1 x2
+// compare: x1 x2
 case_dpimm_ccmp:
     cmp x0, x2
     ccmp x0, x2, #0, eq

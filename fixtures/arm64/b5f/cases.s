@@ -8,6 +8,7 @@
 _start:
     ret
 
+// compare: x0 x1
 case_cmge_s:
     adr x9, in
     ldr q0, [x9]
@@ -19,6 +20,7 @@ case_cmge_s:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_cmge_b:
     adr x9, in
     ldr q0, [x9]
@@ -30,6 +32,7 @@ case_cmge_b:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_addp_s:
     adr x9, in
     ldr q0, [x9]
@@ -41,6 +44,7 @@ case_addp_s:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_addv_s:
     adr x9, in
     ldr q0, [x9]

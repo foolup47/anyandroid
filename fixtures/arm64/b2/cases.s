@@ -47,6 +47,7 @@ _start:
     svc #0
 
 // A store-exclusive succeeds while the monitor holds, and fails after a plain store to the same address.
+// compare: x1 x2 x4 x5 x7
 case_excl_basic:
     adr x9, scratch
     ldxr x1, [x9]
@@ -58,6 +59,7 @@ case_excl_basic:
     ret
 
 // The retry loop a guest writes around a store-exclusive.
+// compare: x1 x2 x3
 case_excl_loop:
     adr x9, scratch
     add x9, x9, #8
@@ -70,6 +72,7 @@ case_excl_loop:
     ret
 
 // The read-modify-write family: each returns the value it replaced.
+// compare: x1 x3 x5 x7
 case_rmw:
     adr x9, scratch
     add x9, x9, #16
@@ -81,6 +84,7 @@ case_rmw:
     ret
 
 // Signed and unsigned min and max.
+// compare: x1 x3 x5 x7
 case_rmw_minmax:
     adr x9, scratch
     add x9, x9, #24
@@ -92,6 +96,7 @@ case_rmw_minmax:
     ret
 
 // Swap returns the old value and leaves the new one.
+// compare: x1 x3 x4 x6
 case_swp:
     adr x9, scratch
     add x9, x9, #32
@@ -103,6 +108,7 @@ case_swp:
     ret
 
 // Compare-and-swap: one that matches and one that does not.
+// compare: x1 x2 x3 x5 x6 x7
 case_cas:
     adr x9, scratch
     add x9, x9, #40
@@ -118,6 +124,7 @@ case_cas:
     ret
 
 // Acquire, release and the barriers, with the values they order.
+// compare: x1 x3
 case_barrier:
     adr x9, scratch
     add x9, x9, #48
@@ -131,6 +138,7 @@ case_barrier:
     ret
 
 // Unaligned access at every width.
+// compare: x1 x3 x5 x6
 case_unaligned:
     adr x9, scratch
     add x9, x9, #57

@@ -30,6 +30,7 @@ _start:
 // REV64 reverses the bytes inside each 64-bit element. Only the byte arrangements are here: the oracle
 // disagrees with the architecture at the wider arrangements, and fixtures/arm64/b5k/rev64-wider.s holds that
 // disagreement as a probe rather than as a case (docs/DECISIONS.md entry 267).
+// compare: x0 x1
 case_rev64_b:
     LOADQ 0, 16, 32
     rev64 v2.16b, v0.16b
@@ -37,22 +38,26 @@ case_rev64_b:
 
 // REV32 reverses the bytes inside each 32-bit element, and REV16 inside each 16-bit element. Only the byte
 // arrangement of REV32 is here, for the same reason as REV64's.
+// compare: x0 x1
 case_rev32_b:
     LOADQ 0, 16, 32
     rev32 v2.16b, v0.16b
     STORE
 
+// compare: x0 x1
 case_rev16_b:
     LOADQ 0, 16, 32
     rev16 v2.16b, v0.16b
     STORE
 
 // The 64-bit-vector forms, where only the low half of the destination is written.
+// compare: x0 x1
 case_rev64_8b:
     LOADQ 0, 16, 32
     rev64 v2.8b, v0.8b
     STORE
 
+// compare: x0 x1
 case_rev16_8b:
     LOADQ 0, 16, 32
     rev16 v2.8b, v0.8b
@@ -60,16 +65,19 @@ case_rev16_8b:
 
 // EXT takes a window of the destination's length starting at a byte offset in the concatenation of the two
 // sources, so an offset that crosses the boundary is the case that matters.
+// compare: x0 x1
 case_ext_b:
     LOADQ 0, 16, 32
     ext v2.16b, v0.16b, v1.16b, #5
     STORE
 
+// compare: x0 x1
 case_ext_boundary:
     LOADQ 0, 16, 32
     ext v2.16b, v0.16b, v1.16b, #15
     STORE
 
+// compare: x0 x1
 case_ext_8b:
     LOADQ 0, 16, 32
     ext v2.8b, v0.8b, v1.8b, #3

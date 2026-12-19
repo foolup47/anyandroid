@@ -8,6 +8,7 @@ _start:
     ret
 
 // USHL with a positive count in one lane and a negative one in another.
+// compare: x0 x1
 case_ushl_s:
     adr x9, in
     ldr q0, [x9]
@@ -20,6 +21,7 @@ case_ushl_s:
     ret
 
 // SSHL, which shifts arithmetically on a negative count.
+// compare: x0 x1
 case_sshl_s:
     adr x9, in
     ldr q0, [x9]
@@ -32,6 +34,7 @@ case_sshl_s:
     ret
 
 // USHLL: four halfwords widened to four words, shifted by two.
+// compare: x0 x1
 case_ushll_s:
     adr x9, in
     ldr q0, [x9]
@@ -43,6 +46,7 @@ case_ushll_s:
     ret
 
 // SSHLL: four halfwords sign-extended and widened.
+// compare: x0 x1
 case_sshll_s:
     adr x9, in
     ldr q0, [x9]

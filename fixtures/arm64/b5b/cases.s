@@ -9,6 +9,7 @@
 _start:
     ret
 
+// compare: x0 x1
 case_add_s:
     adr x9, in
     ldr q0, [x9]
@@ -20,6 +21,7 @@ case_add_s:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_add_b:
     adr x9, in
     ldr q0, [x9]
@@ -31,6 +33,7 @@ case_add_b:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_sub_h:
     adr x9, in
     ldr q0, [x9]
@@ -42,6 +45,7 @@ case_sub_h:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_and_b:
     adr x9, in
     ldr q0, [x9]
@@ -53,6 +57,7 @@ case_and_b:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_orr_b:
     adr x9, in
     ldr q0, [x9]
@@ -64,6 +69,7 @@ case_orr_b:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_eor_b:
     adr x9, in
     ldr q0, [x9]
@@ -75,6 +81,7 @@ case_eor_b:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_cmhi_s:
     adr x9, in
     ldr q0, [x9]
@@ -86,6 +93,7 @@ case_cmhi_s:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_umax_s:
     adr x9, in
     ldr q0, [x9]
@@ -98,6 +106,7 @@ case_umax_s:
     ret
 
 // The pair load and the pair store, at an offset.
+// compare: x0 x1
 case_ldst_pair:
     adr x9, in
     ldp q0, q1, [x9]

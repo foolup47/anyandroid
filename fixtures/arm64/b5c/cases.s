@@ -8,6 +8,7 @@
 _start:
     ret
 
+// compare: x0 x1
 case_movi_b:
     movi v0.16b, #0x5a
     adr x10, vec
@@ -16,6 +17,7 @@ case_movi_b:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_movi_s:
     movi v0.4s, #0x5a
     adr x10, vec
@@ -24,6 +26,7 @@ case_movi_s:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_movi_shift:
     movi v0.4s, #0x5a, lsl #8
     adr x10, vec
@@ -32,6 +35,7 @@ case_movi_shift:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_mvni_s:
     mvni v0.4s, #0x5a
     adr x10, vec
@@ -40,6 +44,7 @@ case_mvni_s:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_dup_w:
     dup v0.4s, w2
     adr x10, vec
@@ -48,6 +53,7 @@ case_dup_w:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_dup_h:
     dup v0.8h, w3
     adr x10, vec
@@ -56,6 +62,7 @@ case_dup_h:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_dup_elem:
     adr x9, in
     ldr q0, [x9]
@@ -67,6 +74,7 @@ case_dup_elem:
     ret
 
 // The post-indexed pair load: the base moves by 32 and the two vectors come from where it was.
+// compare: x0 x1
 case_ldp_post:
     adr x9, in
     ldp q0, q1, [x9], #32
@@ -78,6 +86,7 @@ case_ldp_post:
     ret
 
 // The pre-indexed pair store: the base moves first, and the vectors land above it.
+// compare: x0 x1
 case_stp_pre:
     adr x9, in
     ldp q0, q1, [x9]

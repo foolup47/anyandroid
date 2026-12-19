@@ -28,64 +28,76 @@ _start:
 .endm
 
 // SQSUB at every lane width, including the two that reach the bottom of the signed range.
+// compare: x0 x1
 case_sqsub_b:
     LOADQ 0, 16
     sqsub v2.16b, v0.16b, v1.16b
     STORE
 
+// compare: x0 x1
 case_sqsub_h:
     LOADQ 32, 48
     sqsub v2.8h, v0.8h, v1.8h
     STORE
 
+// compare: x0 x1
 case_sqsub_s:
     LOADQ 64, 80
     sqsub v2.4s, v0.4s, v1.4s
     STORE
 
+// compare: x0 x1
 case_sqsub_d:
     LOADQ 96, 112
     sqsub v2.2d, v0.2d, v1.2d
     STORE
 
 // UQSUB clamps at zero rather than at the bottom of a signed range.
+// compare: x0 x1
 case_uqsub_b:
     LOADQ 0, 16
     uqsub v2.16b, v0.16b, v1.16b
     STORE
 
+// compare: x0 x1
 case_uqsub_h:
     LOADQ 32, 48
     uqsub v2.8h, v0.8h, v1.8h
     STORE
 
+// compare: x0 x1
 case_uqsub_s:
     LOADQ 64, 80
     uqsub v2.4s, v0.4s, v1.4s
     STORE
 
+// compare: x0 x1
 case_uqsub_d:
     LOADQ 96, 112
     uqsub v2.2d, v0.2d, v1.2d
     STORE
 
 // The 64-bit lane for the saturating adds, which entry 179's slice covered at 8, 16 and 32 bits only.
+// compare: x0 x1
 case_sqadd_d:
     LOADQ 96, 112
     sqadd v2.2d, v0.2d, v1.2d
     STORE
 
+// compare: x0 x1
 case_uqadd_d:
     LOADQ 96, 112
     uqadd v2.2d, v0.2d, v1.2d
     STORE
 
 // The 64-bit-vector forms, where Q is clear and only the low half is written.
+// compare: x0 x1
 case_sqsub_8b:
     LOADQ 0, 16
     sqsub v2.8b, v0.8b, v1.8b
     STORE
 
+// compare: x0 x1
 case_uqsub_4h:
     LOADQ 32, 48
     uqsub v2.4h, v0.4h, v1.4h

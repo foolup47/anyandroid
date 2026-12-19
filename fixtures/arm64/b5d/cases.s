@@ -20,21 +20,27 @@ _start:
     ret
 .endm
 
+// compare: x0 x1
 case_cmgt_s:
     PAIR cmgt v2.4s, v0.4s, v1.4s
 
+// compare: x0 x1
 case_cmeq_b:
     PAIR cmeq v2.16b, v0.16b, v1.16b
 
+// compare: x0 x1
 case_smax_h:
     PAIR smax v2.8h, v0.8h, v1.8h
 
+// compare: x0 x1
 case_smin_s:
     PAIR smin v2.4s, v0.4s, v1.4s
 
+// compare: x0 x1
 case_umin_s:
     PAIR umin v2.4s, v0.4s, v1.4s
 
+// compare: x0 x1
 case_shl_s:
     adr x9, in
     ldr q0, [x9]
@@ -45,6 +51,7 @@ case_shl_s:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_sshr_h:
     adr x9, in
     ldr q0, [x9]
@@ -55,6 +62,7 @@ case_sshr_h:
     ldr x1, [x10, #8]
     ret
 
+// compare: x0 x1
 case_ushr_b:
     adr x9, in
     ldr q0, [x9]
