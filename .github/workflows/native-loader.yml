@@ -407,6 +407,8 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-a5-census.sh
       - name: A5 step 3, the real libluanti.so loaded against the shim built for its census
         run: bash scripts/ci-log.sh bash scripts/row-a5-luanti-load.sh
+      - name: P0, the interpreter's ceiling on the object's own code
+        run: bash scripts/ci-log.sh bash scripts/row-p0-ceiling.sh
       - name: A5 step 4, the object's own SHA-1 against an oracle computed in the row
         run: bash scripts/ci-log.sh bash scripts/row-a5-luanti-sha1.sh
       - name: A5 step 5, the object's SHA-1 over its own .text against an oracle read out of the APK

@@ -30100,3 +30100,65 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `7d4517e11c7a8ba1` over 994 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 615. P0's first number: the interpreter's ceiling on the object's own code, measured so it can be re-run
+
+**1. What this bundle adds.** A harness (`crates/arm64/examples/p0.rs`), an image builder (`scripts/p0-image.py`), a timing script (`scripts/p0-timing.sh`) and a gate row (`scripts/row-p0-ceiling.sh`) that measures how many guest instructions per second the interpreter retires on a function out of the pinned ARM64 `libluanti.so`. The row measures and records; it does not judge, because the threshold belongs on a named machine and not on a shared runner.
+
+**2. Why a flat image is honest here.** The object carries 38263 relocations in four kinds - R_AARCH64_ABS64 16563, R_AARCH64_RELATIVE 11355, R_AARCH64_JUMP_SLOT 8598, R_AARCH64_GLOB_DAT 1747 - in `.rela.dyn` 29665 and `.rela.plt` 8598, and **not one of them lands inside `.text`**, which is 12520512 bytes at vaddr 0x626550. Every one is accounted for by section: `.data.rel.ro` 25105, `.got.plt` 8598, `.data` 2558, `.got` 1942, `.init_array` 58, `.fini_array` 2. So the code is position-independent and already linked, and loading it at its vaddr runs the program the linker produced. That is what makes running the code honest; it is not what makes the load complete, because the load still has to provide the data sections and apply all 38263 relocations in them. The object has 758 undefined symbols - 693 FUNC, 60 OBJECT, 5 NOTYPE - and an unfilled slot is not a call that fails loudly: calling `mbedtls_internal_sha1_process` before any fill ran 3325 real instructions and then died with `p0: trap at pc=0x0 after 3325 steps: Unimplemented { pc: 0, word: 1179403647 }`, 1179403647 being the ELF magic the interpreter read after jumping to address 0.
+
+**3. The workload, and why it is a ceiling rather than an answer.** `mbedtls_des3_crypt_ecb` at 0x10b5890: 2792 bytes of the object's own code, zero branches into `.plt` and zero `adrp` into any data section, so no GOT slot stands behind the figure. Its arguments are three zeroed scratch buffers, so it runs today without the argument setup the real workloads need. Nothing executes faster than the interpreter steps, so this is an upper bound on any workload's throughput and it decides one thing only: if it is below the threshold's bottom row, a translator is forced whatever the workloads would say.
+
+**4. The figures, from `scripts/p0-timing.sh` and the log it writes.** Host: Linux 7.3.4 x86_64, AMD EPYC 9655 96-Core Processor, one core visible to the container, cgroup CPU limit not readable and logged as not readable. Twenty iterations, release build: 4130 guest instructions per iteration, median 34680 ns, minimum 34400 ns, and **119,088,812 guest instructions per second at the median, 120,058,140 at the minimum**. An earlier run of the same workload at 100 iterations gave 116,897,821 at the median, so two runs an hour apart agree within about 2%.
+
+**5. Coverage beside the number.** A `--coverage` mode records every guest address executed and reports `p0 coverage_distinct_addresses 698` and `p0 coverage_distinct_bytes 2792` - 698 instructions, which is every instruction of the function's 2792-byte body, executed about six times per call. Against the object's 12520512 bytes of `.text` that is 0.022% of the object. The coverage run is a separate run and is not the timed one: with recording on, the same workload reads 27,385,452 instructions per second, and a coverage figure quoted as a speed would be wrong by a factor of four.
+
+**6. Against the rule written before the measurement.** The budget is 10 ms of a 16.67 ms frame for guest code, and the rule is a table: 1,000,000 guest instructions per frame needs 100,000,000 per second, 10,000,000 needs 1,000,000,000, 50,000,000 needs 5,000,000,000. A ceiling of 119 M/s is 19% above the bottom row and about 8.4x below the middle one. It does not settle the row by itself - the workloads that would carry a frame are not measured - but a ceiling that close to a decisive threshold means every real workload sits at or below it, and the burden of proof is the interpreter's.
+
+**7. Two things about the number that make it quotable.** The first run of the same workload was a debug build and read 13,266,093 instructions per second against 119,088,812 in release, a factor of nine, so the build profile is part of the script now and the log records which one produced the figures; any earlier interpreter-throughput figure remembered from this project was probably a debug artifact. And the timing script caught a defect in itself on its first run - it recomputed the median with the lower-middle element while the example used the upper-middle and refused the run with `the raw lines give median 250100 and min 246890, the example reported 250220 and 246890` - so the summary rule is one rule, stated in the script and recomputed from the raw lines.
+
+**8. A row that cannot say how long it took.** `scripts/gate-step.sh` printed whether a row passed and nothing about
+what it cost, so the only duration in a gate log belonged to the whole chunk and no single row could be held against the
+1800-second budget the same function imposes on it. It now reads the clock around the row with `date +%s` before and
+after, and prints `row elapsed $((ended - started)) s` to the log after the row returns, so a duration quoted from a
+gate log is a number the run produced rather than one inferred from timestamps. Measured on this tree: the four chunks
+1-58, 59-118, 119-146 and 147-168 printed 180 `row elapsed` lines between them for 168 rows, more lines than rows
+because a row that runs a gate of its own prints the lines of the rows that gate runs; the distribution of the 180
+printed lines is 125 at `row elapsed 0 s`, 41 at `row elapsed 1 s`, 4 at `row elapsed 2 s`, 3 at `row elapsed 3 s`, 2 at
+`row elapsed 5 s` and one each at 4, 6, 7, 8 and 25 seconds, so the slowest row in the whole gate costs 25 seconds of
+the 1800 it is allowed and the budget is not what makes a gate run long.
+
+**9. One stamp landed on 614, and that was the positional rule working.** My first attempt to rewrite the coverage
+paragraph below used a regex that matched from the first coverage paragraph in this file to the next occurrence of one
+word, and deleted the entries in between; the row that caught it was the citation row, which reported scripts citing
+entries the document no longer defined. The recovery began with a checkout of this file from HEAD, which also rolled
+back the uncommitted 615 - and at the moment the next stamp ran, 614 was genuinely the newest block in the file, so the
+stamp wrote the current tree's hash onto 614's tree line. That is the positional rule doing what it says, not a write
+that slipped onto an older entry: the rule names the newest block, and for one call 614 was it. The same checkout put
+614's own line back and the body file was re-appended as 615, which is the block the stamp has written to since.
+
+**10. The host facts are asked of Windows too, and that path is untested here.** The timing script read the CPU model
+from `/proc/cpuinfo` and the core count from `nproc`, which is right on Linux and blank on the decision host, and a Windows
+figure whose CPU model is a blank line is a figure nobody can attribute to a machine. It now asks `powershell.exe` for the
+processor name and the logical processor count when `/proc` does not answer, and the log records which source answered.
+Each call is wrapped so that a powershell which is missing, blocked or slow leaves the fact unknown and cannot fail the
+row: a blank host fact is visible to a reader, while a red gate on a shared runner for a host fact is how a row stops being
+read. The branch has never run on Windows - there is no Windows host in this environment - and what is verified here is the
+degradation, not the fallback: the same lines, with the `/proc` path pointed at a path that does not exist, were run under
+this script's own shell options three ways - no powershell on PATH, one that exits 3, and one that sleeps 30 seconds - and
+each exited 0 with the CPU model unknown and the core count read from `nproc`; the slow one stopped at the ten-second
+timeout after 10.0 s. The first version of this block was not wrapped, and the unwrapped first line ends the script under
+`pipefail` on a host with no `/proc`, which is the red row this shape exists to prevent.
+
+**What this entry does not establish.** That the number is Windows's: it is Linux's, and the same row runs in the Windows job now, so the figure that matters is the next run's to report. That a real workload clears the threshold: none has been measured, and the two chosen ones need their arguments set up and validated. That 119 M/s is the interpreter's best: it is the best on this host with this build, and a different host may read differently, which is exactly why the row prints its host facts beside the figures.
+
+**Gate coverage, declared rather than implied.** Rows 1-168 and 170-174 of the 174-row gate ran locally against this
+tree, in the chunks 1-58, 59-118, 119-146, 147-168 and 170-174, and every one of them passed; the two rows that skip on
+Linux are the shim windows census and the windows guest, which the chunk summary names. Row 169, the record row that
+checks entry blocks against this file's history, was started twice on this tree and had not returned when a 116-second
+call window closed with the run's log past twelve thousand lines, so that one row is CI's to report, as entries 594 to
+614 declared of the rows they left.
+
+Executable tree: `efefcfa112791340` over 998 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

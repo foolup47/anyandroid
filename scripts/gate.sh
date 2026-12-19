@@ -487,6 +487,7 @@ step bash scripts/row-a5-census.sh
 # A5 step 3: the real libluanti.so loads against the shim built for its census and every one of its names resolves to a
 # non-zero address (docs/DECISIONS.md entry 488).
 step bash scripts/row-a5-luanti-load.sh
+step bash scripts/row-p0-ceiling.sh
 # A5 step 4: the pinned object's own SHA-1 over fixed inputs, against an oracle computed in the row (docs/DECISIONS.md
 # entry 490).
 step bash scripts/row-a5-luanti-sha1.sh

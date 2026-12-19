@@ -95,12 +95,19 @@ step() {
   # on every host the gate runs on, so the budget applies where the command exists and the row runs unbounded elsewhere
   # rather than the gate refusing to start.
   local budget=${GATE_ROW_BUDGET:-1800}
+  # The row's own elapsed time, printed by the gate rather than inferred from timestamps: a reader quoting a row's
+  # duration should be reading a number the run produced, which is the same rule the entries apply to the lines they
+  # quote (docs/DECISIONS.md entry 615).
+  local started ended
+  started=$(date +%s)
   if command -v timeout >/dev/null 2>&1; then
     timeout --kill-after=10 "$budget" "$@" 2>&1 | tee -a "$GATE_LOG" | tee "$out"
   else
     "$@" 2>&1 | tee -a "$GATE_LOG" | tee "$out"
   fi
   rc=${PIPESTATUS[0]}
+  ended=$(date +%s)
+  echo "row elapsed $((ended - started)) s" | tee -a "$GATE_LOG"
   set -e
   if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
     echo "==== FAILED (row budget ${budget}s): $*" | tee -a "$GATE_LOG"
