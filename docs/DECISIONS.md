@@ -30309,3 +30309,27 @@ its value.
 Executable tree: `7fe49152ccdaa725` over 1003 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), taking the first 16 hex characters of the digest, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 620. The native side is timed in batches, because a single call is smaller than the clock
+
+**1. What was wrong with the denominator.** The Windows run of the control read a native median of 500 ns and a minimum of 400 ns, quantized at 100 ns, and its two statistics disagreed by 25%: `slowdown_of_mins` 173.25 against a paired median of 139.40. That gap was the timer, not the interpreter. A single native call is smaller than one step of that clock - a fraction of a microsecond, so on a host whose clock steps in 100 ns the minimum is one clock tick and the median is five, and every ratio computed from them inherits the granularity. The guest side needed nothing: 70 microseconds per iteration is far above any host's resolution.
+
+**2. What the control does now.** An iteration is timed over a batch of native calls - 200 by default, chosen so one iteration takes tens of microseconds - and prints `p0 native raw iteration <i> calls <batch> nanos <total>`. The per-call figure is the quotient, printed as `median_nanos_per_call` and `min_nanos_per_call` to three decimals, and `calls_per_iteration` is printed beside them so a reader can see what was batched. The row recomputes every per-call value from the raw lines rather than taking the summary, and derives all three statistics from those: on this host in the run that landed this entry, `slowdown_of_medians 195.02 (guest median 35630 ns / native median 182.700 ns)`, `slowdown_of_mins 194.17 (guest min 35320 ns / native min 181.900 ns)` and `slowdown_median_of_paired_ratios 194.96 over 20 paired iterations`. The three agree to within 0.5%, which is what a real denominator looks like; before this entry they differed by 25% on the Windows host.
+
+**3. What the batch does not change.** The three statistics keep their meanings: the ratio of the medians, the ratio of the minimums, and the median of the per-iteration ratios. The guest side still runs one iteration per call of the workload, because it does not need batching. The control still uses the same three zeroed scratch buffers, zeroed once and reused, so the batch measures the same work repeated and not a different workload.
+
+**4. An assertion this entry removed, and put back.** The rewrite of the row's native block dropped the missing-zlib mutation that
+entry 619 added: the block I replaced ran from the raw-line recomputation to the closing line, and the mutation sat between
+them, so it went with it. Nothing failed - a removed assertion is invisible in a green log, which is exactly why the rule
+now is that a bundle whose diff removes an assertion names the assertion and the reason in its entry. It is restored, it
+runs at one iteration and one call per iteration, and the row prints its refusal again: `p0_control: libz.so could not be
+registered from target/p0-ceiling/no-such-libz.so: ... No such file or directory`. The rest of the row's diff was read line
+by line for other removals: every other deleted line is a consequence of the batching - the single-call raw lines, the old
+`median_nanos` fields and the old paired-statistic parse - and no other assertion was touched. The control's default batch
+is 200, which is the figure the row passes and the figure this entry states.
+
+**What this entry does not establish.** That the Windows host's numbers are now exact: batching removes the quantization from the denominator but a shared runner's clock and neighbours still move it, which is why the statistic is a within-run ratio. That 200 is the right batch on every host: it is chosen for tens of microseconds per iteration and the row prints what it used, so a host where that is wrong says so in its own log. That the three statistics will always agree: they agree here to 0.5%, and the point of printing all three is that a reader sees when they do not.
+
+Executable tree: `8f2690efca6c6cc3` over 1003 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), taking the first 16 hex characters of the digest, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

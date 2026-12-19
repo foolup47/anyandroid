@@ -28,9 +28,22 @@ const BIONIC_SONAMES: [&str; 8] = [
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 4 {
-        eprintln!("usage: p0_control <object> <symbol> <iterations>");
+        eprintln!("usage: p0_control <object> <symbol> <iterations> [calls-per-iteration]");
         std::process::exit(2);
     }
+    // One native call is a fraction of a microsecond, which is the timer's own granularity: timing single calls made the
+    // minimum statistic an artefact of the clock (docs/DECISIONS.md entry 620). An iteration times a batch of calls, and
+    // the per-call figure is derived from the batch, so the number is the host's and not the timer's.
+    let batch: usize = match args.get(4) {
+        Some(value) => match value.parse() {
+            Ok(n) if n > 0 => n,
+            _ => {
+                eprintln!("p0_control: calls-per-iteration must be a positive integer");
+                std::process::exit(2);
+            }
+        },
+        None => 200,
+    };
     let iterations: usize = match args[3].parse() {
         Ok(n) if n > 0 => n,
         _ => {
@@ -139,28 +152,34 @@ fn main() {
     let mut context = vec![0u8; 4096];
     let input = vec![0u8; 4096];
     let mut output = vec![0u8; 4096];
-    let mut nanos: Vec<u128> = Vec::with_capacity(iterations);
+    let mut totals: Vec<u128> = Vec::with_capacity(iterations);
     for iteration in 0..iterations {
         let before = std::time::Instant::now();
-        let _ = unsafe { call(context.as_mut_ptr(), input.as_ptr(), output.as_mut_ptr()) };
-        let elapsed = before.elapsed().as_nanos();
-        nanos.push(elapsed);
-        println!("p0 native raw iteration {iteration} nanos {elapsed}");
+        for _ in 0..batch {
+            let _ = unsafe { call(context.as_mut_ptr(), input.as_ptr(), output.as_mut_ptr()) };
+        }
+        let total = before.elapsed().as_nanos();
+        totals.push(total);
+        println!("p0 native raw iteration {iteration} calls {batch} nanos {total}");
     }
+    let nanos: Vec<u128> = totals.clone();
     let mut sorted = nanos.clone();
     sorted.sort_unstable();
-    let median = sorted[sorted.len() / 2];
-    let min = sorted[0];
+    let median_total = sorted[sorted.len() / 2] as f64;
+    let min_total = sorted[0] as f64;
+    let median_per_call = median_total / batch as f64;
+    let min_per_call = min_total / batch as f64;
     println!("p0 native iterations {iterations}");
-    println!("p0 native median_nanos {median}");
-    println!("p0 native min_nanos {min}");
-    if median > 0 {
+    println!("p0 native calls_per_iteration {batch}");
+    println!("p0 native median_nanos_per_call {median_per_call:.3}");
+    println!("p0 native min_nanos_per_call {min_per_call:.3}");
+    if median_per_call > 0.0 {
         println!(
             "p0 native calls_per_second_median {:.0}",
-            1e9 / median as f64
+            1e9 / median_per_call
         );
     }
-    if min > 0 {
-        println!("p0 native calls_per_second_min {:.0}", 1e9 / min as f64);
+    if min_per_call > 0.0 {
+        println!("p0 native calls_per_second_min {:.0}", 1e9 / min_per_call);
     }
 }

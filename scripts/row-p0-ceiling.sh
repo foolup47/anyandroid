@@ -69,37 +69,46 @@ if [ -z "$zlib" ]; then
 fi
 echo "p0 ceiling: the native control loads $work/libluanti-x86_64.so with shim ${shim:-none} and zlib ${zlib:-none}"
 native_rc=0
+# One native call is a fraction of a microsecond, which is the timer's granularity on some hosts: the Windows run read a
+# native median of 500 ns quantized at 100 ns, which made the minimum statistic an artefact of the clock rather than a
+# property of the interpreter (docs/DECISIONS.md entry 620). An iteration therefore times a batch of calls and the per-call
+# figure is derived from the batch, so the number is the host's.
 ANYANDROID_SHIM="$shim" ANYANDROID_ZLIB="$zlib" cargo run -q --release -p anyandroid-native --example p0_control -- \
-  "$work/libluanti-x86_64.so" mbedtls_des3_crypt_ecb 20 > "$work/native.log" 2>&1 || native_rc=$?
-if [ "$native_rc" -ne 0 ] || ! grep -q '^p0 native median_nanos ' "$work/native.log"; then
+  "$work/libluanti-x86_64.so" mbedtls_des3_crypt_ecb 20 200 > "$work/native.log" 2>&1 || native_rc=$?
+if [ "$native_rc" -ne 0 ] || ! grep -q '^p0 native median_nanos_per_call ' "$work/native.log"; then
   echo "p0 ceiling: the native control did not run, and this is the last of what it said:"
   tail -5 "$work/native.log" | sed 's/^/p0 ceiling: /'
   exit 1
 fi
 native_raw=$(grep -c '^p0 native raw iteration ' "$work/native.log" || true)
-# Both medians are recomputed here from the raw lines of their own side, and the ratio is printed with the two numbers it
-# was computed from, so a reader divides the printed figures and gets the printed ratio (docs/DECISIONS.md entry 617).
+# Both sides are recomputed here from their own raw lines, and every ratio is printed with the two numbers it was computed
+# from, so a reader divides the printed figures and gets the printed ratio (docs/DECISIONS.md entries 617 and 620).
 guest_median=$(sed -n 's/^p0 raw iteration [0-9]* steps [0-9]* nanos \([0-9]*\)/\1/p' "$work/timing.log" | sort -n | awk '{a[NR]=$1} END {print a[int(NR/2)+1]}')
 guest_min=$(sed -n 's/^p0 raw iteration [0-9]* steps [0-9]* nanos \([0-9]*\)/\1/p' "$work/timing.log" | sort -n | head -1)
-native_median=$(sed -n 's/^p0 native raw iteration [0-9]* nanos \([0-9]*\)/\1/p' "$work/native.log" | sort -n | awk '{a[NR]=$1} END {print a[int(NR/2)+1]}')
-native_min=$(sed -n 's/^p0 native raw iteration [0-9]* nanos \([0-9]*\)/\1/p' "$work/native.log" | sort -n | head -1)
-grep -E '^p0 native (host|object|symbol_kind|symbol_address|median_nanos|min_nanos|calls_per_second)' "$work/native.log" | sed 's/^/p0 ceiling: /'
-echo "p0 ceiling: raw lines $native_raw on the native side; guest median $guest_median ns, native median $native_median ns, guest min $guest_min ns, native min $native_min ns, all recomputed here from the raw lines"
+# The native side's raw lines carry a batch total and the batch size; the per-call figure is the quotient.
+per_call="$work/per-call.txt"
+sed -n 's/^p0 native raw iteration [0-9]* calls \([0-9]*\) nanos \([0-9]*\)/\2 \1/p' "$work/native.log" | awk '{ if ($2 > 0) printf "%.6f\n", $1 / $2 }' > "$per_call"
+native_median=$(sort -n "$per_call" | awk '{a[NR]=$1} END {print a[int(NR/2)+1]}')
+native_min=$(sort -n "$per_call" | head -1)
+batch=$(sed -n 's/^p0 native calls_per_iteration //p' "$work/native.log" | head -1)
+grep -E '^p0 native (host|object|symbol_kind|symbol_address|calls_per_iteration|median_nanos_per_call|min_nanos_per_call|calls_per_second)' "$work/native.log" | sed 's/^/p0 ceiling: /'
+printf 'p0 ceiling: raw lines %s on the native side at %s calls each; guest median %s ns per iteration, native median %.3f ns per call, guest min %s ns, native min %.3f ns, all recomputed here from the raw lines\n' "$native_raw" "$batch" "$guest_median" "$native_median" "$guest_min" "$native_min"
 echo "p0 ceiling: the ratio is a time ratio - guest nanoseconds per iteration over native nanoseconds per call - and the two"
 echo "p0 ceiling: instruction counts are not comparable because the instruction sets differ"
-awk -v g="$guest_median" -v n="$native_median" -v gm="$guest_min" -v nm="$native_min" 'BEGIN { printf "p0 ceiling: slowdown_of_medians %.2f (guest median %d ns / native median %d ns)\n", g / n, g, n; printf "p0 ceiling: slowdown_of_mins %.2f (guest min %d ns / native min %d ns)\n", gm / nm, gm, nm }'
-# The paired statistic as well: for each iteration, its guest time over its native time, then the median of those 20
-# ratios. It is a different number from the ratio of the medians and is labelled as what it is.
+awk -v g="$guest_median" -v n="$native_median" -v gm="$guest_min" -v nm="$native_min" 'BEGIN { printf "p0 ceiling: slowdown_of_medians %.2f (guest median %s ns / native median %.3f ns)\n", g / n, g, n; printf "p0 ceiling: slowdown_of_mins %.2f (guest min %s ns / native min %.3f ns)\n", gm / nm, gm, nm }'
+# The paired statistic as well: for each iteration, its guest time over its native time, then the median of those ratios.
+# It is a different number from the ratio of the medians and is labelled as what it is.
 paste <(sed -n 's/^p0 raw iteration \([0-9]*\) steps [0-9]* nanos \([0-9]*\)/\1 \2/p' "$work/timing.log") \
-      <(sed -n 's/^p0 native raw iteration \([0-9]*\) nanos \([0-9]*\)/\1 \2/p' "$work/native.log") |
-  awk '$1 == $3 && $4 > 0 { printf "%.6f\n", $2 / $4 }' | sort -n |
+      <(sed -n 's/^p0 native raw iteration \([0-9]*\) calls \([0-9]*\) nanos \([0-9]*\)/\1 \3 \2/p' "$work/native.log") |
+  awk '$1 == $3 && $4 > 0 && $5 > 0 { printf "%.6f\n", $2 / ($4 / $5) }' | sort -n |
   awk '{a[NR]=$1} END { if (NR > 0) printf "p0 ceiling: slowdown_median_of_paired_ratios %.2f over %d paired iterations\n", a[int(NR/2)+1], NR; else print "p0 ceiling: no iteration was paired on both sides, so the paired statistic is not printed" }'
 # The row has to be able to fail for the reason it names: point the zlib at a path that does not exist and require the
 # control to refuse with libz named. A row that cannot be reddened this way cannot tell a working control from a broken one
-# (docs/DECISIONS.md entry 619).
+# (docs/DECISIONS.md entry 619). This assertion was dropped by a rewrite of this block in entry 620 and restored in the same
+# bundle once it was noticed; entry 620 records that, because a bundle whose diff removes an assertion has to say so.
 mut_rc=0
 ANYANDROID_SHIM="$shim" ANYANDROID_ZLIB="$work/no-such-libz.so" cargo run -q --release -p anyandroid-native --example p0_control -- \
-  "$work/libluanti-x86_64.so" mbedtls_des3_crypt_ecb 1 > "$work/native-mutation.log" 2>&1 || mut_rc=$?
+  "$work/libluanti-x86_64.so" mbedtls_des3_crypt_ecb 1 1 > "$work/native-mutation.log" 2>&1 || mut_rc=$?
 if [ "$mut_rc" -eq 0 ]; then
   echo "p0 ceiling: FAILED: the control accepted a zlib path that does not exist, so this row cannot tell a working control from a broken one"
   exit 1
