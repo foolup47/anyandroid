@@ -30233,3 +30233,48 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 Executable tree: `11de3a76fa7831fd` over 1002 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), taking the first 16 hex characters of the digest, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 618. The measurement chose the translator, so here is its specification and the route that is gone
+
+**1. What the numbers decided, and what they ruled out.** Three hosts ran the same row on the same object, and the ratios
+they produced disagree by a factor of two. On this host, an AMD EPYC 9655, the guest side is a median of 36,529 ns per
+iteration against a native median of 200 ns per call: 182.65 as the ratio of the medians, 189.68 as the ratio of the
+minimums, 182.10 as the median of the twenty paired ratios. On the verifier's host the guest side is 41,400 ns against a
+native side of about 450 ns, which reads 93 to 96 across four runs. The absolute rates are 119 to 121 million guest
+instructions per second on the two named EPYC hosts and 92,704,826 on a single-core container whose quota is unknown.
+The ratio is therefore not portable between hosts, and the reason is the denominator: the native call is 200 to 450
+nanoseconds, so clock and contention dominate it, and the verifier's host was only 15% slower on the guest side while its
+native side was 2.25 times slower. What survives both hosts is the range - the interpreter costs between 90 and 190 times
+native, three to six times past the 30-fold line - so no host tested brings it near the line, and that is what the
+decision rests on rather than either figure on its own. A 10 ms guest budget in a 60 fps frame affords about 1.19 million
+guest instructions per frame on this host and about 0.93 million on the container, which is not a frame of 3D work.
+Ruled out: keeping the interpreter and tuning it, because every host measured sits far past the line and the ratio's own
+host-dependence says the gap is not something a faster machine closes; rebuilding the object or replacing its libraries,
+because the object is the workload and not the subject; and the `dlopen` control route, which section 2 records as
+impossible and which is now deleted from the tree rather than left as a mode. Chosen: a translator, with the interpreter
+kept as its oracle, because the interpreter is already correct on the cases the fixtures carry and correctness is what a
+translator is hardest to get right. What the numbers do not do is separate the engine from the host: they put the gap far
+past the line on every host measured and they show that a short native call makes the ratio host-dependent, so the
+separation is not clean and is not claimed.
+
+**2. The route that is gone.** `crates/arm64/examples/p0.rs` carried a `--native` mode that loaded the object with `dlopen` on unix and `LoadLibraryA` on Windows. It never worked and could not: the object is an Android ELF, `dlopen` fails first on `libOpenSLES.so` and then, with the Android-only dependencies stubbed, on `version 'LIBC' not found`, and `LoadLibraryA` cannot load an ELF at all. The control that does work lives in `crates/native/examples/p0_control.rs` and goes through this tree's own loader. The mode is deleted rather than marked, because a second control in the tree implementing the rejected route is what a future reader tries first.
+
+**3. P0's role changes.** P0 stops being a gate on whether to build a translator and becomes the translator's benchmark: the same function, the same iteration count, the same host facts, and the same three slowdown statistics, run on every push. A translated block's value is measured against the number the interpreter posts on the same host in the same run, which is what makes the figure portable between a CI runner and a target machine.
+
+**4. Which instruction groups come first, and why that order.** The specification puts the order under measurement rather than under taste: a group enters the translator in the order its share of the benchmark's executed instructions, so the first slice buys the largest reduction in the workload that decides the question. The benchmark is `mbedtls_des3_crypt_ecb` at 0x10b5890, a 2792-byte body covering 698 distinct instructions and 4130 steps per call, with no branch into `.plt` and no `adrp` into any data section. The first group is the one that function is made of - data-processing register and immediate forms (shifts, rotates, `EOR`, `AND`, `ORR`, `MOV`), the load and store forms it uses against its stack, and the compare-and-conditional-branch pair that closes its loop - because that set is what it takes to run this function end to end, and a translated block that cannot run a real function end to end measures nothing.
+
+**5. The interpreter is the oracle, and the fixtures are the cases.** A translated block is accepted only when it produces the same registers and the same flags as `Machine::step` does on the same case from the same state. The committed fixtures - b1a, b2, b4, b4b, b5a to b5k, b6a to b6g and b7a, with their pins - are the case set, and the first slice's acceptance is one of those cases passing both ways: translated, and interpreted, with the register and flag comparison printed rather than asserted in prose.
+
+**6. The block cache's key and its invalidation rule.** The key is the guest program counter together with the generation of every 128-byte granule the block covers, and the invalidation rule is that a block whose granules' generations have moved is discarded and translated again. The generations are the interpreter's own: `Machine::new_generations` builds one counter per granule and the store path bumps them, so the translator reads the same counters rather than keeping a second notion of when code changed. That is deliberate: two mechanisms for one question is how a stale block survives.
+
+**7. Where self-modifying code is detected.** At the write, not at dispatch: the store path already bumps the granule's generation, so a write into code invalidates every block covering that granule before the next dispatch can use one. b2's self-modifying fixture is the case that shows it, and the acceptance is that the fixture runs to the same result as the interpreter with the re-translation visible in a count, and that a deliberately broken translator which skips the generation check is red on that fixture rather than green on all of them.
+
+**8. What the first slice is.** The smallest thing that runs a real function end to end rather than the simplest group in isolation: a translated block that can call into the interpreter and return to translated code, with one committed case passing both ways, and the benchmark's slowdown printed beside the interpreter's. That is the milestone that makes the schedule measurable, and a slip in it is reported the day it is seen rather than at the next boundary.
+
+**Gate coverage.** All 175 rows of the gate ran locally in the repository against this tree, in five chunks that tile 1-175, and the merge accepted the set: `all rows passed (175 rows, 2 skipped: shim windows census, windows guest), run in 5 chunks`. The row that measures the interpreter and its native control ran in that pass, and the structural row this bundle added runs in it too.
+
+**What this entry does not establish.** That the translator reaches the interpreter's correctness on the whole fixture set: one case passing both ways is the first slice, not the last. That the group order is right: it is a rule about measured frequency, and the histogram that applies it to the benchmark's 698 instructions is the first slice's own work. That the speedup is what the slowdown predicts: a translated block's cost is not the native call's cost, and the number that matters is what the benchmark reads with translation on.
+
+Executable tree: `9adb3ab33f9dcb8f` over 1002 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), taking the first 16 hex characters of the digest, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

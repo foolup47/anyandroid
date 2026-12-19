@@ -1,75 +1,15 @@
 //! P0: guest instructions per second, running a function out of a loaded AArch64 image.
 //!
 //! usage: p0 <image> <entry-hex> <stop-hex> <iterations> [x0 x1 x2 x3 x4] [--sp <hex>]
-//!        p0 --native <library> <symbol> <iterations>
 //!
-//! The second form is the control the first one needs: the same function, compiled natively for this host, called in the
-//! same run with the same three zeroed scratch buffers and the same iteration count. Without it a slow interpreter and a
-//! slow host are the same reading (docs/DECISIONS.md entry 617).
+//! The native control is not here: it lives in `crates/native/examples/p0_control.rs`, because the object is an Android
+//! ELF that neither host's loader will take, and a `dlopen` mode in this file was a second control implementing the route
+//! entry 617's section 2 records as impossible (docs/DECISIONS.md entry 618).
 //!
 //! `image` is a flat memory image indexed by address, so it is as long as the highest address the workload
 //! touches. Each iteration resets the registers and runs from `entry` until the program counter reaches `stop`,
 //! which is where the caller's link register points; the run is counted in guest instructions and timed, and the
 //! two are printed together so a number cannot be read without the workload that produced it.
-/// Load a shared library and resolve one symbol, on the host that is running the control.
-mod native {
-    #[cfg(unix)]
-    mod imp {
-        use std::ffi::{c_char, c_void, CString};
-
-        #[link(name = "dl")]
-        extern "C" {
-            fn dlopen(filename: *const c_char, flag: i32) -> *mut c_void;
-            fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-        }
-
-        pub fn open(path: &str, symbol: &str) -> Result<*mut c_void, String> {
-            let path = CString::new(path).map_err(|e| e.to_string())?;
-            let symbol = CString::new(symbol).map_err(|e| e.to_string())?;
-            // RTLD_NOW: a library whose own imports cannot be bound fails here rather than on the first call, so a broken
-            // load is a refusal and not a number.
-            let handle = unsafe { dlopen(path.as_ptr(), 2) };
-            if handle.is_null() {
-                return Err("the library could not be opened".to_string());
-            }
-            let address = unsafe { dlsym(handle, symbol.as_ptr()) };
-            if address.is_null() {
-                return Err("the symbol is not exported by that library".to_string());
-            }
-            Ok(address)
-        }
-    }
-
-    #[cfg(windows)]
-    mod imp {
-        use std::ffi::{c_char, c_void};
-
-        #[link(name = "kernel32")]
-        extern "system" {
-            fn LoadLibraryA(name: *const c_char) -> *mut c_void;
-            fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
-        }
-
-        pub fn open(path: &str, symbol: &str) -> Result<*mut c_void, String> {
-            let mut path_bytes = path.as_bytes().to_vec();
-            path_bytes.push(0);
-            let mut symbol_bytes = symbol.as_bytes().to_vec();
-            symbol_bytes.push(0);
-            let module = unsafe { LoadLibraryA(path_bytes.as_ptr() as *const c_char) };
-            if module.is_null() {
-                return Err("the library could not be loaded".to_string());
-            }
-            let address = unsafe { GetProcAddress(module, symbol_bytes.as_ptr() as *const c_char) };
-            if address.is_null() {
-                return Err("the symbol is not exported by that library".to_string());
-            }
-            Ok(address)
-        }
-    }
-
-    pub use imp::open;
-}
-
 use anyandroid_arm64::Machine;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -78,72 +18,8 @@ fn hex(s: &str) -> Option<u64> {
     u64::from_str_radix(s.trim_start_matches("0x"), 16).ok()
 }
 
-/// The control: the same function compiled natively for this host, timed the same way as the interpreted run.
-///
-/// The three scratch buffers are zeroed once and reused across iterations, as the image's are, so the two sides differ in
-/// the engine and in nothing else this function can see.
-fn native_control(args: &[String]) -> ExitCode {
-    if args.len() < 5 {
-        eprintln!("usage: p0 --native <library> <symbol> <iterations>");
-        return ExitCode::from(2);
-    }
-    let iterations: usize = match args[4].parse() {
-        Ok(n) if n > 0 => n,
-        _ => {
-            eprintln!("p0: iterations must be a positive integer");
-            return ExitCode::from(2);
-        }
-    };
-    let address = match native::open(&args[2], &args[3]) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("p0: native control: {e} ({} in {})", args[3], args[2]);
-            return ExitCode::from(1);
-        }
-    };
-    #[allow(clippy::type_complexity)]
-    let call: extern "C" fn(*mut u8, *const u8, *mut u8) -> i32 =
-        unsafe { std::mem::transmute(address) };
-    let mut context = vec![0u8; 4096];
-    let input = vec![0u8; 4096];
-    let mut output = vec![0u8; 4096];
-    let mut nanos: Vec<u128> = Vec::with_capacity(iterations);
-    let started = Instant::now();
-    for iteration in 0..iterations {
-        let before = Instant::now();
-        let _ = call(context.as_mut_ptr(), input.as_ptr(), output.as_mut_ptr());
-        let elapsed = before.elapsed().as_nanos();
-        nanos.push(elapsed);
-        println!("p0 native raw iteration {iteration} nanos {elapsed}");
-    }
-    let secs = started.elapsed().as_secs_f64();
-    let mut sorted = nanos.clone();
-    sorted.sort_unstable();
-    let median = sorted[sorted.len() / 2];
-    let min = sorted[0];
-    println!("p0 native library {}", args[2]);
-    println!("p0 native symbol {}", args[3]);
-    println!("p0 native iterations {iterations}");
-    println!("p0 native elapsed {:.6} s", secs);
-    println!("p0 native median_nanos {median}");
-    println!("p0 native min_nanos {min}");
-    if median > 0 {
-        println!(
-            "p0 native calls_per_second_median {:.0}",
-            1e9 / median as f64
-        );
-    }
-    if min > 0 {
-        println!("p0 native calls_per_second_min {:.0}", 1e9 / min as f64);
-    }
-    ExitCode::SUCCESS
-}
-
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("--native") {
-        return native_control(&args);
-    }
     if args.len() < 5 {
         eprintln!("usage: p0 <image> <entry-hex> <stop-hex> <iterations> [x0..x4] [--sp <hex>]");
         return ExitCode::from(2);
