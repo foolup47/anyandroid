@@ -90,10 +90,37 @@ def main(argv: list[str]) -> int:
         stamped = stamp(sample, "bbbbbbbbbbbbbbbb", 11)
         assert "`bbbbbbbbbbbbbbbb` over 11 files" in stamped
         assert "`aaaaaaaaaaaaaaaa` over 10 files" in stamped
+        # A file with one entry and one tree line is the ordinary case and must stamp, not refuse: the case that used to
+        # sit here was wrapped in `except SystemExit: pass` with no assertion that anything raised, so it passed whether
+        # the script worked or not - the check-that-cannot-fail defect inside the self-test of the tool that keeps the
+        # record honest (docs/DECISIONS.md entry 605).
+        single = "## 1\n\nExecutable tree: `cccccccccccccccc` over 1 files.\n"
+        once = stamp(single, "d" * 16, 1)
+        assert "`dddddddddddddddd` over 1 files" in once, once
+
+        # The newest block carrying two tree lines is the case the script must refuse rather than guess.
+        two = "## 1\n\nExecutable tree: `eeeeeeeeeeeeeeee` over 2 files.\n\nExecutable tree: `ffffffffffffffff` over 2 files.\n"
         try:
-            stamp("## 1\n\nExecutable tree: `cccccccccccccccc` over 1 files.\n", "d" * 16, 1)
-        except SystemExit:
-            pass
+            stamp(two, "a" * 16, 3)
+        except SystemExit as refusal:
+            assert "2 executable-tree lines" in str(refusal), str(refusal)
+        else:
+            raise SystemExit("entry-stamp: self-test: a block with two tree lines did not refuse")
+
+        # The case that refused entry 604: two entries that share a value because only this file changed between them.
+        # Exactly one line must change, and the older one must still read its own value.
+        shared = (
+            "## 1. first\n\nExecutable tree: `1111111111111111` over 4 files.\n\n"
+            "## 2. second\n\nExecutable tree: `1111111111111111` over 4 files.\n"
+        )
+        moved = stamp(shared, "2222222222222222", 5)
+        assert moved.count("`2222222222222222`") == 1, moved
+        assert moved.count("`1111111111111111`") == 1, moved
+        assert moved.split("\n")[2] == "Executable tree: `1111111111111111` over 4 files.", moved.split("\n")[2]
+        assert moved.split("\n")[6] == "Executable tree: `2222222222222222` over 5 files.", moved.split("\n")[6]
+
+        # And when the newest line already carries the value, nothing changes at all.
+        assert stamp(moved, "2222222222222222", 5) == moved
         print("entry-stamp: self-test ok")
         return 0
     value, count = tree_hash()

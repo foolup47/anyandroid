@@ -29890,3 +29890,21 @@ So this entry declares it: **the paragraph quoted above is superseded by entry 6
 Executable tree: `3f5af87ead94b728` over 957 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 605. The stamp's self-test could not fail, and the probe's inversion has now run on a Windows runner
+
+**1. The self-test proved nothing about the case it named.** One of `entry-stamp.py`'s four self-test cases was `try: stamp(...) except SystemExit: pass` with no assertion that anything raised, and that case does not raise - it stamps a single-entry file correctly - so the case passed whether or not the script behaved, and always had. That is the check-that-cannot-fail defect sitting inside the self-test of the tool whose job is to keep the record honest, which is the one place it is least affordable.
+
+**2. Every case is an assertion now, and the case that refused entry 604 is one of them.** The self-test asserts four things: an ordinary single-entry file stamps to the new value and count; a newest block carrying two tree lines refuses, and the refusal is checked for the words `2 executable-tree lines` rather than merely caught; two entries that share a value - the case that refused 604, because only `docs/DECISIONS.md` changed between them and the recipe hashes every tracked file except that one - end with exactly one line carrying the new value, exactly one still carrying the old, the older line byte-identical to what it was, and the newest line carrying the new count; and a file whose newest line already carries the value is returned unchanged. The sharing case is asserted by line index rather than by counting alone, so a script that rewrote the older line and left the newest alone cannot pass it.
+
+**3. The assertions were shown to bite.** Two mutations of a copy, each of which the self-test rejects: writing `lines[positions[0]]` instead of `lines[newest]`, which is the entry-547 shape, fails with `AssertionError` on `assert "`aaaaaaaaaaaaaaaa` over 10 files" in stamped`; and making `stamp` raise unconditionally fails on the ordinary case rather than being swallowed. A self-test that has never rejected anything is the same defect one level up.
+
+**4. Entry 603's stated limitation is discharged.** 603 said the inversion had not been seen on a runner. It has now: the probe job on a Windows runner ran the inverted row and passed, printing the pair the row prints - `NOT REPRODUCED: 20 attempts of the guard row, and none printed 'guard: RESULT FAIL'.` and `guard-null-repro: at the one-in-five rate entry 558 recorded, 20 clean attempts have probability 0.0115292, 1.153 percent` - with twenty attempt lines and the step named `The guard_null reproducer, which reds this job if the flake comes back` passing with no `continue-on-error`. So the green path of the inverted row is a runner result, not only a local one.
+
+**What this entry does not establish.** That the red path of the inverted row has run on a runner: only the green path has, and the red path is exercised deterministically by `scripts/row-guard-null-repro-detector.sh` rather than by a runner. That the self-test covers every branch of `stamp`: it covers the four named above, and a branch nobody wrote a case for is still a branch nobody asserted.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, as entries 594 to 604 declared.
+
+Executable tree: `e258da7cdaf1ec7b` over 957 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
