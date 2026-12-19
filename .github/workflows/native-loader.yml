@@ -790,6 +790,12 @@ jobs:
   cold-windows:
     # Nightly, or asked for by hand. A push runs it as skipped, which costs nothing and keeps the push path fast.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # The guest this host cannot build: the nightly of 2026-12-19 failed row-thunk-raise.sh, row-thunk-backtrace.sh and
+    # row-guest-imports.sh on "there is no guest at target/thunk/unwind-guest-static.so and this host cannot build one",
+    # because this job alone had no handover and no `needs`. A Windows host cannot link this guest at all - mingw g++
+    # 15.2.0 on MINGW64_NT-10.0-26100 fails on `__register_frame_info` and `_Unwind_Find_FDE` - so the handover is the
+    # only route rather than a convenience (docs/DECISIONS.md entry 597).
+    needs: fixture
     runs-on: windows-latest
     defaults:
       run:
@@ -836,6 +842,15 @@ jobs:
             exit 1
           }
           python3 -c "import yaml; print('pyyaml', yaml.__version__)"
+      # The guest, built by the fixture job and handed over exactly as gate-windows takes it. The rows that measure it
+      # fail rather than skip when it is absent, which is the property that made this wiring's absence visible instead of
+      # quiet (docs/DECISIONS.md entry 597).
+      - uses: actions/download-artifact@v4
+        with:
+          name: thunk-guest
+          path: target/handed-over
+      - name: The guest's sha256, as the job that built it recorded it
+        run: bash scripts/ci-log.sh bash scripts/thunk-guest-receive.sh
       # No fonts step: --cold deletes the four fonts with the rest of the fetched inputs and fetches them back
       # inside the gate, which is the point of the mode (scripts/gate.sh, docs/DECISIONS.md entry 136).
       - name: The gate, cold, with every fetched input deleted before the first row

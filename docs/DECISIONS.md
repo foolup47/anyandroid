@@ -29710,3 +29710,25 @@ The second line in that block is the one that was green before this entry. **The
 Executable tree: `c3710fba21c34c85` over 954 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 597. The cold Windows job had no guest handed to it, and three rows said so on the nightly instead of passing
+
+**1. What failed.** The nightly of 2026-12-19 (native-loader run 50434582151, `event=schedule`, on b43ba2e) failed `cold-windows` on three rows: `row-thunk-raise.sh`, `row-thunk-backtrace.sh` and `row-guest-imports.sh`. Each printed `there is no guest at target/thunk/unwind-guest-static.so and this host cannot build one, so nothing was measured; the fixture job hands it over and this run found none`, and `row-guest-imports.sh` added that its own build attempt died at link. The same three rows passed in `gate-windows` on the same sha, against the handed-over guest (artifact `thunk-guest`, 203728 bytes, sha256 `a5cb4d1957058a92c41d02e52ae57d932e45f71c942df0f95340d89f4bebc08a`), with `12 check(s) ran, 0 failed`, `7 check(s) ran, 0 failed, 1 not run` and `every name the guest imports is answered`.
+
+**2. Why, and it is wiring rather than a defect in the rows.** `gate-windows` has `needs: fixture`, downloads the `thunk-guest` artifact into `target/handed-over`, and runs `scripts/thunk-guest-receive.sh`, which exports `THUNK_RAISE_GUEST` and `THUNK_RAISE_GUEST_SHA256` through `GITHUB_ENV` for the rows that follow. `cold-windows` had none of the three: no `needs`, no download step, no receive step, so `target/handed-over` never existed there and `THUNK_RAISE_GUEST` was never set. Both handover scripts printed `skipped ... this step needs Linux` in that job's log, which is the handover saying it had nothing to hand over.
+
+**3. The fix.** `cold-windows` now has `needs: fixture`, the same `actions/download-artifact@v4` step with `name: thunk-guest` and `path: target/handed-over`, and the same `scripts/thunk-guest-receive.sh` step, in that order, before the gate. Confirmed by parsing the file rather than by reading it: `needs: fixture`, and the step list is checkout, toolchain, JDK, LLVM, PyYAML, the download, the receive, the cold gate, the log upload - the job that runs `bash scripts/gate.sh --cold` is the job that now receives the guest. The `--cold` mode does not undo this: its deletion list is named directory by directory in `scripts/gate.sh` (`target/bionic-maps`, `target/android-object`, `target/tools`, the per-rung `target/arm64-*`, the elf directories, the pinned APK and the four fonts), and `target/handed-over` is not on it, so the guest survives into the first row.
+
+**4. The rows were not softened.** Their behaviour when the guest is absent - fail, and say nothing was measured - is what made two nights of red visible instead of quiet, and it is unchanged. After this wiring an absent guest means the handover broke, which is exactly the failure that should be loud.
+
+**5. The toolchain fact the run produced.** On `MINGW64_NT-10.0-26100` with mingw g++ 15.2.0 the guest does not link: the run's own build attempt died on `undefined reference to '__register_frame_info'` and `undefined reference to '_Unwind_Find_FDE'`. So a Windows host cannot build this guest at all, and the handover is the only route to those three rows rather than a convenience. That is the reason the wiring exists, and it is recorded here because it was an open question the tree had left to a run to answer.
+
+**6. A cold green the same run produced.** `row-luanti-value-host.sh` passed on this cold run, with its five pin lines and the reproducible count of 1, where yesterday's cold run failed it. That is the first cold run to show A5's Windows tuple green, and it is a fact about this run rather than about the wiring above.
+
+**What this entry does not establish.** That the wiring works on a runner: this bundle was not dispatched, and nothing in it was exercised on Windows. `cold-windows` runs on `schedule` and on `workflow_dispatch`, so it can be dispatched by hand, and the proof is that dispatched run or the next nightly - not this entry.
+
+**Gate coverage, declared rather than implied.** Rows 1:166 of the 172-row gate passed locally against this tree; rows 167:172 hold the record row and were not run locally, as entries 594 to 596 declared.
+
+Executable tree: `2561d2b5fc7f7d21` over 954 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
