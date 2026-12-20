@@ -56,7 +56,7 @@ _start:
     CASE case_dpreg_extend
     CASE case_dpimm_ccmp
     CASE case_bitfield_insert
-    CASE case_dpreg_sp
+    CASE case_dpimm_sp_ext
     CASE case_dp1src_rev
     CASE case_dpimm_sp
     CASE case_branch_ge
@@ -2722,7 +2722,11 @@ case_bitfield_insert:
 
 // The stack pointer as a base: ADD/SUB extended with SP, and the immediate form on SP.
 // compare: x1 x2
-case_dpreg_sp:
+// The stack pointer in the immediate form as the destination and as a source, and in the extended form - which is what
+// `mov x2, sp` assembles to. It was called `case_dpreg_sp`, which claimed the register form: the shifted-register group
+// reads register 31 as zero and does not carry the stack pointer at all, so no case in it can be about SP (entry 634),
+// and the name was wrong about the form this case exercises (docs/DECISIONS.md entry 637).
+case_dpimm_sp_ext:
     adr x9, scratch
     add sp, x9, #64
     sub sp, sp, #16

@@ -52,7 +52,12 @@ fi
 # set is a claim, and this is what stops a future filter from dropping the forms this sweep exists for while leaving a
 # plausible count behind. The three pairs named below are the forms entry 634 is about, and they are required explicitly
 # because a table change that stopped declaring them would otherwise remove them silently.
-if python3 scripts/arm64-sp-sweep-gen.py --pairs crates/arm64/src/block.rs > "$work/expected.txt" 2> "$work/pairs.err"; then
+# Only after the generated source matched the committed one: a comparison that fails because the file was rewritten with
+# different line endings makes every pair look absent, and a list of thirty missing cases for one missing byte points the
+# reader at the wrong fault. The first failure names the first cause (docs/DECISIONS.md entry 638).
+if [ ! -f "$work/gen.s" ] || ! cmp -s "$work/gen.s" "$fixture/cases.s"; then
+  echo "sp sweep: the case set's coverage is not checked here, because the generator's output does not match the committed source above"
+elif python3 scripts/arm64-sp-sweep-gen.py --pairs crates/arm64/src/block.rs > "$work/expected.txt" 2> "$work/pairs.err"; then
   grep -o '// [a-z_0-9]* with [A-Za-z]* = 31' "$fixture/cases.s" | sed 's|^// ||; s| with | |; s| = 31$||' | sort > "$work/present.txt"
   missing=$(comm -23 <(sort "$work/expected.txt") "$work/present.txt")
   if [ -n "$missing" ]; then

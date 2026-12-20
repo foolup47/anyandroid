@@ -171,7 +171,11 @@ def main(argv):
         "    AA_DATA_END sp_scratch",
         "",
     ]
-    open(argv[2], "w").write("\n".join(out))
+    # newline="\n" because this file is compared byte for byte with the committed one: in text mode Windows turns every
+    # newline into CRLF, the comparison fails, and the coverage parse downstream then reports nearly every pair missing
+    # when the real fault is one byte per line (docs/DECISIONS.md entry 638).
+    with open(argv[2], "w", encoding="utf-8", newline="\n") as out_file:
+        out_file.write("\n".join(out))
     print("sp-sweep: generated %d case(s) from %d form(s)" % (len(cases), len(forms)))
     return 0
 

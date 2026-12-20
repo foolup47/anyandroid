@@ -664,6 +664,7 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-a5-sha256.sh
           bash scripts/ci-log.sh bash scripts/row-workflow-yaml.sh
           bash scripts/ci-log.sh bash scripts/row-entry-citations.sh
+          bash scripts/ci-log.sh python3 scripts/row-entry-history.py
           bash scripts/ci-log.sh bash scripts/row-entry-quote-identities.sh
           bash scripts/ci-log.sh bash scripts/row-pdata-evidence.sh
           bash scripts/ci-log.sh bash scripts/row-entry-numbers.sh

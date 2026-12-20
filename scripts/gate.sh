@@ -125,7 +125,28 @@ fi
 # run deciding what the run says. The list below is every directory or file a row downloads rather than builds,
 # and it is a property of this script so that nobody has to remember it.
 if [ "$cold" = 1 ] && [ "$count_only" = 0 ]; then
-  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b5i target/arm64-b5j target/arm64-b5k target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi target/native-dispatch-row target/arm64-adrp target/arm64-translate target/arm64-body-call || setup_failed "delete the fetched inputs"
+  # The guest the fixture job hands over is an input another job owns, and the list below is this script's own property.
+  # If a hand-over ever resolves inside a path this run deletes, the run deletes it before the first row and the rows that
+  # measure it report a missing input that nothing connects to the deletion. Checked rather than remembered: the list is
+  # not the place a hand-over is written down, so nothing in either file would notice the coupling
+  # (docs/DECISIONS.md entry 638).
+  cold_delete="target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b5i target/arm64-b5j target/arm64-b5k target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi target/native-dispatch-row target/arm64-adrp target/arm64-translate target/arm64-body-call"
+  if [ -n "${THUNK_RAISE_GUEST:-}" ]; then
+    # The directory has to resolve even when it does not exist yet: a path this guard cannot resolve is a path it cannot
+    # rule out, and a check that answers "outside" for something it could not look at is the defect this is for.
+    guest_dir=$(cd "$(dirname "$THUNK_RAISE_GUEST")" 2> /dev/null && pwd)
+    guest_here=${guest_dir:-$(dirname "$THUNK_RAISE_GUEST")}/$(basename "$THUNK_RAISE_GUEST")
+    for deleted in $cold_delete; do
+      case "$guest_here" in
+        "$PWD/$deleted"/*)
+          echo "gate: FAILED: THUNK_RAISE_GUEST is $guest_here and this cold run deletes $PWD/$deleted, so the guest another job handed over would be deleted before the first row measured it" >&2
+          exit 1
+          ;;
+      esac
+    done
+    echo "gate: cold run, the handed-over guest at $guest_here is outside every path this run deletes"
+  fi
+  rm -rf $cold_delete || setup_failed "delete the fetched inputs"
   rm -f target/editor-198.apk || setup_failed "delete the pinned apk"
   rm -f assets/fonts/Roboto.ttf assets/fonts/NotoSansArabic.ttf assets/fonts/NotoEmoji.ttf assets/fonts/RobotoMono.ttf || setup_failed "delete the fetched fonts"
   echo "gate: cold run, fetched inputs deleted"
@@ -468,6 +489,7 @@ step bash scripts/row-shim-fortify.sh
 step bash scripts/row-a5-sha256.sh
 step bash scripts/row-workflow-yaml.sh
 step bash scripts/row-entry-citations.sh
+step python3 scripts/row-entry-history.py
 step bash scripts/row-entry-quote-identities.sh
 step bash scripts/row-entry-numbers.sh
 # The newest entry holds together as an entry: numbering, a supported title, a closer that agrees with its figures, and

@@ -22,7 +22,7 @@ case_ldstlit 000000000000273c
 case_dpreg_extend 0000000000002760
 case_dpimm_ccmp 0000000000002774
 case_bitfield_insert 0000000000002790
-case_dpreg_sp 00000000000027a8
+case_dpimm_sp_ext 00000000000027a8
 case_dp1src_rev 0000000000002f58
 case_dpimm_sp 0000000000002f74
 case_branch_ge 0000000000002f8c
