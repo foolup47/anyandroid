@@ -32031,3 +32031,68 @@ instant is a hardware question this interpreter's model does not answer.
 Executable tree: `9c9d4b29f3e47715` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 665. Five HINT forms land, and the pair does not move
+
+**1. What a block is trusted on, before the arms' numbers.** Two instruments with two jobs. The pair measures the translator
+against the interpreter on every case the corpus holds, and it is the only thing that says a translated block computes what the
+architecture says. The cache tests measure the block's staleness against the guest's own writes: a guest store invalidates the
+block it wrote under (662), the generation is read after the build so a torn build cannot be installed (663), and the monitor
+the store path clears is now tested at all (664). The arms below inherit both, and neither instrument substitutes for the other:
+a form can agree with the interpreter and still be trusted past a write it should have seen, and a cache can be perfect over a
+block that computes the wrong value.
+
+**2. The seqlock is owed before the runtime stage, and it is not this stretch's work.** Entry 663 records the torn write as an
+open item: with one bump per store, a builder that reads the bytes while a writer is halfway through them and validates before
+the bump lands installs a block built from a mixture. It is on 6b's list with 660's two limitations because the object makes it
+reachable - libluanti.so statically links LuaJIT, which compiles ARM64 at runtime into pages it has made writable, and a worker
+thread can be entering that code while another patches it. It can wait until the runtime exists because nothing in this tree
+runs two threads against one image except a test.
+
+**3. A correction to 664's attribution.** 664's section 3 says the flake's cause is unidentified. It is identified, and the
+verifier's reading is the right one: the cause was the test's own final assertion going through the shared cache while code was
+moving, where a lookup may return the block it just built from bytes that were changing - 663's accepted exposure rather than a
+defect - and the change that fixed it joins the writer and asserts through a fresh translator. The retry path was not involved.
+664 is pushed, so this entry is the record of it, the way 660 corrected 659.
+
+**4. The five forms.** In the object's order after the branches: `nop` (0xffff_ffff/0xd503_201f), `yield`
+(0xffff_ffff/0xd503_203f), `bti` (0xffff_ff1f/0xd503_241f, which covers the four landing pads), `paciasp`
+(0xffff_ffff/0xd503_233f) and `autiasp` (0xffff_ffff/0xd503_23bf). Each is its own row in the covered table rather than one
+folded row, because the object carries them as distinct words and a folded arm would report coverage of one form for five. The
+arms emit nothing and fall through, which is what the architecture says these do on a host without branch protection; the
+pointer-authentication pair is a no-op for the reason 661 gives - there is nothing to sign with here - and the day the tree runs
+where PAuth is enabled these arms change rather than being discovered folded into `nop`.
+
+**5. The case.** `fixtures/arm64/block-b1a/case-hint.s` is `nop`, `yield`, `bti c`, `paciasp`, `autiasp`, `add x7, x9, #1`,
+`ret`, assembled by clang and pinned at `f384d2cf98a718beb551973d6911a737c0182bec28a90bf9b1f01ad800090e42`, with the committed
+words `0xd503201f 0xd503203f 0xd503245f 0xd503233f 0xd50323bf 0x91000527 0xd65f03c0`.
+`the_hint_case_agrees_with_the_interpreter` compares both engines on every register, the flags and memory, and requires x7 = 1
+so that a case whose no-ops were skipped entirely cannot pass by agreeing about nothing.
+
+**6. The pair moved by zero, which is the number this cut reports.** `16 fixture(s) with a case corpus, 251 case(s)
+enumerated, 4 agreed on 31 registers, sp and nzcv, 247 refused a form, 0 differed, floor 4` - the same line as before the
+batch. Five forms landed and not one corpus case went from refused to agreed, because every case that reaches a HINT word also
+reaches a form the translator still refuses, and the pair stops at the first refusal. The forms are real coverage of the
+object - `nop` is 2817 words there and the HINT row is 230 - and they move the object's histogram rather than the corpus's
+agreement count. Per the rule this cut was given, that is a stop-and-say-so: the next batch should be chosen by what the
+corpus's refusals are actually made of, not by the object's frequency order, and the first thing to measure is which form each
+refused case stops at.
+
+**7. The sweep generator refused the table, which is the row doing its job.** With five fieldless forms in the covered table,
+`arm64-sp-sweep-gen.py` stopped with `sp-sweep: nop with Rn = 31 is no longer that form (0xd50323ff)` - the sweep sets each
+register position to 31, and `nop` has no register position, so the word it built was a different instruction. The five forms
+are named in the generator's skip list with that reason, the fixture still regenerates to its 41 committed cases, and the row
+is green. A generator that emitted the word anyway would have been measuring a form it had invented.
+
+**8. The numbers.** The crate's tests read `test result: ok. 45 passed; 0 failed; 0 ignored` - 44 before this cut and one after
+it. The block row reports `the committed cases match their pins and the comparison against the interpreter passed on all three
+tests it names`, and the refusals row still reports its 64-word unsupported list intact.
+
+**What this entry does not establish.** Nothing about which forms the corpus's 247 refusals are made of, which is now the
+question that decides the next batch. Nothing about the remaining HINT words - `autia1716`, `autib1716`, `ic`, `dc` and the
+barriers `dmb`, `dsb`, `isb` - which are the rest of the family and not in this batch. And nothing about the seqlock, which
+section 2 leaves owed.
+
+Executable tree: `243b1312eb98516e` over 1065 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

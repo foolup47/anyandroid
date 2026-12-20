@@ -150,6 +150,14 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("ldr_reg", 0xffe0_0c00, 0xb862_5829, RN),
     ("ldr_reg_x", 0xffe0_0c00, 0xf862_7829, RN),
     ("ret", 0xffff_ffff, 0xd65f_03c0, 0),
+    // The HINT space's no-ops, in the object's own order after the branches (docs/DECISIONS.md entry 665): each is its own
+    // row with its own mask, because the object carries them as distinct words and an arm that folded them together would
+    // report coverage of one form for four. Register 31 means nothing here, so no form declares a position.
+    ("nop", 0xffff_ffff, 0xd503_201f, 0),
+    ("yield", 0xffff_ffff, 0xd503_203f, 0),
+    ("bti", 0xffff_ff1f, 0xd503_241f, 0),
+    ("paciasp", 0xffff_ffff, 0xd503_233f, 0),
+    ("autiasp", 0xffff_ffff, 0xd503_23bf, 0),
     // The branch family, built to the object's own list (docs/DECISIONS.md entry 657): each is its own form with its own
     // mask, value and case, and the HINT space is deliberately not folded into one arm, because 225 of its 230 words in the
     // object are BTI and pointer authentication.
@@ -903,6 +911,16 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         });
     }
 
+    // The HINT space's no-ops: `nop`, `yield`, the four `bti` landing pads, and the two pointer-authentication words this
+    // tree treats as no-ops because the host has no PAuth (docs/DECISIONS.md entries 661 and 665). They emit nothing and
+    // fall through, which is what the architecture says they do on a machine without branch protection.
+    if word == 0xd503_201f || word == 0xd503_203f || word == 0xd503_233f || word == 0xd503_23bf {
+        return Ok(Flow::Next);
+    }
+    if word & 0xffff_ff1f == 0xd503_241f {
+        return Ok(Flow::Next);
+    }
+
     if word == RET_WORD {
         return Ok(Flow::Ret);
     }
@@ -1072,6 +1090,8 @@ mod tests {
     const CASE_SP: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-sp.bin");
     const CASE_ADR: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-adr.bin");
+    const CASE_HINT: &[u8] =
+        include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-hint.bin");
     const CASE_CBZ31: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-cbz31.bin");
     const CASE_BRANCH_ZERO: &[u8] =
@@ -1283,6 +1303,33 @@ mod tests {
         assert_eq!(
             interp_x[1], 7,
             "the taken path did not run, so the case proves nothing about the branch"
+        );
+    }
+
+    /// The HINT space's no-ops through both engines (docs/DECISIONS.md entry 665). The case is `nop`, `yield`, `bti c`,
+    /// `paciasp`, `autiasp`, an `add` and a `ret`; the assertion is that both engines agree on every register, the flags and
+    /// memory, and that the `add` after them ran - a case whose no-ops were skipped entirely would still agree, which is why
+    /// the value after them is checked.
+    #[test]
+    fn the_hint_case_agrees_with_the_interpreter() {
+        let (interp_mem, interp_x, interp_nzcv, _) = interpret(CASE_HINT);
+        let (trans_mem, ctx, _) = translate_all(CASE_HINT);
+        assert_eq!(
+            ctx.x[..30],
+            interp_x[..30],
+            "the hint case's registers disagree between the engines"
+        );
+        assert_eq!(
+            ctx.nzcv, interp_nzcv as u64,
+            "the hint case's flags disagree between the engines"
+        );
+        assert_eq!(
+            trans_mem, interp_mem,
+            "the hint case's memory disagrees between the engines"
+        );
+        assert_eq!(
+            interp_x[7], 1,
+            "the add after the HINT words did not run, so the case proves nothing"
         );
     }
 

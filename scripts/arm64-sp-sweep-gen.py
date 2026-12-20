@@ -27,7 +27,10 @@ LABEL = {RD: "Rd", RN: "Rn", RM: "Rm"}
 # four conditional branches because their sample word jumps: the twelve cases they generated ran away or faulted in the
 # interpreter at pc 0x1008, 0x3f1d4, 0x1230 and 0x3f3fc, which is the sweep saying they are not sweep material. Their
 # paths are covered by the two committed branch cases, which save and restore x30 and check both outcomes.
-SKIP = {"b", "b_cond", "ret", "bl", "cbz_w", "cbnz_w", "cbz_x", "cbnz_x"}
+# A form that declares no register position is not sweep material either: setting bits 4:0 of `nop` builds 0xd50323ff, which
+# is no longer `nop`, and the generator now refuses the table rather than emitting it. The HINT words joined the table in
+# entry 665 and are the first fieldless forms the sweep has had to skip for that reason alone.
+SKIP = {"b", "b_cond", "ret", "bl", "cbz_w", "cbnz_w", "cbz_x", "cbnz_x", "nop", "yield", "bti", "paciasp", "autiasp"}
 # Where the field is not a register at all. `adrp` has no register in bits 20:16 or 4:0 (its immediate is split across
 # both), and the load and store immediates carry their offset at 20:16.
 NOT_A_REGISTER = {
