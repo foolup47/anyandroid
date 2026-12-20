@@ -28,11 +28,51 @@ pub struct Ctx {
     pub x: [u64; 32],
     pub nzcv: u64,
     pub mem: *mut u8,
+    /// The guest addresses a translated block stored to, in execution order, and how many slots of them this run filled.
+    /// A block is straight-line, so the stores it executes are a prefix of its store instructions, which is why a slot
+    /// index assigned at build time is enough and no counter has to be emitted (docs/DECISIONS.md entry 662).
+    pub writes: [u64; WRITE_SLOTS],
+    pub write_len: [u64; WRITE_SLOTS],
+    pub write_count: u64,
+    /// Set when a block has more store instructions than `WRITE_SLOTS`: the log cannot name them all, so the caller bumps
+    /// every granule the block covers instead. A block that overflows never loses a bump silently.
+    pub write_overflow: u64,
+}
+
+impl Default for Ctx {
+    fn default() -> Self {
+        Ctx {
+            x: [0; 32],
+            nzcv: 0,
+            mem: std::ptr::null_mut(),
+            writes: [0; WRITE_SLOTS],
+            write_len: [0; WRITE_SLOTS],
+            write_count: 0,
+            write_overflow: 0,
+        }
+    }
+}
+
+impl Ctx {
+    /// Clear the store log before a run. A block fills the slots it executes and leaves the rest as they were, so the log
+    /// is read through `write_count` and never as "every slot is from this run".
+    pub fn begin_run(&mut self) {
+        self.write_count = 0;
+        self.write_overflow = 0;
+    }
 }
 
 pub const CTX_X: i32 = 0;
 pub const CTX_NZCV: i32 = 32 * 8;
 pub const CTX_MEM: i32 = 33 * 8;
+/// How many store instructions a block may log. A block longer than this in stores sets `write_overflow` at build time and
+/// the caller invalidates the whole range the block covers, which is slower and never wrong.
+pub const WRITE_SLOTS: usize = 8;
+pub const CTX_WRITES: i32 = 34 * 8;
+pub const CTX_WRITE_LEN: i32 = CTX_WRITES + (WRITE_SLOTS as i32) * 8;
+pub const CTX_WRITE_COUNT: i32 = CTX_WRITE_LEN + (WRITE_SLOTS as i32) * 8;
+pub const CTX_WRITE_OVERFLOW: i32 = CTX_WRITE_COUNT + 8;
+
 /// The stack pointer's slot in the context: register 31 as a base, which is not a general register.
 pub const CTX_SP: i32 = CTX_X + 31 * 8;
 
@@ -199,6 +239,33 @@ impl Block {
     pub fn run(&self, ctx: &mut Ctx) -> u64 {
         run_bytes(&self.bytes, ctx)
     }
+
+    /// Bump the generation of every granule this block's stores touched. The caller owns the table and passes a closure
+    /// that bumps one granule, so the block does not need to know where the counters live. When the store log overflowed,
+    /// every granule the block covers is bumped instead: slower, and never a lost bump (docs/DECISIONS.md entry 662).
+    pub fn bump_writes<F: FnMut(u64)>(&self, ctx: &Ctx, mut bump: F) {
+        if ctx.write_overflow != 0 {
+            let first = self.start_pc / crate::GRANULE;
+            let last = if self.end_pc == STOP {
+                first
+            } else {
+                self.end_pc.saturating_sub(1) / crate::GRANULE
+            };
+            for g in first..=last {
+                bump(g * crate::GRANULE);
+            }
+            return;
+        }
+        for i in 0..(ctx.write_count as usize).min(WRITE_SLOTS) {
+            let addr = ctx.writes[i];
+            let len = ctx.write_len[i].max(1);
+            let first = addr / crate::GRANULE;
+            let last = (addr + len - 1) / crate::GRANULE;
+            for g in first..=last {
+                bump(g * crate::GRANULE);
+            }
+        }
+    }
 }
 
 /// A translator: the block cache, keyed on the pc and on the generations of the granules a block may read.
@@ -352,6 +419,34 @@ fn ld_x(a: &mut Asm, dst: Reg, n: u32) {
 }
 
 /// Store `src` into guest register `n`. Register 31 discards the write.
+/// Record a store the block has just emitted: the guest address (in `addr`) and its width, so the caller can bump the
+/// generation of every granule it touched after the block returns. The slot is the block's store ordinal, which is why no
+/// counter has to be emitted: a block is straight-line, so the stores a run executes are a prefix of its slots.
+fn log_store(a: &mut Asm, addr: Reg, len: usize) {
+    // `addr` holds the host address the block is about to store to, so the guest address is that minus the image base in
+    // rbx. The log records guest addresses because the caller's generation table is indexed by them.
+    emit::mov_reg(&mut a.bytes, Reg::RDX, addr);
+    emit::sub_reg(&mut a.bytes, Reg::RDX, Reg::RBX);
+    let slot = a.stores;
+    a.stores += 1;
+    if slot >= WRITE_SLOTS {
+        emit::mov_imm64(&mut a.bytes, Reg::RDX, 1);
+        emit::store(&mut a.bytes, Reg::RSI, CTX_WRITE_OVERFLOW, Reg::RDX);
+        return;
+    }
+    let disp = CTX_WRITES + (slot as i32) * 8;
+    emit::store(&mut a.bytes, Reg::RSI, disp, Reg::RDX);
+    emit::mov_imm64(&mut a.bytes, Reg::RDX, len as u64);
+    emit::store(
+        &mut a.bytes,
+        Reg::RSI,
+        CTX_WRITE_LEN + (slot as i32) * 8,
+        Reg::RDX,
+    );
+    emit::mov_imm64(&mut a.bytes, Reg::RDX, (slot + 1) as u64);
+    emit::store(&mut a.bytes, Reg::RSI, CTX_WRITE_COUNT, Reg::RDX);
+}
+
 fn st_x(a: &mut Asm, n: u32, src: Reg) {
     if n != 31 {
         emit::store(&mut a.bytes, Reg::RSI, CTX_X + (n as i32) * 8, src);
@@ -623,8 +718,10 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             ld_x(a, Reg::RCX, rt);
             if size == 2 {
                 emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+                log_store(a, Reg::RAX, 4);
             } else {
                 emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+                log_store(a, Reg::RAX, 8);
             }
         }
         return Ok(Flow::Next);
@@ -686,8 +783,10 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             ld_x(a, Reg::RCX, rt);
             if scale == 2 {
                 emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+                log_store(a, Reg::RAX, 4);
             } else {
                 emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+                log_store(a, Reg::RAX, 8);
             }
         }
         return Ok(Flow::Next);
@@ -778,6 +877,9 @@ struct Asm {
     bytes: Vec<u8>,
     fixups: Vec<usize>,
     label: Option<usize>,
+    /// How many store instructions this block has emitted: the slot the next one logs to, and the index that makes the
+    /// log a prefix rather than a set.
+    stores: usize,
 }
 
 impl Asm {
@@ -786,6 +888,7 @@ impl Asm {
             bytes: Vec::new(),
             fixups: Vec::new(),
             label: None,
+            stores: 0,
         }
     }
     fn bind_here(&mut self, _label: usize) {
@@ -986,6 +1089,7 @@ mod tests {
             },
             nzcv: 0,
             mem: std::ptr::null_mut(),
+            ..Ctx::default()
         };
         ctx.mem = mem.as_mut_ptr();
         let mut pc = CODE;
@@ -1475,6 +1579,158 @@ mod tests {
         }
     }
 
+    /// A guest that writes an instruction and then branches into it, with the target's block already built. The warm-up is
+    /// what makes it the real case: a block exists for the target before the guest writes, and the write happens through the
+    /// translated path, which is where a guest JIT's writes happen. The cache must not hand the stale block back, and the
+    /// interpreter - which bumps on its store - must be the answer the translated run matches. Written before the fix, so
+    /// that its failure is the evidence (docs/DECISIONS.md entry 662).
+    #[test]
+    fn a_guest_store_into_its_own_code_is_seen_by_the_cache() {
+        // 0x00 str w0, [x1]   - writes the word the guest will execute next, four bytes so the `ret` survives
+        // 0x04 b   +4          - leaves the block, so the target is a block of its own
+        // 0x08 add x2, x9, #1  - the word the warm-up builds from
+        // 0x0c ret
+        let mut mem = image(&[]);
+        let words = [0xb900_0020u32, 0x1400_0001, 0x9100_0522, 0xd65f_03c0];
+        for (i, w) in words.iter().enumerate() {
+            mem[CODE as usize + i * 4..CODE as usize + i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        let gens = Machine::new_generations(mem.len());
+        let mut t = Translator::new(16);
+        let mut ctx = Ctx {
+            x: reset_x(),
+            nzcv: 0,
+            mem: std::ptr::null_mut(),
+            ..Ctx::default()
+        };
+        ctx.mem = mem.as_mut_ptr();
+        ctx.x[0] = 0xd280_00e2; // `mov x2, #7`, the word the guest stores over the add
+        ctx.x[1] = CODE + 8;
+
+        // Warm the cache: the target's block exists before the guest writes over it.
+        {
+            let g = gens.clone();
+            t.block_at(&mem, CODE + 8, |a| {
+                g.borrow()[(a / crate::GRANULE) as usize]
+            })
+            .expect("the target word is covered");
+        }
+
+        // The translated run: the store happens inside a translated block, then control branches to the warmed target.
+        ctx.begin_run();
+        let mut at = CODE;
+        let mut blocks = 0;
+        loop {
+            let g = gens.clone();
+            let block = t
+                .block_at(&mem, at, |a| g.borrow()[(a / crate::GRANULE) as usize])
+                .expect("the case is covered");
+            let next = block.run(&mut ctx);
+            block.bump_writes(&ctx, |a| {
+                let mut table = g.borrow_mut();
+                table[(a / crate::GRANULE) as usize] += 1;
+            });
+            blocks += 1;
+            assert!(blocks < 16, "the translated run did not stop");
+            if next == STOP || next == TEST_STOP {
+                break;
+            }
+            at = next;
+        }
+
+        // The interpreter's run over the same bytes: its store bumps the generation, and it executes what the guest wrote.
+        let mut m = Machine::sharing_with(
+            std::rc::Rc::new(std::cell::RefCell::new(mem.clone())),
+            gens.clone(),
+        );
+        m.pc = CODE;
+        m.sp = DATA;
+        m.x[0] = ctx.x[0];
+        m.x[1] = ctx.x[1];
+        let mut steps = 0;
+        while read_word(&m.mem.borrow(), m.pc) != Some(RET_WORD) && steps < 32 {
+            m.step().expect("the case is covered");
+            steps += 1;
+        }
+
+        assert_eq!(
+            m.x[2], 7,
+            "the interpreter did not execute the stored word, so the case proves nothing"
+        );
+        assert_eq!(
+            ctx.x[2], m.x[2],
+            "the guest stored an instruction and the translated run executed the one the block was built from; the cache never saw the store"
+        );
+    }
+
+    /// The overflow policy, which is the half a fixed-size log gets wrong silently (docs/DECISIONS.md entry 662). The block
+    /// stores nine times - one more than `WRITE_SLOTS` - and the ninth store is the one that lands on code. A log that
+    /// dropped the overflow would leave the stale block in place; the policy bumps every granule the block covers instead, so
+    /// the case must go stale and the run must execute the word the guest wrote.
+    #[test]
+    fn a_block_with_more_stores_than_the_log_holds_still_invalidates() {
+        let mut mem = image(&[]);
+        let mut words: Vec<u32> = vec![0xb900_0040; 8]; // 8 x `str w0, [x2]`, the scratch stores
+        words.push(0xb900_0020); // 9th: `str w0, [x1]`, over the code the run is about to reach
+        words.push(0x1400_0002); // `b +8` to the target, so the target is a block of its own
+        words.push(0xd503_201f); // the word the branch jumps over
+        words.push(0x9100_0522); // the target: `add x2, x9, #1`
+        words.push(0xd65f_03c0); // `ret`
+        for (i, w) in words.iter().enumerate() {
+            mem[CODE as usize + i * 4..CODE as usize + i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        let target = CODE + (words.len() as u64 - 2) * 4;
+        let gens = Machine::new_generations(mem.len());
+        let mut t = Translator::new(16);
+        let mut ctx = Ctx {
+            x: reset_x(),
+            ..Ctx::default()
+        };
+        ctx.mem = mem.as_mut_ptr();
+        ctx.x[0] = 0xd280_00e2; // `mov x2, #7`
+        ctx.x[1] = target; // the code the ninth store writes over
+        ctx.x[2] = DATA; // the scratch page
+
+        {
+            let g = gens.clone();
+            t.block_at(&mem, target, |a| g.borrow()[(a / crate::GRANULE) as usize])
+                .expect("the target word is covered");
+        }
+        let stale_before = t.counts().stale;
+        ctx.begin_run();
+        let mut at = CODE;
+        let mut blocks = 0;
+        loop {
+            let g = gens.clone();
+            let block = t
+                .block_at(&mem, at, |a| g.borrow()[(a / crate::GRANULE) as usize])
+                .expect("the case is covered");
+            let next = block.run(&mut ctx);
+            block.bump_writes(&ctx, |a| {
+                let mut table = g.borrow_mut();
+                table[(a / crate::GRANULE) as usize] += 1;
+            });
+            blocks += 1;
+            assert!(blocks < 16, "the translated run did not stop");
+            if next == STOP || next == TEST_STOP {
+                break;
+            }
+            at = next;
+        }
+        assert_ne!(
+            ctx.write_overflow, 0,
+            "the block's store log did not overflow, so this case is not the overflow case"
+        );
+        assert!(
+            t.counts().stale > stale_before,
+            "the overflow policy did not invalidate anything: the ninth store's granule was never bumped"
+        );
+        assert_eq!(
+            ctx.x[2], 7,
+            "the translated run executed the block built before the ninth store, so the overflow policy lost the bump"
+        );
+    }
+
     /// The store path and the cache key meet at the generation table, and until this test nothing checked the meeting: the
     /// self-modifying test bumps the table by hand, so it proves the cache compares generations and says nothing about
     /// whether a store produces one. Here the bump comes from the interpreter's own store, through a machine that shares
@@ -1524,6 +1780,7 @@ mod tests {
             x: reset_x(),
             nzcv: 0,
             mem: std::ptr::null_mut(),
+            ..Ctx::default()
         };
         ctx.mem = mem.as_mut_ptr();
 

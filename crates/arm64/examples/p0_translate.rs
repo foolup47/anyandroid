@@ -131,6 +131,7 @@ fn main() -> ExitCode {
                         x: [0; 32],
                         nzcv: m.nzcv as u64,
                         mem: mem_ptr,
+                        ..Ctx::default()
                     };
                     ctx.x[..31].copy_from_slice(&m.x);
                     let next = block.run(&mut ctx);

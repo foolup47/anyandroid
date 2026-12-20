@@ -31862,3 +31862,54 @@ property of the architecture.
 Executable tree: `ae10a6490153766b` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 662. A guest's own store now invalidates the block it wrote under
+
+**1. The hole, and the case that named it.** A store executed by translated code never reached `Machine::store`, so it never
+called `bump_generations`: the block wrote straight into the guest buffer and the cache never saw the write. The case that
+proves it is four words - `str w0, [x1]` writes `mov x2, #7` over the word at 0x1008, `b +4` leaves the block so the target
+is a block of its own, the target starts as `add x2, x9, #1`, and `ret` - with the target's block warmed before the run, which
+is what makes it the real case. Before this cut it failed with `left: 1, right: 7`: the translated run executed the `add` its
+block was built from, and the interpreter, which bumps on its store, executed the `mov` the guest wrote. The first version of
+the case passed, and the reason is recorded because it is how a case like this lies: its store happened before its first
+lookup of the target, so the block was built from the new bytes and there was nothing stale to catch. The warm-up is the
+difference between a test of the cache and a test of nothing.
+
+**2. The log, and why it needs no counter.** `Ctx` carries `writes`, `write_len`, `write_count` and `write_overflow`, and each
+store instruction logs the guest address and its width into the slot its build-time ordinal names. A block is straight-line,
+so the stores a run executes are a prefix of its slots and the last executed slot's index plus one is the count - no counter
+has to be emitted and no slot has to be cleared between runs. `Block::bump_writes` reads that prefix and bumps the granules it
+names, through a closure the caller supplies, so the block never needs to know where the generation counters live. The address
+recorded is the guest address, which is the host address the arm has computed minus the image base in rbx; the first version
+logged the host address and the caller's table index panicked with `the len is 129 but the index is 1098607231034`, which is
+the test catching an address-space mistake rather than an invalidation one.
+
+**3. Overflow, and the policy that is not a drop.** `WRITE_SLOTS` is eight, and a block with a ninth store emits a flag
+instead of a ninth address. When the flag is set, `bump_writes` bumps every granule the block covers rather than the ones its
+log names: slower, and never a missed bump. `a_block_with_more_stores_than_the_log_holds_still_invalidates` is nine stores
+with the ninth landing on the code the run is about to reach, and it asserts three things - that the flag is set (so the case
+really is the overflow case), that the cache recorded a stale block, and that the run executed the stored word. Forced: with
+the overflow arm made a no-op, the test fails with "the overflow policy did not invalidate anything: the ninth store's granule
+was never bumped". Without that test the policy would be a branch nobody had ever taken.
+
+**4. A store into the block that is running is a next-lookup invalidation, and that is a choice.** The bump happens after
+`block.run` returns, so a store into a granule the running block is itself executing from cannot change the bytes that block
+has already emitted: the block finishes on the code it was built from and the next lookup at that pc sees the new bytes. For
+this object that is sufficient - LuaJIT writes a new trace into pages it has just made writable and branches to it, rather
+than rewriting the block it is inside - and the entry says sufficient for this object, not sufficient in general. Comparing
+each logged address against the block's own covered range costs one compare per store in Rust after the run, and it is not
+done: the case for doing it is a guest that rewrites its own executing block, which nothing in this object is known to do.
+
+**5. The numbers.** The crate's tests read `test result: ok. 38 passed; 0 failed; 0 ignored` - 36 before this cut, one for the
+guest-JIT case and one for the overflow policy. The pair is unchanged, because it builds each block directly and holds no
+cache: `16 fixture(s) with a case corpus, 251 case(s) enumerated, 4 agreed on 31 registers, sp and nzcv, 247 refused a form, 0
+differed, floor 4`. `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean.
+
+**What this entry does not establish.** Nothing about two threads: a store from another thread arriving between the key's read
+and the block's use is the race the generations do not close, and the mutex around lookup-and-build is the next cut. Nothing
+about a guest that rewrites the block it is executing, which is section 4's accepted limit. And nothing about data a block
+reads from granules it does not cover, which is not invalidated by design.
+
+Executable tree: `9d786ae0bea0528a` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

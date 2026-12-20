@@ -77,6 +77,7 @@ fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<([u64; 32], u8), ()
         x: *x,
         nzcv: 0,
         mem: std::ptr::null_mut(),
+        ..Ctx::default()
     };
     ctx.mem = mem.as_mut_ptr();
     let mut pc = at;
