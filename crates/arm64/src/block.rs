@@ -37,6 +37,11 @@ pub struct Ctx {
     /// Set when a block has more store instructions than `WRITE_SLOTS`: the log cannot name them all, so the caller bumps
     /// every granule the block covers instead. A block that overflows never loses a bump silently.
     pub write_overflow: u64,
+    /// The vector registers, appended after everything else so that no offset the emitted code depends on moves
+    /// (docs/DECISIONS.md entry 667). `CTX_X` is still 0, `CTX_SP` still 248, `CTX_NZCV` 256, `CTX_MEM` 264 and
+    /// `CTX_WRITES` 272; a field inserted in front of them would break every block silently, which is why a test reads the
+    /// constants and compares them with those numbers rather than trusting this comment.
+    pub v: [u128; 32],
 }
 
 impl Default for Ctx {
@@ -49,6 +54,7 @@ impl Default for Ctx {
             write_len: [0; WRITE_SLOTS],
             write_count: 0,
             write_overflow: 0,
+            v: [0; 32],
         }
     }
 }
@@ -72,6 +78,8 @@ pub const CTX_WRITES: i32 = 34 * 8;
 pub const CTX_WRITE_LEN: i32 = CTX_WRITES + (WRITE_SLOTS as i32) * 8;
 pub const CTX_WRITE_COUNT: i32 = CTX_WRITE_LEN + (WRITE_SLOTS as i32) * 8;
 pub const CTX_WRITE_OVERFLOW: i32 = CTX_WRITE_COUNT + 8;
+/// The vector file's offset: after every field that existed before it, so the emitted code's offsets do not move.
+pub const CTX_V: i32 = CTX_WRITE_OVERFLOW + 8;
 
 /// The stack pointer's slot in the context: register 31 as a base, which is not a general register.
 pub const CTX_SP: i32 = CTX_X + 31 * 8;
@@ -2035,6 +2043,28 @@ mod tests {
         assert!(
             counts.built + counts.hits + counts.misses + counts.stale > 0,
             "the shared cache recorded nothing at all"
+        );
+    }
+
+    /// The context's shape is a contract with every block that was ever emitted, so the offsets are read and compared with
+    /// the numbers the entry states rather than trusted (docs/DECISIONS.md entry 667). A field inserted in front of x[30]
+    /// would move `CTX_SP` and every block would read the wrong slot without failing to build.
+    #[test]
+    fn the_context_offsets_are_the_ones_the_entry_states() {
+        assert_eq!(CTX_X, 0, "x[0] is at offset 0");
+        assert_eq!(CTX_SP, 248, "x[31], the stack pointer's slot, is at 248");
+        assert_eq!(CTX_NZCV, 256, "the flags are at 256");
+        assert_eq!(CTX_MEM, 264, "the image pointer is at 264");
+        assert_eq!(CTX_WRITES, 272, "the store log starts at 272");
+        assert_eq!(CTX_WRITE_OVERFLOW, 408, "the overflow flag is at 408");
+        assert_eq!(
+            CTX_V, 416,
+            "the vector file is appended at 416, after every field that existed before it"
+        );
+        assert_eq!(
+            std::mem::size_of::<Ctx>(),
+            CTX_V as usize + 32 * 16,
+            "the context is its offsets plus the vector file, with no padding a block would have to know about"
         );
     }
 

@@ -83,7 +83,7 @@ if [ -z "$floor" ]; then
   fail "$floor_file carries no floor, so a coverage drop could not be seen"
   floor=0
 fi
-echo "arm64 pair: $paired fixture(s) with a case corpus, $cases_total case(s) enumerated, $agreed_total agreed on 31 registers, sp and nzcv, $refused_total refused a form, $differed_total differed, floor $floor"
+echo "arm64 pair: $paired fixture(s) with a case corpus, $cases_total case(s) enumerated, $agreed_total agreed on x0 to x30, sp, v0 to v31 and nzcv, $refused_total refused a form, $differed_total differed, floor $floor"
 if [ "$agreed_total" -lt "$floor" ]; then
   fail "$agreed_total case(s) agreed and the recorded floor is $floor: a form that stopped agreeing has lowered coverage"
 fi

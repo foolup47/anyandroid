@@ -53,7 +53,7 @@ fn seed(inputs: &[u64; 8]) -> [u64; 32] {
     x
 }
 
-fn interpret(blob: &[u8], at: u64, x: &[u64; 32]) -> Option<([u64; 32], u8)> {
+fn interpret(blob: &[u8], at: u64, x: &[u64; 32]) -> Option<([u64; 32], u8, [u128; 32])> {
     let mut m = Machine::new(blob.to_vec());
     m.pc = at;
     m.x.copy_from_slice(&x[..31]);
@@ -64,14 +64,14 @@ fn interpret(blob: &[u8], at: u64, x: &[u64; 32]) -> Option<([u64; 32], u8)> {
             let mut out = [0u64; 32];
             out[..31].copy_from_slice(&m.x);
             out[31] = m.sp;
-            Some((out, m.nzcv))
+            Some((out, m.nzcv, m.v))
         }
         Err(_) => None,
     }
 }
 
 /// `Err(())` when the builder refuses a form in the case: a refusal, counted apart from a difference.
-fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<([u64; 32], u8), ()> {
+fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<([u64; 32], u8, [u128; 32]), ()> {
     let mut mem = blob.to_vec();
     let mut ctx = Ctx {
         x: *x,
@@ -108,11 +108,14 @@ fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<([u64; 32], u8), ()
         }
         pc = next;
     }
-    Ok((ctx.x, ctx.nzcv as u8))
+    Ok((ctx.x, ctx.nzcv as u8, ctx.v))
 }
 
 /// Every difference between the two states, named.
-fn differences(want: &([u64; 32], u8), got: &([u64; 32], u8)) -> Vec<String> {
+fn differences(
+    want: &([u64; 32], u8, [u128; 32]),
+    got: &([u64; 32], u8, [u128; 32]),
+) -> Vec<String> {
     let mut named = Vec::new();
     for i in 0..32 {
         if got.0[i] != want.0[i] {
@@ -134,12 +137,26 @@ fn differences(want: &([u64; 32], u8), got: &([u64; 32], u8)) -> Vec<String> {
             want.1, got.1
         ));
     }
+    // The vector file, compared as 128-bit values. Without this a case whose only new behaviour is a vector write agrees
+    // while saying nothing about the vector, which is the shape of check this project keeps finding (entry 667).
+    for i in 0..32 {
+        if got.2[i] != want.2[i] {
+            named.push(format!(
+                "v{i}: interpreter {:#034x}, translated {:#034x}",
+                want.2[i], got.2[i]
+            ));
+        }
+    }
     named
 }
 
 /// The lanes a case actually proves: a register whose value differs from the seed on either side, and each flag bit that
 /// does.
-fn lanes_exercised(seed: &[u64; 32], want: &([u64; 32], u8), got: &([u64; 32], u8)) -> Vec<String> {
+fn lanes_exercised(
+    seed: &[u64; 32],
+    want: &([u64; 32], u8, [u128; 32]),
+    got: &([u64; 32], u8, [u128; 32]),
+) -> Vec<String> {
     let mut lanes = Vec::new();
     for i in 0..32 {
         if want.0[i] != seed[i] || got.0[i] != seed[i] {
@@ -148,6 +165,15 @@ fn lanes_exercised(seed: &[u64; 32], want: &([u64; 32], u8), got: &([u64; 32], u
             } else {
                 format!("x{i}")
             });
+        }
+    }
+    // The vector lanes are credited by the same rule the integer ones use: a lane whose value differs from the seed on
+    // either side. The seed's vector file is zero, so this is "the case wrote a vector". Widening `differences` without
+    // widening this made the denominator grow by 32 per case while the numerator's ceiling stayed at 36, and the exercised
+    // percentage halved for an accounting reason rather than because the cases changed (docs/DECISIONS.md entry 667).
+    for i in 0..32 {
+        if want.2[i] != 0 || got.2[i] != 0 {
+            lanes.push(format!("v{i}"));
         }
     }
     for (bit, name) in [(3u8, "n"), (2, "z"), (1, "c"), (0, "v")] {
@@ -207,14 +233,26 @@ fn main() -> ExitCode {
         // The harness must be able to see a difference before it reports that it sees none: two probes, one on the
         // comparator (a register bit and a flag), and one on the engines themselves (the same case, one engine's input
         // register changed). The comparator probe alone proves nothing about the engines.
-        let mut altered = (base_state, 0u8);
+        let mut altered = (base_state, 0u8, [0u128; 32]);
         altered.0[0] ^= 1;
-        let named = differences(&(base_state, 0u8), &altered);
+        let named = differences(&(base_state, 0u8, [0u128; 32]), &altered);
         if named.is_empty() {
             eprintln!("pair: FAILED: the comparator saw no difference in a state whose x0 differs");
             return ExitCode::from(1);
         }
-        println!("pair self-check: the comparator named {}", named[0]);
+        // The same probe for the vector file: a comparator that does not look at v0-v31 would pass every SIMD case while
+        // saying nothing about it (entry 667), so the probe proves it can see a vector difference before the corpus does.
+        let mut altered_v = (base_state, 0u8, [0u128; 32]);
+        altered_v.2[0] ^= 1;
+        let named_v = differences(&(base_state, 0u8, [0u128; 32]), &altered_v);
+        if named_v.is_empty() {
+            eprintln!("pair: FAILED: the comparator saw no difference in a state whose v0 differs");
+            return ExitCode::from(1);
+        }
+        println!(
+            "pair self-check: the comparator named {} and {}",
+            named[0], named_v[0]
+        );
     }
 
     let (mut enumerated, mut agreed, mut refused, mut differed) = (0, 0, 0, 0);
@@ -222,7 +260,7 @@ fn main() -> ExitCode {
     let mut proves_nothing: Vec<String> = Vec::new();
     for (name, addr) in symbols.iter().filter(|(n, _)| n.starts_with("case_")) {
         enumerated += 1;
-        let Some((want, want_nzcv)) = interpret(&blob, *addr, &base_state) else {
+        let Some((want, want_nzcv, want_v)) = interpret(&blob, *addr, &base_state) else {
             println!("pair {name}: the interpreter did not reach its stop");
             differed += 1;
             continue;
@@ -232,10 +270,14 @@ fn main() -> ExitCode {
                 println!("pair {name}: refused a form, so there is nothing to compare");
                 refused += 1;
             }
-            Ok((got, got_nzcv)) => {
-                let named = differences(&(want, want_nzcv), &(got, got_nzcv));
-                let lanes = lanes_exercised(&base_state, &(want, want_nzcv), &(got, got_nzcv));
-                lanes_compared += 36;
+            Ok((got, got_nzcv, got_v)) => {
+                let named = differences(&(want, want_nzcv, want_v), &(got, got_nzcv, got_v));
+                let lanes = lanes_exercised(
+                    &base_state,
+                    &(want, want_nzcv, want_v),
+                    &(got, got_nzcv, got_v),
+                );
+                lanes_compared += 36 + 32;
                 lanes_seen += lanes.len();
                 if lanes.is_empty() {
                     proves_nothing.push(name.clone());
@@ -254,7 +296,7 @@ fn main() -> ExitCode {
         args[3]
     );
     println!(
-        "pair: {lanes_compared} lane(s) compared (32 register lanes: x0 to x30 and sp, plus 4 flag lanes, per case) and {lanes_seen} exercised, {:.1}% of the lanes the corpus touched",
+        "pair: {lanes_compared} lane(s) compared (32 register lanes: x0 to x30 and sp, 32 vector lanes: v0 to v31 as 128-bit values, plus 4 flag lanes, per case) and {lanes_seen} exercised, {:.1}% of the lanes the corpus touched",
         if lanes_compared == 0 { 0.0 } else { 100.0 * lanes_seen as f64 / lanes_compared as f64 }
     );
     if proves_nothing.is_empty() {

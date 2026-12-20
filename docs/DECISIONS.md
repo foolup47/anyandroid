@@ -32145,3 +32145,61 @@ about the seqlock, which 665 leaves owed.
 Executable tree: `6f9556698801d437` over 1068 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 667. The vector file in the context, and the pair that compares it
+
+**1. The context grew at the end, and the old offsets are proved unchanged.** `Ctx` gains `v: [u128; 32]` after
+`write_overflow`, so nothing the emitted code addresses moved: `CTX_X` 0, `CTX_SP` 248, `CTX_NZCV` 256, `CTX_MEM` 264,
+`CTX_WRITES` 272, `CTX_WRITE_LEN` 336, `CTX_WRITE_COUNT` 400, `CTX_WRITE_OVERFLOW` 408, and `CTX_V` 416, which makes the
+context 928 bytes. The proof is a test rather than this sentence:
+`the_context_offsets_are_the_ones_the_entry_states` reads each constant, compares it with the number above, and checks that
+`size_of::<Ctx>()` is `CTX_V + 32 * 16` with no padding a block would have to know about. It caught a wrong number on the way,
+and the wrong number was mine: I wrote 240 for `CTX_SP` in a message before the test existed, and the test said 248 because
+x[31] is the thirty-second slot. The entry states what the code says.
+
+**2. The pair compares v0 to v31, and it says so in the line.** `differences` and `lanes_exercised` take the vector file, each
+lane named `v{i}` as a 128-bit value, and the lane count per case goes from 36 to 68. The summary line changed with it:
+`4 agreed on x0 to x30, sp, v0 to v31 and nzcv` where it used to say 31 registers, so a reader of the row can see what the
+number is about. The comparator probe in `--self-check` now alters v0 as well as x0 and requires the comparator to name both -
+`pair self-check: the comparator named x0: … and v0: interpreter 0x000…000, translated 0x000…001` - because a comparator that
+does not look at the vector file would pass every SIMD case while saying nothing about it, which is the shape of check this
+project keeps finding.
+
+**3. "Exercised" is a definition, and it now covers the vectors.** A lane is credited as exercised when its value differs
+from the seed on either side - for the integer registers the seed is the case's inputs, and for the vectors it is zero, so the
+vector rule is "the case wrote a vector". Widening `differences` without widening `lanes_exercised` grew the denominator by 32
+per case while the numerator's ceiling stayed at 36, and the row printed `16 exercised, 5.9%` where the same 16 over the old
+144 lanes was 11.1% - a halving that was an artefact of the accounting rather than anything about the cases. Both are widened
+now, and the number did not go back: `b1a pair: 272 lane(s) compared ... and 16 exercised, 5.9%`. That is the answer to the
+question the widening was for - the four agreed cases write no vectors at all, which is what a corpus of integer cases should
+look like before five vector forms land on top of them.
+
+**4. The agreement number did not move, and that is the honest result.** The pair reads `16 fixture(s) with a case corpus, 251
+case(s) enumerated, 4 agreed on x0 to x30, sp, v0 to v31 and nzcv, 247 refused a form, 0 differed, floor 4` - the same four
+cases as before this cut, because no form writes a vector yet and both engines leave the file at zero. What changed is what
+the four cases are compared on: 68 lanes rather than 36, and a vector difference would now be a difference rather than silence.
+
+**5. Why the vector file is the next piece, with both numbers.** 157 of the corpus's 247 stopping cases stop on an instruction
+that names a vector register - `ldr q0, [x9]` and its offset forms 100, `fmov d0, x5` 46, `movi` 4, `ldp q` 3, `dup` 2, `mvni`
+1, `ucvtf` 1 - while the object's integer SIMD group is 1.44% of its instructions. So this work is driven by the acceptance
+test and not by what Luanti executes, and a reader should not later mistake it for time spent on the game: the corpus demands a
+family the object barely runs, and 666's stop distribution is what made that visible.
+
+**6. What this cut does not do.** The forms come next: `ldr q`, `ldr d`, `str q`, `str d` in the unsigned-offset shape and
+`fmov` between a GPR and the low half of a vector, which are the shapes the 157 stops name. The context and the pair are
+landed first because they are the part that can break silently - a context field in front of x[30] breaks every block without
+failing to build, and a pair that ignores vectors makes every SIMD case vacuous - and holding them behind the forms would have
+kept both risks open for another day.
+
+**7. The numbers.** The crate's tests read `test result: ok. 46 passed; 0 failed; 0 ignored` - 45 before this cut and one after
+it, the context test. The stops row is unchanged: 247 cases, 0 later than the baseline, and the four LSE words still named. The
+pair's floor stays 4.
+
+**What this entry does not establish.** Nothing about any vector instruction: no form in this cut reads or writes the file, so
+its correctness as a data path is untested beyond being carried through both engines and compared. Nothing about the cost of
+the forms, which is the next cut's measurement rather than this one's. And nothing about the rest of the SIMD space beyond the
+five shapes the stops name.
+
+Executable tree: `4ce295cf833efbb7` over 1068 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
