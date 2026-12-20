@@ -75,6 +75,12 @@ pub const RM: u8 = 1 << 2;
 /// zero register. Without it, 31 in a declared field is refused rather than translated.
 pub const SP_SUPPORTED: u8 = 1 << 7;
 
+/// Set on a form whose declared fields take register 31 as XZR, which is a legal encoding rather than a refusal: `add x0, x1,
+/// xzr` and `cbz x31, label` are both instructions a compiler emits. The declaration is what puts those positions inside the
+/// field sweep - a form that declares nothing is a form the sweep never visits, which is how `cbz x31` executed against the
+/// stack pointer for a cut (docs/DECISIONS.md entries 658 and 659).
+pub const ZR_OK: u8 = 1 << 6;
+
 /// The forms this builder covers: the mask and value each is recognised by, the name a row reports, and the fields in which
 /// 31 means the stack pointer rather than a general register. It is the list a row holds the committed cases against: every
 /// form here must appear in a committed case whose golden is behind it, so adding a form without a case reds, and deleting
@@ -84,14 +90,14 @@ pub const SP_SUPPORTED: u8 = 1 << 7;
 /// 31 in any field of the shifted-register group is the zero register rather than the stack pointer, so those forms declare
 /// no SP field at all (docs/DECISIONS.md entry 633).
 pub const COVERED: &[(&str, u32, u32, u8)] = &[
-    ("adr", 0x9f00_0000, 0x1000_0000, 0),
-    ("adrp", 0x9f00_0000, 0x9000_0000, 0),
+    ("adr", 0x9f00_0000, 0x1000_0000, RD | ZR_OK),
+    ("adrp", 0x9f00_0000, 0x9000_0000, RD | ZR_OK),
     ("add_imm", 0x7f80_0000, 0x1100_0000, RD | RN | SP_SUPPORTED),
-    ("add_reg", 0xff20_0000, 0x8b00_0000, 0),
-    ("sub_reg", 0xff20_0000, 0xcb00_0000, 0),
-    ("and_reg", 0xff20_0000, 0x8a00_0000, 0),
-    ("orr_reg", 0xff20_0000, 0xaa00_0000, 0),
-    ("eor_reg", 0xff20_0000, 0xca00_0000, 0),
+    ("add_reg", 0xff20_0000, 0x8b00_0000, RD | RN | RM | ZR_OK),
+    ("sub_reg", 0xff20_0000, 0xcb00_0000, RD | RN | RM | ZR_OK),
+    ("and_reg", 0xff20_0000, 0x8a00_0000, RD | RN | RM | ZR_OK),
+    ("orr_reg", 0xff20_0000, 0xaa00_0000, RD | RN | RM | ZR_OK),
+    ("eor_reg", 0xff20_0000, 0xca00_0000, RD | RN | RM | ZR_OK),
     ("ldr_x", 0xffc0_0000, 0xf940_0000, RN | SP_SUPPORTED),
     ("str_x", 0xffc0_0000, 0xf900_0000, RN | SP_SUPPORTED),
     ("ldr_w", 0xffc0_0000, 0xb940_0000, RN | SP_SUPPORTED),
@@ -108,10 +114,10 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // mask, value and case, and the HINT space is deliberately not folded into one arm, because 225 of its 230 words in the
     // object are BTI and pointer authentication.
     ("bl", 0xfc00_0000, 0x9400_0000, 0),
-    ("cbz_w", 0x7f00_0000, 0x3400_0000, 0),
-    ("cbnz_w", 0x7f00_0000, 0x3500_0000, 0),
-    ("cbz_x", 0x7f00_0000, 0xb400_0000, 0),
-    ("cbnz_x", 0x7f00_0000, 0xb500_0000, 0),
+    ("cbz_w", 0x7f00_0000, 0x3400_0000, RD | ZR_OK),
+    ("cbnz_w", 0x7f00_0000, 0x3500_0000, RD | ZR_OK),
+    ("cbz_x", 0x7f00_0000, 0xb400_0000, RD | ZR_OK),
+    ("cbnz_x", 0x7f00_0000, 0xb500_0000, RD | ZR_OK),
 ];
 
 /// The form a word matches and the fields in which its register 31 is the stack pointer, or `None` when no form matches.
@@ -163,6 +169,9 @@ fn stack_pointer_refusal(word: u32, pc: u64) -> Result<(), BuildError> {
     let Some((form, fields)) = covered_form(word) else {
         return Ok(());
     };
+    if fields & ZR_OK != 0 {
+        return Ok(());
+    }
     for (bit, shift, label) in [(RD, 0u32, "Rd"), (RN, 5, "Rn"), (RM, 16, "Rm")] {
         if fields & bit != 0 && fields & SP_SUPPORTED == 0 && (word >> shift) & 0x1f == 31 {
             return Err(BuildError::StackPointer {
@@ -1243,7 +1252,7 @@ mod tests {
     fn a_field_the_declaration_misses_is_caught_by_both_engines() {
         let mut compared = 0;
         let mut refused = 0;
-        for (name, _, value, _fields) in COVERED {
+        for (name, _, value, fields) in COVERED {
             // The two branch forms carry no register operand: their bits 4:0 are a condition, not Rd, so a sweep that set
             // them to 31 would be building a different instruction rather than moving a field.
             // Forms whose bits 4:0 are not a register operand are skipped for the same reason: `bl`'s low bits are part of
@@ -1253,6 +1262,7 @@ mod tests {
                 *name,
                 "b" | "b_cond"
                     | "bl"
+                    | "ret"
                     | "nop"
                     | "yield"
                     | "bti"
@@ -1261,20 +1271,55 @@ mod tests {
                     | "autia1716"
                     | "autib1716"
                     | "barrier"
-                    | "cbz_w"
-                    | "cbnz_w"
-                    | "cbz_x"
-                    | "cbnz_x"
             ) {
                 continue;
             }
-            for (_, shift, label) in [(RD, 0u32, "Rd"), (RN, 5, "Rn"), (RM, 16, "Rm")] {
-                let word = (value & !(0x1f << shift)) | (31 << shift);
+            for (bit, shift, label) in [(RD, 0u32, "Rd"), (RN, 5, "Rn"), (RM, 16, "Rm")] {
+                // Only the positions the form declares: the walk's subject is the declaration, so a position the table does
+                // not claim is a position it is not asserting anything about - and sweeping it anyway is how this test
+                // passed while `cbz x31` executed against the stack pointer (docs/DECISIONS.md entry 659).
+                if fields & bit == 0 {
+                    continue;
+                }
+                // The four conditional branches are the one group whose sample word cannot be dropped into a straight-line
+                // carrier: its immediate is zero, so the word would branch to itself and the run would never end. They carry
+                // the committed cbz-on-xzr case instead, and the word keeps that case's own offset (+8) with only the register
+                // position moved - which is the shape that caught the stack-pointer read (docs/DECISIONS.md entry 659).
+                let branch_form = matches!(*name, "cbz_w" | "cbnz_w" | "cbz_x" | "cbnz_x");
+                let word = if branch_form {
+                    (value & !(0x1f << shift)) | (2 << 5) | (31 << shift)
+                } else {
+                    (value & !(0x1f << shift)) | (31 << shift)
+                };
                 // The case's own data page goes with the word, so the two engines have a known non-zero word to read: with an
                 // empty page both a zero base and SP read zero and the sweep would agree with itself.
-                let mut case = CASE_SP.to_vec();
+                let mut case = if branch_form {
+                    CASE_CBZ31.to_vec()
+                } else {
+                    CASE_SP.to_vec()
+                };
                 case[..4].copy_from_slice(&word.to_le_bytes());
-                case[4..8].copy_from_slice(&RET_WORD.to_le_bytes());
+                if !branch_form {
+                    case[4..8].copy_from_slice(&RET_WORD.to_le_bytes());
+                }
+                if branch_form {
+                    // The carrier is a whole case, so both sides run it whole: a single step against a three-instruction
+                    // run would compare the states at two different points and fail for the comparison rather than the arm.
+                    let (interp_mem, interp_x, interp_nzcv, _) = interpret(&case);
+                    let (trans_mem, ctx, _) = translate_all(&case);
+                    assert_eq!(
+                        ctx.x[..30],
+                        interp_x[..30],
+                        "`{name}` with {label} = 31 (0x{word:08x}) translated to different registers than the interpreter, so the declaration is missing {label}"
+                    );
+                    assert_eq!(
+                        ctx.nzcv, interp_nzcv as u64,
+                        "`{name}` with {label} = 31 (0x{word:08x}) disagreed on the flags"
+                    );
+                    assert_eq!(trans_mem, interp_mem, "`{name}` with {label} = 31 (0x{word:08x}) wrote different memory than the interpreter");
+                    compared += 1;
+                    continue;
+                }
                 let mem = image(&case);
                 let mut m = Machine::new(mem);
                 m.pc = CODE;
@@ -1536,9 +1581,9 @@ mod tests {
                 let mut mem = image(CASE);
                 mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
                 mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
-                if fields & SP_SUPPORTED != 0 {
-                    // The form takes SP as a base, so 31 here is the supported case rather than a refusal: it must build, and
-                    // the arm must read the SP slot. case_sp proves the value side of it.
+                if fields & SP_SUPPORTED != 0 || fields & ZR_OK != 0 {
+                    // The form takes SP as a base, or takes 31 as XZR, so 31 here is the supported case rather than a
+                    // refusal: it must build. case_sp proves the SP value side, and case-cbz31 the zero-register side.
                     match build(&mem, CODE, 4) {
                         Ok(_) => {
                             checked += 1;

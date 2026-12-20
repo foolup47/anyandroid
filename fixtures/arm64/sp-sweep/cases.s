@@ -68,7 +68,7 @@ case_proof:
     and x7, x7, #15
     ret
 
-// adr with Rd = 31 (the table declares no field here)
+// adr with Rd = 31
 case_0:
     adr x9, in
     adr x11, scratch
@@ -198,7 +198,7 @@ case_4:
     add x12, x12, #72
     ret
 
-// add_reg with Rd = 31 (the table declares no field here)
+// add_reg with Rd = 31
 case_5:
     adr x9, in
     adr x11, scratch
@@ -224,7 +224,7 @@ case_5:
     add x12, x12, #72
     ret
 
-// add_reg with Rn = 31 (the table declares no field here)
+// add_reg with Rn = 31
 case_6:
     adr x9, in
     adr x11, scratch
@@ -250,7 +250,7 @@ case_6:
     add x12, x12, #72
     ret
 
-// add_reg with Rm = 31 (the table declares no field here)
+// add_reg with Rm = 31
 case_7:
     adr x9, in
     adr x11, scratch
@@ -276,7 +276,7 @@ case_7:
     add x12, x12, #72
     ret
 
-// sub_reg with Rd = 31 (the table declares no field here)
+// sub_reg with Rd = 31
 case_8:
     adr x9, in
     adr x11, scratch
@@ -302,7 +302,7 @@ case_8:
     add x12, x12, #72
     ret
 
-// sub_reg with Rn = 31 (the table declares no field here)
+// sub_reg with Rn = 31
 case_9:
     adr x9, in
     adr x11, scratch
@@ -328,7 +328,7 @@ case_9:
     add x12, x12, #72
     ret
 
-// sub_reg with Rm = 31 (the table declares no field here)
+// sub_reg with Rm = 31
 case_10:
     adr x9, in
     adr x11, scratch
@@ -354,7 +354,7 @@ case_10:
     add x12, x12, #72
     ret
 
-// and_reg with Rd = 31 (the table declares no field here)
+// and_reg with Rd = 31
 case_11:
     adr x9, in
     adr x11, scratch
@@ -380,7 +380,7 @@ case_11:
     add x12, x12, #72
     ret
 
-// and_reg with Rn = 31 (the table declares no field here)
+// and_reg with Rn = 31
 case_12:
     adr x9, in
     adr x11, scratch
@@ -406,7 +406,7 @@ case_12:
     add x12, x12, #72
     ret
 
-// and_reg with Rm = 31 (the table declares no field here)
+// and_reg with Rm = 31
 case_13:
     adr x9, in
     adr x11, scratch
@@ -432,7 +432,7 @@ case_13:
     add x12, x12, #72
     ret
 
-// orr_reg with Rd = 31 (the table declares no field here)
+// orr_reg with Rd = 31
 case_14:
     adr x9, in
     adr x11, scratch
@@ -458,7 +458,7 @@ case_14:
     add x12, x12, #72
     ret
 
-// orr_reg with Rn = 31 (the table declares no field here)
+// orr_reg with Rn = 31
 case_15:
     adr x9, in
     adr x11, scratch
@@ -484,7 +484,7 @@ case_15:
     add x12, x12, #72
     ret
 
-// orr_reg with Rm = 31 (the table declares no field here)
+// orr_reg with Rm = 31
 case_16:
     adr x9, in
     adr x11, scratch
@@ -510,7 +510,7 @@ case_16:
     add x12, x12, #72
     ret
 
-// eor_reg with Rd = 31 (the table declares no field here)
+// eor_reg with Rd = 31
 case_17:
     adr x9, in
     adr x11, scratch
@@ -536,7 +536,7 @@ case_17:
     add x12, x12, #72
     ret
 
-// eor_reg with Rn = 31 (the table declares no field here)
+// eor_reg with Rn = 31
 case_18:
     adr x9, in
     adr x11, scratch
@@ -562,7 +562,7 @@ case_18:
     add x12, x12, #72
     ret
 
-// eor_reg with Rm = 31 (the table declares no field here)
+// eor_reg with Rm = 31
 case_19:
     adr x9, in
     adr x11, scratch

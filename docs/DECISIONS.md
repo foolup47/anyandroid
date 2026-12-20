@@ -31707,3 +31707,59 @@ case and was not audited for the same class.
 Executable tree: `9b605a8337957e68` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 659. The declarations, and the sweep that was blind to them
+
+**1. The table declared ten of twenty-five forms and now declares twenty-one.** 658 found `cbz x31` executing against the
+stack pointer and could not say how many forms were like it, because the field sweep only walked the positions a form
+declared and fifteen forms declared none. The declarations are now complete: the five register-register arithmetic forms
+(`add_reg`, `sub_reg`, `and_reg`, `orr_reg`, `eor_reg`) declare `RD | RN | RM`, the four conditional branches (`cbz_w`,
+`cbnz_w`, `cbz_x`, `cbnz_x`) declare `RD`, which is Rt, and `adr` and `adrp` declare `RD`, which they always had and never
+said. Four forms declare nothing because they have no register position at all: `b`, `b_cond` - whose bits 4:0 are a
+condition - `ret` and `bl`, whose low bits are part of an immediate.
+
+**2. `adr` and `adrp` are the correction to 658's own reading.** 658's list of fifteen fieldless forms put `adr` and `adrp`
+among the forms with no register operand, and they have one: both write Rd, `adr xzr, .` is a legal way to encode an address
+that is never read, and leaving Rd undeclared kept two forms outside the sweep for no reason. They are declared, and the
+sweep visits them.
+
+**3. Why a new flag rather than the old one.** `SP_SUPPORTED` says register 31 in a declared position is the stack pointer
+and the arm reads the SP slot; a form without it refuses 31 in a declared position. Neither describes these forms, where 31 is
+XZR and the encoding is legal - `add x0, x1, xzr` and `cbz x31, label` are instructions a compiler emits - so declaring their
+positions under the old flag would have turned legal instructions into refusals. `ZR_OK` is the table saying "these positions
+take XZR, so visit them and require the two engines to agree", and `stack_pointer_refusal` returns early for a form that
+carries it.
+
+**4. The sweep was blind in two ways, and the second was worse.** It skipped the four conditional branches by name, which
+was the visible half. The invisible half is that it iterated Rd, Rn and Rm for every form it did visit and never consulted
+the declaration, so it swept positions the table did not claim and reported agreement about them: `cbz_w` with bits 5:9 set
+to 31 is `0x340003e0`, an immediate, not a register. The walk now skips a position the form does not declare, which is what
+makes the declaration the subject of the test rather than a comment beside it.
+
+**5. The sweep's own numbers, and the proof it can go red.** It visits 33 declared positions across 21 forms and prints `the
+sweep compared 27 words and refused 6` - the six are words the interpreter itself refuses, counted as the coverage cost this
+test has always counted. Forced to fail for the reason it names: with the `cbz`/`cbnz` arm put back on `load_base`, the sweep
+fails on `cbz_w` with Rd = 31, `0x3400005f`, printing `left: [99, 7, 0, ...]` against `right: [0, 7, 0, ...]` - the defect
+658 fixed, now caught by the instrument rather than by a probe.
+
+**6. The branch forms need a carrier that can hold a branch.** The sweep drops each form's sample word into a straight-line
+carrier case, and a branch form's sample has a zero immediate, so the word would branch to itself and never end. Those four
+carry the committed `case-cbz31` instead, with the word keeping that case's `+8` offset and only the register position moved;
+the comparison is the whole case through both engines rather than a single step, because a one-step comparison against a
+three-instruction run compares two different points in the program.
+
+**7. The numbers.** The crate's tests read `test result: ok. 33 passed; 0 failed; 0 ignored`. The sweep row is green -
+`verdict - the sweep ran, the fixture proved itself, and both engines agree in both orders` - and the fixture was regenerated
+from the generator, which changed sixteen comment lines and no bytes, so the pins are unchanged. The pair is untouched by
+this cut: `16 fixture(s) with a case corpus, 251 case(s) enumerated, 4 agreed on 31 registers, sp and nzcv, 247 refused a
+form, 0 differed, floor 4`.
+
+**What this entry does not establish.** Nothing about the six words the sweep still counts as refused: they are counted, not
+named, and which forms they belong to is the next cut's to say. Nothing about the object: this cut makes the instrument visit
+the positions and does not count how many register-31 words the object holds, so the coverage question 656's histogram answers
+for forms is still unanswered for this class. And nothing about the interpreter, which the sweep compares against and does
+not audit.
+
+Executable tree: `bbe76f9e9337cca0` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
