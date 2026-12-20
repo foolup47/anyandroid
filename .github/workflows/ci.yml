@@ -143,7 +143,7 @@ jobs:
           # Never committed: fetch the pinned APK, verify it, run it, discard it.
           apk=target/editor-198.apk
           trap 'rm -f "$apk"' EXIT
-          if ! curl -fsSL --retry 3 -o "$apk" https://f-droid.org/repo/org.billthefarmer.editor_198.apk; then
+          if ! (. scripts/fetch.sh && fetch_pinned "editor apk" https://f-droid.org/repo/org.billthefarmer.editor_198.apk "$apk" 343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9); then
             echo "::error::editor progress: could not fetch the pinned APK from f-droid"; exit 1
           fi
           if ! echo "343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9  $apk" | sha256sum -c -; then
@@ -310,7 +310,7 @@ jobs:
           # Never committed: fetch the pinned APK, verify it, run it, discard it.
           apk=target/editor-198.apk
           trap 'rm -f "$apk"' EXIT
-          if ! curl -fsSL --retry 3 -o "$apk" https://f-droid.org/repo/org.billthefarmer.editor_198.apk; then
+          if ! (. scripts/fetch.sh && fetch_pinned "editor apk" https://f-droid.org/repo/org.billthefarmer.editor_198.apk "$apk" 343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9); then
             echo "::error::editor progress: could not fetch the pinned APK from f-droid"; exit 1
           fi
           if ! echo "343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9  $apk" | sha256sum -c -; then
@@ -413,7 +413,7 @@ jobs:
           # Never committed: fetch the pinned APK, verify it, render, discard it.
           apk=target/editor-198.apk
           trap 'rm -f "$apk"' EXIT
-          if ! curl -fsSL --retry 3 -o "$apk" https://f-droid.org/repo/org.billthefarmer.editor_198.apk; then
+          if ! (. scripts/fetch.sh && fetch_pinned "editor apk" https://f-droid.org/repo/org.billthefarmer.editor_198.apk "$apk" 343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9); then
             echo "::error::editor render: could not fetch the pinned APK from f-droid"; exit 1
           fi
           if ! echo "343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9  $apk" | sha256sum -c -; then

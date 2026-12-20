@@ -11,6 +11,7 @@ set -Eeuo pipefail
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
+. "$(dirname "$0")/fetch.sh"
 require_linux "a5 sha256" "loads an Android ELF object and a Linux .so built by this row"
 cd "$(dirname "$0")/.."
 
@@ -27,9 +28,8 @@ apk=$cache/de.blinkt.openvpn_225.apk
 skip() { echo "a5 sha256: skipped, $1 - the object's own digest is not reproduced in this run"; exit 0; }
 
 if [ ! -f "$apk" ]; then
-  if ! command -v curl >/dev/null 2>&1; then skip "curl is not on PATH and the APK is not cached at $apk"; fi
-  if ! curl -sS -L --max-time 90 -o "$apk.part" "$url"; then skip "the APK could not be fetched from $url"; fi
-  mv "$apk.part" "$apk"
+  fetch_pinned "a5 sha256 apk" "$url" "$apk" "$apk_sha" ||
+    { echo "a5 sha256 apk: FAILED: the pinned APK could not be fetched from $url, and this row needs those bytes"; exit 1; }
 fi
 
 got_size=$(stat -c%s "$apk")

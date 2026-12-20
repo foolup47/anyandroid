@@ -19,6 +19,7 @@ set -Eeuo pipefail
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
+. "$(dirname "$0")/fetch.sh"
 # The row branches on which half it can run and prints which, before it measures anything. The extraction and the oracle are
 # portable (python's zipfile and hashlib); what the Windows half still needs is a link line that puts the shim into a PE object
 # and the patched-oracle path for the canary rewrite, and this tree has neither yet, so a non-Linux host prints that and stops
@@ -89,9 +90,8 @@ apk=$cache/net.minetest.minetest_5180001.apk
 skip() { echo "luanti value: skipped, $1"; exit 0; }
 
 if [ ! -f "$apk" ]; then
-  command -v curl >/dev/null 2>&1 || skip "curl is not on PATH and the APK is not cached at $apk, so nothing was loaded"
-  curl -sS -L --max-time 120 -o "$apk.part" "$url" || skip "the APK could not be fetched from $url, so nothing was loaded"
-  mv "$apk.part" "$apk"
+  fetch_pinned "luanti value apk" "$url" "$apk" "$apk_sha" ||
+    { echo "luanti value apk: FAILED: the pinned APK could not be fetched from $url, and this row needs those bytes"; exit 1; }
 fi
 [ "$(sha256sum "$apk" | cut -d' ' -f1)" = "$apk_sha" ] ||
   { echo "luanti value: the APK at $apk is not the pinned one, so the wrong bytes would have been loaded"; exit 1; }

@@ -32340,3 +32340,62 @@ another one is not evidence that none exists.
 Executable tree: `48450cdb348fd6aa` over 1070 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 670. The pinned downloads: a digest cache, a measured budget, and a skip that was a failure
+
+**1. What went red, and why a skip was the wrong answer.** On 63aa37b the pinned `de.blinkt.openvpn_225.apk` could not be
+fetched: two attempts, 9027229 and 8421021 bytes of 39458110, each ending at a 90000 ms timeout. The row that wanted those
+bytes called `skip`, so the gate counted it as skipped rather than failed, and the entry-block checker was the only thing that
+noticed - by refusing a skipped a5 line as the evidence an entry claims. A skip is a claim that the row does not apply: the
+wrong platform, a missing oracle. A download that timed out is not that claim, and eleven script sites and three workflow
+steps were using it as one.
+
+**2. The cache, and why a cached file that does not hash is a refusal.** `fetch_pinned` now keeps what it fetched under
+`${ANYANDROID_FETCH_CACHE:-${TMPDIR:-/tmp}/anyandroid-fetch-cache}/<pinned sha256>` (the cache is keyed on the digest), so a copy that hashed right once is not
+fetched again. The cache holds bytes, not trust: a file there whose digest is not the pin is refused, with both digests printed,
+and it is not used as a fallback. The probe: `budget probe` aside, the reuse path prints `reused the cached
+/tmp/fc668/815fff7810be6b06177b0818aff96bcfad6c7b7a5e4d2e1820062cfa560486ac for file:///tmp/t.bin, 13 bytes sha256
+815fff7810be6b06177b0818aff96bcfad6c7b7a5e4d2e1820062cfa560486ac`, and with a corrupted cache file the same call refuses:
+`the cache holds /tmp/fc668/815fff... with sha256 06d0083ba740ff26c91cb17f10d15d398eea1affd3112599b429f30452b59db4, not the
+pinned 815fff...; refusing to use it (remove it to fetch again)`, exit 1.
+
+**3. The budget is arithmetic from the measured rate, not a round number.** The two failing attempts give the rate: 4898461 bytes in 90 s and 9027229
+in 90 s, so the slow end is about 55 KB/s and the 39458110-byte APK needs about twelve minutes of transfer. Two attempts of
+300 s with resume is ten minutes and about 32 MB, which cannot reach 39.4 MB - a budget that cannot succeed is the same defect
+as a check that cannot fail. So the budget is four attempts of at most 300 seconds each with `-C -` resume: a worst case of
+twenty minutes wall clock and about 66 MB of capacity against 39.4 MB. The second and later attempts resume the partial file
+rather than restarting it, and an attempt whose partial file is missing fetches from zero. The failure line names the artifact
+and the budget: `could not fetch the pinned bytes from <url> in 4 attempts of at most 300 seconds with resume; each attempt's
+own words are above`. The probe with a wrong pin prints one line per attempt and then that line, exit 1, in about a second on a
+local file - the twenty minutes is the worst case, not the shape of every failure.
+
+**4. The three artifacts, their sizes and the rows behind each.** `de.blinkt.openvpn_225.apk`, 39458110 bytes, sha256
+6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698, behind `row-a5-forwarded.sh` and probe-guard's a5 line.
+`net.minetest.minetest_5180001.apk`, behind the eight a5 and luanti rows: `a5-apk.sh`, `row-a5-census.sh`,
+`row-a5-input-table.sh`, `row-a5-luanti-inputs.sh`, `row-a5-luanti-load.sh`, `row-a5-luanti-own-bytes.sh`,
+`row-a5-luanti-sha1.sh` and `row-luanti-value-host.sh`. `org.billthefarmer.editor_198.apk`, sha256
+343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9, behind the three editor steps in `.github/workflows/ci.yml`.
+Before this cut each of them rolled its own `curl` with its own timeout and its own `skip`; all of them now call
+`fetch_pinned`, and the three workflow steps call it through `. scripts/fetch.sh`. The grep that shows the wiring is complete:
+`grep -ln 'curl .*"\$url"' scripts/*.sh` prints only `scripts/fetch.sh`.
+
+**5. What a failure looks like now.** The row fails instead of skipping, with the artifact named. `row-a5-forwarded.sh` run
+against a wrong URL prints the four attempts' words and then `a5 forwarded apk: FAILED: the pinned APK could not be fetched
+from file:///tmp/t.bin, and this row needs those bytes`, exit 1. That is the chain from tonight closed at its first link: a
+network problem is now a red row that says which download failed, not a skip that only a later checker can see through.
+
+**6. What this cut does not do.** It does not mirror any APK into a release asset: redistributing a binary is a licensing
+question the user owns, and a build convenience is not a reason to open it. It does not raise a single attempt's timeout, because
+one hung connection should not hold the gate with no progress for twenty minutes; four attempts with resume show progress between
+them. And it does not make the cache shared across machines beyond what a workflow's own cache gives, so a cold runner still pays
+the transfer once.
+
+**What this entry does not establish.** Nothing about whether f-droid serves ranges on these files: `-C -` resumes when the
+server honours a range request and the attempt fails loudly when it does not, and this cut did not measure which. Nothing about
+the size of the two artifacts whose byte counts are not stated here, because only the openvpn one had a measured size in the log
+that prompted this. And nothing about how often the cache hits in CI, which is the number that would say whether the budget
+matters in practice.
+
+Executable tree: `9b714a393fa81d6e` over 1070 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

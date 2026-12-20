@@ -14,6 +14,7 @@ set -Eeuo pipefail
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
+. "$(dirname "$0")/fetch.sh"
 require_linux "guest surface" "loads an Android ELF object and a Linux .so built by this row"
 cd "$(dirname "$0")/.."
 
@@ -29,9 +30,8 @@ apk=$cache/de.blinkt.openvpn_225.apk
 skip() { echo "guest surface: skipped, $1 - the object's whole path is not exercised in this run"; exit 0; }
 
 if [ ! -f "$apk" ]; then
-  command -v curl >/dev/null 2>&1 || skip "curl is not on PATH and the APK is not cached at $apk"
-  curl -sS -L --max-time 90 -o "$apk.part" "$url" || skip "the APK could not be fetched from $url"
-  mv "$apk.part" "$apk"
+  fetch_pinned "guest surface apk" "$url" "$apk" "$apk_sha" ||
+    { echo "guest surface apk: FAILED: the pinned APK could not be fetched from $url, and this row needs those bytes"; exit 1; }
 fi
 [ "$(stat -c%s "$apk")" = "$apk_size" ] || { echo "guest surface: the APK is $(stat -c%s "$apk") bytes, the pin says $apk_size"; exit 1; }
 [ "$(sha256sum "$apk" | awk '{print $1}')" = "$apk_sha" ] || { echo "guest surface: the APK does not match its pin"; exit 1; }

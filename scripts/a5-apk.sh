@@ -12,6 +12,7 @@
 # knowing that saves the next reader the ten minutes this cost.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. "$(dirname "$0")/fetch.sh"
 
 url=${A5_LUANTI_URL:-https://f-droid.org/repo/net.minetest.minetest_5180001.apk}
 sha=6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac
@@ -45,26 +46,7 @@ if [ -f "$apk" ]; then
   echo "a5 apk: the cached file is not the pinned one, so it is removed rather than read by a row" >&2
   rm -f "$apk"
 fi
-if ! command -v curl >/dev/null 2>&1; then
-  echo "a5 apk: curl is not on PATH and no pinned APK is cached at $apk, so there are no bytes to check" >&2
-  exit 1
-fi
-attempt=1
-while [ "$attempt" -le 2 ]; do
-  if curl -sS -L --max-time 180 -o "$apk.part" "$url"; then
-    if check "$apk.part"; then
-      mv "$apk.part" "$apk"
-      printf '%s\n' "$apk"
-      exit 0
-    fi
-  else
-    echo "a5 apk: the fetch from $url failed on attempt $attempt" >&2
-  fi
-  rm -f "$apk.part"
-  if [ "$attempt" -eq 1 ]; then
-    echo "a5 apk: retrying the fetch once, because a flaky download should cost seconds rather than a red gate" >&2
-  fi
-  attempt=$((attempt + 1))
-done
-echo "a5 apk: the pinned APK could not be fetched from $url in two attempts, so the rows that need it were not run" >&2
-exit 1
+fetch_pinned "a5 apk" "$url" "$apk" "$sha" ||
+  { echo "a5 apk: FAILED: the pinned APK could not be fetched from $url, and the rows that need it cannot run"; exit 1; }
+printf '%s\n' "$apk"
+exit 0

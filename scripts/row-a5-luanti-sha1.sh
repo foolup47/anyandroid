@@ -21,6 +21,7 @@ set -Eeuo pipefail
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
+. "$(dirname "$0")/fetch.sh"
 require_linux "a5 luanti sha1" "loads an Android ELF object and calls its own code in a Linux process"
 cd "$(dirname "$0")/.."
 failures=0
@@ -41,9 +42,8 @@ apk=$cache/net.minetest.minetest_5180001.apk
 skip() { echo "a5 luanti sha1: skipped, $1 - no digest was computed in this run"; exit 0; }
 
 if [ ! -f "$apk" ]; then
-  command -v curl >/dev/null 2>&1 || skip "curl is not on PATH and the APK is not cached at $apk"
-  curl -sS -L --max-time 120 -o "$apk.part" "$url" || skip "the APK could not be fetched from $url"
-  mv "$apk.part" "$apk"
+  fetch_pinned "a5 luanti sha1 apk" "$url" "$apk" "$apk_sha" ||
+    { echo "a5 luanti sha1 apk: FAILED: the pinned APK could not be fetched from $url, and this row needs those bytes"; exit 1; }
 fi
 [ "$(sha256sum "$apk" | cut -d' ' -f1)" = "$apk_sha" ] ||
   { echo "a5 luanti sha1: the APK at $apk is not the pinned one, so the wrong bytes would have been called"; exit 1; }
