@@ -2231,8 +2231,7 @@ impl Machine {
                 // FMOV Sd, Wn. A write to a scalar register zeroes the rest of the vector register, which the
                 // unaligned-q case measures: the oracle keeps no high half through this instruction
                 // (docs/DECISIONS.md entry 212).
-                self.v[(insn & 0x1f) as usize] =
-                    self.x[((insn >> 5) & 0x1f) as usize] as u32 as u128;
+                self.v[(insn & 0x1f) as usize] = self.r((insn >> 5) & 0x1f) as u32 as u128;
             }
             _ if insn & 0xffff_fc00 == 0x1e26_0000 => {
                 // FMOV Wd, Sn
@@ -2248,24 +2247,26 @@ impl Machine {
                 self.v[(insn & 0x1f) as usize] = self.r((insn >> 5) & 0x1f) as u128;
             }
             _ if insn & 0xffff_fc00 == 0x9e66_0000 => {
-                // FMOV Xd, Dn
+                // FMOV Xd, Dn. Xd = 31 is XZR, so the write is discarded: indexing `x` with the raw five bits
+                // panicked on `fmov x31, d9` (0x9e66013f), which is a legal instruction and any guest can hold
+                // it (docs/DECISIONS.md entry 669).
                 let bits = self.v[((insn >> 5) & 0x1f) as usize] as u64;
-                self.x[(insn & 0x1f) as usize] = bits;
+                self.w(insn & 0x1f, bits);
             }
             // System register moves for the floating point control and status registers: MSR and MRS, FPCR
             // and FPSR. Reading RMode back is what lets a fixture prove the interpreter rounded the way the
             // guest asked rather than the way the host would have.
             _ if insn & 0xffff_ffe0 == 0xd53b_4200 => {
                 // MRS Xt, NZCV: the four flags at bits 31-28, which is where the architecture keeps them.
-                self.x[(insn & 0x1f) as usize] = ((self.nzcv as u64) & 0xf) << 28;
+                self.w(insn & 0x1f, ((self.nzcv as u64) & 0xf) << 28);
             }
             _ if insn & 0xffff_ffe0 == 0xd53b_4400 => {
                 // MRS Xt, FPCR
-                self.x[(insn & 0x1f) as usize] = self.fpcr as u64;
+                self.w(insn & 0x1f, self.fpcr as u64);
             }
             _ if insn & 0xffff_ffe0 == 0xd53b_4420 => {
                 // MRS Xt, FPSR
-                self.x[(insn & 0x1f) as usize] = self.fpsr as u64;
+                self.w(insn & 0x1f, self.fpsr as u64);
             }
             _ if insn & 0xffff_ffe0 == 0xd51b_4400 => {
                 // MSR FPCR, Xt. The source may be xzr, which the register reader answers as zero.
@@ -2280,15 +2281,15 @@ impl Machine {
             // TLS access reads; TPIDRRO_EL0 is its read-only view and returns the same address.
             _ if insn & 0xffff_ffe0 == 0xd53b_d040 => {
                 // MRS Xt, TPIDR_EL0
-                self.x[(insn & 0x1f) as usize] = self.tpidr_el0;
+                self.w(insn & 0x1f, self.tpidr_el0);
             }
             _ if insn & 0xffff_ffe0 == 0xd53b_d060 => {
                 // MRS Xt, TPIDRRO_EL0
-                self.x[(insn & 0x1f) as usize] = self.tpidrro_el0;
+                self.w(insn & 0x1f, self.tpidrro_el0);
             }
             _ if insn & 0xffff_ffe0 == 0xd51b_d040 => {
                 // MSR TPIDR_EL0, Xt
-                self.tpidr_el0 = self.x[(insn & 0x1f) as usize];
+                self.tpidr_el0 = self.r(insn & 0x1f);
             }
 
             // The fixed-point conversions: the same group with an fbits field, whose result is the integer times
@@ -2302,9 +2303,9 @@ impl Machine {
                 let rd = (insn & 0x1f) as usize;
                 let fbits = 64 - ((insn >> 10) & 0x3f);
                 let raw = if wide {
-                    self.x[rn]
+                    self.r(rn as u32)
                 } else {
-                    self.x[rn] as u32 as u64
+                    self.r(rn as u32) as u32 as u64
                 };
                 let exact: i128 = if unsigned {
                     if wide {
@@ -2364,9 +2365,9 @@ impl Machine {
                     self.fpsr |= 0x10;
                 }
                 if wide {
-                    self.x[rd] = bits;
-                } else {
                     self.w(rd as u32, bits);
+                } else {
+                    self.w(rd as u32, bits as u32 as u64);
                 }
             }
 
@@ -2414,9 +2415,9 @@ impl Machine {
                     self.fpsr |= 0x10;
                 }
                 if wide {
-                    self.x[rd] = bits;
-                } else {
                     self.w(rd as u32, bits);
+                } else {
+                    self.w(rd as u32, bits as u32 as u64);
                 }
             }
             _ if insn & 0x5f3f_fc00 == 0x1e39_0000 => {
@@ -2444,9 +2445,9 @@ impl Machine {
                     self.fpsr |= 0x10;
                 }
                 if wide {
-                    self.x[rd] = bits;
-                } else {
                     self.w(rd as u32, bits);
+                } else {
+                    self.w(rd as u32, bits as u32 as u64);
                 }
             }
             _ if insn & 0x5f3f_fc00 == 0x1e22_0000 => {
@@ -2456,9 +2457,9 @@ impl Machine {
                 let rn = ((insn >> 5) & 0x1f) as usize;
                 let rd = (insn & 0x1f) as usize;
                 let raw = if wide {
-                    self.x[rn]
+                    self.r(rn as u32)
                 } else {
-                    self.x[rn] as u32 as u64
+                    self.r(rn as u32) as u32 as u64
                 };
                 // The integer value is exact in an i128, so the difference from the nearest float is the error the
                 // mode turns on, and the cast itself rounds once (docs/DECISIONS.md entry 247).
@@ -2488,9 +2489,9 @@ impl Machine {
                 let rn = ((insn >> 5) & 0x1f) as usize;
                 let rd = (insn & 0x1f) as usize;
                 let raw = if wide {
-                    self.x[rn]
+                    self.r(rn as u32)
                 } else {
-                    self.x[rn] as u32 as u64
+                    self.r(rn as u32) as u32 as u64
                 };
                 // As in SCVTF, with the value held in a u128 so a full-width unsigned integer is exact
                 // (docs/DECISIONS.md entry 247).
@@ -2760,9 +2761,9 @@ impl Machine {
                     _ => return Err(Trap::Unimplemented { pc, word: insn }),
                 };
                 if wide && q {
-                    self.x[rd] = value;
-                } else if !wide {
                     self.w(rd as u32, value);
+                } else if !wide {
+                    self.w(rd as u32, value as u32 as u64);
                 } else {
                     return Err(Trap::Unimplemented { pc, word: insn });
                 }
@@ -2772,7 +2773,7 @@ impl Machine {
                 let imm5 = (insn >> 16) & 0x1f;
                 let rn = ((insn >> 5) & 0x1f) as usize;
                 let rd = (insn & 0x1f) as usize;
-                let source = self.x[rn];
+                let source = self.r(rn as u32);
                 let (shift, mask) = match imm5.isolate_lowest_one() {
                     1 => ((imm5 >> 1) * 8, 0xffu128),
                     2 => ((imm5 >> 2) * 16, 0xffffu128),
@@ -3328,7 +3329,7 @@ impl Machine {
                     8 => 64,
                     _ => return Err(Trap::Unimplemented { pc, word: insn }),
                 };
-                let source = self.x[rn];
+                let source = self.r(rn as u32);
                 self.v[rd] = Self::simd_broadcast(source as u128, width, q);
             }
             _ if insn & 0xbf00_fc00 == 0x0e00_0400 => {

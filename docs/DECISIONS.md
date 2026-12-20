@@ -32274,3 +32274,69 @@ percentage as evidence for these forms, since the case that proves them is not i
 Executable tree: `e083dc3aac8741e2` over 1070 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 669. Register 31 on the write side: a panic, a class, and a claim a probe refused
+
+**1. The panic, and what the guard turns it into.** The interpreter's `FMOV Xd, Dn` arm wrote `self.x[(insn & 0x1f) as usize]
+= bits`, and `x` is `[u64; 31]`, so `fmov x31, d9` (0x9e66013f) panicked: `index out of bounds: the len is 31 but the index is
+31`, at lib.rs:2255. That is a legal instruction - Xd = 31 is XZR - reachable by any guest word of that shape. The arm now
+writes through `self.w(insn & 0x1f, bits)`, and the guard turns both directions into what the architecture says: a destination
+of 31 discards the write, and a source of 31 reads zero. The read direction is the MSR arms, where the five bits name a source
+rather than a destination, and getting the direction wrong there is the same bug mirrored; those now go through `self.r`.
+
+**2. How the nine sites were found, and what the grep covers.** The list came from one grep over the interpreter:
+`grep -n 'self\.x\[' crates/arm64/src/lib.rs`, reading every hit that indexes `x` with a five-bit field instead of going through
+`w()`/`r()`. It produced nine: writes at the MRS arms for NZCV, FPCR, FPSR, TPIDR_EL0 and TPIDRRO_EL0, three arms that write
+`self.x[rd]`, and one more `self.x[rd]`; reads at the MSR TPIDR_EL0 arm, `FMOV Sd, Wn`'s source, and five `self.x[rn]` reads in
+the convert and shift arms. All of them panicked on the 31 case exactly as the FMOV arm did. After this cut that grep prints no
+hit for a raw index: `grep -c 'self\.x\[rn\]\|self\.x\[(insn & 0x1f) as usize\]\|self\.x\[((insn >> 5) & 0x1f) as usize\]'` is 0.
+What the grep does not cover, and what a reader should know it does not: the vector file's indices, `self.v[...]`, which are safe
+because `v` is `[u128; 32]` and 31 is in range; the `self.x[n as usize]` inside `w()` and `r()` themselves, which is the guard
+and not a site; and any five-bit field that is not a register - a condition, an opcode or an immediate - which this grep does not
+distinguish, so the rule it enforces is "no raw register index", not "no raw five-bit field".
+
+**3. The translator's write side was already closed, and the claim that said otherwise was refused by a probe.** The verifier reported that
+the translated `fmov x31, d0` writes the SP slot. It does not: `st_x(a, n, src)` is the only writer of `CTX_X` in block.rs and
+it is guarded `if n != 31`, which is the same shape 658 gave the read side, so the arm calls it and nothing is written. The
+evidence is a probe rather than this sentence: `a_vector_move_to_register_31_discards_and_leaves_the_stack_pointer_alone`
+translates 0x9e66013f and asserts x[31] and x[9] are unchanged; it passes on this tree, and it goes red the moment `st_x` is made
+unconditional - `assertion left == right failed: the translated fmov x31, d9 wrote the stack pointer slot`. So this cut adds the
+enumeration and the sweep, not the guard.
+
+**4. Entry 668's reason was false, and the fields are declared here.** 668 left the six vector rows undeclared and said the
+interpreter refused register 31 in both the vector and the base position for them. The verifier's twelve probes showed the
+interpreter executes eleven of them, and the twelfth was the panic above, so the reason was wrong: the rows now declare
+`RD | RN | ZR_OK`, because 31 is legal in every position - a vector register for a vector destination, SP for a base, and XZR for
+a general destination. The SP sweep regenerated its fixture from the table and runs those cases through both engines in both
+orders: `the interpreter and the oracle agree on all 42 case(s)`, `the fixture is not measuring the order` twice, and
+`the sweep ran, the fixture proved itself, and both engines agree in both orders`.
+
+**5. The narrow-destination probe, and a claim of mine it does not support.** `a_narrow_destination_write_zeroes_the_upper_thirty_two_bits`
+runs `FCVTZS W0, D0` (0x1e780000) on -1.0 and requires x0 to be 0x0000_0000_FFFF_FFFF, so a 32-bit destination cannot keep bits above
+32; no committed case asserted that before, which is the gap it closes. What it does not support is the sentence I first wrote about
+it: removing the `as u32 as u64` at the plain conversion arm does not make the probe fail, because `fp_to_signed` already returns a
+32-bit-clean value there, so that truncation is defensive rather than load-bearing. The same is true at the fixed-point arm and at
+the lane move, where the extracted lane is masked to 32 bits before the write. So the blanket rewrite I made and then repaired
+was a real defect of the edit and a real clippy failure, but it was not the silent behaviour change I claimed in the message that
+proposed this probe, and the entry states the weaker true thing.
+
+**6. The forced failures that do reproduce.** The interpreter arm put back to the raw index reproduces the verifier's words and fails the probe:
+`index out of bounds: the len is 31 but the index is 31`, `test result: FAILED. 0 passed; 1 failed`. `st_x` made unconditional
+fails the translator probe with the stack-pointer message above. Both restored, and the crate reads
+`test result: ok. 49 passed; 0 failed; 0 ignored` - 47 before this cut and two after it, the interpreter probe and the
+translator probe.
+
+**7. What this cut does not do.** It does not touch the translator's register-31 behaviour, because a probe showed there was
+nothing to touch; a reader who wants the write side re-checked has the probe and the forced failure rather than a promise. It
+does not add a check that fails when a new arm indexes `x` raw: the grep is a step in this entry, not a row, so a future arm can
+reintroduce the class and the only defence today is that grep being run again. And it does not revisit any arm's arithmetic: the
+nine sites changed how the register is read or written and nothing else.
+
+**What this entry does not establish.** Nothing about a five-bit field that is not a register, which the grep deliberately does
+not classify. Nothing about the vector file's own indexing beyond its length. And nothing about the rest of the interpreter's
+coverage: a panic on a legal instruction was found by a verifier's probe rather than by this tree's checks, so the absence of
+another one is not evidence that none exists.
+
+Executable tree: `48450cdb348fd6aa` over 1070 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

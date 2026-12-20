@@ -167,16 +167,17 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("paciasp", 0xffff_ffff, 0xd503_233f, 0),
     ("autiasp", 0xffff_ffff, 0xd503_23bf, 0),
     // The vector shapes the corpus's stops name (docs/DECISIONS.md entry 668): the 16- and 8-byte loads and stores in their
-    // unsigned-offset form, and `fmov` in both directions between a GPR and the low half of a vector. No field is declared: the
-    // interpreter refuses 31 in both the vector and the base position for these forms (it reads them as unallocated rather than
-    // as SP or as a vector register), so a declaration here would ship a claim the sweep cannot check. Widening the interpreter to
-    // accept 31 in both positions is the next cut, and these six rows declare their fields then.
-    ("ldr_q", 0xffc0_0000, 0x3dc0_0000, 0),
-    ("ldr_d", 0xffc0_0000, 0xfd40_0000, 0),
-    ("str_q", 0xffc0_0000, 0x3d80_0000, 0),
-    ("str_d", 0xffc0_0000, 0xfd00_0000, 0),
-    ("fmov_d_from_x", 0xffff_fc00, 0x9e67_0000, 0),
-    ("fmov_x_from_d", 0xffff_fc00, 0x9e66_0000, 0),
+    // unsigned-offset form, and `fmov` in both directions between a GPR and the low half of a vector. Every position declares its
+    // field, because 31 is legal in all of them: it is a vector register for a vector destination, SP for a base, and XZR (discard)
+    // for a general destination. Entry 668 said the interpreter refused 31 in both positions and left the fields undeclared; the
+    // verifier's twelve probes showed it executes eleven of them, and the one that panicked was this cut's fix, so that reason was
+    // wrong and the fields are declared here (docs/DECISIONS.md entry 669).
+    ("ldr_q", 0xffc0_0000, 0x3dc0_0000, RD | RN | ZR_OK),
+    ("ldr_d", 0xffc0_0000, 0xfd40_0000, RD | RN | ZR_OK),
+    ("str_q", 0xffc0_0000, 0x3d80_0000, RD | RN | ZR_OK),
+    ("str_d", 0xffc0_0000, 0xfd00_0000, RD | RN | ZR_OK),
+    ("fmov_d_from_x", 0xffff_fc00, 0x9e67_0000, RD | RN | ZR_OK),
+    ("fmov_x_from_d", 0xffff_fc00, 0x9e66_0000, RD | RN | ZR_OK),
     // The branch family, built to the object's own list (docs/DECISIONS.md entry 657): each is its own form with its own
     // mask, value and case, and the HINT space is deliberately not folded into one arm, because 225 of its 230 words in the
     // object are BTI and pointer authentication.
@@ -1647,6 +1648,108 @@ mod tests {
                 "the {name} run's eight-byte store wrote past its eight bytes"
             );
         }
+    }
+
+    /// The narrow-destination probe: a conversion whose destination is a 32-bit register must leave the upper 32 bits
+    /// of the 64-bit slot zero, because Wd writes zero the top half. The value is -1.0, and a signed conversion produces
+    /// the 64-bit pattern 0xFFFF_FFFF_FFFF_FFFF, so a write that forgot the truncation leaves that in the register where
+    /// the architecture says 0x0000_0000_FFFF_FFFF. A blanket rewrite in entry 669 dropped that truncation from three arms
+    /// and every test stayed green, which is the gap this probe closes (docs/DECISIONS.md entry 669). A value that merely
+    /// does not fit in 32 bits is not enough: the conversion saturates at 0xFFFF_FFFF and the truncation never shows.
+    #[test]
+    fn a_narrow_destination_write_zeroes_the_upper_thirty_two_bits() {
+        let word: u32 = 0x1e78_0000; // FCVTZS W0, D0
+        let mut bytes = vec![0u8; 64];
+        bytes[..4].copy_from_slice(&word.to_le_bytes());
+        bytes[4..8].copy_from_slice(&RET_WORD.to_le_bytes());
+        let mut mem = vec![0u8; 0x4000];
+        mem[CODE as usize..CODE as usize + bytes.len()].copy_from_slice(&bytes);
+        let mut m = Machine::new(mem);
+        m.pc = CODE;
+        m.sp = DATA;
+        m.x[30] = TEST_STOP;
+        m.v[0] = (-1.0f64).to_bits() as u128;
+        m.step()
+            .expect("the interpreter covers the conversion this probe uses");
+        assert_eq!(
+            m.x[0], 0xFFFF_FFFF,
+            "the narrow destination kept bits above 32, so the truncation is missing"
+        );
+        assert_eq!(
+            m.x[0] >> 32,
+            0,
+            "the upper 32 bits of a 32-bit destination are not zero"
+        );
+    }
+
+    /// The same word through the interpreter: `fmov x31, d9` writes XZR, so nothing is written and nothing panics.
+    /// Before this cut the arm indexed `x` with the raw five bits and panicked on this instruction
+    /// (docs/DECISIONS.md entry 669).
+    #[test]
+    fn the_interpreter_discards_a_vector_move_to_register_31() {
+        let word: u32 = 0x9e66_013f;
+        let mut bytes = vec![0u8; 64];
+        bytes[..4].copy_from_slice(&word.to_le_bytes());
+        bytes[4..8].copy_from_slice(&RET_WORD.to_le_bytes());
+        let mut mem = vec![0u8; 0x4000];
+        mem[CODE as usize..CODE as usize + bytes.len()].copy_from_slice(&bytes);
+        let mut m = Machine::new(mem);
+        m.pc = CODE;
+        m.sp = DATA;
+        m.x[30] = TEST_STOP;
+        m.x[9] = 0x5555_6666_7777_8888;
+        m.v[9] = 0x1111_2222_3333_4444_5555_6666_7777_8888;
+        m.step()
+            .expect("the interpreter covers fmov between a GPR and the low half of a vector");
+        assert_eq!(
+            m.x[30], TEST_STOP,
+            "the interpreter wrote a register it was not asked to"
+        );
+        assert_eq!(
+            m.x[9], 0x5555_6666_7777_8888,
+            "the interpreter wrote a register it was not asked to"
+        );
+        assert_eq!(m.sp, DATA, "the interpreter's stack pointer moved");
+    }
+
+    /// The destination-31 probe: `fmov x31, d9` (0x9e66013f) writes XZR, so the write is discarded. In the translated
+    /// path the stack pointer must be untouched; the interpreter must not panic on it (docs/DECISIONS.md entry 669).
+    #[test]
+    fn a_vector_move_to_register_31_discards_and_leaves_the_stack_pointer_alone() {
+        let word: u32 = 0x9e66_013f;
+        let mut bytes = vec![0u8; 64];
+        bytes[..4].copy_from_slice(&word.to_le_bytes());
+        bytes[4..8].copy_from_slice(&RET_WORD.to_le_bytes());
+        let mut mem = vec![0u8; 0x4000];
+        mem[CODE as usize..CODE as usize + bytes.len()].copy_from_slice(&bytes);
+        let mut ctx = Ctx {
+            x: {
+                let mut x = [0u64; 32];
+                x[30] = TEST_STOP;
+                x[31] = DATA;
+                x[9] = 0x5555_6666_7777_8888;
+                x
+            },
+            nzcv: 0,
+            mem: std::ptr::null_mut(),
+            ..Ctx::default()
+        };
+        ctx.v[9] = 0x1111_2222_3333_4444_5555_6666_7777_8888;
+        ctx.mem = mem.as_mut_ptr();
+        let block = build(&mem, CODE, 16).expect("the word is a covered form");
+        let next = block.run(&mut ctx);
+        assert_eq!(
+            ctx.x[31], DATA,
+            "the translated `fmov x31, d9` wrote the stack pointer slot"
+        );
+        assert_eq!(
+            ctx.x[9], 0x5555_6666_7777_8888,
+            "the translated run changed a register it was not asked to"
+        );
+        assert_eq!(
+            next, TEST_STOP,
+            "the translated block did not reach the stop word"
+        );
     }
 
     #[test]
