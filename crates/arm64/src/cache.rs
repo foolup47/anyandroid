@@ -154,6 +154,9 @@ impl<B, E> BlockCache<B, E> {
             let built = build();
             let after = key_for(pc, len, &generation);
             if after != key && attempts < BUILD_ATTEMPTS {
+                // The next attempt reads the key before its bytes and installs only if its own validation read equals it,
+                // so moving the key to the generation the validation just saw is what makes the rebuilt block's key the one
+                // its bytes were read under. On the exhausted path below the key is deliberately left behind the table.
                 key = after;
                 self.counts.rebuilt += 1;
                 continue;

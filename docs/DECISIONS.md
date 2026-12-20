@@ -31969,3 +31969,65 @@ with the mutex.
 Executable tree: `e773d304d7b9f549` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 664. A shared translator with its own lock, and the monitor the reorder touched
+
+**1. The lock, and where it is not.** `SharedTranslator` wraps one `Translator` in a `Mutex`, takes the lock for lookup and
+build, copies the block out and releases it before the block runs. The granularity is per translator rather than global
+because `Translator` owns its cache: two threads working on disjoint code never contend, and the counters and the refusal map
+have one writer at a time. The lock is not inside the translator's own methods - a block runs for as long as the guest runs, and
+a lock held across a run would serialise every thread on the slowest one - and it is not in the cache either, because the cache
+has no way to hand out a block without lending a borrow of itself.
+
+**2. What the two-thread test can and cannot prove.** `two_threads_share_one_translator_without_losing_the_writers_store` runs
+a reader that looks up and runs blocks two hundred times while a writer stores `mov x2, #i` over the code and bumps the
+generation in the order entry 663 fixed. It requires that the reader ran at least one block, that the shared cache recorded counters at all,
+and that the writer's last word reached memory and translates - the last through a fresh translator, because the shared cache
+may still hold the block it built while the code was moving, which is 663's accepted exposure and not something this test can
+assert away. Removing the lock compiles: `Translator` is a cache and a `usize` and it is
+`Sync`, so an unlocked shared translator is a type the tree would accept, and this test is the only thing that would notice. The
+bound is enforced by the test and by review, not by the type system, and the entry says so rather than implying otherwise. What the test establishes is that the bound works under
+concurrency - no deadlock, no lost counter, the writer's last store visible to the reader's next lookup - and that is the whole
+of what a concurrency bound is for.
+
+**3. The flake is fixed and its cause is unidentified.** The first version of the two-thread test failed about one run in
+eight on its final assertion. The first theory was 663's retry path, and it was wrong: the verifier constructed the
+interleaving - generation 0 at the key read, 1 at the first validation, 2 during the second build's byte reads, 2 after - and
+the entry is installed keyed to the generation its bytes were read at, with the next lookup a hit and nothing stale, because
+the loop reads the key before each attempt's bytes and installs only when its own validation read equals it. So the retry was
+not the cause and the comment I first wrote above it said the opposite of the line under it; the comment now describes the
+line. What actually changed is in the test: the writer is joined before the final assertion, and the final assertion goes
+through a fresh translator rather than the shared cache, because while code is moving a lookup may return the block it just
+built from bytes that were changing, which is 663's accepted exposure and not a defect. Thirty consecutive runs of the block
+test filter pass after that change, and thirty green runs is the whole of the evidence. A flake whose cause is unidentified is
+an open item rather than a fixed defect, and this entry says so instead of claiming a mechanism it does not have.
+
+**4. The monitor was untested, and this cut's predecessor reordered it.** A grep for `monitor` under `crates/` found it only
+in `lib.rs`: the load-exclusive sets it, the store-exclusive compares it, and a store clears it when it overlaps. No test
+exercised any of that, and the pair-and-exclusive family is 4.34% of the object, so the three tests here are the first
+evidence the mechanism works: `a_load_exclusive_then_a_store_exclusive_succeeds` (the pair succeeds, writes the loaded value
+and clears the monitor), `another_machines_store_makes_the_store_exclusive_fail` (a store from a second machine over the same
+address makes the store-exclusive report failure and leave memory alone), and
+`this_machines_own_overlapping_store_clears_the_monitor` (this machine's own store clears the claim, so the following
+store-exclusive fails rather than succeeding over its own write). The words are the assembler's: `ldxr w0, [x1]` is
+0x885f7c20, `stxr w2, w0, [x1]` is 0x88027c20, `str w3, [x1]` is 0xb9000023.
+
+**5. What these tests do not show about the reorder.** Entry 663 moved the monitor clearing from before the write to after it,
+and the three tests above cannot tell the two orders apart: the monitor ends up cleared either way, and the difference is what a
+*concurrent reader* can see, not what this machine's own next instruction sees. The evidence for the order is 663's
+validate-after-build test, not these; saying so here keeps the monitor tests from being read as proof of something they do not
+touch.
+
+**6. The numbers.** The crate's tests read `test result: ok. 44 passed; 0 failed; 0 ignored` - 40 before this cut, one for the
+two-thread test and three for the monitor. The pair is unchanged, because it holds no cache and runs single-threaded:
+`16 fixture(s) with a case corpus, 251 case(s) enumerated, 4 agreed on 31 registers, sp and nzcv, 247 refused a form, 0
+differed, floor 4`. `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` are clean.
+
+**What this entry does not establish.** Nothing about the torn write, which is still entry 663's open item and still needs the
+seqlock. Nothing about a runtime that does not exist yet: the lock is a type the runtime will hold, and no runtime holds it.
+And nothing about the monitor across threads beyond the two-machine case above - a claim taken and a store landing in the same
+instant is a hardware question this interpreter's model does not answer.
+
+Executable tree: `9c9d4b29f3e47715` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

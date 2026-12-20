@@ -3617,6 +3617,112 @@ impl Machine {
 }
 
 #[cfg(test)]
+mod monitor_tests {
+    use super::*;
+
+    const CODE: u64 = 0x1000;
+    const DATA: u64 = 0x1040;
+
+    /// A machine over a case placed at `CODE`, with x1 pointing at the data page and x2 holding the value the store-exclusive
+    /// writes. The words are the assembler's: `ldxr w0, [x1]` is 0x885f7c20, `stxr w2, w0, [x1]` is 0x88027c20, and a plain
+    /// `str w3, [x1]` is 0xb9000023.
+    fn machine(words: &[u32]) -> Machine {
+        let mut mem = vec![0u8; 0x2000];
+        for (i, w) in words.iter().enumerate() {
+            mem[CODE as usize + i * 4..CODE as usize + i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        mem[DATA as usize..DATA as usize + 4].copy_from_slice(&7u32.to_le_bytes());
+        let mut m = Machine::sharing(std::rc::Rc::new(std::cell::RefCell::new(mem)));
+        m.pc = CODE;
+        m.sp = DATA;
+        m.x[1] = DATA;
+        m.x[2] = 41; // the value the store-exclusive writes
+        m.x[3] = 99; // the value a plain store writes
+        m
+    }
+
+    fn word_at(m: &Machine, addr: u64) -> u32 {
+        let mem = m.mem.borrow();
+        u32::from_le_bytes(mem[addr as usize..addr as usize + 4].try_into().unwrap())
+    }
+
+    /// The success path, which nothing tested before entry 664: a load-exclusive followed by a store-exclusive with no
+    /// intervening write succeeds, writes the value and reports success in the status register.
+    #[test]
+    fn a_load_exclusive_then_a_store_exclusive_succeeds() {
+        let mut m = machine(&[0x885f_7c20, 0x8802_7c20]);
+        m.step().expect("ldxr w0, [x1] is covered");
+        assert!(m.monitor.is_some(), "the load-exclusive claimed nothing");
+        m.step().expect("stxr w2, w0, [x1] is covered");
+        assert_eq!(m.x[2], 0, "the store-exclusive did not report success");
+        assert_eq!(m.x[0], 7, "the load-exclusive did not read the word");
+        assert_eq!(
+            word_at(&m, DATA),
+            7,
+            "the store-exclusive did not write the value it was given"
+        );
+        assert!(
+            m.monitor.is_none(),
+            "the monitor survived a successful store"
+        );
+    }
+
+    /// Another machine's store between the pair makes the store-exclusive fail and leave memory alone - the property the
+    /// pair exists for, and the one a game's atomics depend on.
+    #[test]
+    fn another_machines_store_makes_the_store_exclusive_fail() {
+        let mut m = machine(&[0x885f_7c20, 0x8802_7c20]);
+        m.step().expect("ldxr w0, [x1] is covered");
+        let mut other = Machine::sharing_with(
+            m.mem.clone(),
+            m.gen.clone().expect("the machine shares its table"),
+        );
+        other.pc = CODE;
+        other.x[3] = 99;
+        other.mem.borrow_mut()[CODE as usize..CODE as usize + 4]
+            .copy_from_slice(&0xb900_0023u32.to_le_bytes()); // `str w3, [x1]`
+        other.x[1] = DATA;
+        other.step().expect("str w3, [x1] is covered");
+        m.step().expect("stxr w2, w0, [x1] is covered");
+        assert_eq!(
+            m.x[2], 1,
+            "the store-exclusive reported success over another machine's store"
+        );
+        assert_eq!(
+            word_at(&m, DATA),
+            99,
+            "the store-exclusive wrote over the other machine's value"
+        );
+    }
+
+    /// This machine's own overlapping store clears the monitor, which is the line entry 663 moved from before the write to
+    /// after it. What this test establishes is that the clearing happens at all, on this machine's own claim; it cannot
+    /// distinguish the two orders, because the monitor ends cleared either way. The evidence for the order is 663's
+    /// validate-after-build test.
+    #[test]
+    fn this_machines_own_overlapping_store_clears_the_monitor() {
+        let mut m = machine(&[0x885f_7c20, 0xb900_0023, 0x8802_7c20]);
+        m.step().expect("ldxr w0, [x1] is covered");
+        assert!(m.monitor.is_some());
+        m.step().expect("str w3, [x1] is covered");
+        assert!(
+            m.monitor.is_none(),
+            "this machine's own store over the claimed address left the monitor set, so the next store-exclusive would succeed over its own write"
+        );
+        m.step().expect("stxr w2, w0, [x1] is covered");
+        assert_eq!(
+            m.x[2], 1,
+            "the store-exclusive succeeded after this machine overwrote the claimed address"
+        );
+        assert_eq!(
+            word_at(&m, DATA),
+            99,
+            "the failed store-exclusive wrote anyway"
+        );
+    }
+}
+
+#[cfg(test)]
 mod hint_tests {
     use super::*;
 

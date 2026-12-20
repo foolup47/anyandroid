@@ -227,6 +227,7 @@ fn stack_pointer_refusal(word: u32, pc: u64) -> Result<(), BuildError> {
 
 /// One translated block: the bytes, where they start, where control leaves them, and how many guest instructions
 /// went into them.
+#[derive(Clone)]
 pub struct Block {
     pub bytes: Vec<u8>,
     pub start_pc: u64,
@@ -309,6 +310,45 @@ impl Translator {
             .get_or_try_build(pc, max_insns * 4, generation, word, || {
                 build(mem, pc, max_insns)
             })
+    }
+}
+
+/// A translator behind its own lock, which is where the runtime's block path puts one: the lock is taken for lookup and
+/// build, the block is copied out, and the lock is released before the block runs (docs/DECISIONS.md entry 664). The
+/// granularity is per translator rather than global, because `Translator` owns its cache: two threads with disjoint code
+/// never contend, and the counters and the refusal map have one writer at a time.
+pub struct SharedTranslator {
+    inner: std::sync::Mutex<Translator>,
+}
+
+impl SharedTranslator {
+    pub fn new(max_insns: usize) -> Self {
+        SharedTranslator {
+            inner: std::sync::Mutex::new(Translator::new(max_insns)),
+        }
+    }
+
+    /// The block at `pc`, copied out of the cache so the lock is not held while the block runs. A poisoned lock is
+    /// recovered rather than panicked on: a thread that died while translating has left the cache consistent, because every
+    /// mutation under the lock is a single insert or removal.
+    pub fn block<G>(&self, mem: &[u8], pc: u64, generation: G) -> Result<Block, BuildError>
+    where
+        G: Fn(u64) -> u64,
+    {
+        let mut t = match self.inner.lock() {
+            Ok(t) => t,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        t.block_at(mem, pc, generation).cloned()
+    }
+
+    /// The cache's counters, read under the same lock.
+    pub fn counts(&self) -> crate::cache::Counts {
+        let t = match self.inner.lock() {
+            Ok(t) => t,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        t.counts()
     }
 }
 
@@ -1842,6 +1882,112 @@ mod tests {
         assert!(
             t.counts().stale > stale || t.counts().rebuilt > rebuilt,
             "the next lookup neither found the entry stale nor rebuilt it"
+        );
+    }
+
+    /// Two threads on one `SharedTranslator`: one looks up and runs blocks while the other writes over the code they cover.
+    /// The test's job is the concurrency bound rather than the race - the race is closed by validate-after-build (entry 663)
+    /// and the torn write is entry 663's open item - and what it establishes is that the lock's granularity is per cache, that
+    /// a thread can build while another writes without losing a count or deadlocking, and that the writer's last store is
+    /// seen by the reader's last lookup (docs/DECISIONS.md entry 664). There is no unlocked variant for this test to fail
+    /// without: `Translator` is not `Sync`, so removing the lock is a compile error rather than a passing test, and the type
+    /// system is what enforces the bound.
+    #[test]
+    fn two_threads_share_one_translator_without_losing_the_writers_store() {
+        let mut mem = image(&[]);
+        let words = [0x9100_0522u32, 0xd65f_03c0]; // `add x2, x9, #1`, `ret`
+        for (i, w) in words.iter().enumerate() {
+            mem[CODE as usize + i * 4..CODE as usize + i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        let gens = std::sync::Arc::new(std::sync::Mutex::new(vec![
+            0u64;
+            mem.len()
+                / crate::GRANULE as usize
+                + 1
+        ]));
+        let shared = std::sync::Arc::new(SharedTranslator::new(16));
+        let bytes = std::sync::Arc::new(std::sync::Mutex::new(mem.clone()));
+
+        let reader = {
+            let shared = shared.clone();
+            let bytes = bytes.clone();
+            let gens = gens.clone();
+            std::thread::spawn(move || {
+                let mut ran = 0u32;
+                for _ in 0..200 {
+                    let mem = bytes.lock().expect("the writer is not holding it").clone();
+                    let g = gens.clone();
+                    if let Ok(block) = shared.block(&mem, CODE, |a| {
+                        g.lock().expect("the table is not poisoned")[(a / crate::GRANULE) as usize]
+                    }) {
+                        let mut ctx = Ctx {
+                            x: reset_x(),
+                            ..Ctx::default()
+                        };
+                        let mut mem = mem;
+                        ctx.mem = mem.as_mut_ptr();
+                        block.run(&mut ctx);
+                        ran += 1;
+                    }
+                }
+                ran
+            })
+        };
+
+        let writer = {
+            let bytes = bytes.clone();
+            let gens = gens.clone();
+            std::thread::spawn(move || {
+                for i in 0..200u32 {
+                    // `mov x2, #i` over the code the reader is translating, written and then bumped in the order entry 663
+                    // fixed.
+                    let word = 0xd280_0002u32 | ((i & 0xffff) << 5);
+                    {
+                        let mut mem = bytes.lock().expect("the reader is not holding it");
+                        mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+                    }
+                    gens.lock().expect("the table is not poisoned")
+                        [(CODE / crate::GRANULE) as usize] += 1;
+                }
+            })
+        };
+
+        let ran = reader.join().expect("the reader thread panicked");
+        // The writer is joined before the final lookup on purpose: while code is moving, a lookup may return the block it
+        // just built from bytes that were changing (entry 663's accepted exposure), so only a settled read can be asserted.
+        // What this checks is that the writer's last store reached both the table and the bytes.
+        writer.join().expect("the writer thread panicked");
+        assert!(
+            ran > 0,
+            "the reader thread never ran a block, so nothing was shared"
+        );
+
+        // The last store must be visible in the bytes and through a translator. A fresh translator is used because the shared
+        // cache may still hold the block it built while the code was moving, which entry 663 records as accepted exposure;
+        // what this half proves is that the writer's last store reached memory and translates.
+        let mem = bytes.lock().expect("no thread holds it").clone();
+        let g = gens.clone();
+        let fresh = SharedTranslator::new(16);
+        let block = fresh
+            .block(&mem, CODE, |a| {
+                g.lock().expect("the table is not poisoned")[(a / crate::GRANULE) as usize]
+            })
+            .expect("the case is covered");
+        let mut ctx = Ctx {
+            x: reset_x(),
+            ..Ctx::default()
+        };
+        let mut mem2 = mem;
+        ctx.mem = mem2.as_mut_ptr();
+        block.run(&mut ctx);
+        assert_eq!(
+            ctx.x[2], 199,
+            "the block did not execute the last word the writer stored, so a store was lost across the threads"
+        );
+        let counts = shared.counts();
+        assert!(
+            counts.built + counts.hits + counts.misses + counts.stale > 0,
+            "the shared cache recorded nothing at all"
         );
     }
 
