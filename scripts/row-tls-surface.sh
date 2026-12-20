@@ -10,6 +10,12 @@
 # Usage: bash scripts/row-tls-surface.sh [object]
 set -u
 object=${1:-target/android-object/libluanti.so}
+# An argument that names nothing fails rather than falling back: the fallback is for a run that names no object at all, and
+# an argument the row ignores is decoration (docs/DECISIONS.md entry 632).
+if [ $# -ge 1 ] && [ ! -f "$object" ]; then
+  echo "tls surface: FAILED: the object named on the command line ($object) does not exist, and a named object that is not there is not the same as none named"
+  exit 1
+fi
 
 # What the pinned object measures (docs/DECISIONS.md entries 577 and 579). A change in any of these is a change in the
 # surface the runtime has to virtualise, and the gate says so instead of a reader trusting an entry.

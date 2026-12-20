@@ -69,10 +69,12 @@ def tree_hash(paths):
 # different value has been told a false thing by a check that is right. It was missing both of its own exclusions - the file
 # that carries the entry, and the truncation to 16 hex characters - so the printed command alone gives a different number
 # over a different file count (docs/DECISIONS.md entry 616).
+# The command is the one that produces the number, not a description of it: it drops the file that carries the entry and
+# takes the first 16 hex characters, so a reader who follows the printed line gets the stated value rather than a different
+# digest over a different set (docs/DECISIONS.md entry 632).
 RECIPE = (
-    "git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum, over every tracked file except "
-    "docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), taking the first 16 hex "
-    "characters of the digest"
+    "git ls-files -z | grep -zv '^docs/DECISIONS.md$' | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16, "
+    "over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states)"
 )
 
 

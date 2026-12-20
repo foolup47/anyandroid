@@ -125,7 +125,7 @@ fi
 # run deciding what the run says. The list below is every directory or file a row downloads rather than builds,
 # and it is a property of this script so that nobody has to remember it.
 if [ "$cold" = 1 ] && [ "$count_only" = 0 ]; then
-  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b5i target/arm64-b5j target/arm64-b5k target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi target/native-dispatch-row || setup_failed "delete the fetched inputs"
+  rm -rf target/bionic-maps target/android-object target/tools target/arm64-b1a target/arm64-b2 target/arm64-b4 target/arm64-b4b target/arm64-b5a target/arm64-b5b target/arm64-b5c target/arm64-b5d target/arm64-b5e target/arm64-b5f target/arm64-b5g target/arm64-b5h target/arm64-b5i target/arm64-b5j target/arm64-b5k target/arm64-b6a target/arm64-b6b target/arm64-b6c target/arm64-b6e target/arm64-b6f target/arm64-b6g target/elf-aarch64 target/elf-image target/elf-run target/arm64-b7a target/arm64-b3cfi target/native-dispatch-row target/arm64-adrp target/arm64-translate target/arm64-body-call || setup_failed "delete the fetched inputs"
   rm -f target/editor-198.apk || setup_failed "delete the pinned apk"
   rm -f assets/fonts/Roboto.ttf assets/fonts/NotoSansArabic.ttf assets/fonts/NotoEmoji.ttf assets/fonts/RobotoMono.ttf || setup_failed "delete the fetched fonts"
   echo "gate: cold run, fetched inputs deleted"
@@ -287,6 +287,7 @@ step bash scripts/row-arm64-b1a.sh
 step bash scripts/row-arm64-block.sh
 step bash scripts/row-arm64-form-coverage.sh
 step bash scripts/row-arm64-translate-bench.sh
+step bash scripts/row-arm64-body-call.sh
 step bash scripts/row-arm64-adrp-sections.sh
 # Rung B2 of the same layer (docs/DECISIONS.md entry 167): the load and store exclusives with their monitor,
 # the LSE read-modify-write family, compare-and-swap, the load-acquire and store-release pair, the barriers and
