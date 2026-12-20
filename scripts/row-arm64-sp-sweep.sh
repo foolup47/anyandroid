@@ -100,7 +100,18 @@ cp "$fixture/prebuilt/cases.text" "$work/cases.text"
 cp "$fixture/prebuilt/cases.syms" "$work/cases.syms"
 
 # 4. The interpreter over the committed bytes. A case that traps is not a case that ran.
-cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/cases.syms" > "$work/ours.txt"
+# Guarded, not left to `set -e`: a non-zero exit used to end the row on the spot, before the TRAP check below that exists
+# to report exactly that case, so the diagnostic never ran and the row failed with no reason on Windows
+# (docs/DECISIONS.md entry 646). The message carries the exit status, the last line of the run's own output, and the case
+# name when the run printed one, because a gate host is not a box anyone can open afterwards.
+if cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/cases.syms" > "$work/ours.txt" 2> "$work/ours.err"; then
+  :
+else
+  status=$?
+  last=$(tail -1 "$work/ours.txt" 2>/dev/null || true)
+  named=$(sed -n 's/^\(case_[A-Za-z0-9_.]*\).*/\1/p' "$work/ours.txt" 2>/dev/null | tail -1 || true)
+  fail "the interpreter run exited $status on the sweep's cases${named:+ at case $named}: last line \"${last:-none}\"${named:+}; stderr tail: $(tail -1 "$work/ours.err" 2>/dev/null || true)}"
+fi
 if grep -q TRAP "$work/ours.txt"; then
   fail "a case trapped in the interpreter, so the sweep is incomplete:"
   grep TRAP "$work/ours.txt"
@@ -144,7 +155,12 @@ if [ -s "$work/oracle.txt" ]; then
 
   # 6. The permutation phase: the same cases in the reverse order, required to leave the same per-case results.
   awk '{ a[NR] = $0 } END { for (i = NR; i > 0; i--) print a[i] }' "$work/cases.syms" > "$work/reversed.syms"
-  cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/reversed.syms" > "$work/ours-rev.txt"
+  if cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/reversed.syms" > "$work/ours-rev.txt" 2> "$work/ours-rev.err"; then
+    :
+  else
+    status=$?
+    fail "the interpreter run in the reversed order exited $status: last line \"$(tail -1 "$work/ours-rev.txt" 2>/dev/null || true)\""
+  fi
   PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}" python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/reversed.syms" > "$work/oracle-rev.txt"
   for side in oracle ours; do
     sort "$work/$side.txt" > "$work/$side.sorted"

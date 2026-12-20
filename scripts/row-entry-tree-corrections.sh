@@ -26,13 +26,21 @@ done < "$record"
 # new entry's, and it must name the tree this tree delivers. A line above the newest block is a correction to a pushed
 # entry, and it must name a value the corrections file records - because a correction names the tree of the commit the entry
 # belongs to, not this tree (docs/DECISIONS.md entry 643 and 644).
-tree=$(git ls-files -z | grep -zv '^docs/DECISIONS.md$' | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16)
+recipe=$(python3 scripts/entry-tree-recipe.py HEAD)
+tree=$(printf '%s' "$recipe" | cut -d' ' -f1)
+count=$(printf '%s' "$recipe" | cut -d' ' -f2)
 newest=$(grep -n '^## [0-9][0-9]*\.' "$doc" | tail -1 | cut -d: -f1)
 : > /tmp/.tree-corrections.out
 git diff HEAD~1 -- "$doc" 2>/dev/null | awk '/^\+Executable tree: `/ { print substr($0, 2) }' | while IFS= read -r line; do
   stated=$(printf '%s' "$line" | sed -n 's/^Executable tree: `\([0-9a-f]*\)`.*/\1/p')
   [ -n "$stated" ] || continue
   if [ "$stated" = "$tree" ]; then
+    # The hash and the count are one statement: a line that names this tree's hash and a different number of files is a
+    # count left behind by a restamp, which is its own failure and not a wrong hash (docs/DECISIONS.md entry 646).
+    stated_count=$(printf '%s' "$line" | sed -n 's/^Executable tree: `[0-9a-f]*` over \([0-9][0-9]*\) files.*/\1/p')
+    if [ -n "$stated_count" ] && [ "$stated_count" != "$count" ]; then
+      echo "entry tree corrections: FAILED: an added tree line names this tree ($tree) over $stated_count file(s), and this tree hashes $count: $(printf '%s' "$line" | cut -c1-80)" >> /tmp/.tree-corrections.out
+    fi
     continue
   fi
   if grep -q -- "$stated" "$record"; then

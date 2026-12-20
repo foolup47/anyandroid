@@ -34,13 +34,17 @@ else
       fail "the $name copy was not written, so its defect was not tested"
       continue
     fi
-    if python3 scripts/entry-structure.py "$copy" > "$work/$name.txt" 2>&1; then
+    if python3 scripts/entry-structure.py "$copy" > "$work/$name.txt" 2> "$work/$name.err"; then
       fail "the $name copy was accepted, so the checker does not catch that defect"
     else
+      status=$?
+      # A refusal names a check and exits 1; a crash does not, and the two are different failures. On Windows these
+      # copies crashed instead of being refused, and the row could not tell the difference because both arrived as "no
+      # reason found" (docs/DECISIONS.md entry 646). The crash is now its own line, with the exit status and the last
+      # lines of the traceback, so a gate host that nobody can open still says what happened.
       reason=$(grep -m1 'FAILED:' "$work/$name.txt" | sed 's/^entry structure: FAILED: //' || true)
-      if [ -z "$reason" ]; then
-        fail "the $name copy was refused without naming a check, which is a crash rather than a refusal"
-        sed 's/^/entry structure: /' "$work/$name.txt" | tail -3
+      if [ "$status" -ne 1 ] || [ -s "$work/$name.err" ] || [ -z "$reason" ]; then
+        fail "the $name copy CRASHED rather than being refused: exit $status, stderr: $(tail -3 "$work/$name.err" | tr '\n' ' ')"
         continue
       fi
       echo "entry structure: the $name copy was refused: $reason"

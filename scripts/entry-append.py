@@ -15,9 +15,7 @@ import sys
 # this line bare, so a reader who stopped at the last sentence of an entry still got a number they could not reproduce
 # (docs/DECISIONS.md entry 617).
 CLOSING = (
-    "Executable tree: `TREEHASH` over TREEFILES files, by `git ls-files -z | grep -zv '^docs/DECISIONS.md$' | "
-    "xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16`, over every tracked file except docs/DECISIONS.md "
-    "(the file that carries the entry cannot certify the hash it states), recomputed by `scripts/entry-tree-hash.py`.\n"
+    'Executable tree: `TREEHASH` over TREEFILES files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.\n'
     "\n"
     "Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to "
     "report, by the run that lands this entry.\n"

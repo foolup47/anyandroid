@@ -98,6 +98,25 @@ fixture_provenance() {
       echo "FAILED: $extractor excluded no compiler temporaries on a fixture whose object has them, so the exclusion stopped applying"
       return 1
     fi
+    # The count is not the check. An extractor reports whether its exclusion partitioned the names it read, and a NO fails
+    # here; an extractor that reports no partition at all is named, and is a failure unless it is on the written-down list
+    # of extractors not yet converted, which the row reads from a file rather than from a sentence
+    # (docs/DECISIONS.md entry 646). A count greater than zero passed while 39 real `case_*` names left the file, which is
+    # why the names are the evidence and the count is a summary.
+    partition=$(sed -n 's/.*and they partition: \(.*\)$/\1/p' "$work/extract.txt" | head -1)
+    if [ -z "$partition" ]; then
+      if grep -qx "$(basename "$extractor")" scripts/arm64-exclusion-unconverted.txt 2>/dev/null; then
+        echo "the exclusion in $(basename "$extractor") is not yet checked as a partition, and it is on the unconverted list"
+      else
+        echo "FAILED: $(basename "$extractor") reports no exclusion partition and is not on scripts/arm64-exclusion-unconverted.txt, so nothing about its exclusion was checked"
+        return 1
+      fi
+    elif [ "$partition" != "yes" ]; then
+      echo "FAILED: $(basename "$extractor") reports that its exclusion does not partition the names it read: $partition"
+      return 1
+    else
+      echo "the exclusion in $(basename "$extractor") partitions the names it read: $(grep -c 'excluded ' "$work/extract.txt") name(s) named, none lost"
+    fi
     if cmp -s "$work/asm.text" "$dir/cases.text"; then
       echo "assembled .text against the committed bytes: RAN and equal, $(wc -c < "$work/asm.text") bytes"
     else

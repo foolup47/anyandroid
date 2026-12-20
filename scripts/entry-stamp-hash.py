@@ -22,13 +22,17 @@ def main(argv):
     root = argv[1] if len(argv) > 1 else "."
     import os
     os.chdir(root)
-    files = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True).stdout.split(b"\0")
-    files = [f.decode() for f in files if f and f.decode() != DOC]
-    sums = subprocess.run(["sha256sum"] + files, capture_output=True, check=True, text=True, encoding="utf-8").stdout
-    # The recipe is `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, so sort by path before hashing.
-    lines = sorted(sums.splitlines(), key=lambda line: line.split("  ", 1)[1])
-    digest = subprocess.run(["sha256sum"], input="\n".join(lines) + "\n", capture_output=True, check=True, text=True, encoding="utf-8").stdout.split()[0]
-    short = digest[:16]
+    # The hash comes from the one recipe script, which reads the committed blobs rather than the working tree: a Windows
+    # checkout rewrites line endings, and a value that depends on the checkout is a statement about a host rather than
+    # about the tree (docs/DECISIONS.md entry 646).
+    recipe = subprocess.run(
+        ["python3", "scripts/entry-tree-recipe.py", "HEAD"], capture_output=True, text=True, encoding="utf-8"
+    )
+    if recipe.returncode != 0:
+        print("entry-stamp-hash: FAILED: the tree recipe did not run: %s" % recipe.stderr.strip())
+        return 1
+    short, file_count = recipe.stdout.split()
+    short = short.strip()
     text = open(DOC, encoding="utf-8").read().splitlines(keepends=True)
     indexes = [i for i, line in enumerate(text) if LINE.match(line)]
     if not indexes:
@@ -39,11 +43,11 @@ def main(argv):
     if last < newest:
         print("entry-stamp-hash: the last Executable tree line is above the newest entry heading, so nothing was stamped")
         return 1
-    stamped = re.sub(r"`[0-9a-f]{16}` over \d+ files", "`%s` over %d files" % (short, len(files)), text[last], count=1)
+    stamped = re.sub(r"`[0-9a-f]{16}` over \d+ files", "`%s` over %s files" % (short, file_count), text[last], count=1)
     text[last] = stamped
     open(DOC, "w", encoding="utf-8", newline="\n").write("".join(text))
     changed = sum(1 for i in indexes if i != last)
-    print("entry-stamp-hash: the newest entry's line is `%s` over %d files; %d older line(s) left as they were" % (short, len(files), changed))
+    print("entry-stamp-hash: the newest entry's line is `%s` over %s files; %d older line(s) left as they were" % (short, file_count, changed))
     return 0
 
 

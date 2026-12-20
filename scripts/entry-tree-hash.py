@@ -73,8 +73,7 @@ def tree_hash(paths):
 # takes the first 16 hex characters, so a reader who follows the printed line gets the stated value rather than a different
 # digest over a different set (docs/DECISIONS.md entry 632).
 RECIPE = (
-    "git ls-files -z | grep -zv '^docs/DECISIONS.md$' | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16, "
-    "over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states)"
+    'Executable tree: `TREEHASH` over TREEFILES files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.'
 )
 
 
@@ -92,8 +91,14 @@ def main():
         return 0
     body = text[newest.start() :]
     stated = STATED.search(body)
-    paths = executable_files()
-    actual = tree_hash(paths)
+    recipe = subprocess.run(
+        ["python3", "scripts/entry-tree-recipe.py", "HEAD"], capture_output=True, text=True, encoding="utf-8"
+    )
+    if recipe.returncode != 0:
+        print("entry tree hash: FAILED: the tree recipe did not run: %s" % recipe.stderr.strip())
+        return 1
+    computed, computed_count = recipe.stdout.split()
+    actual = computed
     # The recipe, printed with the number, so a reader can arrive at the same value without reading this file.
     print("entry tree hash: reproduced by: %s" % RECIPE)
     if not stated:
@@ -102,15 +107,15 @@ def main():
             % number
         )
         return 1
-    if stated.group(1) != actual or int(stated.group(2)) != len(paths):
+    if stated.group(1) != actual or str(stated.group(2)) != computed_count:
         print(
-            "entry tree hash: entry %d states `%s` over %s files and this tree computes `%s` over %d files"
-            % (number, stated.group(1), stated.group(2), actual, len(paths))
+            "entry tree hash: entry %d states `%s` over %s files and this tree computes `%s` over %s files"
+            % (number, stated.group(1), stated.group(2), actual, computed_count)
         )
         return 1
     print(
-        "entry tree hash: entry %d states `%s` over %d files, and this tree computes the same value by the recipe above"
-        % (number, actual, len(paths))
+        "entry tree hash: entry %d states `%s` over %s files, and this tree computes the same value by the recipe above"
+        % (number, actual, computed_count)
     )
     return 0
 
