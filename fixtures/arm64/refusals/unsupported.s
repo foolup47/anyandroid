@@ -92,9 +92,12 @@
     .inst 0x9bc97d0b   // umulh
     .inst 0x04e0e3e0   // <unknown>
     .inst 0xd9200908   // <unknown>
-    .inst 0xd50321df   // hint
-    .inst 0xd50324ff   // hint
-    .inst 0xd503219f   // hint
+// The HINT words that used to sit here - 0xd50321df, 0xd50324ff and 0xd503219f - are executed now (docs/DECISIONS.md
+// entry 661), so they belong in a case rather than on this list. What stays is the part of the space the interpreter still
+// refuses: the unallocated HINT encodings, which is the family's own boundary rather than a missing form.
+    .inst 0xd50320ff   // hint, unallocated
+    .inst 0xd503211f   // hint, unallocated
+    .inst 0xd50322ff   // hint, unallocated
     .inst 0xfc626900   // ldr
     .inst 0xd53bd0b0   // mrs
     .inst 0xe1206200   // <unknown>

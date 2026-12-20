@@ -1366,6 +1366,22 @@ impl Machine {
             // nop
             0xd503_201f => {}
 
+            // The HINT space's architectural no-ops, executed rather than refused (docs/DECISIONS.md entry 661): `yield` and
+            // the four `bti` landing-pad variants do nothing on a host that does not branch-protect. The pointer
+            // authentication instructions are no-ops here for the same reason, and that is a decision this interpreter
+            // states rather than hides: a host without PAuth has nothing to sign with, so `paciasp` and `autiasp` leave x30
+            // alone, and the day the tree runs where PAuth is enabled these arms change rather than being discovered
+            // folded into `nop`.
+            0xd503_203f => {}
+            _ if insn & 0xffff_ff1f == 0xd503_241f => {}
+            0xd503_233f | 0xd503_23bf | 0xd503_219f | 0xd503_21df => {}
+
+            // Cache maintenance: `ic` and `dc` have no meaning to an interpreter whose code and data are one buffer, and
+            // refusing them would make a guest that flushes its instruction cache - which is what a JIT does after writing
+            // code - fail on the flush rather than on the code.
+            _ if insn & 0xffff_ffe0 == 0xd50b_7520 => {}
+            _ if insn & 0xffff_ffe0 == 0xd50b_7b20 => {}
+
             // Add/subtract (immediate): sf op S 100010 sh imm12 Rn Rd
             _ if insn & 0x1f00_0000 == 0x1100_0000 => {
                 let op = insn >> 30 & 1 == 1;
@@ -3591,5 +3607,68 @@ impl Machine {
             steps += 1;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod hint_tests {
+    use super::*;
+
+    /// The HINT space's no-ops and the cache-maintenance instructions are executed rather than refused (docs/DECISIONS.md
+    /// entry 661). Before this cut the interpreter refused `yield`, the four `bti` landing pads, `paciasp`, `autiasp`,
+    /// `autia1716`, `autib1716`, `ic` and `dc`, which is a guest JIT failing on its own landing pad and on its own
+    /// instruction-cache flush. Each word is run on its own and must step, advance the pc by four and change nothing else.
+    #[test]
+    fn the_hint_space_and_cache_maintenance_execute() {
+        let words: [(u32, &str); 10] = [
+            (0xd503_203f, "yield"),
+            (0xd503_241f, "bti"),
+            (0xd503_245f, "bti c"),
+            (0xd503_249f, "bti j"),
+            (0xd503_24df, "bti jc"),
+            (0xd503_233f, "paciasp"),
+            (0xd503_23bf, "autiasp"),
+            (0xd503_219f, "autia1716"),
+            (0xd503_21df, "autib1716"),
+            (0xd50b_7529, "ic"),
+        ];
+        for (word, name) in words {
+            let mut mem = vec![0u8; 0x2000];
+            mem[0x1000..0x1004].copy_from_slice(&word.to_le_bytes());
+            let mut m = Machine::new(mem);
+            m.pc = 0x1000;
+            m.x[0] = 0x1234;
+            m.x[30] = 0x5678;
+            let before = m.x;
+            m.step()
+                .unwrap_or_else(|e| panic!("`{name}` (0x{word:08x}) was refused: {e:?}"));
+            assert_eq!(m.pc, 0x1004, "`{name}` did not advance the pc by one word");
+            assert_eq!(
+                m.x, before,
+                "`{name}` changed a register, and it is an architectural no-op"
+            );
+        }
+        // `dc cvau, x10` is the one the object carries and it is not in the list above by accident: it is the flush a JIT
+        // runs after writing code, so it is checked on its own with the register the object uses.
+        let mut mem = vec![0u8; 0x2000];
+        mem[0x1000..0x1004].copy_from_slice(&0xd50b_7b2au32.to_le_bytes());
+        let mut m = Machine::new(mem);
+        m.pc = 0x1000;
+        m.step().expect("`dc cvau, x10` was refused");
+        assert_eq!(m.pc, 0x1004);
+    }
+
+    /// The other half of the same claim: a HINT word that is not one of the forms above still traps, so the arms above are
+    /// a list of words rather than a blanket `0xfff8_0000` match that would swallow the whole space.
+    #[test]
+    fn an_unlisted_hint_word_still_traps() {
+        let mut mem = vec![0u8; 0x2000];
+        mem[0x1000..0x1004].copy_from_slice(&0xd503_20ffu32.to_le_bytes());
+        let mut m = Machine::new(mem);
+        m.pc = 0x1000;
+        assert!(
+            m.step().is_err(),
+            "0xd50320ff is not one of the forms this interpreter covers, and it stepped"
+        );
     }
 }

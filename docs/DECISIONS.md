@@ -31810,3 +31810,55 @@ writes over its own code.
 Executable tree: `23e3f87ce86738b2` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 661. The oracle executes the HINT space it used to refuse
+
+**1. What was refused and what executes now.** The interpreter refused ten of the twelve HINT and cache-maintenance words the
+object carries: `yield` (0xd503203f), the four `bti` landing pads (0xd503241f, 0xd503245f, 0xd503249f, 0xd50324df),
+`paciasp` (0xd503233f), `autiasp` (0xd50323bf), `autia1716` (0xd503219f), `autib1716` (0xd50321df), `ic` (0xd50b7529) and
+`dc` (0xd50b7b2a). It executed `nop`, `dmb`, `dsb` and `isb`. The census over those twelve words now prints `EXECUTED` for
+every one of them.
+
+**2. Why the oracle goes first, and what the arms may not do.** The translator cannot land a form the interpreter refuses,
+because the pair would have nothing to compare against and the case would be a golden nobody checked. So the interpreter's
+coverage of this space is the gate on the translator's, and this cut is the first half of the HINT work: the oracle executes
+the words, the translator's arms for them are the next cut. The reason this matters for the object rather than in principle is
+that 225 of the 230 HINT words in libluanti.so are `bti` and pointer authentication, and a guest that lands on a `bti` would
+have trapped on its own landing pad.
+
+**3. The pointer-authentication arms are no-ops and the entry says why.** `paciasp` signs x30 and `autiasp` verifies it; on a
+host without PAuth there is nothing to sign with, so both leave x30 alone, and `autia1716`/`autib1716` do the same. That is a
+decision stated here rather than a form folded into `nop`: the day the tree runs where PAuth is enabled these arms change, and
+a reader who finds them as no-ops should find this sentence with them. The same goes for `ic` and `dc`, which have no meaning
+to an interpreter whose code and data are one buffer - and refusing them would make a guest fail on its instruction-cache
+flush, which is the first thing a JIT does after writing code.
+
+**4. The test, and the proof it can fail.** `the_hint_space_and_cache_maintenance_execute` runs each word on its own and
+requires it to step, advance the pc by four and leave every register alone; `an_unlisted_hint_word_still_traps` runs
+0xd50320ff and requires a trap, so the arms are a list of words rather than a blanket match over the space. Forced: with the
+new arms removed the first test fails and names the word it refused, and it is green again with them.
+
+**5. The numbers.** The crate's tests read `test result: ok. 36 passed; 0 failed; 0 ignored` - 34 before this cut, one for the
+HINT words and one for the unlisted word. Neither row moves: the pair is `16 fixture(s) with a case corpus, 251 case(s)
+enumerated, 4 agreed on 31 registers, sp and nzcv, 247 refused a form, 0 differed, floor 4`, and the sweep reports `verdict -
+the sweep ran, the fixture proved itself, and both engines agree in both orders`. A change to the interpreter that no case in
+the corpus exercises is a change no row can see, which is why the test above is the evidence and the rows are not.
+
+**6. The refusal list moved with the interpreter, and the row that holds it caught the change.** `row-arm64-refusals.sh`
+holds a committed list of 64 words the interpreter must refuse, one per family, so a mask widened past what the interpreter
+implements shows up as a word that stops being refused. Three of its entries were HINT words this cut implements -
+0xd50321df, 0xd50324ff and 0xd503219f - and the row failed with `a word written as unsupported executed, so the decoder claims
+a family nobody tested` and the three words named. They are replaced by three HINT encodings the interpreter still refuses,
+0xd50320ff, 0xd503211f and 0xd50322ff, which are unallocated rather than unimplemented, and the row now reads `64 words in the
+unsupported list, 64 refused`. That is the row working as intended: the interpreter's coverage grew and the list that says
+what it does not cover had to grow with it.
+
+**What this entry does not establish.** Nothing about the translator's HINT arms, which are the next cut and do not exist yet.
+Nothing about what the object's HINT words do at runtime: this makes them executable in the interpreter, and a `bti` that a
+guest lands on still needs the translator to land it before a translated block runs it. And nothing about PAuth as a feature:
+the arms treat signing and verification as no-ops because this host has none, which is a limitation stated here rather than a
+property of the architecture.
+
+Executable tree: `ae10a6490153766b` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
