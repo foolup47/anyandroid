@@ -31157,6 +31157,13 @@ pair was reporting the rest as differences. The condition is now `next == STOP` 
 isolation (`movz x1,#0; movz x2,#0; subs xzr,x0,x3; b.ge; …` with the fixture's own inputs) agrees. A pair that reports a
 difference has to be shown able to run the case before the difference is believed, and this one had not been.
 
+**This entry corrects 650's attribution, and 650 is pushed.** 650 recorded the two differences as a defect in the
+translator's branch handling; that cause was wrong, and a reader who finds 650 alone is told the translator claims the
+branch group and gets it wrong, which is not what happened. The translator was never reached on those cases: the pair
+harness stopped the translated loop after one block because the seed puts the stop word in x[30] and the harness treated
+that as a stop. 650's measurement of MOV-wide stands (the arm did not change); what was wrong was the reading of the two
+differences, and this entry, not 650, is the record of it.
+
 **2. MOV-wide is in, and the corpus moved.** The MOVZ/MOVN/MOVK arm is back from 650's patch (32 and 64-bit, shifts 0 and
 16, MOVK as read, masked clear and or), and the pair now reads
 `248 case(s) enumerated, 2 agreed on 31 registers, sp and nzcv, 246 refused a form, 0 differed`. The two agreeing cases are
