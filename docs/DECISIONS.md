@@ -31113,3 +31113,36 @@ unit tests, and that is the only agreement this tree has.
 Executable tree: `64008d72d1b680ad` over 1050 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 650. The pair's coverage gets a floor, and MOV-wide was measured before it was kept
+
+**1. The floor.** The pair's row passed at 0 agreed because the accounting balanced, so a form that broke silently would
+lower the count and nothing would say so. `scripts/arm64-pair-floor.txt` now records the agreed count the translator has
+been measured at, in its own file so raising it is a one-line diff a reader can see, and the row prints it beside the
+actual count on the same line:
+`16 fixture(s) with a case corpus, 248 case(s) enumerated, 0 agreed on 31 registers, sp and nzcv, 248 refused a form, 0 differed, floor 0`.
+Forced, with the floor one above the measurement:
+`FAILED: 0 case(s) agreed and the recorded floor is 1: a form that stopped agreeing has lowered coverage`, exit 1, and
+green again at 0. The floor is a claim about coverage, so it can only be raised by a cut that measured the higher number.
+
+**2. MOV-wide was implemented, measured, and not kept.** The MOVZ/MOVN/MOVK group is the first refusal in every fixture, so
+it is the highest-leverage form in the corpus. The arm was written (32 and 64-bit, shifts 0 and 16, MOVK as read, masked
+clear and or) and the pair ran at once: b1a went from 81 refused to **1 agreed, 78 refused, 2 differed**, and the two
+differences are branch cases the translator already claimed to cover:
+`pair case_branch_cond: DIFFERED: x1: interpreter 0x2d, translated 0x0; x2: interpreter 0xa, translated 0x1; x3: interpreter 0x1, translated 0x8000000000000000; x4: interpreter 0x2, translated 0x3; nzcv: interpreter 0x06, translated 0x08`
+and `pair case_branch_ge: DIFFERED: x1: interpreter 0x1, translated 0x0`. Those cases were refused before, so the pair had
+never compared them; covering the first instruction moved them past the refusal and into a branch group that is wrong. The
+arm is therefore reverted in this cut and kept as a patch for the next one: a coverage gain that carries two silent wrong
+answers is not a gain, and the floor stays at 0 until the branch differences are understood.
+
+**3. What that means for the next cut.** The blocker is not MOV-wide: it is the branch group, which the translator covers
+and gets wrong on `case_branch_cond` and `case_branch_ge`. The next cut fixes those two against the interpreter's own
+values, then re-lands MOV-wide and records the agreed count the pair then measures, with the floor raised to exactly that.
+
+**What this entry does not establish.** Nothing about the MOV-wide encoding beyond that it built and that one case agreed:
+the arm's correctness is untested, since it was reverted before any branch fix could let it stand. The floor records 0, and
+0 is the honest claim.
+
+Executable tree: `26f41adfde42ef7d` over 1051 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
