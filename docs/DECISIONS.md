@@ -31763,3 +31763,50 @@ not audit.
 Executable tree: `bbe76f9e9337cca0` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 660. The cache test can fail, and the store that invalidates it
+
+**1. A correction to 659's section 5, and where the number lives.** 659 says "the sweep visits 33 declared positions across
+21 forms and prints `the sweep compared 27 words and refused 6`", and the word "prints" points at the wrong instrument: that
+sentence is the assertion message of the crate test `a_field_the_declaration_misses_is_caught_by_both_engines`, not a line
+the sweep row emits, and a reader who greps the row's log for it finds nothing. The number is right and the test is the thing
+that produces it; this entry, not 659, is the record of where it lives, which is the same shape as 651 and 657.
+
+**2. The cache test can fail, and that had to be shown rather than assumed.** 659's entry said the self-modifying test "has
+not been forced to fail for the reason it names". Forced: with the freshness comparison in `BlockCache::get_or_try_build`
+replaced by an unconditional hit, `a_self_modifying_case_invalidates_the_cached_block` fails at its own assertion with "the
+moved granule must make the block stale". So the test does reach the cache rather than sitting beside it, and the pair's
+habit of calling `build()` directly is not the test's habit. The first attempt at this proved the opposite and was wrong for a
+reason worth recording: `cache.rs` has two lookups, `get_or_build` and `get_or_try_build`, and patching the first one left the
+second - the one `Translator::block_at` calls - untouched, so the test passed and the tree looked blind when the patch had
+missed.
+
+**3. The write side, which was the open question.** The cache keys a block on the generations of the granules it covers, and
+the question is whether a store bumps the generation of the granule it writes - if it does not, no block can ever go stale and
+the key is decoration. It does, and until this cut nothing tested it: the self-modifying test bumps the generation table by
+hand, so it proves the cache compares generations and says nothing about where a bump comes from. `a_store_bumps_the_generation_of_the_granule_it_writes`
+runs a store through the interpreter on a machine that shares the table, over the granule the block's own code lives in, and
+requires the counter to rise; then it runs a load over the same address and requires the counter not to move, because a read
+that invalidated a block would rebuild it for nothing. Forced to fail: with `bump_generations` made a no-op, the test panics
+with "a store did not bump the generation of the granule it wrote, so a cached block over that code can never go stale", and
+it is green again with the bump restored.
+
+**4. What the two instruments together now say.** A block is keyed on the granules it covers; a store through the interpreter
+bumps the granule it writes; the cache compares the two and discards the block when they differ; and each of those three links
+has a test that fails when the link is cut. What is still outside them is the case where a block reads data from a granule it
+does not cover - a table the guest writes - which by design does not invalidate the block, and no test in this tree claims it
+does.
+
+**5. The numbers.** The crate's tests read `test result: ok. 34 passed; 0 failed; 0 ignored` - 33 before this cut and one
+after it. No row's output changed: the pair, the sweep and the b1a row are untouched by a test and an entry, and the gate is
+green over all 186 rows.
+
+**What this entry does not establish.** Nothing about data a block reads from outside the granules it covers: that is not
+invalidated, by design, and this entry does not measure what a self-modifying program that writes its own data tables does to
+a translated block. Nothing about a store from another thread arriving between the key's read and the block's use, which is
+the race the generations do not close on their own. And nothing about the object: no count here says how often the object
+writes over its own code.
+
+Executable tree: `23e3f87ce86738b2` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

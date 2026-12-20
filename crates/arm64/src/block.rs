@@ -1475,6 +1475,42 @@ mod tests {
         }
     }
 
+    /// The store path and the cache key meet at the generation table, and until this test nothing checked the meeting: the
+    /// self-modifying test bumps the table by hand, so it proves the cache compares generations and says nothing about
+    /// whether a store produces one. Here the bump comes from the interpreter's own store, through a machine that shares
+    /// the table, and the same table drives the translator's lookup (docs/DECISIONS.md entry 660).
+    #[test]
+    fn a_store_bumps_the_generation_of_the_granule_it_writes() {
+        let mem = image(CASE);
+        let gens = Machine::new_generations(mem.len());
+        let mut m =
+            Machine::sharing_with(std::rc::Rc::new(std::cell::RefCell::new(mem)), gens.clone());
+        m.pc = CODE;
+        m.sp = DATA;
+        m.x[1] = CODE + 4; // the address the store writes, inside the granule the block's code lives in
+        m.x[0] = 0x1234;
+        let granule = (CODE / crate::GRANULE) as usize;
+        let before = gens.borrow()[granule];
+        // `str x0, [x1]`, then the same address with a load, so the test can tell the two apart.
+        m.mem.borrow_mut()[CODE as usize..CODE as usize + 4]
+            .copy_from_slice(&0xf900_0020u32.to_le_bytes());
+        m.step().expect("the interpreter covers str x0, [x1]");
+        let after_store = gens.borrow()[granule];
+        assert!(
+            after_store > before,
+            "a store did not bump the generation of the granule it wrote, so a cached block over that code can never go stale"
+        );
+        m.pc = CODE;
+        m.mem.borrow_mut()[CODE as usize..CODE as usize + 4]
+            .copy_from_slice(&0xf940_0020u32.to_le_bytes());
+        m.step().expect("the interpreter covers ldr x0, [x1]");
+        assert_eq!(
+            gens.borrow()[granule],
+            after_store,
+            "a load bumped the generation, so a read would invalidate a block that no store changed"
+        );
+    }
+
     /// The cache is the thing the builder uses, not a thing tested beside it: a block built from bytes that then change
     /// is handed back until the generation of the granule it read moves, and rebuilt when it does. Without the generation
     /// the last third of this test returns the block built from the old bytes, which is the stale execution the whole
