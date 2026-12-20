@@ -90,6 +90,14 @@ fixture_provenance() {
     if [ -s "$work/extract.txt" ]; then
       echo "the bytes came from $(basename "$extractor"), which reported $(wc -l < "$work/extract.txt") line(s) of its own"
     fi
+    # The exclusion of compiler temporaries is checked where the names exist: an extractor that dropped nothing on a
+    # fixture whose object has locals is an extractor that stopped excluding, and one that dropped a real symbol would
+    # show up as a missing name in the comparison below rather than as a silent pass (docs/DECISIONS.md entry 642).
+    excluded=$(sed -n 's/.* \([0-9][0-9]*\) compiler temporar.*/\1/p' "$work/extract.txt" | head -1)
+    if [ -n "$excluded" ] && [ "$excluded" -eq 0 ]; then
+      echo "FAILED: $extractor excluded no compiler temporaries on a fixture whose object has them, so the exclusion stopped applying"
+      return 1
+    fi
     if cmp -s "$work/asm.text" "$dir/cases.text"; then
       echo "assembled .text against the committed bytes: RAN and equal, $(wc -c < "$work/asm.text") bytes"
     else
@@ -218,15 +226,22 @@ fixture_provenance() {
 fixture_case_accounting() {
   local src=$1 oracle=$2 ours=$3
   local defined oracle_cases ours_cases bad_columns
-  defined=$(grep -oE '^[[:space:]]*(case_[a-z0-9_]+):' "$src" | sed 's/[[:space:]]*//; s/:$//' | sort -u | wc -l)
-  oracle_cases=$(grep -c '^case_' "$oracle")
-  ours_cases=$(grep -c '^case_' "$ours")
+  # The names, not the counts: two sets of three cases where one case ran twice and another never ran would satisfy a
+  # count on both sides, and a count is not what "every case ran" means (docs/DECISIONS.md entry 642).
+  grep -oE '^[[:space:]]*(case_[a-z0-9_]+):' "$src" | sed 's/[[:space:]]*//; s/:$//' | sort -u > "$work/defined.names"
+  awk '$1 ~ /^case_/ { print $1 }' "$oracle" | sort -u > "$work/oracle.names"
+  awk '$1 ~ /^case_/ { print $1 }' "$ours" | sort -u > "$work/ours.names"
+  defined=$(grep -c '' "$work/defined.names")
+  oracle_cases=$(grep -c '' "$work/oracle.names")
+  ours_cases=$(grep -c '' "$work/ours.names")
   if [ "$defined" -eq 0 ]; then
     echo "FAILED: the fixture $src defines no case labels, so nothing says which cases were meant to run"
     return 1
   fi
-  if [ "$oracle_cases" -ne "$defined" ] || [ "$ours_cases" -ne "$defined" ]; then
-    echo "FAILED: the fixture defines $defined case(s), the oracle's output has $oracle_cases and the interpreter's has $ours_cases, so a case was skipped or invented on one side"
+  if ! diff -q "$work/defined.names" "$work/oracle.names" > /dev/null || ! diff -q "$work/defined.names" "$work/ours.names" > /dev/null; then
+    echo "FAILED: the fixture defines $defined case(s), the oracle's output has $oracle_cases and the interpreter's has $ours_cases, and the names differ:"
+    diff "$work/defined.names" "$work/oracle.names" | head -4
+    diff "$work/defined.names" "$work/ours.names" | head -4
     return 1
   fi
   # Column counts per case, so a truncated or padded row is a failure rather than a comparison that happens to agree on the

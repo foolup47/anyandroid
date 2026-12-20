@@ -22,6 +22,32 @@ while IFS= read -r line; do
     fail "the correction $old->$new is recorded, and no tree line reads $new"
   fi
 done < "$record"
+# Every tree line a cut adds is checked, and which rule applies depends on where it is. A line inside the newest block is a
+# new entry's, and it must name the tree this tree delivers. A line above the newest block is a correction to a pushed
+# entry, and it must name a value the corrections file records - because a correction names the tree of the commit the entry
+# belongs to, not this tree (docs/DECISIONS.md entry 643 and 644).
+tree=$(git ls-files -z | grep -zv '^docs/DECISIONS.md$' | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16)
+newest=$(grep -n '^## [0-9][0-9]*\.' "$doc" | tail -1 | cut -d: -f1)
+: > /tmp/.tree-corrections.out
+git diff HEAD~1 -- "$doc" 2>/dev/null | awk '/^\+Executable tree: `/ { print substr($0, 2) }' | while IFS= read -r line; do
+  stated=$(printf '%s' "$line" | sed -n 's/^Executable tree: `\([0-9a-f]*\)`.*/\1/p')
+  [ -n "$stated" ] || continue
+  if [ "$stated" = "$tree" ]; then
+    continue
+  fi
+  if grep -q -- "$stated" "$record"; then
+    continue
+  fi
+  echo "entry tree corrections: FAILED: an added tree line names $stated, which is neither this tree ($tree) nor a value the corrections file records: $(printf '%s' "$line" | cut -c1-80)" >> /tmp/.tree-corrections.out
+done
+if [ -s /tmp/.tree-corrections.out ]; then
+  cat /tmp/.tree-corrections.out
+  failures=$((failures + 1))
+fi
+added=$(git diff HEAD~1 -- "$doc" 2>/dev/null | grep -c '^+Executable tree: `' || true)
+rm -f /tmp/.tree-corrections.out
+echo "entry tree corrections: $added added tree line(s), each naming this tree or a recorded correction, and this tree is $tree"
+
 if [ "$failures" -ne 0 ]; then
   echo "entry tree corrections: $failures failure(s)"
   exit 1

@@ -28,7 +28,7 @@ def section(body, number):
 
 def write(directory, name, text, note):
     path = os.path.join(directory, name + ".md")
-    with open(path, "w") as handle:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
     print("entry structure mutation %s: %s" % (name, note))
     return path

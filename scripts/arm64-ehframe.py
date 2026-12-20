@@ -101,8 +101,12 @@ def main(argv):
             continue
         if not (text["addr"] <= value < text["addr"] + text["size"]):
             continue
+        # Assembler temporaries are named by the compiler, not by the object, so a golden that carried them would be
+        # a golden for one compiler (docs/DECISIONS.md entry 642).
+        if name.startswith("$"):
+            continue
         lines.append("%s %016x" % (name, value - text["addr"]))
-    with open(argv[3], "w") as f:
+    with open(argv[3], "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     print("arm64-ehframe: .eh_frame %d bytes, %d relocation(s) applied" % (len(table), applied))
     return 0

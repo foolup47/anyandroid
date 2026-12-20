@@ -59,7 +59,7 @@ def names(path):
 
 def library_path(soname):
     try:
-        out = subprocess.run(["ldconfig", "-p"], capture_output=True, text=True, check=True).stdout
+        out = subprocess.run(["ldconfig", "-p"], capture_output=True, text=True, encoding="utf-8", check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return None
     for line in out.splitlines():
@@ -79,7 +79,7 @@ def host_table(libraries):
         if path is None:
             continue
         try:
-            out = subprocess.run(["readelf", "--dyn-syms", "-W", path], capture_output=True, text=True, check=True).stdout
+            out = subprocess.run(["readelf", "--dyn-syms", "-W", path], capture_output=True, text=True, encoding="utf-8", check=True).stdout
         except (OSError, subprocess.CalledProcessError):
             continue
         read.append(f"{soname} {path}")
@@ -113,7 +113,7 @@ def main():
     # Which image answered. The host is the one part of this tree nobody pins, and a row that asserts something about it
     # without saying which host it was reads as wrong on the next image (docs/DECISIONS.md entry 344).
     try:
-        version = subprocess.run(["ldd", "--version"], capture_output=True, text=True, check=True).stdout.splitlines()[0].strip()
+        version = subprocess.run(["ldd", "--version"], capture_output=True, text=True, encoding="utf-8", check=True).stdout.splitlines()[0].strip()
     except (OSError, subprocess.CalledProcessError, IndexError):
         version = "unknown"
     print(f"a5 data symbols: host C library {version}")

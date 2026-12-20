@@ -197,7 +197,7 @@ def fs_accesses(data: bytes, label: str) -> tuple:
         handle.write(data)
         handle.close()
         listing = subprocess.run(
-            [tool, "-d", "--no-show-raw-insn", handle.name], capture_output=True, text=True
+            [tool, "-d", "--no-show-raw-insn", handle.name], capture_output=True, text=True, encoding="utf-8"
         )
     finally:
         os.unlink(handle.name)

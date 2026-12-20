@@ -110,7 +110,7 @@ def emit_vm(names, path):
         lines.append("    refuse_%d," % index)
     lines.append("];")
     lines.append("")
-    open(path, "w").write("\n".join(lines))
+    open(path, "w", encoding="utf-8", newline="\n").write("\n".join(lines))
     print("jni-table: wrote %s with %d JavaVM refusals, last %s at %d" % (path, len(names), names[-1], len(names) - 1))
 
 
@@ -149,7 +149,7 @@ def emit(names, path):
         lines.append("    refuse_%d," % index)
     lines.append("];")
     lines.append("")
-    open(path, "w").write("\n".join(lines))
+    open(path, "w", encoding="utf-8", newline="\n").write("\n".join(lines))
     print("jni-table: wrote %s with %d refusals, last %s at %d" % (path, len(names), names[-1], len(names) - 1))
 
 

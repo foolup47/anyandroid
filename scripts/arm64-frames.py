@@ -77,7 +77,7 @@ def main(argv):
         return 1
     if funcs_path:
         # the same shape scripts/arm64-cfi.py --match-symbols reads: address, size, name
-        with open(funcs_path, "w") as handle:
+        with open(funcs_path, "w", encoding="utf-8", newline="\n") as handle:
             for value, size, name in sorted(every):
                 handle.write("%x %x %s\n" % (value, size, name))
     text = next(s for s in table if s[0] == ".text")

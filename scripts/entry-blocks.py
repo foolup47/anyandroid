@@ -56,6 +56,7 @@ import collections
 import functools
 import subprocess
 import sys
+import time
 
 
 def parse_arguments() -> tuple:
@@ -478,8 +479,20 @@ def check_log(entry: str, number: int, kind: str, log_lines: list, excepted: dic
 
 def git(root: str, arguments: list):
     """(returncode, stdout) for a git command run in the tree that holds docs/DECISIONS.md."""
-    completed = subprocess.run(["git", "-C", root] + arguments, capture_output=True, text=True)
+    started = time.monotonic()
+    completed = subprocess.run(["git", "-C", root] + arguments, capture_output=True, text=True, encoding="utf-8")
+    if os.environ.get("ENTRY_BLOCKS_TIMING"):
+        print("TIMING {:.3f}s git {}".format(time.monotonic() - started, " ".join(arguments)[:60]), file=sys.stderr)
     return completed.returncode, completed.stdout
+
+
+@functools.lru_cache(maxsize=None)
+def anchor_for(root: str, line: str) -> tuple:
+    """(returncode, stdout) for the newest commit whose diff changed how many times the document holds that line, read
+    once per line: the same quoted line recurs across entries, and each search was a git invocation walking the whole
+    history (docs/DECISIONS.md entry 645). `-n 1` stops the walk at the first such commit, which is the anchor the check
+    asks for - a commit that has the line - and the walk used to run to the end of history to print the same answer."""
+    return git(root, ["log", "-S", line, "-n", "1", "--format=%H", "--", "docs/DECISIONS.md"])
 
 
 @functools.lru_cache(maxsize=None)
@@ -566,7 +579,15 @@ def check_record(
                 # passed a fabricated quote, because the fence had put the line in the document it was tested against.
                 if current is not None and current.get(line, 0) >= 2:
                     continue
-                code, text = git(root, ["log", "-S", line, "--format=%H", "--", "docs/DECISIONS.md"])
+                # The record as committed holds the line: one `git show` for the whole run, because document_at is
+                # memoised per sha, against 1.1 s per line for the history search below. It is the same question - is
+                # this line in the record rather than only in the fence - answered from the commit the entry is being
+                # added on top of, where the fence's own lines are not yet present (docs/DECISIONS.md entry 645). The
+                # history search stays for a line the record once held and no longer does.
+                committed = document_at(root, "HEAD")
+                if committed and line in committed:
+                    continue
+                code, text = anchor_for(root, line)
                 if code != 0 or not text.strip():
                     missing += 1
                     print(

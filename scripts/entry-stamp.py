@@ -25,12 +25,12 @@ def tree_hash() -> tuple[str, int]:
     lines = []
     for name in sorted(files):
         digest = subprocess.run(
-            ["sha256sum", name], check=True, capture_output=True, text=True
+            ["sha256sum", name], check=True, capture_output=True, text=True, encoding="utf-8"
         ).stdout.split()[0]
         lines.append(f"{digest}  {name}")
     joined = "\n".join(lines) + "\n"
     total = subprocess.run(
-        ["sha256sum"], input=joined, check=True, capture_output=True, text=True
+        ["sha256sum"], input=joined, check=True, capture_output=True, text=True, encoding="utf-8"
     ).stdout.split()[0]
     return total[:16], len(files)
 
@@ -132,7 +132,7 @@ def main(argv: list[str]) -> int:
     if stamped == text:
         print(f"entry-stamp: the newest block already carries `{value}` over {count} files; nothing written")
         return 0
-    open(PATH, "w").write(stamped)
+    open(PATH, "w", encoding="utf-8", newline="\n").write(stamped)
     print(f"entry-stamp: stamped `{value}` over {count} files on the newest block's only tree line")
     return 0
 

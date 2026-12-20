@@ -39,7 +39,7 @@ def main() -> int:
     path = "docs/DECISIONS.md"
     text = open(path).read().rstrip("\n")
     text += "\n\n" + "\n".join(kept).rstrip("\n") + "\n\n" + CLOSING
-    open(path, "w").write(text)
+    open(path, "w", encoding="utf-8", newline="\n").write(text)
     print("entry-append: the entry is appended and the closing block is written once")
     return 0
 

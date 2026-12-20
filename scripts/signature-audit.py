@@ -81,7 +81,7 @@ CLASSES = BASE_CLASSES + [c for c in table_classes() if c not in BASE_CLASSES]
 
 
 def members(cp, cls):
-    r = subprocess.run(JAVAP + [cp, cls], capture_output=True, text=True)
+    r = subprocess.run(JAVAP + [cp, cls], capture_output=True, text=True, encoding="utf-8")
     if r.returncode != 0:
         return None
     out, prev, ms = r.stdout.splitlines(), "", []
@@ -133,7 +133,7 @@ def compile_sources():
     javac = ["javac"] if has_javac else ["java", "-m", "jdk.compiler/com.sun.tools.javac.Main"]
     r = subprocess.run(javac + ["--patch-module", "java.base=tests/java-lib/src", "-source", "11",
                                 "-target", "11", "-nowarn", "-d", classes] + srcs,
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     if r.returncode != 0:
         sys.stderr.write(r.stdout + r.stderr)
         sys.exit(1)
@@ -219,7 +219,7 @@ def main():
     print("MISSING CLASS:", len(missing), ", ".join(missing) if missing else "")
 
     if "--update-baseline" in sys.argv:
-        with open(baseline, "w") as f:
+        with open(baseline, "w", encoding="utf-8", newline="\n") as f:
             f.write("# Known framework signature deviations, one per line.\n")
             f.write("# A deviation that is not listed here fails the audit; a listed one that is gone\n")
             f.write("# is reported so the list can shrink. Refresh with: signature-audit.py --update-baseline\n")

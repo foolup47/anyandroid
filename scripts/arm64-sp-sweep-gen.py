@@ -41,6 +41,10 @@ def main(argv):
     if len(argv) > 1 and argv[1] == "--pairs":
         pairs = True
         argv = [argv[0]] + argv[2:]
+        # The pair list is compared with the pairs read out of the committed source, so it has to be bytes on every host:
+        # Python's stdout is in text mode and translates newlines to CRLF on Windows, where every line would then differ
+        # from the file it is compared with (docs/DECISIONS.md entry 641).
+        sys.stdout.reconfigure(newline="\n")
     if len(argv) < (2 if pairs else 3):
         print(__doc__.strip().splitlines()[1], file=sys.stderr)
         return 2

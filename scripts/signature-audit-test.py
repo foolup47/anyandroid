@@ -26,12 +26,12 @@ def run(deviations, baseline):
     work = tempfile.mkdtemp(prefix="signature-audit-test-")
     dev = os.path.join(work, "deviations.txt")
     base = os.path.join(work, "baseline.txt")
-    with open(dev, "w") as f:
+    with open(dev, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(deviations) + "\n")
-    with open(base, "w") as f:
+    with open(base, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(baseline) + "\n")
     r = subprocess.run([sys.executable, AUDIT, "--deviations-file", dev, "--baseline", base],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8")
     return r.returncode, r.stdout + r.stderr
 
 
@@ -56,7 +56,7 @@ def visibility_case():
     sys.dont_write_bytecode = True
     work = tempfile.mkdtemp(prefix="signature-audit-visibility-")
     src = os.path.join(work, "Probe.java")
-    with open(src, "w") as f:
+    with open(src, "w", encoding="utf-8", newline="\n") as f:
         f.write("public class Probe {\n"
                 "    private Probe(String a, int b) {}\n"
                 "    public void visible() {}\n"
@@ -64,7 +64,7 @@ def visibility_case():
                 "}\n")
     has_javac = subprocess.run(["sh", "-c", "command -v javac"], capture_output=True).returncode == 0
     javac = ["javac"] if has_javac else ["java", "-m", "jdk.compiler/com.sun.tools.javac.Main"]
-    r = subprocess.run(javac + ["-d", work, src], capture_output=True, text=True)
+    r = subprocess.run(javac + ["-d", work, src], capture_output=True, text=True, encoding="utf-8")
     if r.returncode != 0:
         return check("visibility: javac could not build the probe", False, r.stdout + r.stderr)
     spec = importlib.util.spec_from_file_location("signature_audit", AUDIT)

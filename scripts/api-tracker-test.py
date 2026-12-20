@@ -247,7 +247,7 @@ def main():
         for rel, text in FIXTURE_SHIM.items():
             path = os.path.join(shim, rel)
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            open(path, "w", encoding="utf-8").write(text)
+            open(path, "w", encoding="utf-8", newline="\n").write(text)
         impl, stubs, noops, stored, ours_parents = tracker.parse_ours(shim)
     finally:
         shutil.rmtree(shim)

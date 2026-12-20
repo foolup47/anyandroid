@@ -55,7 +55,7 @@ def main(argv):
         full = command[:split_at] + ["--message-format=json-render-diagnostics"] + command[split_at:]
     else:
         full = command + ["--message-format=json-render-diagnostics"]
-    result = subprocess.run(full, capture_output=True, text=True)
+    result = subprocess.run(full, capture_output=True, text=True, encoding="utf-8")
     artifacts, out_dirs, success = [], {}, None
     for line in result.stdout.splitlines():
         line = line.strip()

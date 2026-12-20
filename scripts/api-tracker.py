@@ -390,9 +390,9 @@ def main():
         p = os.path.join(ROOT, "compat", "tracker.json")
         t = json.load(open(p))
         t["framework_apis"] = res
-        json.dump(t, open(p, "w"), indent=2); open(p, "a").write("\n")
+        json.dump(t, open(p, "w", encoding="utf-8", newline="\n"), indent=2); open(p, "a").write("\n")
         listing = os.path.join(ROOT, "compat", "api-resolution.txt")
-        open(listing, "w", encoding="utf-8").write(resolution_text(api, parents, impl, stubs, res_members))
+        open(listing, "w", encoding="utf-8", newline="\n").write(resolution_text(api, parents, impl, stubs, res_members))
         print("wrote %s" % listing, file=sys.stderr)
 
 if __name__ == "__main__":

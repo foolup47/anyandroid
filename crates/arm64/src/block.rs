@@ -42,7 +42,7 @@ pub const STOP: u64 = u64::MAX;
 /// The guest word that ends a block without a branch.
 pub const RET_WORD: u32 = 0xd65f_03c0;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub enum BuildError {
     /// The word at this address is not a form this builder covers.
     Unsupported { pc: u64, word: u32 },
@@ -179,7 +179,7 @@ impl Block {
 /// returns a stale block, and a self-modifying case is what shows the difference: without the generation the cache hands
 /// back the block it built from the bytes that are no longer there.
 pub struct Translator {
-    cache: crate::cache::BlockCache<Block>,
+    cache: crate::cache::BlockCache<Block, BuildError>,
     max_insns: usize,
 }
 
@@ -195,14 +195,24 @@ impl Translator {
         self.cache.counts()
     }
 
+    /// How many refusals the cache holds, so a row can print what was cached rather than only that something was.
+    pub fn refusal_count(&self) -> usize {
+        self.cache.refusal_audit(|_| 0).0
+    }
+
     /// The block at `pc`, built if the cache does not hold one or the granules it reads have moved since it was built.
     pub fn block_at<G>(&mut self, mem: &[u8], pc: u64, generation: G) -> Result<&Block, BuildError>
     where
         G: Fn(u64) -> u64,
     {
         let max_insns = self.max_insns;
+        // The word at `pc` is passed in beside the key: a refusal is answered from the cache only when the code has not
+        // moved AND the word is the one that was refused (docs/DECISIONS.md entry 640).
+        let word = read_word(mem, pc).unwrap_or(0);
         self.cache
-            .get_or_try_build(pc, max_insns * 4, generation, || build(mem, pc, max_insns))
+            .get_or_try_build(pc, max_insns * 4, generation, word, || {
+                build(mem, pc, max_insns)
+            })
     }
 }
 

@@ -99,7 +99,7 @@ def read(path):
 def mask(path, decl):
     kept = 0
     out = path + ".masked"
-    with open(path) as src, open(out, "w") as dst:
+    with open(path) as src, open(out, "w", encoding="utf-8", newline="\n") as dst:
         for line in src:
             parts = line.split()
             if not parts or parts[0] not in decl:

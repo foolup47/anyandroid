@@ -19,7 +19,7 @@ import sys
 
 
 def defined(path):
-    run = subprocess.run(["nm", "-D", "--defined-only", path], capture_output=True, text=True)
+    run = subprocess.run(["nm", "-D", "--defined-only", path], capture_output=True, text=True, encoding="utf-8")
     if run.returncode != 0:
         raise SystemExit("shim-guest-provided: nm -D --defined-only %s failed (%d): %s" % (path, run.returncode, run.stderr.strip()))
     names = set()
@@ -52,7 +52,7 @@ def main(argv):
         header.append("# %-16s %s %d bytes" % (os.path.basename(path), hashlib.sha256(b).hexdigest(), len(b)))
     header.append("# %d of %d census names" % (len(shared), len(census)))
     out = "crates/shim/census/%s.guest-provided.txt" % guest
-    with open(out, "w") as f:
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(header) + "\n" + "\n".join(shared) + "\n")
     print("shim-guest-provided: census %d names, defined by the guest %d, written to %s" % (len(census), len(shared), out))
 

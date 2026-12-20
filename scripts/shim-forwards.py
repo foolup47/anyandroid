@@ -92,7 +92,7 @@ def main() -> int:
             return 1
         print("shim forwards: crates/native/src/shim/hostforwards_gen.rs is what this script generates")
         return 0
-    with open(OUT, "w") as f:
+    with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     print(f"shim forwards: wrote {OUT} with {len(names)} names")
     return 0

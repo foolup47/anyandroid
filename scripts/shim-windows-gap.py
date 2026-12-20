@@ -69,7 +69,7 @@ def versions_report(guest):
     os.makedirs(os.path.join("target", "shim-build"), exist_ok=True)
     run = subprocess.run(
         [sys.executable, "scripts/shim-versions.py"],
-        capture_output=True, text=True, env=dict(os.environ, SHIM_GUEST=guest),
+        capture_output=True, text=True, encoding="utf-8", env=dict(os.environ, SHIM_GUEST=guest),
     )
     if run.returncode != 0:
         raise SystemExit(

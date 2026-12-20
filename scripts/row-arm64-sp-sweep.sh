@@ -59,7 +59,9 @@ if [ ! -f "$work/gen.s" ] || ! cmp -s "$work/gen.s" "$fixture/cases.s"; then
   echo "sp sweep: the case set's coverage is not checked here, because the generator's output does not match the committed source above"
 elif python3 scripts/arm64-sp-sweep-gen.py --pairs crates/arm64/src/block.rs > "$work/expected.txt" 2> "$work/pairs.err"; then
   grep -o '// [a-z_0-9]* with [A-Za-z]* = 31' "$fixture/cases.s" | sed 's|^// ||; s| with | |; s| = 31$||' | sort > "$work/present.txt"
-  missing=$(comm -23 <(sort "$work/expected.txt") "$work/present.txt")
+  # CR stripped on both sides as well as the generator writing LF: the comparison is between two text files, and a host
+  # that rewrote either one would make every line differ for one byte rather than one pair being absent (entry 641).
+  missing=$(comm -23 <(tr -d '\r' < "$work/expected.txt" | sort) <(tr -d '\r' < "$work/present.txt" | sort))
   if [ -n "$missing" ]; then
     fail "the case set is missing (form, field) pair(s) the builder's table implies, so the sweep no longer covers them:"
     printf '%s\n' "$missing" | sed 's/^/sp sweep:   /'

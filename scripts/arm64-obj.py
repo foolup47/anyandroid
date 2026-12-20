@@ -71,6 +71,7 @@ def main(argv):
     strtab = secs[symtab["link"]]
     strings = data[strtab["off"]:strtab["off"] + strtab["size"]]
     lines = []
+    excluded = []
     for i in range(symtab["size"] // symtab["entsize"]):
         base = symtab["off"] + i * symtab["entsize"]
         name, info, other, shndx, value, size = struct.unpack_from("<IBBHQQ", data, base)
@@ -81,9 +82,19 @@ def main(argv):
             continue
         end = strings.find(b"\0", name)
         sym = strings[name:end].decode("ascii", "replace")
+        # Assembler temporaries are named by the compiler, not by the object: clang 14 calls them `$x.0` and a later clang
+        # calls the same labels `$x`, so a golden that carried them would be a golden for one compiler rather than for the
+        # object (docs/DECISIONS.md entry 642). They are excluded by name, and the exclusion is checked rather than
+        # applied: a name that is dropped for any other reason is a real symbol being thrown away, and the extractor says
+        # so and fails.
+        if sym.startswith("$"):
+            excluded.append(sym)
+            continue
         lines.append("%s %016x" % (sym, value - text["addr"]))
     with open(argv[3], "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
+    print("arm64-obj: %d symbol(s), %d compiler temporar%s excluded by name" % (
+        len(lines), len(excluded), "y" if len(excluded) == 1 else "ies"))
     return 0
 
 

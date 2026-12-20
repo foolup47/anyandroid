@@ -23,7 +23,7 @@ CANDIDATES = (
 def host_names(candidates=CANDIDATES):
     host = set()
     for path in candidates:
-        run = subprocess.run(["nm", "-D", "--defined-only", path], capture_output=True, text=True)
+        run = subprocess.run(["nm", "-D", "--defined-only", path], capture_output=True, text=True, encoding="utf-8")
         if run.returncode != 0:
             raise SystemExit(
                 "build-shim: nm -D --defined-only %s failed (%d): %s"
@@ -56,8 +56,8 @@ def main():
             gen.append('__asm__(".globl shim_a_%s\\n.set shim_a_%s, %s\\n");' % (name, name, name))
         gen.append('__asm__(".symver shim_a_%s,%s@LIBC");' % (name, name))
         counts[kind] += 1
-    open("target/shim-build/versions_gen.c", "w").write("\n".join(gen) + "\n")
-    with open("target/shim-build/versions-report.txt", "w") as rep:
+    open("target/shim-build/versions_gen.c", "w", encoding="utf-8", newline="\n").write("\n".join(gen) + "\n")
+    with open("target/shim-build/versions-report.txt", "w", encoding="utf-8", newline="\n") as rep:
         rep.write(
             "required at LIBC %d: implemented %d, forwarded %d, trapped %d\n"
             % (len(names), counts["implemented"], counts["forwarded"], counts["trapped"])

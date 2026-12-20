@@ -24,10 +24,10 @@ def main(argv):
     os.chdir(root)
     files = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True).stdout.split(b"\0")
     files = [f.decode() for f in files if f and f.decode() != DOC]
-    sums = subprocess.run(["sha256sum"] + files, capture_output=True, check=True, text=True).stdout
+    sums = subprocess.run(["sha256sum"] + files, capture_output=True, check=True, text=True, encoding="utf-8").stdout
     # The recipe is `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, so sort by path before hashing.
     lines = sorted(sums.splitlines(), key=lambda line: line.split("  ", 1)[1])
-    digest = subprocess.run(["sha256sum"], input="\n".join(lines) + "\n", capture_output=True, check=True, text=True).stdout.split()[0]
+    digest = subprocess.run(["sha256sum"], input="\n".join(lines) + "\n", capture_output=True, check=True, text=True, encoding="utf-8").stdout.split()[0]
     short = digest[:16]
     text = open(DOC, encoding="utf-8").read().splitlines(keepends=True)
     indexes = [i for i, line in enumerate(text) if LINE.match(line)]
@@ -41,7 +41,7 @@ def main(argv):
         return 1
     stamped = re.sub(r"`[0-9a-f]{16}` over \d+ files", "`%s` over %d files" % (short, len(files)), text[last], count=1)
     text[last] = stamped
-    open(DOC, "w", encoding="utf-8").write("".join(text))
+    open(DOC, "w", encoding="utf-8", newline="\n").write("".join(text))
     changed = sum(1 for i in indexes if i != last)
     print("entry-stamp-hash: the newest entry's line is `%s` over %d files; %d older line(s) left as they were" % (short, len(files), changed))
     return 0

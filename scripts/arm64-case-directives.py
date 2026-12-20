@@ -185,7 +185,7 @@ def main(argv):
         print("arm64 directives: %d case(s) derived, %d refused" % (derived, len(failures)), file=sys.stderr)
         return 1
     if write:
-        open(path, "w").write("\n".join(out))
+        open(path, "w", encoding="utf-8", newline="\n").write("\n".join(out))
         print("arm64 directives: %d case(s) derived from their instructions and written into %s" % (derived, path), file=sys.stderr)
     else:
         print("\n".join(out))

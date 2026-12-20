@@ -24,7 +24,7 @@ FIRST, LAST = 114, 143
 
 def exports(path, prefix="Java_"):
     """Every dynamic symbol whose name starts with `prefix`; `prefix=""` answers all of them."""
-    out = subprocess.run(["objdump", "-T", path], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(["objdump", "-T", path], capture_output=True, text=True, encoding="utf-8", check=True).stdout
     found = []
     for line in out.splitlines():
         parts = line.split()
@@ -41,7 +41,7 @@ def exports(path, prefix="Java_"):
 
 def symbols_with_sizes(path):
     """Every symbol with a size, from `objdump -t`, so an address can be named even when it is not an export."""
-    out = subprocess.run(["objdump", "-t", path], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(["objdump", "-t", path], capture_output=True, text=True, encoding="utf-8", check=True).stdout
     found = []
     for line in out.splitlines():
         parts = line.split()
@@ -64,7 +64,7 @@ def disassembly(path, given):
         with open(given) as handle:
             return handle.read().splitlines()
     out = subprocess.run(
-        ["objdump", "-d", "--no-show-raw-insn", path], capture_output=True, text=True, check=True
+        ["objdump", "-d", "--no-show-raw-insn", path], capture_output=True, text=True, encoding="utf-8", check=True
     ).stdout
     return out.splitlines()
 
