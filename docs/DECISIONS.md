@@ -31480,3 +31480,99 @@ and nothing about time per arm: one arm has been landed, and it was the first, w
 Nothing about the real object either, which is still the check this curve waits on rather than the other way round.
 
 Executable tree: `bd5fb0174bfc3829` over 1056 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states); recomputed by `scripts/entry-tree-hash.py`.
+## 656. The object's own ranking differs from the corpus, and the object is the guide
+
+**1. The instrument.** `pair_histogram --words <flat .text>` asks the builder about every instruction of a flat image one
+word at a time and counts the encodings it refuses; `scripts/arm64-object-ranks.py` groups them by the same top-level opcode
+field entry 655 uses and names the top encodings through `llvm-mc-14`. Over libluanti.so (sha256
+`468a51d769a2943e3b83a28defb3d0f26857a10c91a3f74c3bed65151dd58aa1`, 19544336 bytes, `.text` extracted with
+`llvm-objcopy -O binary --only-section=.text`): `3130128 word(s), 1368292 refused (43.7%), and 360403 distinct encodings among the refused words` - against 517302 distinct
+encodings across the whole `.text`, which is the other population and the one a reader recomputing "distinct encodings of
+the object" would find. The two numbers are different questions: 517302 is what the object contains, 360403 is what the
+builder refuses. The distinct count is large because every pc-relative immediate is its own word, so a set-cover over refused
+words has a key space of 360403 keys on this object where the corpus's is 545 - which is the concrete reason section 7's
+caution is not rhetorical, and it is why the encodings here are ranked by how many instructions they carry rather than by how
+many there are.
+
+**2. The object's families by share of its instructions.** `op1=1 op0=1010` (branches, exception, system) 217443 refused
+words, 6.95% of the object; `op1=1 op0=1100` (loads and stores) 178809, 5.71%; `op1=0 op0=1100` (loads and stores) 148441,
+4.74%; `op1=1 op0=0100` (loads and stores, pair and exclusive) 135971, 4.34%; `op1=0 op0=0101` 114061, 3.64%; then
+`op1=1 op0=1011` 52872, `op1=1 op0=1001` 51618, `op1=1 op0=1101` 51139, `op1=0 op0=1010` 49298, `op1=0 op0=0111` (the integer
+SIMD group) 44936, 1.44%.
+
+**3. The two orders side by side.** The corpus's greedy order starts with the two load-store families, then two small ones,
+then `op1=0 op0=1110`, and its sixth step is `op1=0 op0=0111`, which takes the corpus from 7.2% to 40.6%. The object's order
+is different in the two places that matter: its largest refused family is `op1=1 op0=1010` (branches and system), which the
+corpus reaches at step nine, and the SIMD group that dominates the corpus's curve is 1.44% of the object. The real object and the corpus therefore disagree about which families matter, and the corpus is a
+weak proxy for the object in both directions. On the marginal step the SIMD family carries the corpus from 7.2% to 40.6%,
+33.4 points, against 1.44% of the object: twenty-three times. The cumulative figure, 40.6% against 1.44%, is what a
+cumulative-against-marginal comparison would give, and it is not the one this sentence means.
+
+**4. The mnemonics, by instructions carried.** Of the top 2000 encodings, which carry 609719 of the 1368292 refused words
+(44.6%), the leaders are `ldur` 97854 (3.13% of the object), `ldp` 57263 (1.83%), `stp` 48094 (1.54%), `mov` 41958 (1.34%),
+`cbz` 37654 (1.20%) and `stur` 35126 (1.12%). The tail is not disassembled: 360403 distinct encodings through llvm-mc would
+name a long list of one-instruction forms, and the 44.6% figure says what the table covers.
+
+**5. Arms, not families, is the unit: 148 forms, 147 implementable.** Summing each family's distinct mnemonics gives 185, which
+overcounts by 37 duplicate occurrences: 26 mnemonics sit in more than one family, 8 of them in three or more, and 185 - 148
+is the total of those extra occurrences rather than the number of mnemonics that span. The distinct total is 148, which is
+what 655 states and what the code produces - and one of those 148 is `?`, the name the script gives a word the disassembler
+cannot decode, so the implementable forms are 147 and a schedule of 148 would send someone looking for a form that does not
+exist. This is not a revision of 148: it is the same corpus counted per family instead
+of once, and the schedule uses 147 implementable forms, with 22 families and 545 encodings as the bracket either side of it.
+
+The mnemonic counts in this section and in sections 4 and 8 are realigned by `llvm-mc`'s own input line numbers, and that
+is a correction this cut makes rather than a detail. `llvm-mc` prints nothing for a word it cannot decode and names the rest
+by position, so a batch of 545 words returned 533 names and every name after a skipped word moved one word earlier: the same
+corpus gave 172 mnemonics in one run and 185 in another depending on which words were rejected, and 655's 148 came out of
+that. With the realignment the corpus gives 185 per family and 148 distinct, stably, so 655's number is reproduced by the
+fixed code; sections 4 and 8 were recomputed after the realignment and are unchanged, because neither batch contained a word
+`llvm-mc` rejects.
+The distribution is what matters: `op1=0 op0=0111` holds 59 mnemonics, `op1=0 op0=1111` 22, `op1=1 op0=1101` 19,
+`op1=1 op0=1001` 15, and six families hold seven or fewer.
+
+**6. What the two curves decide together.** The object's ranking is the guide for implementation order and the corpus's is the
+acceptance test: a form that the object uses heavily and the corpus barely exercises is still the right next form, because
+the object is what 6b has to run. The next cut's form comes from the object's list, with the corpus row saying whether it
+landed.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report,
+by the run that lands this entry.
+
+**7. How to reproduce it, and which half needs a disassembler.** The object is not in the tree, so this is not a row:
+`llvm-objcopy -O binary --only-section=.text libluanti.so /tmp/luanti.text`, then `pair_histogram --words /tmp/luanti.text`,
+then `arm64-object-ranks.py <that output> 3130128`. The sha256 above is what makes the input the input; the two commands are
+the instrument, and neither needs a network. A reader who runs them on a different build is measuring a different object,
+which is why the sha256 is quoted rather than the file name. The family shares in section 2 need no disassembler: they are
+the encoding-class count 655 computes, keyed on bit 31 and bits 28:25, and they reproduce on any host. The mnemonic tables in
+sections 4 and 8 need `llvm-mc-14`, and a host without it still gets every share in section 2.
+
+**8. The branch family, broken down from the object rather than the corpus.** `op1=1 op0=1010` holds 217443 refused words in
+145548 distinct encodings, and the mnemonics carrying them are `bl` 153985 (70.8% of the family, 4.92% of the object), `cbz`
+41304 (19.0%, 1.32%), `cbnz` 12913 (5.9%, 0.41%), `mrs` 5562 (2.6%, 0.18%), `nop` 2817 (1.3%, 0.09%), `brk` 604, `hint` 230,
+`dmb` 14, `yield` 6, `dsb` 2, `sysl` 2, `isb` 1, `ic` 1, `sys` 1 and `dc` 1 - fifteen rows that sum to 217443 exactly, which
+is the family's count and not a rounding of it. The `hint` row is a convention: `llvm-mc` names the whole HINT space `hint`,
+while a disassembler that splits it gives `hint` 5, `bti` 135, `autiasp` 51, `paciasp` 35, `autia1716` 2 and `autib1716` 2 for
+the same 230 words, so a reader with capstone will count twenty names where this table lists fifteen. The arm does not fold
+that row into a no-op: 225 of the 230 words are BTI and pointer authentication, `paciasp` and `autiasp` sign and verify the
+return address, and an arm that treated them as `hint` would skip return-address protection on 225 instructions in the object
+while reporting coverage. Each group is decoded and implemented as its own form with its own case, and the entry records that
+the semantics are the architectural no-ops they are on a host without pointer authentication, so a later rung that implements
+authentication changes those arms rather than discovering them folded away. The corpus's list for this family is seven mnemonics and it converts 200868 of
+those words, 92.4% of the family and 6.42% of the object - so the arm is mostly the object's list, and what the corpus's list
+would miss is `cbnz` at 5.9% and `nop` at 1.3%. Of the corpus's seven, `msr` has no words in the object at all: six of the
+seven do the work, and the one that adds nothing is the one a reader would expect to matter for system registers. `nop` is the form the histogram's self-check stumbled on when
+it used one as its accepted instruction and the builder refused it, and here it is in real code 2817 times.
+
+**9. The sweep row's decline left a file behind, and it is fixed here.** The writability check in 655's row creates the
+trace file, and the `EXIT` handler that removes it is installed further down, so the Windows decline exited before any
+handler existed and left the file on disk: the workflow's dump would then print `trace files found: 1` on a green run. The
+decline now removes the file itself, before it exits, because the decline should happen before the row's work and a handler
+is not needed to say so. Proved by counting: a green run of the row on this host leaves no trace file.
+
+**What this entry does not establish.** Nothing about how many of the object's refused instructions a family's coverage would
+actually execute: this counts instructions in `.text`, not the paths a running game takes, so a form that is frequent in the
+image but never executed is still counted here. Nothing about the tail of the object's encodings either, and nothing about
+the cost of an arm, which still rests on one arm landed.
+
+Executable tree: `0cd94e9822cf22ab` over 1057 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states); recomputed by `scripts/entry-tree-hash.py`.

@@ -41,6 +41,11 @@ fi
 . "$(dirname "$0")/platform.sh"
 case "$platform" in
   Windows|MINGW*|MSYS*|CYGWIN*)
+    # The writability check above created the trace file, and the EXIT handler that removes it is installed below, so a
+    # decline here would leave the file behind and the workflow's dump would report `trace files found: 1` on a green run.
+    # The file is removed here rather than by moving the decline below the traps, because the decline should happen before
+    # any of the row's work and a handler is not needed to say so (docs/DECISIONS.md entry 656).
+    rm -f "$trace"
     echo "sp sweep: skipped, the oracle install this row drives is the Linux rows' and this host is $platform"
     exit 0
     ;;

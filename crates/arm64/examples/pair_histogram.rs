@@ -114,6 +114,45 @@ fn main() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
+    if args[1] == "--words" {
+        // Every instruction of a flat .text image, asked about one word at a time: the real object's frequency ranking
+        // rather than the corpus's (docs/DECISIONS.md entry 656). Nothing is executed here, so this counts what a body of
+        // code is made of, not what a case does.
+        let Some(path) = args.get(2) else {
+            eprintln!("pair_histogram: --words needs a flat .text file");
+            return ExitCode::from(2);
+        };
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("pair_histogram: cannot read {path}: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut total = 0usize;
+        let mut refused = 0usize;
+        let mut at = 0usize;
+        while at + 4 <= bytes.len() {
+            let word = u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+            total += 1;
+            if refusal_at(&bytes, at as u64).is_some() {
+                refused += 1;
+                *counts.entry(word).or_insert(0) += 1;
+            }
+            at += 4;
+        }
+        let mut rows: Vec<(u32, usize)> = counts.into_iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        for (word, count) in &rows {
+            println!("objectform 0x{word:08x} {count}");
+        }
+        println!(
+            "pair_histogram: {total} word(s) in {path}, {refused} refused ({} distinct encoding(s))",
+            rows.len()
+        );
+        return ExitCode::SUCCESS;
+    }
     if args[1] == "--dirs" {
         if args.len() < 3 {
             eprintln!("pair_histogram: --dirs needs at least one prebuilt directory");

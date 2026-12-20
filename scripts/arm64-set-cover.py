@@ -43,9 +43,27 @@ def mnemonics(words):
         input="\n".join(raw) + "\n", capture_output=True, text=True,
     )
     names = [l.strip() for l in run.stdout.split("\n") if l.strip() and not l.strip().startswith(".")]
-    if len(names) != len(words):
-        return None
-    return [n.split()[0] for n in names]
+    if len(names) == len(words):
+        return [n.split()[0] for n in names]
+    # llvm-mc prints nothing for a word it cannot decode and says so on stderr with the input line number, so the names are
+    # realigned by those line numbers rather than by counting: a batch that silently drops a word would otherwise shift every
+    # name after it and report a different mnemonic total for the same corpus (docs/DECISIONS.md entry 656).
+    skipped = set()
+    for line in run.stderr.split("\n"):
+        parts = line.split(":")
+        if len(parts) >= 2 and parts[1].strip().isdigit() and "invalid instruction encoding" in line:
+            skipped.add(int(parts[1].strip()))
+    out = []
+    at = 0
+    for index in range(1, len(words) + 1):
+        if index in skipped:
+            out.append("?")
+            continue
+        if at >= len(names):
+            return None
+        out.append(names[at].split()[0])
+        at += 1
+    return out
 
 
 def main():
