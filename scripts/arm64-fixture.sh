@@ -96,6 +96,16 @@ fixture_provenance() {
       echo "FAILED: the assembled fixture differs from the committed bytes, so $src and $dir/cases.text describe different code"
       return 1
     fi
+    # The symbol file was regenerated on every run and compared with nothing: the text comparison above was the only one,
+    # and the runners read the committed symbol file, so "the object's symbols reproduce the committed symbol file" was a
+    # claim no row asserted on any host (docs/DECISIONS.md entry 639).
+    if cmp -s "$work/asm.syms" "$dir/cases.syms"; then
+      echo "the regenerated symbols against the committed symbol file: RAN and equal, $(wc -l < "$work/asm.syms") symbol line(s)"
+    else
+      echo "FAILED: the regenerated symbol file differs from the committed one, so $src and $dir/cases.syms describe different symbols"
+      diff "$work/asm.syms" "$dir/cases.syms" | head -6
+      return 1
+    fi
   fi
   # The second fixture, where there is one. Two shapes share this: b6c's second module is the same fixture compiled again by
   # the same compiler with a different module id, so it inherits the first one's gate; b6f's second fixture is independent -
@@ -140,9 +150,9 @@ fixture_provenance() {
     return 0
   fi
   if [ "$(python3 -c 'import platform; print(platform.system())' 2>/dev/null)" != "Linux" ]; then
-    echo "live oracle against the committed golden: NOT RUN, the oracle is a manylinux wheel and this host is not Linux"
+    echo "live oracle against the committed golden: NOT RUN, this row runs its live oracle on Linux only - the wheel it installs is published for other hosts too, and this row has not tried one here (docs/DECISIONS.md entry 639)"
     if [ -n "${FIXTURE_SECOND_ORACLE_RUNS+x}" ]; then
-      echo "the second ${FIXTURE_SECOND_NOUN:-module}'s live oracle against the committed golden: NOT RUN, the oracle is a manylinux wheel and this host is not Linux"
+      echo "the second ${FIXTURE_SECOND_NOUN:-module}'s live oracle against the committed golden: NOT RUN, for the same reason"
     fi
     return 0
   fi

@@ -82,7 +82,7 @@ def main(argv):
         end = strings.find(b"\0", name)
         sym = strings[name:end].decode("ascii", "replace")
         lines.append("%s %016x" % (sym, value - text["addr"]))
-    with open(argv[3], "w") as f:
+    with open(argv[3], "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     return 0
 
