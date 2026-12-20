@@ -31913,3 +31913,59 @@ reads from granules it does not cover, which is not invalidated by design.
 Executable tree: `9d786ae0bea0528a` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 663. A store writes before it bumps, and a build is validated after it
+
+**1. The order of the write and the bump is part of the correctness argument.** The two store paths had opposite orders:
+`Machine::store` bumped the generation and then wrote, while a translated store writes and the caller bumps after the block
+returns. Bump-then-write is the dangerous one for a concurrent reader - the generation moves before the bytes are there, so a
+reader can take the new key, read the old bytes, and install a block keyed current and built from stale code, which no
+post-build re-read can see because the generation does not move again. The interpreter now writes first and bumps second, and
+the comment on the store says why. The old order existed for the exclusive monitor: `store` clears this machine's own claim
+when it overlaps the store, and that clearing now happens after the write, which is the same thing for the monitor because the
+claim is about what this machine has seen rather than about what another machine can see.
+
+**2. Validate after build, which is the rule that replaces the lock.** `block_at` reads the generation key before the builder
+reads the bytes, so a store landing in between installs a block whose key does not describe its code. `get_or_try_build` now
+reads the key again after the build and throws the block away when it moved, rebuilding up to three times; when the budget is
+spent the entry keeps the key that was read before the build, which is deliberately behind the table - the next lookup finds
+it stale and rebuilds, so a block built while the code was moving can be run by the lookup that built it and is never trusted
+afterwards. The opposite choice, keying it current, is the one failure nobody recovers from: the entry would look fresh
+forever.
+A new counter, `rebuilt`, makes the rule visible: a run that never rebuilds is a run where the window was never hit, which is
+the state a reader should be able to tell apart from "the window does not exist".
+
+**3. The tests force the window rather than hoping for it.** `a_build_whose_generation_moved_is_rebuilt_not_installed` gives
+the cache a generation closure that performs the guest's store on its second call - the first call is the key read, the second
+is the validation read that follows the build - so the write lands exactly in the window the rule exists for. It then requires
+three things: that the counter says one rebuild, that the next lookup is a hit rather than a stale discard (so the entry's key
+is the generation the code is at), and that the installed block executes the word the guest wrote. Forced: with the validation
+replaced by `after = key`, the test fails with "the generation moved during the build and the block was installed anyway, so a
+torn or stale build can be executed". Its first version stored on the first call and could not fail, because the closure's own
+bump was already inside the key it returned - which is the same shape as 662's first case, and it is recorded for the same
+reason. The exhausted branch has its own test, `a_build_that_never_settles_is_keyed_behind_the_table`: the generation moves on
+every validation read, the three attempts are spent, and the next lookup must neither hit the entry nor leave it in place -
+`assert_eq!(t.counts().hits, hits, "the next lookup hit an entry built while the code was moving, so a stale block is trusted
+forever")`. Forced: with the entry keyed current on exhaustion, that test fails with exactly that message and the other one
+still passes, which is how the two branches are told apart.
+
+**4. What this does not close, stated rather than implied.** With one bump per store, the torn window is the duration of the
+write: a builder that reads the bytes while the writer is halfway through them and validates before the bump lands installs a
+block built from a mixture. Closing that needs the seqlock the generations could carry - bump to an odd value before the write
+and to the next even value after, with the builder refusing an odd key - and this cut does not implement it. What it does
+establish is the order that makes the seqlock possible: a bump that means "the bytes are there" rather than "the bytes are
+about to be".
+
+**5. The numbers.** The crate's tests read `test result: ok. 40 passed; 0 failed; 0 ignored` - 38 before this cut and two after
+it. The pair is unchanged, because it holds no cache and calls the builder directly: `16 fixture(s) with a case corpus, 251
+case(s) enumerated, 4 agreed on 31 registers, sp and nzcv, 247 refused a form, 0 differed, floor 4`. `cargo fmt --all --
+--check` and `cargo clippy --all-targets -- -D warnings` are clean.
+
+**What this entry does not establish.** Nothing about the torn write itself, which section 4 leaves open with the design that
+would close it. Nothing about the mutex, which is the next cut and is now a concurrency bound rather than the correctness fix.
+And nothing about two threads: the window is forced by a closure here, not by a second thread, and the two-thread test belongs
+with the mutex.
+
+Executable tree: `e773d304d7b9f549` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

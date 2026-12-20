@@ -3404,17 +3404,23 @@ impl Machine {
         if a.checked_add(len).is_none() || a + len > self.mem.borrow().len() {
             return Err(Trap::Fault { pc, addr, len });
         }
-        // A store over the image invalidates every other machine's claim on the granules it touches, which is
-        // what the generation counter records, and it clears this machine's own claim when it overlaps it.
+        // The write comes first and the bump second, and the order is part of the correctness argument rather than an
+        // implementation detail (docs/DECISIONS.md entry 663): a reader that sees the new generation must be able to
+        // assume the new bytes are there, so the generation moves only once the write is done. The other order - bump
+        // then write - lets a reader take the new key and then read the old bytes, which installs a block keyed current
+        // and built from stale code, and no post-build re-read can see it because the generation does not move again.
+        // The cost is that the torn window is the duration of the write rather than zero, which the entry states.
+        {
+            let mut mem = self.mem.borrow_mut();
+            for i in 0..len {
+                mem[a + i] = (value >> (8 * i)) as u8;
+            }
+        }
         self.bump_generations(addr, len);
         if let Some((m, mlen, _)) = self.monitor {
             if addr < m.wrapping_add(mlen as u64) && m < addr.wrapping_add(len as u64) {
                 self.monitor = None;
             }
-        }
-        let mut mem = self.mem.borrow_mut();
-        for i in 0..len {
-            mem[a + i] = (value >> (8 * i)) as u8;
         }
         Ok(())
     }

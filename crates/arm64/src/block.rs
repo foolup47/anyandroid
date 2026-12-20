@@ -1731,6 +1731,120 @@ mod tests {
         );
     }
 
+    /// The window validate-after-build exists to close, forced rather than hoped for: the generation closure performs the
+    /// guest's store on its first call, which puts the write between the key read and the build. The block that comes out was
+    /// built from the new bytes under the old key, so it must be thrown away and rebuilt rather than installed; a cache that
+    /// installs it reports a stale entry on the next lookup and hands back code the key does not describe (entry 663).
+    #[test]
+    fn a_build_whose_generation_moved_is_rebuilt_not_installed() {
+        let mut mem = image(&[]);
+        let words = [0x9100_0522u32, 0xd65f_03c0]; // `add x2, x9, #1`, `ret`
+        for (i, w) in words.iter().enumerate() {
+            mem[CODE as usize + i * 4..CODE as usize + i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        let gens = Machine::new_generations(mem.len());
+        let mut t = Translator::new(16);
+        let base = mem.as_ptr() as *mut u8;
+        let table = gens.clone();
+        // The store happens on the second call: the first is the key read, and the second is the validation read that
+        // follows the build. That is the window in which a guest can write, and the block must be rebuilt rather than
+        // installed under a key the code has already moved past.
+        let calls = std::cell::Cell::new(0u32);
+        let generation = |addr: u64| {
+            calls.set(calls.get() + 1);
+            if calls.get() == 2 {
+                // The guest's store, made between the key read and the build. The raw pointer is the test's way of writing
+                // through a borrow the closure cannot take; nothing else in this test touches the image while it runs.
+                unsafe {
+                    let at = base.add(CODE as usize);
+                    std::ptr::copy_nonoverlapping(0xd280_00e2u32.to_le_bytes().as_ptr(), at, 4);
+                }
+                let mut g = table.borrow_mut();
+                g[(CODE / crate::GRANULE) as usize] += 1;
+            }
+            table.borrow()[(addr / crate::GRANULE) as usize]
+        };
+        t.block_at(&mem, CODE, generation)
+            .expect("the case is covered");
+        assert_eq!(
+            t.counts().rebuilt, 1,
+            "the generation moved during the build and the block was installed anyway, so a torn or stale build can be executed"
+        );
+        let mut ctx = Ctx {
+            x: reset_x(),
+            ..Ctx::default()
+        };
+        ctx.mem = mem.as_mut_ptr();
+        let stale_before = t.counts().stale;
+        let hits_before = t.counts().hits;
+        {
+            let second = t
+                .block_at(&mem, CODE, |a| gens.borrow()[(a / crate::GRANULE) as usize])
+                .expect("the case is covered");
+            second.run(&mut ctx);
+        }
+        assert_eq!(
+            t.counts().stale,
+            stale_before,
+            "the installed entry's key is not the generation the code is at, so the next lookup had to discard it"
+        );
+        assert!(
+            t.counts().hits > hits_before,
+            "the second lookup was not a hit"
+        );
+        assert_eq!(
+            ctx.x[2], 7,
+            "the rebuilt block did not execute the word the guest stored"
+        );
+    }
+
+    /// The exhausted-budget branch, which decides whether a block built while the code was moving is ever trusted. The
+    /// generation moves on every validation read, so the three attempts are spent and the entry keeps the key read before
+    /// the build - behind the table on purpose. The next lookup must therefore find it stale and rebuild, never hit it
+    /// (docs/DECISIONS.md entry 663).
+    #[test]
+    fn a_build_that_never_settles_is_keyed_behind_the_table() {
+        let mut mem = image(&[]);
+        let words = [0x9100_0522u32, 0xd65f_03c0]; // `add x2, x9, #1`, `ret`
+        for (i, w) in words.iter().enumerate() {
+            mem[CODE as usize + i * 4..CODE as usize + i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
+        let gens = Machine::new_generations(mem.len());
+        let mut t = Translator::new(16);
+        let table = gens.clone();
+        let calls = std::cell::Cell::new(0u32);
+        let generation = |addr: u64| {
+            calls.set(calls.get() + 1);
+            if calls.get() > 1 {
+                // Every read after the first moves the granule, so no build can ever be validated.
+                let mut g = table.borrow_mut();
+                g[(CODE / crate::GRANULE) as usize] += 1;
+            }
+            table.borrow()[(addr / crate::GRANULE) as usize]
+        };
+        t.block_at(&mem, CODE, generation)
+            .expect("the case is covered");
+        assert!(
+            t.counts().rebuilt >= 3,
+            "the budget was not spent: {} rebuild(s), so this is not the exhausted case",
+            t.counts().rebuilt
+        );
+        let hits = t.counts().hits;
+        let stale = t.counts().stale;
+        let rebuilt = t.counts().rebuilt;
+        t.block_at(&mem, CODE, |a| gens.borrow()[(a / crate::GRANULE) as usize])
+            .expect("the case is covered");
+        assert_eq!(
+            t.counts().hits,
+            hits,
+            "the next lookup hit an entry built while the code was moving, so a stale block is trusted forever"
+        );
+        assert!(
+            t.counts().stale > stale || t.counts().rebuilt > rebuilt,
+            "the next lookup neither found the entry stale nor rebuilt it"
+        );
+    }
+
     /// The store path and the cache key meet at the generation table, and until this test nothing checked the meeting: the
     /// self-modifying test bumps the table by hand, so it proves the cache compares generations and says nothing about
     /// whether a store produces one. Here the bump comes from the interpreter's own store, through a machine that shares

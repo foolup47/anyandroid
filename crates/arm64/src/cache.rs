@@ -14,6 +14,10 @@ use std::collections::HashMap;
 /// test rather than by a comment.
 pub const GRANULE: u64 = 128;
 
+/// How many times a build is retried when the generation moved while it was being built. Small on purpose: the loop is
+/// there to make a torn build impossible to install, not to wait out a guest that writes code in a loop.
+const BUILD_ATTEMPTS: usize = 3;
+
 struct Entry<B> {
     block: B,
     /// The granules this block covers and the generation each had when the block was made.
@@ -34,6 +38,9 @@ pub struct Counts {
     /// A refusal whose granules were unchanged but whose word was not: the cache was keyed on an address that no longer
     /// holds the word it refused, so the builder is asked again and the event is counted rather than hidden.
     pub refusal_stale: u64,
+    /// A block whose build was thrown away because the generation moved while it was being built, which is the
+    /// validate-after-build rule (docs/DECISIONS.md entry 663).
+    pub rebuilt: u64,
 }
 
 pub struct BlockCache<B, E = ()> {
@@ -111,7 +118,7 @@ impl<B, E> BlockCache<B, E> {
     ) -> Result<&B, E>
     where
         G: Fn(u64) -> u64,
-        M: FnOnce() -> Result<B, E>,
+        M: FnMut() -> Result<B, E>,
         E: Clone,
     {
         let key = key_for(pc, len, &generation);
@@ -135,24 +142,49 @@ impl<B, E> BlockCache<B, E> {
                 self.counts.refusal_stale += 1;
             }
         }
-        match build() {
-            Ok(block) => {
-                self.counts.built += 1;
-                self.blocks.insert(pc, Entry { block, key });
-                self.refusals.remove(&pc);
-                Ok(&self.blocks.get(&pc).expect("just inserted").block)
+        // Validate after build: the key was read before the bytes, so a store that landed in between would install a
+        // block built from code the key does not describe. The generation is read again after the build and the block is
+        // thrown away if it moved (docs/DECISIONS.md entry 663). The budget is small because a guest that writes faster
+        // than the builder can read is not something a longer loop fixes.
+        let mut build = build;
+        let mut key = key;
+        let mut attempts = 0;
+        loop {
+            attempts += 1;
+            let built = build();
+            let after = key_for(pc, len, &generation);
+            if after != key && attempts < BUILD_ATTEMPTS {
+                key = after;
+                self.counts.rebuilt += 1;
+                continue;
             }
-            Err(error) => {
-                self.counts.refusal_recorded += 1;
-                self.refusals.insert(
-                    pc,
-                    Refusal {
-                        key,
-                        word,
-                        error: error.clone(),
-                    },
-                );
-                Err(error)
+            if after != key {
+                // The budget is spent and the code is still moving. The entry keeps the key that was read BEFORE the
+                // build, which is deliberately behind the table: the next lookup computes the current key, finds it
+                // different and rebuilds, so a block built while the code was moving can be run by the lookup that built
+                // it and is never trusted afterwards. A key that is too new would be the one failure nobody recovers
+                // from, because the entry would look fresh forever (docs/DECISIONS.md entry 663).
+                self.counts.rebuilt += 1;
+            }
+            match built {
+                Ok(block) => {
+                    self.counts.built += 1;
+                    self.blocks.insert(pc, Entry { block, key });
+                    self.refusals.remove(&pc);
+                    return Ok(&self.blocks.get(&pc).expect("just inserted").block);
+                }
+                Err(error) => {
+                    self.counts.refusal_recorded += 1;
+                    self.refusals.insert(
+                        pc,
+                        Refusal {
+                            key,
+                            word,
+                            error: error.clone(),
+                        },
+                    );
+                    return Err(error);
+                }
             }
         }
     }
