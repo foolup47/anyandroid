@@ -33,6 +33,8 @@ pub struct Ctx {
 pub const CTX_X: i32 = 0;
 pub const CTX_NZCV: i32 = 32 * 8;
 pub const CTX_MEM: i32 = 33 * 8;
+/// The stack pointer's slot in the context: register 31 as a base, which is not a general register.
+pub const CTX_SP: i32 = CTX_X + 31 * 8;
 
 /// What a block returns in rax when the guest executed a `ret`: the block is over and the caller stops.
 pub const STOP: u64 = u64::MAX;
@@ -69,6 +71,10 @@ pub const RD: u8 = 1 << 0;
 pub const RN: u8 = 1 << 1;
 pub const RM: u8 = 1 << 2;
 
+/// Set on a form that takes register 31 as the stack pointer in a field it declares: the arm reads the SP slot instead of the
+/// zero register. Without it, 31 in a declared field is refused rather than translated.
+pub const SP_SUPPORTED: u8 = 1 << 7;
+
 /// The forms this builder covers: the mask and value each is recognised by, the name a row reports, and the fields in which
 /// 31 means the stack pointer rather than a general register. It is the list a row holds the committed cases against: every
 /// form here must appear in a committed case whose golden is behind it, so adding a form without a case reds, and deleting
@@ -83,10 +89,10 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("and_reg", 0xff20_0000, 0x8a00_0000, RD | RN | RM),
     ("orr_reg", 0xff20_0000, 0xaa00_0000, RD | RN | RM),
     ("eor_reg", 0xff20_0000, 0xca00_0000, RD | RN | RM),
-    ("ldr_x", 0xffc0_0000, 0xf940_0000, RN),
-    ("str_x", 0xffc0_0000, 0xf900_0000, RN),
-    ("ldr_w", 0xffc0_0000, 0xb940_0000, RN),
-    ("str_w", 0xffc0_0000, 0xb900_0000, RN),
+    ("ldr_x", 0xffc0_0000, 0xf940_0000, RN | SP_SUPPORTED),
+    ("str_x", 0xffc0_0000, 0xf900_0000, RN | SP_SUPPORTED),
+    ("ldr_w", 0xffc0_0000, 0xb940_0000, RN | SP_SUPPORTED),
+    ("str_w", 0xffc0_0000, 0xb900_0000, RN | SP_SUPPORTED),
     ("subs_reg", 0xff20_001f, 0xeb00_001f, RN | RM), // the compare: Rd is XZR, which is 31, so Rd is not an SP field
     ("subs_imm", 0x7f80_001f, 0x7100_001f, RN),      // the compare against a constant: Rd is XZR
     ("b_cond", 0xff00_0010, 0x5400_0000, 0),
@@ -110,12 +116,23 @@ fn covered_form(word: u32) -> Option<(&'static str, u8)> {
 /// first, so a form cannot be added to the builder without a table entry - `every_covered_form_is_built` fails for an entry
 /// the builder refuses, and the coverage row fails for a form with no committed case - and an entry that declares no SP field
 /// for a form that has one is caught by the field test, which walks the declaration rather than a list of words.
+/// The guest base of a load or store into rax. Register 31 is the stack pointer there, and it lives in the context's x[31]
+/// slot, which the runner sets from the interpreter's own SP: reading it as a general register would read zero and turn a
+/// frame-relative access into an access through a zero base, which is the defect the verifier found at 628.
+fn load_base(a: &mut Asm, rn: u32) {
+    if rn == 31 {
+        emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_SP);
+    } else {
+        ld_x(a, Reg::RAX, rn);
+    }
+}
+
 fn stack_pointer_refusal(word: u32, pc: u64) -> Result<(), BuildError> {
     let Some((form, fields)) = covered_form(word) else {
         return Ok(());
     };
     for (bit, shift, label) in [(RD, 0u32, "Rd"), (RN, 5, "Rn"), (RM, 16, "Rm")] {
-        if fields & bit != 0 && (word >> shift) & 0x1f == 31 {
+        if fields & bit != 0 && fields & SP_SUPPORTED == 0 && (word >> shift) & 0x1f == 31 {
             return Err(BuildError::StackPointer {
                 pc,
                 word,
@@ -476,7 +493,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     };
     if let Some((load, scale)) = wide {
         let disp = (((word >> 10) & 0xfff) as i32) * scale;
-        ld_x(a, Reg::RAX, rn);
+        load_base(a, rn);
         if disp != 0 {
             emit::add_imm32(&mut a.bytes, Reg::RAX, disp);
         }
@@ -761,6 +778,7 @@ mod tests {
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-fall.bin");
     const CASE_W: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-w.bin");
     const CASE_Z: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-z.bin");
+    const CASE_SP: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-sp.bin");
     const CODE: u64 = 0x1000;
     const DATA: u64 = 0x1040;
 
@@ -775,6 +793,7 @@ mod tests {
         let mem = image(case);
         let mut m = Machine::new(mem);
         m.pc = CODE;
+        m.sp = DATA; // the same guest address the translated block reads from its x[31] slot
         let mut steps = 0;
         while read_word(&m.mem.borrow(), m.pc) != Some(RET_WORD) {
             m.step()
@@ -790,7 +809,11 @@ mod tests {
     fn translate_all(case: &[u8]) -> (Vec<u8>, Ctx, usize) {
         let mut mem = image(case);
         let mut ctx = Ctx {
-            x: [0; 32],
+            x: {
+                let mut x = [0u64; 32];
+                x[31] = DATA; // SP, at the same guest address the interpreter is given
+                x
+            },
             nzcv: 0,
             mem: std::ptr::null_mut(),
         };
@@ -825,6 +848,70 @@ mod tests {
         compare(CASE_W, 1, false);
     }
 
+    /// The differential sweep the declaration cannot hide from: for every form in the table and every register field position
+    /// in that encoding, the form's own sample word is rebuilt with that field set to 31 and run through both engines, with a
+    /// known non-zero stack pointer and a known word in memory. The two engines must agree, or both must refuse. A form that
+    /// declares no field but has one is invisible to the walk - the walk only visits what the declaration names - and this is
+    /// what sees it: setting that field to 31 makes the translated block read a zero base while the interpreter reads SP, and
+    /// the registers differ, with the form and the field named in the failure.
+    ///
+    /// It is silent about over-refusal by design: `lsr_imm` refusing `lsr x0, xzr, #3` costs coverage, not correctness, and
+    /// the fraction is where that shows up rather than this test.
+    #[test]
+    fn a_field_the_declaration_misses_is_caught_by_both_engines() {
+        let mut compared = 0;
+        let mut refused = 0;
+        for (name, _, value, _fields) in COVERED {
+            // The two branch forms carry no register operand: their bits 4:0 are a condition, not Rd, so a sweep that set
+            // them to 31 would be building a different instruction rather than moving a field.
+            if *name == "b" || *name == "b_cond" {
+                continue;
+            }
+            for (_, shift, label) in [(RD, 0u32, "Rd"), (RN, 5, "Rn"), (RM, 16, "Rm")] {
+                let word = (value & !(0x1f << shift)) | (31 << shift);
+                // The case's own data page goes with the word, so the two engines have a known non-zero word to read: with an
+                // empty page both a zero base and SP read zero and the sweep would agree with itself.
+                let mut case = CASE_SP.to_vec();
+                case[..4].copy_from_slice(&word.to_le_bytes());
+                case[4..8].copy_from_slice(&RET_WORD.to_le_bytes());
+                let mem = image(&case);
+                let mut m = Machine::new(mem);
+                m.pc = CODE;
+                m.sp = DATA; // a known, non-zero stack pointer, over a page whose first word is 2
+                let interp = m.step();
+                let built = build(&image(&case), CODE, 2);
+                match (interp, built) {
+                    (Ok(()), Ok(_)) => {
+                        let (trans_mem, ctx, _) = translate_all(&case);
+                        assert_eq!(
+                            ctx.x[..31],
+                            m.x[..],
+                            "`{name}` with {label} = 31 (0x{word:08x}) translated to different registers than the interpreter, so the declaration is missing {label}"
+                        );
+                        assert_eq!(ctx.nzcv, m.nzcv.into(), "`{name}` with {label} = 31 (0x{word:08x}) disagreed on the flags");
+                        assert_eq!(
+                            trans_mem,
+                            m.mem.borrow().clone(),
+                            "`{name}` with {label} = 31 (0x{word:08x}) wrote different memory than the interpreter"
+                        );
+                        compared += 1;
+                    }
+                    (Err(_), Err(_)) => refused += 1,
+                    // The interpreter runs it and the builder refuses it: a coverage cost, not a correctness one. The
+                    // fraction is where that cost shows, and this test does not pretend to measure it.
+                    (Ok(()), Err(_)) => refused += 1,
+                    (Err(_), Ok(_)) => panic!(
+                        "the builder translates `{name}` with {label} = 31 (0x{word:08x}) and the interpreter cannot run it, so nothing checks what it does"
+                    ),
+                }
+            }
+        }
+        assert!(
+            compared >= 20,
+            "the sweep compared {compared} words and refused {refused}, so it stopped measuring what it claims"
+        );
+    }
+
     /// case-z is one straight run of the two forms the body is dense in, so it has no second block to span: it is compared
     /// on the registers alone, and on the two values that show the uxtw load and the shifts happened at all.
     #[test]
@@ -839,6 +926,24 @@ mod tests {
             "the uxtw load and the two shifts did not leave x9 = 1"
         );
         assert_eq!(ctx.x[7], 2, "the case did not leave x7 = x9 + 1");
+    }
+
+    /// The stack pointer as a base: the block reads SP out of the context's x[31] slot and the interpreter out of `sp`, and
+    /// both are given the same guest address, so agreement is construction rather than coincidence. The three values are the
+    /// case's own arithmetic: 2 + 0xff = 0x101 written back through SP and read again, so x8 = 0x101 and x7 = 0x102.
+    #[test]
+    fn case_sp_agrees_with_the_interpreter() {
+        let (interp_mem, interp_x, interp_nzcv, _) = interpret(CASE_SP);
+        let (trans_mem, ctx, _) = translate_all(CASE_SP);
+        assert_eq!(ctx.x[..31], interp_x[..], "registers disagree");
+        assert_eq!(ctx.nzcv, interp_nzcv.into(), "flags disagree");
+        assert_eq!(trans_mem, interp_mem, "memory disagrees");
+        assert_eq!(
+            ctx.x[8], 0x101,
+            "the value written through SP did not come back"
+        );
+        assert_eq!(ctx.x[7], 0x102, "the case did not leave x7 = x8 + 1");
+        assert_eq!(ctx.x[31], DATA, "the block changed the stack pointer");
     }
 
     fn compare(case: &[u8], offset: u64, reads_the_table: bool) {
@@ -934,7 +1039,11 @@ mod tests {
         let mut gens = vec![0u64; mem.len() / crate::GRANULE as usize + 1];
         let mut t = Translator::new(16);
         let mut ctx = Ctx {
-            x: [0; 32],
+            x: {
+                let mut x = [0u64; 32];
+                x[31] = DATA; // SP, at the same guest address the interpreter is given
+                x
+            },
             nzcv: 0,
             mem: std::ptr::null_mut(),
         };
@@ -1022,6 +1131,21 @@ mod tests {
                 let word = (value & !(0x1f << shift)) | (31 << shift);
                 let mut mem = image(CASE);
                 mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+                mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
+                if fields & SP_SUPPORTED != 0 && label == "Rn" {
+                    // The form takes SP as a base, so 31 here is the supported case rather than a refusal: it must build, and
+                    // the arm must read the SP slot. case_sp proves the value side of it.
+                    match build(&mem, CODE, 4) {
+                        Ok(_) => {
+                            checked += 1;
+                            continue;
+                        }
+                        other => panic!(
+                            "the table says `{name}` takes SP as its base, and 0x{word:08x} did not build: {:?}",
+                            other.map(|b| b.insns)
+                        ),
+                    }
+                }
                 match build(&mem, CODE, 4) {
                     Err(BuildError::StackPointer { form, field, .. }) => {
                         assert_eq!(form, *name, "0x{word:08x} was refused as another form");
