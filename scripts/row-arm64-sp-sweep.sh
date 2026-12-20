@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# The register-31 sweep: every form the builder covers, taken with each register field it could have set to 31, run
+# through the interpreter and through the oracle (docs/DECISIONS.md entry 636).
+#
+# The fixture proves itself before any comparison is drawn from it: `case_proof` is a case whose results are read out of
+# the stack pointer and out of the input table, so a misaligned SP, a setup step that did not run, or a register file that
+# did not start from the table each show as a wrong field rather than as an engine disagreement. That check exists because
+# this fixture has already produced three of those: a misaligned SP, an alignment that was 16-clean only by the luck of
+# the case count, and a shared scratch address that made case_28 read a word an earlier case had stored.
+#
+# The comparison is followed by a permutation phase, because the interpreter builds a fresh machine per case and cannot
+# see cross-case state while the oracle shares one address space and can: a cross-case dependency therefore presents as an
+# engine disagreement every time, which is the wrong reading. Running the cases in the reverse order and requiring the same
+# per-case results turns that into a plain fixture failure.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+fixture=fixtures/arm64/sp-sweep
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+failures=0
+fail() {
+  echo "sp sweep: FAILED: $*"
+  failures=$((failures + 1))
+}
+ok() {
+  echo "sp sweep: ok: $*"
+}
+
+# 1. The committed bytes are the bytes the pins describe.
+if (cd "$fixture/prebuilt" && sha256sum -c pins.txt > /dev/null 2> "$work/pins.err"); then
+  ok "the committed fixture matches its pins: $(cut -d' ' -f1 "$fixture/prebuilt/pins.txt" | tr '\n' ' ')"
+else
+  cat "$work/pins.err"
+  fail "the committed fixture does not match its pins, so nothing below describes the bytes in this tree"
+fi
+
+# 2. The generator generates what it claims: the committed source, regenerated from the builder's own form table.
+if python3 scripts/arm64-sp-sweep-gen.py crates/arm64/src/block.rs "$work/gen.s" > "$work/gen.log" 2>&1; then
+  sed 's/^/sp sweep: /' "$work/gen.log"
+  if cmp -s "$work/gen.s" "$fixture/cases.s"; then
+    ok "the generator reproduces the committed source byte for byte"
+  else
+    fail "the generator no longer reproduces $fixture/cases.s, so the committed cases and the builder's table disagree"
+  fi
+else
+  cat "$work/gen.log"
+  fail "the generator refused the builder's table"
+fi
+
+# 2b. The case set covers every (form, field) pair the builder's table implies, by name. A count is a number; a named
+# set is a claim, and this is what stops a future filter from dropping the forms this sweep exists for while leaving a
+# plausible count behind. The three pairs named below are the forms entry 634 is about, and they are required explicitly
+# because a table change that stopped declaring them would otherwise remove them silently.
+if python3 scripts/arm64-sp-sweep-gen.py --pairs crates/arm64/src/block.rs > "$work/expected.txt" 2> "$work/pairs.err"; then
+  grep -o '// [a-z_0-9]* with [A-Za-z]* = 31' "$fixture/cases.s" | sed 's|^// ||; s| with | |; s| = 31$||' | sort > "$work/present.txt"
+  missing=$(comm -23 <(sort "$work/expected.txt") "$work/present.txt")
+  if [ -n "$missing" ]; then
+    fail "the case set is missing (form, field) pair(s) the builder's table implies, so the sweep no longer covers them:"
+    printf '%s\n' "$missing" | sed 's/^/sp sweep:   /'
+  else
+    ok "the case set covers all $(wc -l < "$work/expected.txt" | tr -d ' ') (form, field) pair(s) the builder's table implies, by name"
+  fi
+  for pair in "add_reg Rn" "sub_reg Rn" "subs_reg Rn"; do
+    if grep -qx "$pair" "$work/present.txt"; then
+      ok "the case set contains $pair with the field set to 31"
+    else
+      fail "the case set has no case for $pair with the field set to 31, which is one of the forms entry 634 is about"
+    fi
+  done
+else
+  cat "$work/pairs.err"
+  fail "the generator could not list the (form, field) pairs its table implies, so coverage cannot be required by name"
+fi
+
+# 3. The assembled bytes against the committed ones, where this host has an AArch64 assembler.
+cc=
+for c in clang clang-14 clang-15 clang-16 clang-17; do
+  if command -v "$c" > /dev/null 2>&1; then cc=$c; break; fi
+done
+if [ -n "$cc" ] && "$cc" --target=aarch64-linux-gnu -c "$fixture/cases.s" -o "$work/cases.o" 2> "$work/cc.err"; then
+  python3 scripts/arm64-obj.py "$work/cases.o" "$work/built.text" "$work/built.syms"
+  if cmp -s "$work/built.text" "$fixture/prebuilt/cases.text"; then
+    ok "assembled .text against the committed bytes: RAN and equal"
+  else
+    fail "assembled .text differs from the committed bytes, so the committed source and the committed bytes describe different code"
+  fi
+else
+  echo "sp sweep: assembled .text against the committed bytes: NOT RUN, this host has no AArch64 assembler"
+fi
+
+cp "$fixture/prebuilt/cases.text" "$work/cases.text"
+cp "$fixture/prebuilt/cases.syms" "$work/cases.syms"
+
+# 4. The interpreter over the committed bytes. A case that traps is not a case that ran.
+cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/cases.syms" > "$work/ours.txt"
+if grep -q TRAP "$work/ours.txt"; then
+  fail "a case trapped in the interpreter, so the sweep is incomplete:"
+  grep TRAP "$work/ours.txt"
+fi
+
+# 5. The oracle, and the two engines against each other.
+. scripts/arm64-oracle.sh
+if install_arm64_oracle "$work/py" "sp sweep" > "$work/oracle-install.log" 2>&1; then
+  PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}" python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/cases.syms" > "$work/oracle.txt"
+else
+  tail -5 "$work/oracle-install.log"
+  fail "the oracle could not be installed, so nothing was compared"
+fi
+
+if [ -s "$work/oracle.txt" ]; then
+  # The fixture proving itself, printed by both engines before any comparison is drawn from the other cases.
+  for side in oracle ours; do
+    line=$(grep '^case_proof ' "$work/$side.txt" || true)
+    if [ -z "$line" ]; then
+      fail "$side printed no case_proof line, so the fixture did not prove itself there"
+      continue
+    fi
+    echo "sp sweep: the fixture proving itself, $side: $line"
+    echo "$line" | awk '
+      { sp = $2; x7 = $9; nzcv = $10 }
+      sp != "0000000000000100" { printf "sp sweep: FAILED: case_proof left SP - scratch = %s and the case intends 0000000000000100\n", sp; bad = 1 }
+      x7 != "0000000000000000" { printf "sp sweep: FAILED: case_proof left SP & 15 = %s and the case intends 0, so the stack pointer is not 16-byte aligned\n", x7; bad = 1 }
+      nzcv != "nzcv=0" { printf "sp sweep: FAILED: case_proof left %s and the case intends nzcv=0\n", nzcv; bad = 1 }
+      $3 != "0000000000000010" || $4 != "0000000000000018" || $5 != "0000000000000020" || $6 != "0000000000000028" || $7 != "0000000000000030" || $8 != "0000000000000038" {
+        printf "sp sweep: FAILED: case_proof did not return the input table in x1..x6, so the setup step did not run\n"; bad = 1 }
+      END { exit bad ? 1 : 0 }' || failures=$((failures + 1))
+  done
+
+  cases=$(grep -c '^case_' "$work/oracle.txt" || true)
+  if diff -u "$work/oracle.txt" "$work/ours.txt" > "$work/diff.txt"; then
+    ok "the interpreter and the oracle agree on all $cases case(s), the proof case among them"
+  else
+    fail "the interpreter and the oracle disagree, so a form is not read the same way by both:"
+    grep '^[+-]case_' "$work/diff.txt" | head -10
+  fi
+
+  # 6. The permutation phase: the same cases in the reverse order, required to leave the same per-case results.
+  awk '{ a[NR] = $0 } END { for (i = NR; i > 0; i--) print a[i] }' "$work/cases.syms" > "$work/reversed.syms"
+  cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/reversed.syms" > "$work/ours-rev.txt"
+  PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}" python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/reversed.syms" > "$work/oracle-rev.txt"
+  for side in oracle ours; do
+    sort "$work/$side.txt" > "$work/$side.sorted"
+    sort "$work/$side-rev.txt" > "$work/$side-rev.sorted"
+    if cmp -s "$work/$side.sorted" "$work/$side-rev.sorted"; then
+      ok "$side's per-case results are the same with the cases in the reverse order, so the fixture is not measuring the order"
+    else
+      fail "$side's results change with the order the cases run in, so a case is reading another case's state:"
+      diff "$work/$side.sorted" "$work/$side-rev.sorted" | grep '^[<>]' | head -6
+    fi
+  done
+fi
+
+if [ "$failures" -ne 0 ]; then
+  echo "sp sweep: verdict - $failures check(s) failed"
+  exit 1
+fi
+echo "sp sweep: verdict - the sweep ran, the fixture proved itself, and both engines agree in both orders"

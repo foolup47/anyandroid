@@ -180,6 +180,8 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-arm64-translate-bench.sh
       - name: arm64 body call
         run: bash scripts/ci-log.sh bash scripts/row-arm64-body-call.sh
+      - name: The register-31 sweep, through both engines and in both orders
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-sp-sweep.sh
       - name: Where the benchmark body's adrp instructions point, by section
         run: bash scripts/ci-log.sh bash scripts/row-arm64-adrp-sections.sh
       # P0 through the translator against the interpreter in one run (docs/DECISIONS.md entry 623): the fraction, the
