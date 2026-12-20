@@ -15,12 +15,60 @@
 set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
-trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+#
+# The trap alone was not enough on Windows, where this row died five cuts running with no line and no command: the failure
+# sat somewhere `set -e` and the ERR trap cannot see, and a row that dies silently on a host nobody can open costs more
+# attention than the thing it tests. So the row now carries its own trace: `set -x` writes to a file through a dedicated
+# descriptor, and when the row fails the trap prints the last thirty lines of that file before it exits. The next red run
+# on any host ships the trace in its own log, which is the evidence five cuts of static reasoning could not supply
+# (docs/DECISIONS.md entry 653).
+trace=${TMPDIR:-/tmp}/row-arm64-sp-sweep.$$.trace
+: > "$trace" 2>/dev/null || trace=/dev/null
+exec 9>>"$trace"
+export BASH_XTRACEFD=9
+traced=0
+tail_of_trace() {
+  echo "--- the last thirty trace lines from $trace ---" >&2
+  tail -n 30 "$trace" >&2 || true
+  echo "--- end of trace ---" >&2
+}
+on_err() {
+  local status=$?
+  set +x
+  traced=1
+  echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND} (raised by ERR)" >&2
+  tail_of_trace
+  return $status
+}
+# The backstop for the path that never raises ERR: a row that ends by `exit 1`, or by any route `set -e` and the ERR trap
+# cannot see, would otherwise delete its trace and leave the log silent again - the sixth silent run with the trace already
+# in the tree, looking exactly like a mechanism that failed when it was never asked. The flag says which trap fired, so the
+# log distinguishes the two cases, and that difference is the finding (docs/DECISIONS.md entry 653).
+on_exit() {
+  local status=${1:-0}
+  set +x
+  if [ "$status" -ne 0 ] && [ "$traced" -eq 0 ]; then
+    echo "FAILED with status $status and no ERR trap ran, so this failure did not raise ERR (raised by EXIT)" >&2
+    tail_of_trace
+  fi
+  rm -f "$trace"
+}
+trap on_err ERR
+# The status is captured in the trap string, before any other command runs: inside a function the `$?` a trap sees is the
+# status of the last command the trap string ran, not the shell's, so `rm -rf` first would hand on_exit a zero and the
+# backstop would stay silent on exactly the path it exists for.
+trap 'rc=$?; on_exit "$rc"' EXIT
+set -x
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 fixture=fixtures/arm64/sp-sweep
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# One EXIT handler, not two: bash keeps one, so a later `trap ... EXIT` REPLACES the earlier one. The first version of this
+# header installed `trap on_exit EXIT` above and then this line replaced it, which made the EXIT backstop dead in the shipped
+# row and left the trace file behind on a green run - the same defect class the tree already records in
+# row-luanti-value-host.sh, made again here. The handler below runs both, in the order they are needed: the work directory
+# first, then the backstop that prints the trace tail and removes the file (docs/DECISIONS.md entry 653).
+trap 'rc=$?; rm -rf "$work"; on_exit "$rc"' EXIT
 failures=0
 fail() {
   echo "sp sweep: FAILED: $*"

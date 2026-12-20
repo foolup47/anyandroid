@@ -31265,3 +31265,57 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 the forms block now, and only a cut that lands a form and measures the corpus can say what it moved. Nothing about forms
 outside these 23 fixtures either, since the corpus is the fixture set and not a compiler's output in general, and nothing
 about the ranking after the first two land, which section 4 says will change.
+
+## 653. The sweep row carries its own trace, so a red run on a host this box cannot open names its command
+
+**1. Five red cuts and no line.** The sweep row has died on the Windows gate five cuts running, with no failing line and no
+command, and each cut that added a guard to it came back red again, on a host this box cannot reach and nobody here can open. The guard was never the missing piece: a failure that
+sits where `set -e` and the `ERR` trap cannot see it, or whose buffered output is lost when the shell exits, presents as
+the last flushed line and nothing else. Static reasoning cannot recover it from this box, and the row's own log was the one
+thing that could.
+
+**2. What the row does now.** The header opens a trace file and points `BASH_XTRACEFD` at a dedicated descriptor, turns on
+`set -x`, and the `ERR` trap runs `set +x` first so the trace's tail is the failing commands rather than the trap's own
+lines, prints `FAILED at <file>:<line>: <command>` and then the last thirty lines of the trace before the shell exits. The
+file is removed by an `EXIT` trap, so a green run leaves nothing behind and a red one ships the trace in the log the gate
+already keeps.
+
+**3. The proof, and the shape it has to have.** A `false` inside a function body called at top level, which is the region
+where `-E` matters and where a bare trap says nothing about what ran before it. The row printed `FAILED at
+scripts/row-arm64-sp-sweep.sh:32: false`, then `--- the last thirty trace lines from /tmp/row-arm64-sp-sweep.69070.trace
+---`, then `+ probe`, `+ false`, then `--- end of trace ---`, and exited 1. The trace tail names the function call and the
+command inside it, which is exactly what five cuts of reasoning could not produce. With the probe removed the row is green:
+`sp sweep: verdict - the sweep ran, the fixture proved itself, and both engines agree in both orders`.
+
+**4. Why one row and not all 135.** The sweep is the row that is red on a host this box cannot open, so it is the row whose
+silence has a cost measured in cuts. Giving every row a trace file would put a `set -x` stream behind each of the gate's
+135 shell rows, which is a change to the gate's own cost and noise, and that is a decision for the next cut rather than a
+side effect of this one.
+
+**5. Two defects in the first version, both of the same shape: the handler was not where the failure is.** The first is the
+blind spot: a row that ends by `exit 1`, or by any route `set -e` and the `ERR` trap cannot see, raises no `ERR`, so the
+`EXIT` trap would delete the trace and the log would be silent with the mechanism already in the tree. The second is worse
+and it shipped: bash keeps one `EXIT` handler, and the row's own `trap 'rm -rf "$work"' EXIT` further down REPLACED the
+`trap on_exit EXIT` installed in the header, so the backstop was dead for every line after it and the trace file leaked on
+a green run because the cleanup lived in the handler that was replaced. The tree already records this class in
+`row-luanti-value-host.sh` and it was made again here.
+
+**6. What the row does now, and how it was proved.** One `EXIT` handler per install point, each capturing the status in the
+trap string before any other command runs, because a function called from a trap sees the status of the last command the
+trap string ran and not the shell's, and `rm -rf` first would hand `on_exit` a zero on exactly the path it exists for. Both
+paths were proved in the shipped row rather than in a copy of the handler, which is the rule this cut earned: a copy of
+`on_exit` passes while the row has no handler. An `exit 1` inserted after the `EXIT` trap line and the whole row run printed
+`FAILED with status 1 and no ERR trap ran, so this failure did not raise ERR (raised by EXIT)`; a `false` inside a function
+called at top level printed `FAILED at scripts/row-arm64-sp-sweep.sh:39: false (raised by ERR)`; and a green run leaves
+nothing behind, counted rather than assumed: `trace files before 0 after 0`. The `ERR` path also shows `+ probe`, `+ false`
+in the tail, and the `EXIT` path shows `+ exit 1`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report,
+by the run that lands this entry.
+
+**What this entry does not establish.** Nothing about why the sweep died on Windows: the row can now name the command on
+the host that fails, and the trace it prints on the next red run is the evidence, not this entry. Nothing about the other
+134 rows either, which carry the trap and not the trace, and nothing about a failure that kills the shell before the trap
+runs at all.
+
+Executable tree: `a247a548910251d2` over 1053 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states); recomputed by `scripts/entry-tree-hash.py`.
