@@ -65,6 +65,17 @@ fn alu(out: &mut Vec<u8>, opcode: u8, dst: Reg, src: Reg) {
     out.push(modrm(0b11, src.0, dst.0));
 }
 
+/// `mov dst32, src32` - 89 /r with no REX.W, so the write is 32 bits and the upper half of the destination is zeroed.
+/// That is what `uxtw` needs before a register-offset load: the guest reads the offset as 32 bits and widens it.
+pub fn mov_reg32(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    let r = rex(false, src.0, dst.0);
+    if r != 0x40 {
+        out.push(r);
+    }
+    out.push(0x89);
+    out.push(modrm(0b11, src.0, dst.0));
+}
+
 pub fn add_reg(out: &mut Vec<u8>, dst: Reg, src: Reg) {
     alu(out, 0x01, dst, src);
 }

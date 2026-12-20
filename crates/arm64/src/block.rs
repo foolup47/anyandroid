@@ -44,8 +44,87 @@ pub const RET_WORD: u32 = 0xd65f_03c0;
 pub enum BuildError {
     /// The word at this address is not a form this builder covers.
     Unsupported { pc: u64, word: u32 },
+    /// The word names the stack pointer in a field where register 31 is SP, and the builder's register file has no SP.
+    /// The form and the field are carried so a refusal says which of the two it was rather than only that it happened.
+    StackPointer {
+        pc: u64,
+        word: u32,
+        form: &'static str,
+        field: &'static str,
+    },
     /// The block ran to its instruction limit without reaching a branch or a `ret`.
     PastEnd { pc: u64 },
+}
+
+/// The forms this builder covers, as the mask and value each is recognised by, with the name a row reports. It is the
+/// list a row holds the committed cases against: every form here must appear in a committed case whose golden is behind
+/// it, so adding a form without a case reds, and deleting the only case instruction that exercises a form reds too
+/// (docs/DECISIONS.md entry 627). The list is checked against the builder itself by `every_covered_form_is_built`, which
+/// builds a word matching each entry and fails if the builder refuses it, so the list cannot drift into describing forms
+/// the code does not have.
+/// The register fields a form decodes, by bit position in the word. A form declares which of them name the stack pointer
+/// when they hold 31, and `stack_pointer_refusal` refuses such a word before any arm sees it, so the check is a property of
+/// the table rather than a sentence each arm has to remember (docs/DECISIONS.md entry 629).
+pub const RD: u8 = 1 << 0;
+pub const RN: u8 = 1 << 1;
+pub const RM: u8 = 1 << 2;
+
+/// The forms this builder covers: the mask and value each is recognised by, the name a row reports, and the fields in which
+/// 31 means the stack pointer rather than a general register. It is the list a row holds the committed cases against: every
+/// form here must appear in a committed case whose golden is behind it, so adding a form without a case reds, and deleting
+/// the only case instruction that exercises a form reds too (docs/DECISIONS.md entry 627). The list is checked against the
+/// builder by `every_covered_form_is_built`, and its SP fields are checked by `the_stack_pointer_is_refused_in_every_field_a_form_declares`,
+/// which builds each declared field's 31 from the entry itself.
+pub const COVERED: &[(&str, u32, u32, u8)] = &[
+    ("adrp", 0x9f00_0000, 0x9000_0000, 0),
+    ("add_imm", 0x7f80_0000, 0x1100_0000, RD | RN),
+    ("add_reg", 0xff20_0000, 0x8b00_0000, RD | RN | RM),
+    ("sub_reg", 0xff20_0000, 0xcb00_0000, RD | RN | RM),
+    ("and_reg", 0xff20_0000, 0x8a00_0000, RD | RN | RM),
+    ("orr_reg", 0xff20_0000, 0xaa00_0000, RD | RN | RM),
+    ("eor_reg", 0xff20_0000, 0xca00_0000, RD | RN | RM),
+    ("ldr_x", 0xffc0_0000, 0xf940_0000, RN),
+    ("str_x", 0xffc0_0000, 0xf900_0000, RN),
+    ("ldr_w", 0xffc0_0000, 0xb940_0000, RN),
+    ("str_w", 0xffc0_0000, 0xb900_0000, RN),
+    ("subs_reg", 0xff20_001f, 0xeb00_001f, RN | RM), // the compare: Rd is XZR, which is 31, so Rd is not an SP field
+    ("subs_imm", 0x7f80_001f, 0x7100_001f, RN),      // the compare against a constant: Rd is XZR
+    ("b_cond", 0xff00_0010, 0x5400_0000, 0),
+    ("b", 0xfc00_0000, 0x1400_0000, 0),
+    ("lsr_imm", 0xff80_0000, 0xd348_fd29, RN),
+    ("ldr_reg", 0xffe0_0c00, 0xb862_5829, RN),
+    ("ldr_reg_x", 0xffe0_0c00, 0xf862_7829, RN),
+    ("ret", 0xffff_ffff, 0xd65f_03c0, 0),
+];
+
+/// The form a word matches and the fields in which its register 31 is the stack pointer, or `None` when no form matches.
+/// First match wins, and the table is ordered so the narrower forms come first.
+fn covered_form(word: u32) -> Option<(&'static str, u8)> {
+    COVERED
+        .iter()
+        .find(|(_, mask, value, _)| word & mask == value & mask)
+        .map(|(name, _, _, sp)| (*name, *sp))
+}
+
+/// The one place the stack pointer is refused. Every arm reaches its decoder through `translate`, and `translate` calls this
+/// first, so a form cannot be added to the builder without a table entry - `every_covered_form_is_built` fails for an entry
+/// the builder refuses, and the coverage row fails for a form with no committed case - and an entry that declares no SP field
+/// for a form that has one is caught by the field test, which walks the declaration rather than a list of words.
+fn stack_pointer_refusal(word: u32, pc: u64) -> Result<(), BuildError> {
+    let Some((form, fields)) = covered_form(word) else {
+        return Ok(());
+    };
+    for (bit, shift, label) in [(RD, 0u32, "Rd"), (RN, 5, "Rn"), (RM, 16, "Rm")] {
+        if fields & bit != 0 && (word >> shift) & 0x1f == 31 {
+            return Err(BuildError::StackPointer {
+                pc,
+                word,
+                form,
+                field: label,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// One translated block: the bytes, where they start, where control leaves them, and how many guest instructions
@@ -301,6 +380,7 @@ fn epilogue(a: &mut Asm) {
 
 fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     let unsupported = BuildError::Unsupported { pc, word };
+    stack_pointer_refusal(word, pc)?;
     let rd = word & 0x1f;
     let rn = (word >> 5) & 0x1f;
     let rm = (word >> 16) & 0x1f;
@@ -317,13 +397,9 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
-    // add/sub immediate, 64-bit, S = 0. Register 31 is the stack pointer in this group, not XZR, so a form that names it
-    // on either side is refused: the builder's register file has no SP, and translating `add sp, sp, #16` as a write to a
-    // zero register would drop the adjustment silently. Refusing is what keeps SP safe while it is outside the comparison.
+    // add/sub immediate, 64-bit, S = 0. Register 31 is the stack pointer in this group and `stack_pointer_refusal` has
+    // already refused a word that names it, so this arm decodes only general registers.
     if word & 0x7f80_0000 == 0x1100_0000 && (word >> 22) & 0x1 == 0 {
-        if rn == 31 || rd == 31 {
-            return Err(unsupported);
-        }
         let sub = (word >> 30) & 0x1 == 1;
         let imm12 = ((word >> 10) & 0xfff) as i64;
         let sh = (word >> 22) & 0x1;
@@ -338,12 +414,9 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
-    // add/sub shifted register, 64-bit, LSL only, S = 0. Same rule as the immediate form: register 31 here is the stack
-    // pointer, so a form naming it is refused rather than translated against a zero register.
+    // add/sub shifted register, 64-bit, LSL only, S = 0. The table refuses register 31 in every field these forms name, so
+    // this arm decodes only general registers.
     if word & 0xff20_0000 == 0x8b00_0000 || word & 0xff20_0000 == 0xcb00_0000 {
-        if rn == 31 || rd == 31 {
-            return Err(unsupported);
-        }
         let sub = (word >> 30) & 0x1 == 1;
         let shift = (word >> 22) & 0x3;
         let amount = ((word >> 10) & 0x3f) as u8;
@@ -418,6 +491,69 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         } else {
             ld_x(a, Reg::RCX, rt);
             if size == 2 {
+                emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+            } else {
+                emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+            }
+        }
+        return Ok(Flow::Next);
+    }
+
+    // lsr immediate, 32- and 64-bit: UBFM whose imms is the top bit of the width, which is how the body's 46 shifts are
+    // encoded. `immr` carries the shift and `imms` is 63 for 64-bit and 31 for 32-bit; a UBFM with any other imms is a
+    // different bitfield operation and is refused rather than approximated.
+    if word & 0xff80_0000 == 0xd300_0000 || word & 0xff80_0000 == 0x5300_0000 {
+        let wide = word & 0x8000_0000 != 0;
+        let immr = (word >> 16) & 0x3f;
+        let imms = (word >> 10) & 0x3f;
+        let top = if wide { 63 } else { 31 };
+        if imms != top || immr > top {
+            return Err(unsupported);
+        }
+        ld_x(a, Reg::RAX, rn);
+        if immr != 0 {
+            emit::shr_imm(&mut a.bytes, Reg::RAX, immr as u8);
+        }
+        st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // ldr/str register offset, 32- and 64-bit. The body's 48 are all `uxtw` with the scale set - the S-box loads read a
+    // 32-bit index and shift it by the element size - so both options are covered: 011 is LSL and 010 is UXTW, which
+    // zero-extends the offset register first.
+    let reg_offset = match word & 0xffe0_0c00 {
+        0xf860_0800 => Some((true, 3)),
+        0xf820_0800 => Some((false, 3)),
+        0xb860_0800 => Some((true, 2)),
+        0xb820_0800 => Some((false, 2)),
+        _ => None,
+    };
+    if let Some((load, scale)) = reg_offset {
+        let option = (word >> 13) & 0x7;
+        if option != 0b011 && option != 0b010 {
+            return Err(unsupported);
+        }
+        let scaled = (word >> 12) & 0x1 == 1;
+        ld_x(a, Reg::RAX, rn);
+        ld_x(a, Reg::RCX, rm);
+        if option == 0b010 {
+            emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX); // uxtw: read the offset as 32 bits
+        }
+        if scaled {
+            emit::shl_imm(&mut a.bytes, Reg::RCX, scale);
+        }
+        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        if load {
+            if scale == 2 {
+                emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+            } else {
+                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+            }
+            st_x(a, rt, Reg::RCX);
+        } else {
+            ld_x(a, Reg::RCX, rt);
+            if scale == 2 {
                 emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
             } else {
                 emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
@@ -624,6 +760,7 @@ mod tests {
     const CASE_FALL: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-fall.bin");
     const CASE_W: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-w.bin");
+    const CASE_Z: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-z.bin");
     const CODE: u64 = 0x1000;
     const DATA: u64 = 0x1040;
 
@@ -688,6 +825,22 @@ mod tests {
         compare(CASE_W, 1, false);
     }
 
+    /// case-z is one straight run of the two forms the body is dense in, so it has no second block to span: it is compared
+    /// on the registers alone, and on the two values that show the uxtw load and the shifts happened at all.
+    #[test]
+    fn case_z_agrees_with_the_interpreter() {
+        let (interp_mem, interp_x, interp_nzcv, _) = interpret(CASE_Z);
+        let (trans_mem, ctx, _) = translate_all(CASE_Z);
+        assert_eq!(ctx.x[..31], interp_x[..], "registers disagree");
+        assert_eq!(ctx.nzcv, interp_nzcv.into(), "flags disagree");
+        assert_eq!(trans_mem, interp_mem, "memory disagrees");
+        assert_eq!(
+            ctx.x[9], 1,
+            "the uxtw load and the two shifts did not leave x9 = 1"
+        );
+        assert_eq!(ctx.x[7], 2, "the case did not leave x7 = x9 + 1");
+    }
+
     fn compare(case: &[u8], offset: u64, reads_the_table: bool) {
         let (interp_mem, interp_x, interp_nzcv, steps) = interpret(case);
         let (trans_mem, ctx, blocks) = translate_all(case);
@@ -719,10 +872,17 @@ mod tests {
                 ctx.x[6], 0,
                 "the case read nothing, so the comparison is vacuous"
             );
-        } else {
+        } else if case == CASE_W {
             assert_eq!(
                 ctx.x[5], 12,
                 "the 32-bit case did not store 5 + 7 and read it back, so the comparison is vacuous"
+            );
+        } else {
+            // case-z reads its index out of the table and shifts it down to 1; a zero here means the uxtw load found
+            // nothing, which is the vacuous pass this assertion exists to refuse.
+            assert_ne!(
+                ctx.x[9], 0,
+                "case-z read nothing, so the comparison is vacuous"
             );
         }
         assert_eq!(
@@ -820,9 +980,8 @@ mod tests {
         );
     }
 
-    /// The stack pointer is not in the builder's register file, and register 31 in an add or subtract is SP, not XZR. A
-    /// form that names it on either side is refused, so it falls back to the interpreter, which has SP and handles it. The
-    /// three words are the assembler's own output for the three shapes that reach this code path.
+    /// The stack pointer is not in the builder's register file, and register 31 in these groups is SP, not XZR. The three
+    /// words are the assembler's own output for the three shapes 625 found, and the refusal now comes from the table.
     #[test]
     fn every_form_that_names_the_stack_pointer_is_refused() {
         let words: [(u32, &str); 3] = [
@@ -834,7 +993,8 @@ mod tests {
             let mut mem = image(CASE);
             mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
             match build(&mem, CODE, 4) {
-                Err(BuildError::Unsupported { pc, word: w }) => {
+                Err(BuildError::StackPointer { pc, word: w, .. })
+                | Err(BuildError::Unsupported { pc, word: w }) => {
                     assert_eq!(pc, CODE);
                     assert_eq!(w, word);
                 }
@@ -844,6 +1004,89 @@ mod tests {
                 ),
             }
         }
+    }
+
+    /// The guard walks the table, so a form cannot carry an SP field nobody checks and a new arm cannot skip the check by
+    /// omission: for every entry that declares a field, the entry's own sample word is rebuilt with that field set to 31 and
+    /// must be refused, naming the form and the field. The two words the verifier ran for the register-offset shape are the
+    /// same construction - `ldr_reg`'s sample with Rn set to 31 is 0xb8625be9 - and both are asserted here explicitly as
+    /// well, because that is the shape that was built and executed with x9 = 0 before this entry.
+    #[test]
+    fn the_stack_pointer_is_refused_in_every_field_a_form_declares() {
+        let mut checked = 0;
+        for (name, _, value, fields) in COVERED {
+            for (bit, shift, label) in [(RD, 0u32, "Rd"), (RN, 5, "Rn"), (RM, 16, "Rm")] {
+                if fields & bit == 0 {
+                    continue;
+                }
+                let word = (value & !(0x1f << shift)) | (31 << shift);
+                let mut mem = image(CASE);
+                mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+                match build(&mem, CODE, 4) {
+                    Err(BuildError::StackPointer { form, field, .. }) => {
+                        assert_eq!(form, *name, "0x{word:08x} was refused as another form");
+                        assert_eq!(field, label, "0x{word:08x} was refused on another field");
+                        checked += 1;
+                    }
+                    other => panic!(
+                        "the table says `{name}` names the stack pointer in {label}, and 0x{word:08x} was not refused: {:?}",
+                        other.map(|b| b.insns)
+                    ),
+                }
+            }
+        }
+        assert!(
+            checked >= 20,
+            "the walk checked {checked} fields, so the table's SP declarations shrank"
+        );
+        for (word, form_want, text) in [
+            (0xb862_5be9u32, "ldr_reg", "ldr w9, [sp, w2, uxtw #2]"),
+            (0xf862_5be9, "ldr_reg_x", "ldr x9, [sp, x2, uxtw #3]"),
+        ] {
+            let mut mem = image(CASE);
+            mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+            match build(&mem, CODE, 4) {
+                Err(BuildError::StackPointer { form, field, .. }) => {
+                    assert_eq!(form, form_want);
+                    assert_eq!(field, "Rn");
+                }
+                other => panic!(
+                    "`{text}` (0x{word:08x}) was not refused, so it would read guest memory from a zero base: {:?}",
+                    other.map(|b| b.insns)
+                ),
+            }
+        }
+    }
+
+    /// Every form the covered list names is a form the builder accepts: a word matching the entry's mask and value, with
+    /// zero registers, builds. Without this the list could name a form the code does not have, and the row that holds the
+    /// committed cases against it would be checking a claim rather than the builder.
+    #[test]
+    fn every_covered_form_is_built() {
+        for (name, mask, value, _) in COVERED {
+            let word = *value;
+            let _ = mask; // the entry's mask is what a row uses to find the form in a case; the builder is asked for the word
+
+            let mut mem = image(CASE);
+            mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+            // A `ret` after the form so the block has an end: a form that is not a branch is followed by one.
+            mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
+            match build(&mem, CODE, 2) {
+                Ok(_) => {}
+                Err(e) => panic!("the covered list names `{name}` (0x{word:08x}) and the builder refuses it: {e:?}"),
+            }
+        }
+    }
+
+    /// The count the coverage row compares its own parse against, printed from the list itself so the row never trusts a
+    /// number typed into it: if COVERED changes shape and the row's parser finds nothing, the two numbers disagree.
+    #[test]
+    fn covered_forms_count() {
+        println!("covered forms: {}", COVERED.len());
+        assert!(
+            !COVERED.is_empty(),
+            "the covered list is empty, so nothing is claimed"
+        );
     }
 
     #[test]

@@ -59,11 +59,12 @@ _start:
     CASE case_dpreg_sp
     CASE case_dp1src_rev
     CASE case_dpimm_sp
+    CASE case_branch_ge
 
     // write(1, out, 72 * cases)
     mov x0, #1
     adr x1, out
-    mov x2, #(72 * 21)
+    mov x2, #(72 * 22)
     mov x8, #64
     svc #0
 
@@ -2789,4 +2790,21 @@ case_dpimm_sp:
     sub     sp, sp, #0x30
     mov     x2, sp
     sub     x1, x0, x2
+    ret
+
+// The condition the body actually branches on, and the one the fixture set did not have: the benchmark's three conditional
+// branches are all `b.ge`, while the fixture set exercised only `b.lt` and `b.ne` (docs/DECISIONS.md entry 626). A signed
+// greater-or-equal is N == V, which is not any single flag, so it is worth its own case rather than being assumed to follow
+// from the two the set had. Both outcomes are reported: x1 is set on the taken path, x2 on the fallthrough.
+// compare: x1 x2
+case_branch_ge:
+    mov     x1, #0
+    mov     x2, #0
+    cmp     x0, x3                // the inputs: x0 against x3
+    b.ge    ge_taken
+    mov     x2, #1                // not taken: the fallthrough ran
+    b       done
+ge_taken:
+    mov     x1, #1                // taken
+done:
     ret
