@@ -31204,3 +31204,64 @@ corpus that exercises them, so they are built and no case in the corpus has comp
 Executable tree: `2930dc7621322bfb` over 1051 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 652. The refusals are ranked by what a fix unblocks now, and by what it unblocks later
+
+**1. The instrument.** `crates/arm64/examples/pair_histogram.rs` walks every case the corpus enumerates along the path the
+interpreter actually takes and asks the builder about each instruction on that path, so a form sitting in a case's bytes
+that is never executed is not counted as work. It asks one instruction at a time because `build` with a limit of one
+returns `PastEnd` for an instruction it accepted, which is why `PastEnd` is read as acceptance and only `Unsupported` and
+`StackPointer` are refusals; read the other way, every instruction in every case would be a refusal and the histogram
+would be measuring its own mistake. Its `--self-check` fails unless a `movz` comes back clean and an `adr` comes back
+refused, so the instrument is shown able to say both.
+
+**2. The row holds it against the pair, and that is the point of the row.** `scripts/row-arm64-pair-histogram.sh` lists the
+corpus the way the pair row lists it, runs the pair on the same directories, and requires four agreements before it
+passes: `arm64 pair histogram: the histogram enumerated the same 248 case(s) the pair did: ok`, `arm64 pair histogram: 246
+case(s) carry a first refusal, the pair's refused count: ok`, `arm64 pair histogram: 2 case(s) carry no refusal, the
+pair's agreed count: ok`, and `arm64 pair histogram: the first-refusal counts sum to 246, one per case that has one: ok`.
+A histogram that drifted from the pair would rank work that is not the work, and this row is what makes that a red rather
+than a table nobody re-runs.
+
+**3. The histogram, at 651.** Over the 23 fixture directories that carry a cases pair, `pair_histogram: 23 fixture
+director(ies), 248 case(s) in all, 246 with a first refusal, 2 with none, 0 that faulted before their stop and 0 that did
+not reach it`, and `pair_histogram: 174 distinct encoding(s) refused, 246 first-refusal count(s) in all, 292 anywhere
+count(s) in all`. Grouped by the mnemonic `llvm-mc-14 --disassemble --triple=aarch64` gives the refused word, ranked by
+first-refusal count, the top ten are:
+
+| form | first refusal | anywhere | encodings |
+| --- | --- | --- | --- |
+| adr | 164 | 165 | 129 |
+| fmov | 42 | 55 | 9 |
+| ldr (literal) | 13 | 13 | 13 |
+| msr (FPCR) | 5 | 37 | 1 |
+| movi | 4 | 4 | 4 |
+| dup | 2 | 2 | 2 |
+| sub | 2 | 2 | 2 |
+| add | 1 | 1 | 1 |
+| and | 1 | 1 | 1 |
+| bfi | 1 | 1 | 1 |
+
+The remaining eleven forms hold one first refusal each: `cbz`, `ccmp`, `csel`, `lsl`, `mov`, `mul`, `mvni`, `rev`, `subs`,
+`ubfx`, `ucvtf`.
+
+**4. What the ranking says.** `adr` is 164 of the 246 first refusals, two thirds of the corpus, because the compiler puts
+an address in a register early in nearly every function; a case that starts with `adr` never reaches the instruction after
+it, so the rest of its forms are invisible to the pair until `adr` lands. The anywhere column is the one that shows what
+the ranking will look like later rather than now: `msr FPCR` is a first refusal in only 5 cases but appears in 37, so once
+`adr` and `fmov` are covered it becomes the third-largest form in the corpus rather than a footnote. That is the shape the
+next cuts work against, and it is why the two counts are kept apart instead of one being reported as the coverage.
+
+**5. The self-check found a form on its first run.** Its first version used a `nop` as the accepted instruction, and the
+self-check failed with `pair_histogram: FAILED: a nop at 0x0 was reported as a refusal`: `0xd503201f` is not a form this
+builder covers. That is a refusal the histogram does not rank because no case in the corpus executes one, which is exactly
+the distinction between a form the corpus meets and a form the architecture has.
+
+Executable tree: `a54a908ed4cb24e5` over 1053 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+**What this entry does not establish.** Nothing about how many cases a fix will unblock: the first-refusal counts are what
+the forms block now, and only a cut that lands a form and measures the corpus can say what it moved. Nothing about forms
+outside these 23 fixtures either, since the corpus is the fixture set and not a compiler's output in general, and nothing
+about the ranking after the first two land, which section 4 says will change.

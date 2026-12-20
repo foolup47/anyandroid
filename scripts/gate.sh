@@ -311,6 +311,7 @@ step bash scripts/row-arm64-translate-bench.sh
 step bash scripts/row-arm64-body-call.sh
 step bash scripts/row-arm64-sp-sweep.sh
 step bash scripts/row-arm64-pair.sh
+step bash scripts/row-arm64-pair-histogram.sh
 step bash scripts/row-arm64-negcache.sh
 step bash scripts/row-arm64-adrp-sections.sh
 # Rung B2 of the same layer (docs/DECISIONS.md entry 167): the load and store exclusives with their monitor,
