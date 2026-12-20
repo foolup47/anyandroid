@@ -32096,3 +32096,52 @@ section 2 leaves owed.
 Executable tree: `243b1312eb98516e` over 1065 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 666. The stopping-form row, and a refinement of 656's ordering
+
+**1. The instrument, because agreement is not a progress signal yet.** A case stops at its first refused form, so a batch of
+arms moves the pair's agreed count rarely and moves nothing at all while the first form each case needs is still missing. What
+moves is where each case stops. `scripts/row-arm64-stops.sh` runs the pair with `PAIR_DEBUG` over every fixture, records each
+case's stopping pc and word, and compares that against a committed baseline, `scripts/arm64-stops-baseline.txt`, which holds
+247 lines today. The row fails when a case's stop moves EARLIER than the baseline, because a case that used to get further and
+now stops sooner is a regression even when the number of stops is unchanged; it prints how many stops moved later, which is the
+progress number the next batches report; and it fails on a case that is not in the baseline at all, so a new case cannot arrive
+without someone writing down where it stops.
+
+**2. Both directions are proved by forcing them.** The regression branch: with one baseline line moved four bytes later,
+`case_0` reports `stops EARLIER than the baseline: 0x256 against 0x260, which is a regression`, the row exits 1 and names the
+case. The no-movement branch is the live state: `247 case(s) measured, 0 stop later than the baseline, 0 regressed, 0 new`, and
+`every case stops exactly where the baseline says`.
+
+**3. Four stopping words the disassembler would not decode, named rather than counted.** The row asks `llvm-mc` about each
+stopping word and names the ones it refuses: `case_cas` stops on 0xc8a17d22, `case_rmw` on 0xf8210122, `case_rmw_minmax` on
+0xf8214122 and `case_swp` on 0xf8218122. They are not unallocated encodings - they are `cas x1, x2, [x9]`, `ldadd x1, x2,
+[x9]`, `ldsmax x1, x2, [x9]` and `swp x1, x2, [x9]`, the LSE atomics, which `llvm-mc` decodes once it is told
+`-mattr=+lse`. So the corpus is right, the disassembler needed a flag, and the row now says which of the two it is instead of
+leaving four words inside a count of 247.
+
+**4. The stop distribution, which is what decided the next batches.** 247 stops, 28 distinct stopping mnemonics: `ldr` 114,
+`fmov` 46, `ldp` 44, `msr` 5, `movi` 4, `sub` 3, `stur` 3, `and` 2, `ldxr` 2, `dup` 2, and eighteen mnemonics with one case
+each. The top three are 204 of 243 decoded stops, 84.0%; the top ten are 225, 92.6%.
+
+**5. The ordering decision, refining 656.** 656 says the object's ranking is the guide for implementation order and the corpus
+is the acceptance test. That is right about what matters at runtime and wrong as an ordering signal, and this measurement is
+what shows it: the object's table ranks by encoding, so a form whose encodings are all distinct - `bl`, `fmov`, the load forms
+with varied immediates - sinks in the ranking however often it runs. `mrs` is 5562 words in the object and five cases stop on
+it; `fmov` is nowhere in the object's top list and 46 cases stop on it. So the order is: the corpus's stop distribution decides
+which families come next, the object's per-instruction counts are the check that a form is worth building at all, and the long
+tail is ordered by the object because the corpus has one case per tail form and cannot rank them. This is a refinement of 656
+with the measurement that forced it, not a contradiction of it.
+
+**6. The numbers.** The crate's tests are unchanged at `test result: ok. 45 passed; 0 failed; 0 ignored`, and the pair is
+unchanged at `16 fixture(s) with a case corpus, 251 case(s) enumerated, 4 agreed on 31 registers, sp and nzcv, 247 refused a
+form, 0 differed, floor 4` - this cut adds an instrument and no arm. The gate now runs 187 rows rather than 186.
+
+**What this entry does not establish.** Nothing about the `ldr` batch, which is the next cut and is not started. Nothing about
+whether a stop moving later is always progress in the direction the corpus cares about: it is progress through a case's path,
+and a case that gets further and then differs would show up in the pair as a difference rather than in this row. And nothing
+about the seqlock, which 665 leaves owed.
+
+Executable tree: `6f9556698801d437` over 1068 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
