@@ -32203,3 +32203,74 @@ five shapes the stops name.
 Executable tree: `4ce295cf833efbb7` over 1068 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 668. The five vector shapes, and the two cases the stops row could not see
+
+**1. The six rows and what each one means.** `ldr q`, `ldr d`, `str q` and `str d` land in their unsigned-offset shape, masked
+`0xffc00000` against `0x3dc00000`, `0xfd400000`, `0x3d800000` and `0xfd000000`, with imm12 scaled by 16 or 8; `fmov` lands both
+ways between a GPR and the low half of a vector, masked `0xfffffc00` against `0x9e670000` (GPR into the vector) and `0x9e660000`
+(the vector into the GPR). The encodings are the ones clang produced for `ldr q0, [x9]` `0x3dc00120`, `ldr q1, [x9, #96]`
+`0x3dc01921`, `ldr d0, [x9]` `0xfd400120`, `str q0, [x9]` `0x3d800120`, `str d0, [x9]` `0xfd000120`, `fmov d0, x5` `0x9e6700a0`
+and `fmov x5, d0` `0x9e660005`, and the disassembly of the committed case names all seven. The first attempt got `str d` wrong -
+it tested `0xfd800000` where the encoding is `0xfd000000` - and the case said so rather than a reviewer: `every word of the case is
+a covered form: Unsupported { pc: 4120, word: 4244646177 }`, which is `0xfd002921`, `str d1, [x9, #80]`. The row's encoding was
+fixed to what the assembler emitted, and this entry states the corrected number.
+
+**2. No x86 vector register is involved, and a `d` access zeroes the high half.** A 16-byte access is two 8-byte moves through
+rax, rcx and rdx against `CTX_V + 16*i`, and an 8-byte access is one move plus a zero store to the upper half, because the
+architecture says a 64-bit load into a vector register zeroes the rest of it. The two stores call `log_store` with 16 or 8 bytes,
+so a guest vector store invalidates like every other store and the write log stays the record of what a block wrote.
+
+**3. The case asserts what the forms mean, and the bytes are the evidence.** `fixtures/arm64/block-b1a/case-vector.s`, assembled
+by clang and pinned at `d9446d98a0fdd49f4694a925d1ef5c37113744518f1d7a409ffa02c993ee89bc` (120 bytes), loads sixteen bytes into
+v0, eight into v1, moves v0's low half out with `fmov x5, d0`, moves it back with `fmov d2, x5`, stores v0's sixteen bytes at
+0x1060 and v1's eight at 0x1070. `the_vector_case_asserts_what_the_forms_mean` checks both engines against the expected bytes
+rather than only against each other: v0 is `0x99aabbccddeeff001122334455667788` with a non-zero high half, so an eight-byte load
+fails there; v1 is `0x0123456789abcdef` with a zeroed high half, so a sixteen-byte load fails there; x5 is `0x1122334455667788`;
+v2 is the low half with a zeroed high half; the store at 0x1060 is the sixteen source bytes and the store at 0x1070 the eight,
+with the words past each store still zero, so a store that wrote wider would fail. The case is a `.bin` fixture for the block
+tests and is not in the pair's `cases.text` corpus, so the pair's exercised percentage cannot see it, and it did not move:
+`b1a pair: 272 lane(s) compared ... and 16 exercised, 5.9% of the lanes the corpus touched`, character for character what entry
+667 printed. The percentage is unchanged because the corpus has no vector-writing case, not because the forms are unreachable.
+
+**4. The stops row could not see two cases, and the denominator was the reason.** Before this cut's parser fix the row read
+`243 case(s) measured, 133 stop later than the baseline, 0 regressed, 0 new`, while the pair enumerated 245 refusals - two cases
+were unaccounted for and nothing in the output said so. They are `case_simd_tbl2` and `case_simd_tbl3`, both b1a: the new arms
+carried them past the `Unsupported` word they used to stop on and they now stop with `PastEnd` (0x2330 and 0x2470), and the row
+only understood `Unsupported`. The row now parses any refusal kind, records which one, and its denominator is the corpus's own
+count from the pair's `N case(s) enumerated ... R refused a form, D differed` line instead of the baseline's length, so a case
+the parser loses is a failure by construction. Forced failure, with the old regex put back: `arm64 stops: FAILED: 243 case(s)
+measured but the pair enumerated 245 refusal(s) and differ(s); a case is missing from this row`. With the fix: `245 case(s)
+measured, 0 stop later than the baseline, 0 regressed, 0 new`.
+
+**5. The progress figure is 133, and the rewrite is what hid it.** The first run after the arms reported `133 stop later than the
+baseline` over 243 measured cases - the first batch in this stretch where the stopping point actually moved forward - and then I
+rewrote the baseline, which is why the committed row reads 0. The rewrite took the baseline from 247 lines to 245: `case_ldst_offset`
+and `case_ldst_round` left it because both now agree (`6 agreed` against 4), and `case_simd_tbl2` and `case_simd_tbl3` changed shape
+from a pc and a word to `- - PastEnd`, which is the row's record of a refusal kind it could not see before. The 133 is the number
+before the rewrite and it is this batch's progress figure; the committed baseline cannot show it, so this entry carries it.
+
+**6. The agreement number moved, and the floor did not.** `16 fixture(s) with a case corpus, 251 case(s) enumerated, 6 agreed on
+x0 to x30, sp, v0 to v31 and nzcv, 245 refused a form, 0 differed, floor 4`. Two whole cases now run where they were refused a
+form, which is what a form landing looks like in this row; the floor stays 4 because it counts fixtures, not cases.
+
+**7. What this cut does not do, and the declarations it does not make.** No vector arithmetic: `movi`, `dup`, `add v`, `ldp q` and
+the rest of the SIMD family stay refused, and this cut is the loads, the stores and the one move the stops name. The six rows
+declare no fields, because the interpreter refuses register 31 in both the vector and the base position for these forms and the
+sweep said so itself - `the builder translates str_d with Rn = 31 (0xfd8003e0) and the interpreter cannot run it` - so a
+declaration here would ship a claim nothing checks. Widening the interpreter to accept 31 in both positions is the named next cut,
+and these six rows declare their fields then.
+
+**The numbers.** The crate's tests read `test result: ok. 47 passed; 0 failed; 0 ignored` - 46 before this cut and one after it,
+the vector case. The stops row reads `245 case(s) measured, 0 stop later than the baseline, 0 regressed, 0 new`, with the four LSE
+words still named and needing `-mattr=+lse` to disassemble. The pair's floor stays 4 and its agreement count is 6.
+
+**What this entry does not establish.** Nothing about any vector arithmetic instruction, and nothing about the vector forms outside
+the unsigned-offset shape: the pre- and post-index and register-offset forms, the `q` and `d` pairs in `ldp`/`stp`, and every
+three-register SIMD operation stay refused. Nothing about register 31 in either position for these six rows, which the interpreter
+refuses and the sweep therefore cannot check. Nothing about the cost of the forms. And nothing about the pair's exercised
+percentage as evidence for these forms, since the case that proves them is not in the corpus that percentage counts.
+
+Executable tree: `e083dc3aac8741e2` over 1070 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

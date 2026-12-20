@@ -1,247 +1,245 @@
-case_0 sp-sweep 256 2839545120
-case_1 sp-sweep 348 2839545120
-case_10 sp-sweep 1176 2839545120
-case_11 sp-sweep 1268 2839545120
-case_12 sp-sweep 1360 2839545120
-case_13 sp-sweep 1452 2839545120
-case_14 sp-sweep 1544 2839545120
-case_15 sp-sweep 1636 2839545120
-case_16 sp-sweep 1728 2839545120
-case_17 sp-sweep 1820 2839545120
-case_18 sp-sweep 1912 2839545120
-case_19 sp-sweep 2004 2839545120
-case_2 sp-sweep 440 2839545120
-case_20 sp-sweep 2096 2839545120
-case_21 sp-sweep 2188 2839545120
-case_22 sp-sweep 2280 2839545120
-case_23 sp-sweep 2372 2839545120
-case_24 sp-sweep 2464 2839545120
-case_25 sp-sweep 2556 2839545120
-case_26 sp-sweep 2648 2839545120
-case_27 sp-sweep 2740 2839545120
-case_28 sp-sweep 2832 2839545120
-case_29 sp-sweep 2924 2839545120
-case_3 sp-sweep 532 2839545120
-case_30 sp-sweep 3016 2839545120
-case_31 sp-sweep 3108 2839545120
-case_32 sp-sweep 3200 2839545120
-case_33 sp-sweep 3292 2839545120
-case_34 sp-sweep 3384 2839545120
-case_35 sp-sweep 3476 2839545120
-case_36 sp-sweep 3568 2839545120
-case_37 sp-sweep 3660 2839545120
-case_38 sp-sweep 3752 2839545120
-case_39 sp-sweep 3844 2839545120
-case_4 sp-sweep 624 2839545120
-case_40 sp-sweep 3936 2839545120
-case_5 sp-sweep 716 2839545120
-case_6 sp-sweep 808 2839545120
-case_7 sp-sweep 900 2839545120
-case_8 sp-sweep 992 2839545120
-case_9 sp-sweep 1084 2839545120
-case_add_b b5b 44 1035993376
-case_add_negzero b4 44 2657550496
-case_add_qnan b4 24 2657550336
-case_add_s b5b 8 1035993376
-case_add_snan b4 4 2657550336
-case_addp_2d b5h 324 1035993376
-case_addp_2s b5h 288 1035993376
-case_addp_b b5h 184 1035993376
-case_addp_h b5h 252 1035993376
-case_addp_s b5f 80 1035993376
-case_addv_h b5h 220 1035993376
-case_addv_s b5f 116 1035993376
-case_and_b b5b 116 1035993376
-case_barrier b2 668 3365928224
-case_bitfield_extract b1a 1428 3544734721
-case_bitfield_insert b1a 10132 3011001409
-case_bitfield_shift b1a 1404 3548179457
-case_branch_call b1a 9688 3592356192
-case_branch_cond b1a 9656 3086483552
-case_cas b2 632 3366026530
-case_cmeq_b b5d 44 1035993376
-case_cmge_b b5f 44 1035993376
-case_cmge_s b5f 8 1035993376
-case_cmgt_s b5d 8 1035993376
-case_cmhi_s b5b 224 1035993376
-case_cmle_s b5g 8 1035993376
-case_cmlt_s b5g 44 1035993376
-case_cmp_eq b4b 280 2657550400
-case_cmp_lt b4b 260 2657550560
-case_cmp_nan b4b 296 2657550336
-case_cvtz_inf b4b 116 2657550528
-case_cvtz_nan b4b 132 2657550336
-case_cvtz_neg b4b 148 1476397737
-case_cvtzu_inf b4b 188 2657550528
-case_cvtzu_neg b4b 168 1476397577
-case_div_inf b4 104 2657550400
-case_div_third b4 124 2657550400
-case_dp1src_rev b1a 12120 1522534401
-case_dpimm_addsub b1a 1344 4043344963
-case_dpimm_ccmp b1a 10104 4198629376
-case_dpimm_logic b1a 1360 2453675009
-case_dpimm_sp b1a 12156 3506488319
-case_dpimm_sp_ext b1a 10160 3506455551
-case_dpreg_arith b1a 1464 3410233379
-case_dpreg_cond b1a 1488 2592260097
-case_dpreg_extend b1a 10080 2334261249
-case_dpreg_longmul b1a 1540 704644065
-case_dpreg_muldiv b1a 1516 2600631297
-case_dup_elem b5c 152 1035993376
-case_dup_h b5c 124 1308757088
-case_dup_w b5c 100 1308888128
-case_eor_b b5b 188 1035993376
-case_excl_basic b2 456 3361701153
-case_excl_loop b2 492 3361701153
-case_ext_8b b5k 288 1035993376
-case_ext_b b5k 208 1035993376
-case_ext_boundary b5k 248 1035993376
-case_fcvt_rm b4b 60 1476398313
-case_fcvt_rn b4b 4 1476398633
-case_fcvt_rp b4b 32 1476398473
-case_fcvt_rz b4b 88 1476398153
-case_fp32_round_add b1a 6104 505872705
-case_fp32_round_div b1a 5304 505872705
-case_fp32_round_div_exact b1a 5464 505872705
-case_fp32_round_div_overflow b1a 5624 505872705
-case_fp32_round_div_tiny b1a 5784 505872705
-case_fp32_round_mul b1a 5944 505872705
-case_fp32_round_overflow_boundary b1a 7400 505872705
-case_fp32_round_scvtf_fbits b1a 8232 3575333898
-case_fp32_round_sqrt b1a 6412 505872705
-case_fp32_round_ucvtf_max b1a 7676 3575333898
-case_fp32_round_underflow_boundary b1a 6736 505872705
-case_fp_fpsr_div b1a 2724 4248830240
-case_fp_fpsr_invalid b1a 2852 4248830240
-case_fp_movi b1a 1572 788653121
-case_fp_pair_d b1a 9848 4162814244
-case_fp_regoffset b1a 1624 1035993376
-case_fp_round b1a 1704 4248830240
-case_fp_round_denorm b1a 2132 4248830240
-case_fp_round_div b1a 4608 2657550657
-case_fp_round_div_exact b1a 4768 2657550657
-case_fp_round_div_overflow b1a 4936 2657550657
-case_fp_round_div_tiny b1a 5120 2657550657
-case_fp_round_fcvt_int_fbits b1a 8316 2657550657
-case_fp_round_fcvtzs_range b1a 7764 2657550657
-case_fp_round_fcvtzu_flags b1a 8060 2657550657
-case_fp_round_frint b1a 8476 2657550657
-case_fp_round_frint_edge b1a 8708 2657550657
-case_fp_round_frintx b1a 8592 2657550657
-case_fp_round_mul b1a 3960 2657550657
-case_fp_round_mul_neg b1a 4092 2657550657
-case_fp_round_negative_zero b1a 7004 2657550657
-case_fp_round_overflow b1a 4428 2657550657
-case_fp_round_overflow_boundary b1a 6904 2657550657
-case_fp_round_ovf b1a 1848 4248830240
-case_fp_round_positive_zero b1a 7496 2657550657
-case_fp_round_scvtf b1a 7116 3575333898
-case_fp_round_scvtf_fbits b1a 7924 3575333898
-case_fp_round_sqrt b1a 6264 2657550657
-case_fp_round_sub b1a 4244 2657550657
-case_fp_round_ucvtf b1a 7256 3575333898
-case_fp_round_underflow_boundary b1a 6560 2657550657
-case_fp_round_zero b1a 2000 4248830240
-case_fp_single_d b1a 9908 4162814244
-case_fp_uf b1a 2996 4248830240
-case_fp_unaligned_q b1a 9996 1035993376
-case_frint_mode b4b 420 1476395433
-case_frint_n b4b 380 1476395945
-case_frint_z b4b 400 1476395721
-case_ldp_post b5c 184 2898330912
-case_ldst_offset b5a 36 1035994400
-case_ldst_pair b5b 296 2906653984
-case_ldst_round b5a 8 1035993376
-case_ldstimm_index b1a 9760 4160785696
-case_ldstimm_widths b1a 9724 2030049570
-case_ldstlit b1a 10060 402653282
-case_ldstpair b1a 9820 2835350816
-case_max_nan b4 144 2657550336
-case_min_zeros b4 164 2657550496
-case_mla_4h b5j 288 1035993376
-case_mla_h b5j 208 1035993376
-case_mla_s b5j 248 1035993376
-case_mls_4s b5j 408 1035993376
-case_mls_h b5j 328 1035993376
-case_mls_s b5j 368 1035993376
-case_movi_b b5c 4 1325590336
-case_movi_s b5c 28 1325532992
-case_movi_shift b5c 52 1325541184
-case_movins_b b5a 144 1035993376
-case_movins_s b5a 176 1035993376
-case_mul_4h b5j 168 1035993376
-case_mul_8b b5j 128 1035993376
-case_mul_b b5j 8 1035993376
-case_mul_denorm b4 84 2657550464
-case_mul_h b5j 48 1035993376
-case_mul_s b5j 88 1035993376
-case_mvni_s b5c 76 1862403904
-case_orr_b b5b 152 1035993376
-case_proof sp-sweep 232 2453671143
-case_rev16_8b b5k 168 1035993376
-case_rev16_b b5k 88 1035993376
-case_rev32_b b5k 48 1035993376
-case_rev64_8b b5k 128 1035993376
-case_rev64_b b5k 8 1035993376
-case_rmw b2 528 4162912546
-case_rmw_minmax b2 560 4162928930
-case_scvtf_neg b4b 204 1476397289
-case_sel_eq b4b 316 2657550400
-case_sel_ne b4b 340 2657550400
-case_shl_s b5d 188 1035993376
-case_simd_ext b1a 8948 1035993377
-case_simd_permute b1a 3516 1035993377
-case_simd_permute2 b1a 3676 1035993377
-case_simd_sat b1a 3152 1035993377
-case_simd_sat2 b1a 3316 1035993377
-case_simd_sri b1a 2228 1476396010
-case_simd_tbl b1a 3848 1035993377
-case_simd_tbl2 b1a 9248 1035993377
-case_simd_tbl3 b1a 9568 1035993377
-case_simd_widen b1a 2408 1035993377
-case_simd_widen2 b1a 2528 1035993377
-case_simd_widen3 b1a 2640 1035993377
-case_single_add b4 184 1476395465
-case_single_div b4 212 1476395241
-case_sli_s b5h 80 1035993376
-case_smax_h b5d 80 1035993376
-case_smin_s b5d 116 1035993376
-case_sqadd_d b5i 296 1035999520
-case_sqrt b4b 364 2657550432
-case_sqshl_h b5h 44 1035993376
-case_sqshl_sat b5h 8 1035993376
-case_sqsub_8b b5i 368 1035993376
-case_sqsub_b b5i 8 1035993376
-case_sqsub_d b5i 116 1035999520
-case_sqsub_h b5i 44 1035995424
-case_sqsub_s b5i 80 1035997472
-case_srshr_h b5g 80 1035993376
-case_srshr_s b5h 120 1035993376
-case_sshl_s b5e 44 1035993376
-case_sshll_s b5e 112 1035993376
-case_sshr_h b5d 220 1035993376
-case_stp_pre b5c 216 2906653984
-case_sub b4 64 2657550432
-case_sub_h b5b 80 1035993376
-case_swp b2 592 4162945314
-case_tbl_8b b5h 360 1035993376
-case_tbx_8b b5h 400 1035993376
-case_ucvtf b4b 240 505610307
-case_umax_s b5b 260 1035993376
-case_umin_s b5d 152 1035993376
-case_umov_b b5a 64 1035993376
-case_umov_d b5a 124 1035993376
-case_umov_h b5a 84 1035993376
-case_umov_s b5a 104 1035993376
-case_unaligned b2 716 3087044898
-case_uqadd_d b5i 332 1035999520
-case_uqsub_4h b5i 404 1035995424
-case_uqsub_b b5i 152 1035993376
-case_uqsub_d b5i 260 1035999520
-case_uqsub_h b5i 188 1035995424
-case_uqsub_s b5i 224 1035997472
-case_urshr_b b5g 112 1035993376
-case_urshr_d b5h 152 1035993376
-case_ushl_s b5e 8 1035993376
-case_ushll_s b5e 80 1035993376
-case_ushr_b b5d 252 1035993376
+case_0 sp-sweep 256 2839545120 Unsupported
+case_1 sp-sweep 348 2839545120 Unsupported
+case_10 sp-sweep 1176 2839545120 Unsupported
+case_11 sp-sweep 1268 2839545120 Unsupported
+case_12 sp-sweep 1360 2839545120 Unsupported
+case_13 sp-sweep 1452 2839545120 Unsupported
+case_14 sp-sweep 1544 2839545120 Unsupported
+case_15 sp-sweep 1636 2839545120 Unsupported
+case_16 sp-sweep 1728 2839545120 Unsupported
+case_17 sp-sweep 1820 2839545120 Unsupported
+case_18 sp-sweep 1912 2839545120 Unsupported
+case_19 sp-sweep 2004 2839545120 Unsupported
+case_2 sp-sweep 440 2839545120 Unsupported
+case_20 sp-sweep 2096 2839545120 Unsupported
+case_21 sp-sweep 2188 2839545120 Unsupported
+case_22 sp-sweep 2280 2839545120 Unsupported
+case_23 sp-sweep 2372 2839545120 Unsupported
+case_24 sp-sweep 2464 2839545120 Unsupported
+case_25 sp-sweep 2556 2839545120 Unsupported
+case_26 sp-sweep 2648 2839545120 Unsupported
+case_27 sp-sweep 2740 2839545120 Unsupported
+case_28 sp-sweep 2832 2839545120 Unsupported
+case_29 sp-sweep 2924 2839545120 Unsupported
+case_3 sp-sweep 532 2839545120 Unsupported
+case_30 sp-sweep 3016 2839545120 Unsupported
+case_31 sp-sweep 3108 2839545120 Unsupported
+case_32 sp-sweep 3200 2839545120 Unsupported
+case_33 sp-sweep 3292 2839545120 Unsupported
+case_34 sp-sweep 3384 2839545120 Unsupported
+case_35 sp-sweep 3476 2839545120 Unsupported
+case_36 sp-sweep 3568 2839545120 Unsupported
+case_37 sp-sweep 3660 2839545120 Unsupported
+case_38 sp-sweep 3752 2839545120 Unsupported
+case_39 sp-sweep 3844 2839545120 Unsupported
+case_4 sp-sweep 624 2839545120 Unsupported
+case_40 sp-sweep 3936 2839545120 Unsupported
+case_5 sp-sweep 716 2839545120 Unsupported
+case_6 sp-sweep 808 2839545120 Unsupported
+case_7 sp-sweep 900 2839545120 Unsupported
+case_8 sp-sweep 992 2839545120 Unsupported
+case_9 sp-sweep 1084 2839545120 Unsupported
+case_add_b b5b 52 1310819330 Unsupported
+case_add_negzero b4 52 509683714 Unsupported
+case_add_qnan b4 32 509683714 Unsupported
+case_add_s b5b 16 1319207938 Unsupported
+case_add_snan b4 12 509683714 Unsupported
+case_addp_2d b5h 332 1323416578 Unsupported
+case_addp_2s b5h 296 245480450 Unsupported
+case_addp_b b5h 192 1310833666 Unsupported
+case_addp_h b5h 260 1315027970 Unsupported
+case_addp_s b5f 88 1319222274 Unsupported
+case_addv_h b5h 224 1316075522 Unsupported
+case_addv_s b5f 120 1320269826 Unsupported
+case_and_b b5b 124 1310792706 Unsupported
+case_barrier b2 668 3365928224 Unsupported
+case_bitfield_extract b1a 1428 3544734721 Unsupported
+case_bitfield_insert b1a 10132 3011001409 Unsupported
+case_bitfield_shift b1a 1404 3548179457 Unsupported
+case_branch_call b1a 9688 3592356192 Unsupported
+case_branch_cond b1a 9656 3086483552 Unsupported
+case_cas b2 632 3366026530 Unsupported
+case_cmeq_b b5d 52 1847692290 Unsupported
+case_cmge_b b5f 52 1310800898 Unsupported
+case_cmge_s b5f 16 1319189506 Unsupported
+case_cmgt_s b5d 16 1319187458 Unsupported
+case_cmhi_s b5b 232 1856058370 Unsupported
+case_cmle_s b5g 16 1319124002 Unsupported
+case_cmlt_s b5g 52 1319121954 Unsupported
+case_cmp_eq b4b 284 509616128 Unsupported
+case_cmp_lt b4b 268 509681664 Unsupported
+case_cmp_nan b4b 304 509681664 Unsupported
+case_cvtz_inf b4b 120 511180800 Unsupported
+case_cvtz_nan b4b 136 511180800 Unsupported
+case_cvtz_neg b4b 148 1476397737 Unsupported
+case_cvtzu_inf b4b 192 511246336 Unsupported
+case_cvtzu_neg b4b 168 1476397577 Unsupported
+case_div_inf b4 112 509679618 Unsupported
+case_div_third b4 132 509679618 Unsupported
+case_dp1src_rev b1a 12120 1522534401 Unsupported
+case_dpimm_addsub b1a 1344 4043344963 Unsupported
+case_dpimm_ccmp b1a 10104 4198629376 Unsupported
+case_dpimm_logic b1a 1360 2453675009 Unsupported
+case_dpimm_sp b1a 12156 3506488319 Unsupported
+case_dpimm_sp_ext b1a 10160 3506455551 Unsupported
+case_dpreg_arith b1a 1464 3410233379 Unsupported
+case_dpreg_cond b1a 1488 2592260097 Unsupported
+case_dpreg_extend b1a 10080 2334261249 Unsupported
+case_dpreg_longmul b1a 1540 704644065 Unsupported
+case_dpreg_muldiv b1a 1516 2600631297 Unsupported
+case_dup_elem b5c 156 1309410305 Unsupported
+case_dup_h b5c 124 1308757088 Unsupported
+case_dup_w b5c 100 1308888128 Unsupported
+case_eor_b b5b 196 1847663618 Unsupported
+case_excl_basic b2 456 3361701153 Unsupported
+case_excl_loop b2 492 3361701153 Unsupported
+case_ext_8b b5k 300 771823618 Unsupported
+case_ext_b b5k 220 1845569538 Unsupported
+case_ext_boundary b5k 260 1845590018 Unsupported
+case_fcvt_rm b4b 60 1476398313 Unsupported
+case_fcvt_rn b4b 4 1476398633 Unsupported
+case_fcvt_rp b4b 32 1476398473 Unsupported
+case_fcvt_rz b4b 88 1476398153 Unsupported
+case_fp32_round_add b1a 6104 505872705 Unsupported
+case_fp32_round_div b1a 5304 505872705 Unsupported
+case_fp32_round_div_exact b1a 5464 505872705 Unsupported
+case_fp32_round_div_overflow b1a 5624 505872705 Unsupported
+case_fp32_round_div_tiny b1a 5784 505872705 Unsupported
+case_fp32_round_mul b1a 5944 505872705 Unsupported
+case_fp32_round_overflow_boundary b1a 7400 505872705 Unsupported
+case_fp32_round_scvtf_fbits b1a 8232 3575333898 Unsupported
+case_fp32_round_sqrt b1a 6412 505872705 Unsupported
+case_fp32_round_ucvtf_max b1a 7676 3575333898 Unsupported
+case_fp32_round_underflow_boundary b1a 6736 505872705 Unsupported
+case_fp_fpsr_div b1a 2740 3575333951 Unsupported
+case_fp_fpsr_invalid b1a 2864 3575333951 Unsupported
+case_fp_movi b1a 1572 788653121 Unsupported
+case_fp_pair_d b1a 9848 4162814244 Unsupported
+case_fp_regoffset b1a 1632 1017272608 Unsupported
+case_fp_round b1a 1712 3575333951 Unsupported
+case_fp_round_denorm b1a 2140 3575333919 Unsupported
+case_fp_round_div b1a 4640 3575333898 Unsupported
+case_fp_round_div_exact b1a 4800 3575333898 Unsupported
+case_fp_round_div_overflow b1a 4984 3575333898 Unsupported
+case_fp_round_div_tiny b1a 5176 3575333898 Unsupported
+case_fp_round_fcvt_int_fbits b1a 8324 3575333898 Unsupported
+case_fp_round_fcvtzs_range b1a 7772 3575333898 Unsupported
+case_fp_round_fcvtzu_flags b1a 8068 3575333898 Unsupported
+case_fp_round_frint b1a 8496 3575333898 Unsupported
+case_fp_round_frint_edge b1a 8744 505872708 Unsupported
+case_fp_round_frintx b1a 8612 3575333898 Unsupported
+case_fp_round_mul b1a 3980 3575333898 Unsupported
+case_fp_round_mul_neg b1a 4136 3575333898 Unsupported
+case_fp_round_negative_zero b1a 7032 3575333898 Unsupported
+case_fp_round_overflow b1a 4468 3575333898 Unsupported
+case_fp_round_overflow_boundary b1a 6924 3575333898 Unsupported
+case_fp_round_ovf b1a 1856 3575333919 Unsupported
+case_fp_round_positive_zero b1a 7524 3575333898 Unsupported
+case_fp_round_scvtf b1a 7116 3575333898 Unsupported
+case_fp_round_scvtf_fbits b1a 7924 3575333898 Unsupported
+case_fp_round_sqrt b1a 6284 3575333898 Unsupported
+case_fp_round_sub b1a 4288 3575333898 Unsupported
+case_fp_round_ucvtf b1a 7256 3575333898 Unsupported
+case_fp_round_underflow_boundary b1a 6608 3575333898 Unsupported
+case_fp_round_zero b1a 2012 3575333919 Unsupported
+case_fp_single_d b1a 9908 4162814244 Unsupported
+case_fp_uf b1a 3012 3575333951 Unsupported
+case_fp_unaligned_q b1a 10004 1015034144 Unsupported
+case_frint_mode b4b 420 1476395433 Unsupported
+case_frint_n b4b 380 1476395945 Unsupported
+case_frint_z b4b 400 1476395721 Unsupported
+case_ldp_post b5c 184 2898330912 Unsupported
+case_ldst_pair b5b 296 2906653984 Unsupported
+case_ldstimm_index b1a 9760 4160785696 Unsupported
+case_ldstimm_widths b1a 9724 2030049570 Unsupported
+case_ldstlit b1a 10060 402653282 Unsupported
+case_ldstpair b1a 9820 2835350816 Unsupported
+case_max_nan b4 152 509691906 Unsupported
+case_min_zeros b4 172 509696002 Unsupported
+case_mla_4h b5j 300 241275906 Unsupported
+case_mla_h b5j 220 1315017730 Unsupported
+case_mla_s b5j 260 1319212034 Unsupported
+case_mls_4s b5j 420 1856082946 Unsupported
+case_mls_h b5j 340 1851888642 Unsupported
+case_mls_s b5j 380 1856082946 Unsupported
+case_movi_b b5c 4 1325590336 Unsupported
+case_movi_s b5c 28 1325532992 Unsupported
+case_movi_shift b5c 52 1325541184 Unsupported
+case_movins_b b5a 148 1308826688 Unsupported
+case_movins_s b5a 180 1309940832 Unsupported
+case_mul_4h b5j 180 241277954 Unsupported
+case_mul_8b b5j 140 237083650 Unsupported
+case_mul_b b5j 20 1310825474 Unsupported
+case_mul_denorm b4 92 509675522 Unsupported
+case_mul_h b5j 60 1315019778 Unsupported
+case_mul_s b5j 100 1319214082 Unsupported
+case_mvni_s b5c 76 1862403904 Unsupported
+case_orr_b b5b 160 1319181314 Unsupported
+case_proof sp-sweep 232 2453671143 Unsupported
+case_rev16_8b b5k 180 236984322 Unsupported
+case_rev16_b b5k 100 1310726146 Unsupported
+case_rev32_b b5k 60 1847592962 Unsupported
+case_rev64_8b b5k 140 236980226 Unsupported
+case_rev64_b b5k 20 1310722050 Unsupported
+case_rmw b2 528 4162912546 Unsupported
+case_rmw_minmax b2 560 4162928930 Unsupported
+case_scvtf_neg b4b 204 1476397289 Unsupported
+case_sel_eq b4b 324 509616128 Unsupported
+case_sel_ne b4b 348 509616128 Unsupported
+case_shl_s b5d 192 1327715330 Unsupported
+case_simd_ext b1a 8956 1845624868 Unsupported
+case_simd_permute b1a 3520 1019248930 Unsupported
+case_simd_permute2 b1a 3680 1019248930 Unsupported
+case_simd_sat b1a 3156 1019248930 Unsupported
+case_simd_sat2 b1a 3320 1019248930 Unsupported
+case_simd_sri b1a 2228 1476396010 Unsupported
+case_simd_tbl b1a 3860 1308753956 Unsupported
+case_simd_tbl2 b1a - - PastEnd
+case_simd_tbl3 b1a - - PastEnd
+case_simd_widen b1a 2412 773914658 Unsupported
+case_simd_widen2 b1a 2532 789160994 Unsupported
+case_simd_widen3 b1a 2644 252269602 Unsupported
+case_single_add b4 184 1476395465 Unsupported
+case_single_div b4 212 1476395241 Unsupported
+case_sli_s b5h 88 1319181346 Unsupported
+case_smax_h b5d 88 1315005442 Unsupported
+case_smin_s b5d 124 1319201794 Unsupported
+case_sqadd_d b5i 304 1323371522 Unsupported
+case_sqrt b4b 368 509722626 Unsupported
+case_sqshl_h b5h 52 1326609410 Unsupported
+case_sqshl_sat b5h 16 1327592450 Unsupported
+case_sqsub_8b b5i 376 237054978 Unsupported
+case_sqsub_b b5i 16 1310796802 Unsupported
+case_sqsub_d b5i 124 1323379714 Unsupported
+case_sqsub_h b5i 52 1314991106 Unsupported
+case_sqsub_s b5i 88 1319185410 Unsupported
+case_srshr_h b5g 84 1327375362 Unsupported
+case_srshr_s b5h 124 1329406978 Unsupported
+case_sshl_s b5e 52 1319191554 Unsupported
+case_sshll_s b5e 116 252879874 Unsupported
+case_sshr_h b5d 224 1327367170 Unsupported
+case_stp_pre b5c 216 2906653984 Unsupported
+case_sub b4 72 509687810 Unsupported
+case_sub_h b5b 88 1851884546 Unsupported
+case_swp b2 592 4162945314 Unsupported
+case_tbl_8b b5h 372 234946562 Unsupported
+case_tbx_8b b5h 412 234950658 Unsupported
+case_ucvtf b4b 240 505610307 Unsupported
+case_umax_s b5b 268 1856070658 Unsupported
+case_umin_s b5d 160 1856072706 Unsupported
+case_umov_b b5a 68 235355136 Unsupported
+case_umov_d b5a 128 1309162496 Unsupported
+case_umov_h b5a 88 235027456 Unsupported
+case_umov_s b5a 108 235682816 Unsupported
+case_unaligned b2 716 3087044898 Unsupported
+case_uqadd_d b5i 340 1860242434 Unsupported
+case_uqsub_4h b5i 412 778120194 Unsupported
+case_uqsub_b b5i 160 1847667714 Unsupported
+case_uqsub_d b5i 268 1860250626 Unsupported
+case_uqsub_h b5i 196 1851862018 Unsupported
+case_uqsub_s b5i 232 1856056322 Unsupported
+case_urshr_b b5g 116 1863263234 Unsupported
+case_urshr_d b5h 156 1870341122 Unsupported
+case_ushl_s b5e 16 1856062466 Unsupported
+case_ushll_s b5e 84 789750786 Unsupported
+case_ushr_b b5d 256 1863255042 Unsupported

@@ -166,6 +166,17 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("bti", 0xffff_ff1f, 0xd503_241f, 0),
     ("paciasp", 0xffff_ffff, 0xd503_233f, 0),
     ("autiasp", 0xffff_ffff, 0xd503_23bf, 0),
+    // The vector shapes the corpus's stops name (docs/DECISIONS.md entry 668): the 16- and 8-byte loads and stores in their
+    // unsigned-offset form, and `fmov` in both directions between a GPR and the low half of a vector. No field is declared: the
+    // interpreter refuses 31 in both the vector and the base position for these forms (it reads them as unallocated rather than
+    // as SP or as a vector register), so a declaration here would ship a claim the sweep cannot check. Widening the interpreter to
+    // accept 31 in both positions is the next cut, and these six rows declare their fields then.
+    ("ldr_q", 0xffc0_0000, 0x3dc0_0000, 0),
+    ("ldr_d", 0xffc0_0000, 0xfd40_0000, 0),
+    ("str_q", 0xffc0_0000, 0x3d80_0000, 0),
+    ("str_d", 0xffc0_0000, 0xfd00_0000, 0),
+    ("fmov_d_from_x", 0xffff_fc00, 0x9e67_0000, 0),
+    ("fmov_x_from_d", 0xffff_fc00, 0x9e66_0000, 0),
     // The branch family, built to the object's own list (docs/DECISIONS.md entry 657): each is its own form with its own
     // mask, value and case, and the HINT space is deliberately not folded into one arm, because 225 of its 230 words in the
     // object are BTI and pointer authentication.
@@ -919,6 +930,94 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         });
     }
 
+    // The vector loads and stores, LDR/STR (immediate, SIMD&FP) with an unsigned offset, and `fmov` between a GPR and the
+    // low half of a vector (docs/DECISIONS.md entry 668). There is no x86 vector register in this path: a 16-byte access
+    // is two 8-byte moves through rax, rcx and rdx, because the context's vector file is plain memory and two moves are
+    // easier to prove than a lane shuffle. A `d` access writes the low half and zeroes the high half, which is what the
+    // architecture says a 64-bit load into a vector register does.
+    if word & 0xffc0_0000 == 0x3dc0_0000 || word & 0xffc0_0000 == 0xfd40_0000 {
+        let wide = word & 0xffc0_0000 == 0x3dc0_0000; // q: 16 bytes; d: 8
+        let rt = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let imm = ((word >> 10) & 0xfff) as i64 * if wide { 16 } else { 8 };
+        load_base(a, rn);
+        if imm != 0 {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, imm as u64);
+            emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+        emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt as i32) * 16, Reg::RCX);
+        if wide {
+            emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 8);
+            emit::store(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rt as i32) * 16 + 8,
+                Reg::RCX,
+            );
+        } else {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::store(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rt as i32) * 16 + 8,
+                Reg::RCX,
+            );
+        }
+        return Ok(Flow::Next);
+    }
+    if word & 0xffc0_0000 == 0x3d80_0000 || word & 0xffc0_0000 == 0xfd00_0000 {
+        let wide = word & 0xffc0_0000 == 0x3d80_0000;
+        let rt = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let imm = ((word >> 10) & 0xfff) as i64 * if wide { 16 } else { 8 };
+        load_base(a, rn);
+        if imm != 0 {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, imm as u64);
+            emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_V + (rt as i32) * 16);
+        emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+        if wide {
+            emit::load(
+                &mut a.bytes,
+                Reg::RCX,
+                Reg::RSI,
+                CTX_V + (rt as i32) * 16 + 8,
+            );
+            emit::store(&mut a.bytes, Reg::RAX, 8, Reg::RCX);
+            log_store(a, Reg::RAX, 16);
+        } else {
+            log_store(a, Reg::RAX, 8);
+        }
+        return Ok(Flow::Next);
+    }
+    if word & 0xffff_fc00 == 0x9e67_0000 {
+        // `fmov d(t), x(s)`: the GPR's 64 bits into the low half, the high half zeroed.
+        let rt = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        ld_x(a, Reg::RCX, rn);
+        emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt as i32) * 16, Reg::RCX);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+        emit::store(
+            &mut a.bytes,
+            Reg::RSI,
+            CTX_V + (rt as i32) * 16 + 8,
+            Reg::RCX,
+        );
+        return Ok(Flow::Next);
+    }
+    if word & 0xffff_fc00 == 0x9e66_0000 {
+        // `fmov x(d), d(t)`: the low half back out.
+        let rd = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_V + (rn as i32) * 16);
+        st_x(a, rd, Reg::RCX);
+        return Ok(Flow::Next);
+    }
+
     // The HINT space's no-ops: `nop`, `yield`, the four `bti` landing pads, and the two pointer-authentication words this
     // tree treats as no-ops because the host has no PAuth (docs/DECISIONS.md entries 661 and 665). They emit nothing and
     // fall through, which is what the architecture says they do on a machine without branch protection.
@@ -1106,6 +1205,8 @@ mod tests {
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-branch-zero.bin");
     const CASE_BRANCH_NONZERO: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-branch-nonzero.bin");
+    const CASE_VECTOR: &[u8] =
+        include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-vector.bin");
     const CODE: u64 = 0x1000;
     const DATA: u64 = 0x1040;
 
@@ -1131,6 +1232,24 @@ mod tests {
         }
         let mem = m.mem.borrow().clone();
         (mem, m.x, m.nzcv, steps)
+    }
+
+    /// The same run as `interpret`, plus the vector file, for the cases that write vectors.
+    fn interpret_with_vectors(case: &[u8]) -> (Vec<u8>, [u64; 31], u8, [u128; 32], usize) {
+        let mem = image(case);
+        let mut m = Machine::new(mem);
+        m.pc = CODE;
+        m.sp = DATA;
+        m.x[30] = TEST_STOP;
+        let mut steps = 0;
+        while read_word(&m.mem.borrow(), m.pc) != Some(RET_WORD) {
+            m.step()
+                .expect("the case is made of words this interpreter covers");
+            steps += 1;
+            assert!(steps < 64, "the case did not reach its ret");
+        }
+        let mem = m.mem.borrow().clone();
+        (mem, m.x, m.nzcv, m.v, steps)
     }
 
     /// The word the tests put in x[30] so that a `ret` ends the run, the same convention the pair uses.
@@ -1447,6 +1566,89 @@ mod tests {
     ///
     /// It is silent about over-refusal by design: `lsr_imm` refusing `lsr x0, xzr, #3` costs coverage, not correctness, and
     /// the fraction is where that shows up rather than this test.
+    /// The vector case asserts what the six forms mean rather than that a number moved (docs/DECISIONS.md entry 668).
+    /// `ldr q0` must carry all sixteen bytes, so v0's high half is non-zero and an eight-byte load would fail here;
+    /// `ldr d1` must zero the high half, so a sixteen-byte load would fail; `fmov x5, d0` must take exactly the low eight
+    /// bytes; `fmov d2, x5` must put them back with the high half zeroed; and the two stores must write sixteen and eight
+    /// bytes at 0x1060 and 0x1070, with the bytes beyond them untouched. Both engines are checked against the expected
+    /// bytes, not only against each other, because two engines that make the same mistake would agree.
+    #[test]
+    fn the_vector_case_asserts_what_the_forms_mean() {
+        let src16: [u8; 16] = [
+            0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00, 0xff, 0xee, 0xdd, 0xcc, 0xbb,
+            0xaa, 0x99,
+        ];
+        let src8: [u8; 8] = [0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01];
+        let (interp_mem, interp_x, _nzcv, interp_v, _steps) = interpret_with_vectors(CASE_VECTOR);
+        let (trans_mem, ctx, _blocks) = translate_all(CASE_VECTOR);
+        let v0 = u128::from_le_bytes(src16);
+        let v1 = u128::from_le_bytes([
+            0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        let v2 = u128::from_le_bytes([
+            0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        assert_ne!(
+            v0 >> 64,
+            0,
+            "the sixteen-byte load's high half is zero, so it loaded eight bytes"
+        );
+        assert_eq!(
+            ctx.v[0], v0,
+            "the translated block's v0 is not the sixteen bytes the case loaded"
+        );
+        assert_eq!(
+            interp_v[0], v0,
+            "the interpreter's v0 is not the sixteen bytes the case loaded"
+        );
+        assert_eq!(
+            ctx.v[1], v1,
+            "the eight-byte load did not land in v1 with a zeroed high half"
+        );
+        assert_eq!(
+            interp_v[1], v1,
+            "the interpreter's eight-byte load did not zero the high half"
+        );
+        assert_eq!(
+            ctx.v[2], v2,
+            "fmov d2, x5 did not carry the low half back with the high half zeroed"
+        );
+        assert_eq!(
+            interp_v[2], v2,
+            "the interpreter's fmov did not carry the low half back"
+        );
+        assert_eq!(
+            ctx.x[5], 0x1122_3344_5566_7788,
+            "fmov x5, d0 did not take the low eight bytes"
+        );
+        assert_eq!(
+            ctx.x[..31],
+            interp_x[..],
+            "the two engines disagree on the integer registers"
+        );
+        assert_eq!(
+            ctx.v, interp_v,
+            "the two engines disagree on the vector file"
+        );
+        for (name, mem) in [("translated", &trans_mem), ("interpreter", &interp_mem)] {
+            assert_eq!(
+                mem[0x1060..0x1070].to_vec(),
+                src16.to_vec(),
+                "the {name} run's sixteen-byte store is not the bytes the case stored"
+            );
+            assert_eq!(
+                mem[0x1070..0x1078].to_vec(),
+                src8.to_vec(),
+                "the {name} run's eight-byte store is not the bytes the case stored"
+            );
+            assert_eq!(
+                mem[0x1078..0x1080].to_vec(),
+                vec![0u8; 8],
+                "the {name} run's eight-byte store wrote past its eight bytes"
+            );
+        }
+    }
+
     #[test]
     fn a_field_the_declaration_misses_is_caught_by_both_engines() {
         let mut compared = 0;

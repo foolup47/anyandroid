@@ -31,6 +31,16 @@ LABEL = {RD: "Rd", RN: "Rn", RM: "Rm"}
 # is no longer `nop`, and the generator now refuses the table rather than emitting it. The HINT words joined the table in
 # entry 665 and are the first fieldless forms the sweep has had to skip for that reason alone.
 SKIP = {"b", "b_cond", "ret", "bl", "cbz_w", "cbnz_w", "cbz_x", "cbnz_x", "nop", "yield", "bti", "paciasp", "autiasp"}
+# `fmov` between a GPR and a vector keeps its opcode in bits 20:16, so poking that field builds a different instruction
+# rather than moving a register: the mask match below fails by construction and there is no field there to sweep. The two
+# rows also declare no fields, because the interpreter refuses register 31 in both positions for them (docs/DECISIONS.md
+# entry 668), so a sweep of them would have nothing to check until that cut lands.
+SKIP |= {"fmov_d_from_x", "fmov_x_from_d"}
+# The four vector loads and stores are skipped for the same reason the six rows declare no fields: the interpreter refuses
+# register 31 in both the vector and the base position for them, so a sweep case that sets those bits to 31 is a case the
+# interpreter cannot run. The sweep turns back on for these rows in the cut that widens the interpreter (docs/DECISIONS.md
+# entry 668).
+SKIP |= {"ldr_q", "ldr_d", "str_q", "str_d"}
 # Where the field is not a register at all. `adrp` has no register in bits 20:16 or 4:0 (its immediate is split across
 # both), and the load and store immediates carry their offset at 20:16.
 NOT_A_REGISTER = {

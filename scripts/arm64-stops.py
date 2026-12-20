@@ -9,13 +9,20 @@ import os, re, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(ROOT, "scripts", "arm64-stops-baseline.txt")
 PAIR = os.path.join(ROOT, "target", "debug", "examples", "pair")
-REFUSED = re.compile(r"pair: refused at 0x[0-9a-f]+: Unsupported \{ pc: (\d+), word: (\d+) \}")
+# Any refusal kind, not only Unsupported: two b1a cases (case_simd_tbl2, case_simd_tbl3) stop with PastEnd, and a parser
+# that only understood Unsupported dropped them from the row entirely - 243 lines against 245 refusals, with nothing in the
+# output saying a case was missing (docs/DECISIONS.md entry 668).
+REFUSED = re.compile(r"pair: refused at 0x[0-9a-f]+: (\w+)(?: \{ pc: (\d+), word: (\d+) \})?")
+ENUMERATED = re.compile(
+    r"pair: (\d+) case\(s\) enumerated .*?, (\d+) agreed, (\d+) refused a form, (\d+) differed"
+)
 CASE_REFUSED = re.compile(r"pair (case_\S+): refused a form")
 CASE_DIFFERED = re.compile(r"pair (case_\S+): DIFFERED")
 
 
-def run() -> list:
+def run() -> tuple:
     rows = []
+    expected = 0
     fixtures = sorted(
         os.path.join(ROOT, "fixtures", "arm64", d, "prebuilt")
         for d in os.listdir(os.path.join(ROOT, "fixtures", "arm64"))
@@ -35,23 +42,35 @@ def run() -> list:
         for line in text.splitlines():
             m = REFUSED.search(line)
             if m:
-                pending = (m.group(1), m.group(2))
+                pending = (m.group(2) or "-", m.group(3) or "-", m.group(1))
                 continue
             m = CASE_REFUSED.search(line)
             if m and pending:
-                rows.append((m.group(1), rung, pending[0], pending[1]))
+                rows.append((m.group(1), rung, pending[0], pending[1], pending[2]))
                 pending = None
                 continue
             m = CASE_DIFFERED.search(line)
             if m:
-                rows.append((m.group(1), rung, "-", "-"))
+                rows.append((m.group(1), rung, "-", "-", "-"))
                 pending = None
-    return sorted(rows)
+                continue
+            m = ENUMERATED.search(line)
+            if m:
+                expected += int(m.group(3)) + int(m.group(4))
+    return sorted(rows), expected
 
 
 def main() -> int:
-    now = run()
+    now, expected = run()
     lines = [" ".join(r) for r in now]
+    # The denominator is the corpus's own count, from the pair's enumerated line, not this row's length: a case that the
+    # parser fails to pair can no longer disappear without the row saying so (docs/DECISIONS.md entry 668).
+    if len(lines) != expected:
+        print(
+            f"arm64 stops: FAILED: {len(lines)} case(s) measured but the pair enumerated {expected} refusal(s) and differ(s);"
+            " a case is missing from this row"
+        )
+        return 1
     if not os.path.exists(BASELINE):
         with open(BASELINE, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
@@ -60,10 +79,10 @@ def main() -> int:
     base = {}
     for line in open(BASELINE, encoding="utf-8"):
         if line.strip():
-            c, rung, pc, word = line.split()
+            c, rung, pc, word, _kind = line.split()
             base[c] = (pc, word)
     moved = regressed = new = 0
-    for c, rung, pc, word in now:
+    for c, rung, pc, word, _kind in now:
         if c not in base:
             print(f"arm64 stops: {c} is not in the baseline, so this case is new")
             new += 1
@@ -106,7 +125,7 @@ def name_undecodable(now) -> None:
     if not mc:
         print("arm64 stops: the disassembler is not on this host, so the stopping words are not named")
         return
-    words = [(c, int(w)) for c, _r, _p, w in now if w.isdigit()]
+    words = [(c, int(w)) for c, _r, _p, w, _k in now if w.isdigit()]
     text = "\n".join(
         "0x%02x 0x%02x 0x%02x 0x%02x" % tuple((w >> (8 * k)) & 0xFF for k in range(4)) for _, w in words
     ) + "\n"
