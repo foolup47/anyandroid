@@ -45,6 +45,16 @@ printf 'commit %s\nbundle %s\ncut %s\n' "$(git rev-parse HEAD)" "$n" "$(date -u 
 # The marker is a file in the bundle, so it is a row in the manifest too: the two are compared below, and a marker the
 # manifest did not describe would be the drift this script exists to refuse.
 printf '%s  %s  %s\n' "$(sha256sum "$markerdir/SNAPSHOT" | cut -d' ' -f1)" "$(stat -c %s "$markerdir/SNAPSHOT")" "SNAPSHOT" >> "$manifest"
+# The manifest holds one row per tree file plus one row for the marker, and this sentence said "files" with the tree-file
+# count in it, so every bundle read 1032 against a 1033-row manifest. The relationship is asserted here, before the tarball
+# is written, because a manifest about to fail its own check should not be tarred first - and because a second marker, or
+# none, would otherwise put the sentence back where it was and nothing would red.
+rows=$(awk 'END { print NR }' "$manifest")
+if [ "$rows" -ne $((count + 1)) ]; then
+  echo "bundle: FAILED: the manifest holds $rows row(s) and this bundle wrote $count tree file(s), so the marker is not exactly one row on top of the tree - the count and the file disagree"
+  rm -rf "$markerdir"
+  exit 1
+fi
 tar --exclude=./target --exclude=target --exclude=./.git --exclude=__pycache__ --exclude='*.pyc' --exclude='./assets/fonts/*.ttf' -czf "$out/anyandroid-$n.tar.gz" -C "$markerdir" SNAPSHOT -C "$(pwd)" . || { rm -rf "$markerdir"; exit 1; }
 rm -rf "$markerdir"
 # The tarball and the manifest have to hold the same files, and that is checked rather than assumed: two exclusion
@@ -58,4 +68,4 @@ if [ "$tar_list" != "$manifest_list" ]; then
   exit 1
 fi
 echo "bundle: $out/anyandroid-$n.tar.gz $(stat -c %s "$out/anyandroid-$n.tar.gz") bytes sha256 $(sha256sum "$out/anyandroid-$n.tar.gz" | cut -d' ' -f1)"
-echo "bundle: $manifest $count files, and the tarball holds exactly those $count"
+echo "bundle: $manifest $count tree file(s), $rows row(s) in all including the SNAPSHOT marker, and the tarball holds exactly those $rows"
