@@ -138,6 +138,17 @@ fn load_base(a: &mut Asm, rn: u32) {
     }
 }
 
+/// The guest value of a general register. Register 31 is XZR here, not the stack pointer: the form reads it as a value, so
+/// it is zero, and reading the SP slot for it - which is what `load_base` does, correctly, for a base - executes a legal
+/// instruction wrongly rather than refusing it (docs/DECISIONS.md entry 658).
+fn load_gpr(a: &mut Asm, r: u32) {
+    if r == 31 {
+        emit::mov_imm64(&mut a.bytes, Reg::RAX, 0);
+    } else {
+        ld_x(a, Reg::RAX, r);
+    }
+}
+
 /// The guest destination of an arithmetic result into rax: the SP slot when Rd is 31 and the form takes SP, the register
 /// otherwise. The declaration decides which, so this is only reached for a form that carries `SP_SUPPORTED`.
 fn store_base(a: &mut Asm, rd: u32, src: Reg) {
@@ -730,7 +741,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         let rt = word & 0x1f;
         let imm = sext(((word >> 5) & 0x7ffff) as u64, 19) << 2;
         let taken = (pc as i64).wrapping_add(imm) as u64;
-        load_base(a, rt);
+        load_gpr(a, rt); // register 31 is XZR here: this is the value the branch compares, not a base
         if word & 0x8000_0000 == 0 {
             emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
         }
@@ -909,6 +920,8 @@ mod tests {
     const CASE_SP: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-sp.bin");
     const CASE_ADR: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-adr.bin");
+    const CASE_CBZ31: &[u8] =
+        include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-cbz31.bin");
     const CASE_BRANCH_ZERO: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-branch-zero.bin");
     const CASE_BRANCH_NONZERO: &[u8] =
@@ -1090,6 +1103,33 @@ mod tests {
             slot2,
             CODE + 0x10,
             "the call did not leave the address after the bl in x30"
+        );
+    }
+
+    /// `cbz x31` is legal and always taken, and the builder executed it against the stack pointer until entry 658. The case
+    /// is four words and the assertion is the one the pair printed before the fix: the taken path leaves x0 at zero and
+    /// writes x1, where the fall-through would have computed 99 into x0.
+    #[test]
+    fn the_cbz_on_xzr_case_takes_its_branch() {
+        let (interp_mem, interp_x, interp_nzcv, _steps) = interpret(CASE_CBZ31);
+        let (trans_mem, ctx, _blocks) = translate_all(CASE_CBZ31);
+        assert_eq!(
+            ctx.x[..30],
+            interp_x[..30],
+            "the cbz-on-xzr case's registers disagree between the engines"
+        );
+        assert_eq!(
+            ctx.nzcv, interp_nzcv as u64,
+            "the cbz-on-xzr case's flags disagree between the engines"
+        );
+        assert_eq!(
+            interp_mem, trans_mem,
+            "the cbz-on-xzr case's memory disagrees between the engines"
+        );
+        assert_eq!(interp_x[0], 0, "the cbz on xzr did not take its branch");
+        assert_eq!(
+            interp_x[1], 7,
+            "the taken path did not run, so the case proves nothing about the branch"
         );
     }
 

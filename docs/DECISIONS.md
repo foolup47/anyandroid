@@ -31659,3 +31659,51 @@ and executes `nop`, `dmb`, `dsb` and `isb`. Nothing about `mrs` or `brk`, which 
 Executable tree: `ae040a495f921c9b` over 1061 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 658. `cbz x31` is XZR, and the builder executed it against the stack pointer
+
+**1. The defect.** `cbz x31, label` is a legal encoding: Rt = 31 is XZR, the value compared is zero, and the branch is
+always taken. `clang` assembles `cbz x31, 1b` to `0xb400005f` and disassembles it as `cbz xzr, 0x0`, which is the reading the
+architecture gives. This tree accepted that word and executed it against the stack pointer: the arm decoded Rt and called
+`load_base`, whose register 31 is the SP slot - correct for every caller that uses the register as a base, wrong for the one
+caller that reads it as a value. A four-word case says it in one line: `cbz x31, +8; add x0, x9, #99; add x1, x9, #7; ret`,
+run through the pair, printed `pair case_cbz31: DIFFERED: x0: interpreter 0x0, translated 0x63` - the interpreter took the
+branch and left x0 at zero, the builder fell through and computed 99.
+
+**2. The fix is at the accessor, not at `load_base`.** `load_base`'s 31-to-SP mapping is right for the three call sites that
+pass `rn` as a base: a frame-relative access through register 31 is an access through the stack pointer, and reading it as a
+general register would read zero and turn the access into one through a null base, which is the defect entry 628 records.
+What was missing is the other accessor. `load_gpr` reads a general register and emits zero for register 31, because that is
+what the architecture says a value in register 31 is, and the `cbz`/`cbnz` arm now calls it. Changing `load_base` instead
+would have broken every load and store in the tree to fix one branch.
+
+**3. The case is committed and the test is proved by its failure.** `fixtures/arm64/block-b1a/case-cbz31.s` is the four words
+above, assembled by `clang` and pinned at `601ed1b40dcf9dbd8f07823e69c4eb42f0d1054ad72d6856d50cfafe9a1c7712`, and
+`the_cbz_on_xzr_case_takes_its_branch` compares both engines' registers, flags and memory and asserts the two values the case
+is for: x0 stays zero (the branch was taken) and x1 is 7 (the taken path ran). Forced to fail the way it names: with the arm
+put back to `load_base`, the test prints `left: [99, 7, 0, ...]` against `right: [0, 7, 0, ...]` - the translated run computed
+99 into x0 and the interpreter left it zero - and it is green again with `load_gpr`.
+
+**4. The class, measured as far as it is measured.** `load_base` has four call sites and the audit is by grep rather than by
+memory: three pass `rn` as a base (the adr/add/ldr arms) and the fourth passed `rt`, which is this defect. The instrument
+that would have caught it does not cover the forms it lives in: `a_field_the_declaration_misses_is_caught_by_both_engines`
+walks every covered form's declared register fields, and 15 of the table's 25 forms declare no field at all - `adr`, `adrp`,
+`add_reg`, `sub_reg`, `and_reg`, `orr_reg`, `eor_reg`, `b_cond`, `b`, `ret`, `bl` and the four conditional branches - so a
+field-31 walk never visits them. One of those forms was measured rather than assumed: `add x0, x9, xzr` through the pair
+reports `1 agreed, 0 refused a form, 0 differed`, so the register-register arithmetic arms read register 31 as zero today.
+That is one form of fifteen, and the entry does not generalise it.
+
+**5. The numbers.** The crate's tests read `test result: ok. 33 passed; 0 failed; 0 ignored` - 32 before this case and one
+after it. The pair's corpus is unchanged by this cut, because the new case lives in `block-b1a`'s prebuilt fixtures rather
+than in a pair corpus: `16 fixture(s) with a case corpus, 251 case(s) enumerated, 4 agreed on 31 registers, sp and nzcv, 247
+refused a form, 0 differed, floor 4`.
+
+**What this entry does not establish.** Nothing about the other fourteen fieldless forms beyond the one measured: `add_reg`
+with a zero register agrees, and the rest are neither measured nor argued here, so "register 31 is read as zero everywhere
+else" is a hypothesis and not a result. Nothing about the object's own `cbz` words with Rt = 31: the fix makes them execute
+correctly, and this cut does not count how many the object holds. And nothing about the interpreter, which was right in this
+case and was not audited for the same class.
+
+Executable tree: `9b605a8337957e68` over 1063 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
