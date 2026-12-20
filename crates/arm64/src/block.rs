@@ -858,6 +858,8 @@ mod tests {
     const CASE_W: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-w.bin");
     const CASE_Z: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-z.bin");
     const CASE_SP: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-sp.bin");
+    const CASE_ADR: &[u8] =
+        include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-adr.bin");
     const CODE: u64 = 0x1000;
     const DATA: u64 = 0x1040;
 
@@ -925,6 +927,58 @@ mod tests {
         // The 32-bit case: x4 = 5 + 7 = 12, stored as a word, read back as 64 bits, so the compare is equal and the
         // fallthrough path leaves x7 = x5 + 1.
         compare(CASE_W, 1, false);
+    }
+
+    /// The `adr` case, and the values it must produce, committed here rather than only described in an entry
+    /// (docs/DECISIONS.md entry 655). `adr x1, data` at the case's first word is `0x100000c1`, so the register holds the
+    /// case's own data address, `CODE + 0x18`; the case then loads the word there, adds one and stores it eight bytes on,
+    /// which is the golden below. The comparison is the one the branch cases get: the interpreter's whole state against
+    /// the emitted block's, and then these numbers, so a case that agrees with itself but produces the wrong values
+    /// cannot pass. Breaking any one of the four asserts below reds this test.
+    #[test]
+    fn the_adr_case_produces_its_committed_values() {
+        assert_eq!(
+            read_word(CASE_ADR, 0),
+            Some(0x1000_00c1),
+            "the case's first word is not the adr it is named for"
+        );
+        let (interp_mem, interp_x, interp_nzcv, _steps) = interpret(CASE_ADR);
+        let (trans_mem, ctx, _blocks) = translate_all(CASE_ADR);
+        assert_eq!(
+            ctx.x[..31],
+            interp_x[..],
+            "the adr case's registers disagree between the engines"
+        );
+        assert_eq!(
+            ctx.nzcv, interp_nzcv as u64,
+            "the adr case's flags disagree between the engines"
+        );
+        assert_eq!(
+            interp_mem, trans_mem,
+            "the adr case's memory disagrees between the engines"
+        );
+        assert_eq!(
+            interp_x[1],
+            CODE + 0x18,
+            "adr did not put the data's address in x1"
+        );
+        assert_eq!(
+            interp_x[2], 0x1122_3344_5566_7788,
+            "the load through the adr's register did not read the data"
+        );
+        assert_eq!(
+            interp_x[3], 0x1122_3344_5566_7789,
+            "the add after the load did not produce the golden value"
+        );
+        assert_eq!(
+            u64::from_le_bytes(
+                interp_mem[(CODE + 0x20) as usize..(CODE + 0x28) as usize]
+                    .try_into()
+                    .unwrap()
+            ),
+            0x1122_3344_5566_7789,
+            "the store did not land where the case's own offset says it should"
+        );
     }
 
     /// The anchor for the one architectural question this tree got wrong twice: in ADD/SUB (shifted register) register 31

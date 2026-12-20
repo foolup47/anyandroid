@@ -784,8 +784,10 @@ jobs:
         shell: bash
         run: |
           echo "TMPDIR=${TMPDIR:-unset}"
+          # Both globs are the same pattern when TMPDIR is unset, so the list is deduplicated before it is counted:
+          # otherwise one file prints twice and the count says two, which would read as a second trace that is not there.
           found=0
-          for f in ${TMPDIR:-/tmp}/row-*.trace /tmp/row-*.trace; do
+          for f in $(printf '%s\n' ${TMPDIR:-/tmp}/row-*.trace /tmp/row-*.trace | sort -u); do
             [ -f "$f" ] || continue
             found=$((found + 1))
             echo "--- $f ---"

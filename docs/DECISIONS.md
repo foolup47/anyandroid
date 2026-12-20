@@ -31384,3 +31384,99 @@ of a form in `libluanti.so` and not its place in this curve is what decides the 
 being worth landing at all.
 
 Executable tree: `07111246a3c08530` over 1056 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states); recomputed by `scripts/entry-tree-hash.py`.
+
+## 655. The corpus needs far fewer families than forms, and the schedule follows the family curve
+
+**1. What the two keys are here.** A family is the top-level opcode field of a word, bit 31 and bits 28:25, which is the
+field the architecture's own encoding tables split the instruction set on; a form is the whole word, one encoding. Both
+curves are computed from the encodings and need no disassembler, which is the correction this cut makes: the first version
+keyed the form curve on mnemonics, so the number it printed could only be reproduced on a host with `llvm-mc`, and the
+Linux row was red because of it. The label in the table below is the field's value and not a
+name chosen to make the curve look shorter, and the mnemonics inside each family are printed beside it, so the grouping is
+checkable against the disassembler rather than asserted. `scripts/arm64-set-cover.py` computes both curves from the same
+walk: for every case, the forms its executed path refuses.
+
+**2. The two curves side by side.** Over 251 cases with 3 already agreeing:
+
+| to reach | encodings (keyed on the whole word) | families (keyed on bit 31 and 28:25) | mnemonics (a name, needs a disassembler) |
+| --- | --- | --- | --- |
+| 25% | 76 | 6 | 46 |
+| 50% | 400 | 8 | 76 |
+| 75% | 486 | 10 | 98 |
+| 95% | 526 | 14 | 107 |
+| 100% | 545 | 22 | 148 |
+
+The three columns are the same walk counted at three granularities, and only the third needs a disassembler: an encoding keyed
+on the whole word, a family keyed on the field that encoding lives in, and a mnemonic, which is a name a disassembler gives a
+group of encodings. So the corpus needs 22 families, 545 encodings or 148 mnemonics, depending on what a unit of work is
+taken to be - far fewer families than forms, and the family table is why the schedule follows them.
+
+**3. The families, in the greedy order, with what each holds.** The first six, which reach a quarter of the corpus:
+`op1=1 op0=1100` (22 words, 6 mnemonics: `ldr`, `ldrsw`, `ldur`, `str`, `stur`), `op1=0 op0=1100` (22 words, 7 mnemonics:
+`ldr`, `ldrb`, `ldrh`, `ldurh`, `strb`, `strh`, `sturh`), `op1=1 op0=0110` (6 words, 2), `op1=1 op0=1000` (5 words, 4),
+`op1=0 op0=1110` (293 words, 4), and `op1=0 op0=0111` (171 words, 59 mnemonics, the integer SIMD group: `add`, `and`, `dup`,
+`movi`, `tbl`, `zip1`, `zip2` and the rest), which alone takes the corpus from 7.2% to 40.6%. Then `op1=1 op0=1111` (330
+words, 5 mnemonics) to 45.4%, `op1=0 op0=1111` (251 words, 22 mnemonics) to 55.0%, `op1=1 op0=1010` (211 words, 7 mnemonics:
+`bl`, `cbz`, `dmb`, `dsb`, `isb`, `mrs`, `msr`) to 72.5%, and `op1=1 op0=0100` (342 words, 7 mnemonics: `ldar`, `ldp`,
+`ldxr`, `stlr`, `stp`, `stxr`) to 88.4%.
+
+**4. Which families are one arm with a table, and which are separate work.** The two load-store families are the first kind:
+each holds the same addressing shape with a size field and an offset, so one arm with a size table covers `ldr`/`str`/
+`ldrb`/`strb`/`ldrh`/`strh`/`ldur`/`stur` rather than one arm each. The integer SIMD group is the second kind at 59
+mnemonics, and it is also where the corpus's weight is: it is one family in this table and 59 separate arms in practice,
+which is the number that matters for the date and not the family count. `op1=1 op0=1010` is mixed: `bl`, `cbz` and the
+barriers are separate encodings, while `mrs`/`msr` are one shape over a system-register number.
+
+**5. What the curve says about the schedule.** The family curve is not a short list: 6 families for a quarter, 10 for three
+quarters, 14 for 95%. But a family is not the unit either, since the SIMD group alone is 59 arms. The honest single number
+is closer to the 148 than to the 22: four tiny families, one 59-mnemonic group carrying the corpus from 7.2% to 40.6%, then
+a tail of 5 to 22 arms each. So 22 families and 148 forms bracket the work from below and above, and a reader who plans with
+22 as the unit plans a quarter of the job. The unit the schedule needs is the arm, and the next two or three arms are what
+will give a time per arm that is not `adr`'s, which was atypical because it came first. One thing this curve is not: it is
+the corpus's curve, and the corpus is the acceptance test rather than necessarily the object. What the object needs is
+measured next, before any implementation order is fixed, and the two are not assumed to agree.
+
+**6. The adr golden now lives in a test, because prose is not a comparison.** 654 shipped the case and described its values
+in an entry; no row compared them, and the block fixture's `include_bytes` list did not name the file. The golden is now
+committed in `crates/arm64/src/block.rs` as `the_adr_case_produces_its_committed_values`, and its comparison is written
+differently from its six neighbours: those six go through the shared `compare()` helper, which checks an expected branch
+offset, while this one is a separate test with its own asserts, because the adr case has no branch to take and its point is
+the values it produces. A reader adding a case should copy whichever shape fits; the two shapes coexist on purpose. It
+asserts the case's first word is `0x100000c1`, compares the interpreter's whole state against the emitted block's, and then
+asserts the four values the case must produce (x1 = `CODE + 0x18`, x2 = `0x1122334455667788`, x3 = `0x1122334455667789`, and that value stored eight bytes
+past the data). Changing any one of them reds the test: with x3's expected value set to `...788` the test failed, and it
+passes with the committed value.
+
+**7. The curve is computed from the encoding class, so it reproduces on any host.** The first version of
+`scripts/arm64-set-cover.py` named forms through `llvm-mc-14` and the row that runs it was red on the Linux runner, which
+meant the curve in 654 had been produced on one box and reproduced nowhere; 655's first draft then claimed the Linux job
+carried it, which was false. The curve never needed a disassembler: a family is bit 31 and bits 28:25 of the word, and the
+cover is a set computation over those classes. So the grouping, the greedy order and the share table are computed from the
+encodings alone, and `llvm-mc` is used only to decorate a family with its mnemonic names, which are printed as
+`names unavailable` when no disassembler is on the host. The row now runs the pass on every host and prints its output when
+it fails, rather than reporting an exit status: proved by running the row with `PATH=/usr/bin:/bin`, where it is green and
+the curve closes. The mnemonic columns in sections 2 and 3 are the decoration, and they are the only part of this entry that
+needs the tool.
+
+**8. The sweep declines on Windows, and its Windows coverage is now zero.** The dump printed `TMPDIR=unset` and `trace files
+found: 0`, so the fallback applies. The row's next step after the comparison is the oracle install through
+`scripts/arm64-oracle.sh`, and `row-arm64-oracle-failure.sh` already declares that install the Linux rows' on a MINGW host,
+so the sweep cannot complete on Windows by construction; it now declines there with that reason printed, in the shape its
+four siblings use, rather than being deleted from the gate or exempted in `gate.sh`. Before it declines it prints its trace
+path and whether that path is writable, because the header's create falls back to `/dev/null` and a host where that fails
+would leave a dump that correctly finds nothing - the one line that separates "could not write its trace" from "died before
+its header". The row is green on Linux with the line `sp sweep: trace /tmp/row-arm64-sp-sweep.78370.trace, writable`.
+
+That means three things plainly. The sweep's Windows coverage is zero: no Windows run of it compares the interpreter with
+the oracle any more, because it never could. The interpreter's Windows coverage is the fixture rows' work, not this row's.
+And seven cuts were spent on a step the tree had already declared Linux-only, which is the cost of a row whose eligibility
+nobody had checked - the same question that was asked three hours ago and answered only when the dump came back empty.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report,
+by the run that lands this entry.
+
+**What this entry does not establish.** Nothing about how many arms a family really costs beyond the mnemonics counted here,
+and nothing about time per arm: one arm has been landed, and it was the first, which is the one that pays for the fixtures.
+Nothing about the real object either, which is still the check this curve waits on rather than the other way round.
+
+Executable tree: `bd5fb0174bfc3829` over 1056 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states); recomputed by `scripts/entry-tree-hash.py`.

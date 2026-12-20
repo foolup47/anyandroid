@@ -23,7 +23,28 @@ set -Eeuo pipefail
 # on any host ships the trace in its own log, which is the evidence five cuts of static reasoning could not supply
 # (docs/DECISIONS.md entry 653).
 trace=${TMPDIR:-/tmp}/row-arm64-sp-sweep.$$.trace
-: > "$trace" 2>/dev/null || trace=/dev/null
+# Where the trace would go and whether it can go there, printed before anything else: the create below falls back to
+# /dev/null when it fails, and on a host where that happens the workflow's dump correctly finds nothing, which would read as
+# "the row died before its header" rather than "the row could not write its own trace". One line, and it is the only thing
+# that distinguishes those two answers if anyone comes back to this row (docs/DECISIONS.md entry 655).
+if : > "$trace" 2>/dev/null; then
+  echo "sp sweep: trace $trace, writable"
+else
+  echo "sp sweep: trace $trace, NOT writable, so the trace goes to /dev/null"
+  trace=/dev/null
+fi
+# The row declines on Windows with a reason rather than failing there. Its next step after the comparison is the oracle
+# install through scripts/arm64-oracle.sh, and row-arm64-oracle-failure.sh already declares that install the Linux rows' on
+# a MINGW host, so this row cannot complete on Windows by construction. Seven cuts were spent finding that out, which is the
+# cost of a row whose eligibility nobody had checked; the interpreter's Windows coverage is the fixture rows' work, not this
+# row's (docs/DECISIONS.md entry 655).
+. "$(dirname "$0")/platform.sh"
+case "$platform" in
+  Windows|MINGW*|MSYS*|CYGWIN*)
+    echo "sp sweep: skipped, the oracle install this row drives is the Linux rows' and this host is $platform"
+    exit 0
+    ;;
+esac
 exec 9>>"$trace"
 export BASH_XTRACEFD=9
 traced=0

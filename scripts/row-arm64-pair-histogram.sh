@@ -96,25 +96,39 @@ fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# The set-cover curve: the shortest list of forms that gets a share of the corpus to agree, computed from the same walk
-# (docs/DECISIONS.md entry 654). The histogram already knows every form each case refuses along its path; this reads those
-# sets and greedily picks the form that leaves the fewest cases with any refusal remaining.
+# The cover curve: the shortest list of families that gets a share of the corpus to agree (docs/DECISIONS.md entry 655).
+# The histogram already knows every form each case refuses along its path; this reads those sets, groups them by the
+# encoding class alone - bit 31 and bits 28:25 - and greedily picks the family that leaves the fewest cases refused. No
+# disassembler is needed for that, so this runs on any host; the mnemonic names are decoration the script adds when it
+# finds one.
 PAIR_HISTOGRAM_CASE_FORMS=1 "$hist" --dirs "${case_dirs[@]}" > "$work/forms.txt" 2>&1 || fail "the histogram did not print the per-case form sets"
-python3 scripts/arm64-set-cover.py "$work/forms.txt" > "$work/curve.txt" 2>&1 || fail "the set-cover pass exited non-zero"
-grep -E '^arm64 set cover: (curve|[0-9]+%|step 1:)' "$work/curve.txt" || true
+if ! python3 scripts/arm64-set-cover.py "$work/forms.txt" > "$work/curve.txt" 2>&1; then
+  # A failing tool whose message is captured into a file nobody prints is how a row reports an exit status and nothing
+  # else; the file is printed here so the log carries the reason (docs/DECISIONS.md entry 655).
+  echo "arm64 pair histogram: the set-cover pass failed, and its output was:"
+  sed 's/^/  /' "$work/curve.txt"
+  fail "the set-cover pass exited non-zero"
+fi
+grep -E '^arm64 set cover: (forms|families):' "$work/curve.txt" | sed 's/^/arm64 pair histogram: /' || true
 curve_cases=$(sed -n 's/^arm64 set cover: \([0-9]*\) case(s), .*/\1/p' "$work/curve.txt" | head -1)
 if [ "${curve_cases:-x}" = "${h_cases:-y}" ]; then
   echo "arm64 pair histogram: the set-cover pass read the same $curve_cases case(s) the histogram enumerated: ok"
 else
   fail "the set-cover pass read ${curve_cases:-nothing} case(s) and the histogram enumerated ${h_cases:-nothing}"
 fi
-full=$(grep -c '^arm64 set cover: step ' "$work/curve.txt" || true)
-last=$(grep '^arm64 set cover: step ' "$work/curve.txt" | tail -1 | sed -n 's/.* \([0-9]*\) still carry a refusal$/\1/p')
-if [ "${last:-x}" = "0" ]; then
-  echo "arm64 pair histogram: the greedy order covers the corpus in $full form(s), and the last step leaves 0 case(s) refused: ok"
+all_agree=$(grep -c '^arm64 set cover: families: 100% of the corpus needs ' "$work/curve.txt" || true)
+form_agree=$(grep -c '^arm64 set cover: forms: 100% of the corpus needs ' "$work/curve.txt" || true)
+if [ "${form_agree:-0}" -ge 1 ]; then
+  echo "arm64 pair histogram: the greedy order over encodings covers the whole corpus too: ok"
 else
-  fail "the greedy order ended with ${last:-nothing} case(s) still refused"
+  fail "the set-cover pass printed no encoding-level 100% line"
 fi
+if [ "${all_agree:-0}" -ge 1 ]; then
+  echo "arm64 pair histogram: the greedy family order covers the whole corpus: ok"
+else
+  fail "the set-cover pass printed no 100% line, so the curve did not close"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "arm64 pair histogram: verdict - $failures failure(s)"
   exit 1
