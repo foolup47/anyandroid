@@ -94,6 +94,27 @@ else
   fail "the pair differed on ${pair_differed:-nothing} case(s), and the histogram does not measure differences"
 fi
 
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# The set-cover curve: the shortest list of forms that gets a share of the corpus to agree, computed from the same walk
+# (docs/DECISIONS.md entry 654). The histogram already knows every form each case refuses along its path; this reads those
+# sets and greedily picks the form that leaves the fewest cases with any refusal remaining.
+PAIR_HISTOGRAM_CASE_FORMS=1 "$hist" --dirs "${case_dirs[@]}" > "$work/forms.txt" 2>&1 || fail "the histogram did not print the per-case form sets"
+python3 scripts/arm64-set-cover.py "$work/forms.txt" > "$work/curve.txt" 2>&1 || fail "the set-cover pass exited non-zero"
+grep -E '^arm64 set cover: (curve|[0-9]+%|step 1:)' "$work/curve.txt" || true
+curve_cases=$(sed -n 's/^arm64 set cover: \([0-9]*\) case(s), .*/\1/p' "$work/curve.txt" | head -1)
+if [ "${curve_cases:-x}" = "${h_cases:-y}" ]; then
+  echo "arm64 pair histogram: the set-cover pass read the same $curve_cases case(s) the histogram enumerated: ok"
+else
+  fail "the set-cover pass read ${curve_cases:-nothing} case(s) and the histogram enumerated ${h_cases:-nothing}"
+fi
+full=$(grep -c '^arm64 set cover: step ' "$work/curve.txt" || true)
+last=$(grep '^arm64 set cover: step ' "$work/curve.txt" | tail -1 | sed -n 's/.* \([0-9]*\) still carry a refusal$/\1/p')
+if [ "${last:-x}" = "0" ]; then
+  echo "arm64 pair histogram: the greedy order covers the corpus in $full form(s), and the last step leaves 0 case(s) refused: ok"
+else
+  fail "the greedy order ended with ${last:-nothing} case(s) still refused"
+fi
 if [ "$failures" -ne 0 ]; then
   echo "arm64 pair histogram: verdict - $failures failure(s)"
   exit 1

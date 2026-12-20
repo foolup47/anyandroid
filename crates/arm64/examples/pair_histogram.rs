@@ -80,19 +80,37 @@ fn main() -> ExitCode {
         // are measuring the tool.
         let mut mem = vec![0u8; 16];
         mem[0..4].copy_from_slice(&0xd2800000u32.to_le_bytes()); // movz x0, #0: a form 651 measured and covered
-        mem[4..8].copy_from_slice(&0x10000029u32.to_le_bytes());
+        mem[4..8].copy_from_slice(&0x00000000u32.to_le_bytes()); // UDF: unallocated, and no cut will ever cover it
         if refusal_at(&mem, 0).is_some() {
             eprintln!("pair_histogram: FAILED: a movz at 0x0 was reported as a refusal, so PastEnd is being read as a refusal");
             return ExitCode::from(1);
         }
         match refusal_at(&mem, 4) {
             Some((word, _)) => println!(
-                "pair_histogram self-check: the movz is clean and 0x{word:08x} is a refusal"
+                "pair_histogram self-check: the movz is clean and 0x{word:08x} (UDF) is a refusal"
             ),
             None => {
-                eprintln!("pair_histogram: FAILED: an adr at 0x4 was not reported as a refusal");
+                eprintln!("pair_histogram: FAILED: a UDF at 0x4 was not reported as a refusal");
                 return ExitCode::from(1);
             }
+        }
+        return ExitCode::SUCCESS;
+    }
+    if args[1] == "--refuses" {
+        // Ask the builder about one word, so a self-check's witness can be chosen by the builder's own answer rather than
+        // by what the architecture says should be unallocated.
+        let Some(word) = args
+            .get(2)
+            .and_then(|w| u32::from_str_radix(w.trim_start_matches("0x"), 16).ok())
+        else {
+            eprintln!("pair_histogram: --refuses needs a hex word");
+            return ExitCode::from(2);
+        };
+        let mut mem = vec![0u8; 8];
+        mem[0..4].copy_from_slice(&word.to_le_bytes());
+        match refusal_at(&mem, 0) {
+            Some((w, why)) => println!("pair_histogram: 0x{w:08x} is refused ({why})"),
+            None => println!("pair_histogram: 0x{word:08x} is accepted"),
         }
         return ExitCode::SUCCESS;
     }
@@ -291,6 +309,10 @@ fn one(
         }
         for word in &seen {
             *anywhere.entry(*word).or_insert(0) += 1;
+        }
+        if std::env::var("PAIR_HISTOGRAM_CASE_FORMS").is_ok() {
+            let words: Vec<String> = seen.iter().map(|w| format!("0x{w:08x}")).collect();
+            println!("caseforms {name} {}", words.join(" "));
         }
         if !stopped {
             if first_here.is_none() {

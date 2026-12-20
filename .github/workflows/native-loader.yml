@@ -774,6 +774,25 @@ jobs:
         env:
           CARGO_TERM_COLOR: never
         run: bash scripts/gate.sh
+      # Whatever trace a row left behind (docs/DECISIONS.md entry 654). A row writes its trace to a descriptor and removes
+      # the file from its EXIT handler; a death that runs no handler at all - which is what the sweep row's five silent
+      # Windows reds look like - leaves the file on disk with the trace up to the moment the shell stopped, and that is the
+      # only record that survives a death below bash. Both directories are globbed and TMPDIR is printed, because an empty
+      # dump has to mean "no file" rather than "looked in the wrong place", and the step never fails the job.
+      - name: Any trace a row left behind
+        if: always()
+        shell: bash
+        run: |
+          echo "TMPDIR=${TMPDIR:-unset}"
+          found=0
+          for f in ${TMPDIR:-/tmp}/row-*.trace /tmp/row-*.trace; do
+            [ -f "$f" ] || continue
+            found=$((found + 1))
+            echo "--- $f ---"
+            cat "$f"
+            echo "--- end of $f ---"
+          done
+          echo "trace files found: $found"
       # The thunk itself, measured argument by argument (docs/DECISIONS.md entry 428).
       - name: Every argument crosses the thunk in its own position
         if: always()

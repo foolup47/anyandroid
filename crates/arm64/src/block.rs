@@ -84,6 +84,7 @@ pub const SP_SUPPORTED: u8 = 1 << 7;
 /// 31 in any field of the shifted-register group is the zero register rather than the stack pointer, so those forms declare
 /// no SP field at all (docs/DECISIONS.md entry 633).
 pub const COVERED: &[(&str, u32, u32, u8)] = &[
+    ("adr", 0x9f00_0000, 0x1000_0000, 0),
     ("adrp", 0x9f00_0000, 0x9000_0000, 0),
     ("add_imm", 0x7f80_0000, 0x1100_0000, RD | RN | SP_SUPPORTED),
     ("add_reg", 0xff20_0000, 0x8b00_0000, 0),
@@ -473,6 +474,20 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         let immhi = ((word >> 5) & 0x7ffff) as u64;
         let imm = sext((immhi << 2) | immlo, 21) << 12;
         let target = ((pc & !0xfff) as i64).wrapping_add(imm) as u64;
+        emit::mov_imm64(&mut a.bytes, Reg::RAX, target);
+        st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // adr: immlo 10000 immhi Rd. The same immediate shape as adrp and the other arithmetic: the address is the pc plus a
+    // signed 21-bit byte offset, not a page base plus a page offset, so the target is `pc` itself rather than `pc & !0xfff`.
+    // It is the first refusal in two thirds of the pair's corpus (docs/DECISIONS.md entry 652), because a compiler puts an
+    // address in a register early in nearly every function (docs/DECISIONS.md entry 654).
+    if word & 0x9f00_0000 == 0x1000_0000 {
+        let immlo = ((word >> 29) & 0x3) as u64;
+        let immhi = ((word >> 5) & 0x7ffff) as u64;
+        let imm = sext((immhi << 2) | immlo, 21);
+        let target = (pc as i64).wrapping_add(imm) as u64;
         emit::mov_imm64(&mut a.bytes, Reg::RAX, target);
         st_x(a, rd, Reg::RAX);
         return Ok(Flow::Next);

@@ -31319,3 +31319,68 @@ the host that fails, and the trace it prints on the next red run is the evidence
 runs at all.
 
 Executable tree: `a247a548910251d2` over 1053 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states); recomputed by `scripts/entry-tree-hash.py`.
+
+## 654. ADR lands, and the cover curve says coverage is a long list rather than a short one
+
+**1. The form, and the four artifacts it moves.** `adr` is `adrp`'s immediate shape with a different base: the target is
+`pc` plus a signed 21-bit byte offset rather than a page base plus a page offset. One arm in `translate` and one entry in
+`COVERED`. A form is not one file in this tree, and this cut moved four: the arm; the sp-sweep fixture, which is GENERATED
+from `COVERED` and so had to be regenerated and re-pinned (`41 case(s) from 20 form(s)`, corpus 248 to 251 cases); the
+histogram's self-check, whose refusal witness was `adr` itself and is now `0x00000000`, an unallocated encoding no cut will
+ever cover; and a case in `fixtures/arm64/block-b1a`, `case-adr.bin`, built from `case-adr.s` by clang so the bytes are an
+assembler's.
+
+**2. The new case's golden is the interpreter's, with unicorn agreeing.** `case_start 0000000000000000 0000000000000018
+1122334455667788 1122334455667789 0000000000000000 0000000000000000 0000000000000000 0000000000000000 nzcv=0` is what the
+interpreter printed, and the oracle printed the same line character for character, so the case's values are the
+interpreter's and unicorn is behind them rather than the numbers being written here.
+
+**3. The pair, and the floor.** `arm64 pair: 16 fixture(s) with a case corpus, 251 case(s) enumerated, 3 agreed on 31
+registers, sp and nzcv, 248 refused a form, 0 differed, floor 3`, against 2 agreed and 246 refused on 248 cases before.
+`scripts/arm64-pair-floor.txt` holds `3`, and forcing it to 4 fails with `arm64 pair: FAILED: 3 case(s) agreed and the
+recorded floor is 4: a form that stopped agreeing has lowered coverage`.
+
+**4. The denominator moves with coverage, so a ratio is not progress.** Adding a form took the corpus from 248 cases to 251,
+because the sweep fixture generates a case per covered form. A cut that adds a form can therefore leave agreed-over-total
+flat or worse while making real progress, and the ratio is not the metric. The floor and the first-refusal table are.
+
+**5. The cover curve: the shortest list of forms that gets a share of the corpus to agree.** The histogram already knows, for
+each case, every form it refuses along the executed path, so the greedy order is computable from that walk
+(`scripts/arm64-set-cover.py`): at each step take the form that leaves the fewest cases with any refusal remaining. The
+curve, over 251 cases with 3 already agreeing:
+
+| forms covered | cases agreeing | share |
+| --- | --- | --- |
+| --- | --- | --- |
+| 0 | 3 | 1.2% |
+| 7 | 12 | 4.8% |
+| 46 | 65 | 25.9% |
+| 76 | 153 | 61.0% |
+| 98 | 189 | 75.3% |
+| 107 | 238 | 94.8% |
+| 148 | 251 | 100.0% |
+
+The list is long: 148 distinct forms stand between this translator and the whole corpus, 46 forms reach a quarter of it and
+76 reach three fifths. A short list of six forms covering most of the corpus is not what the corpus says, and the curve
+between 76 and 107 is where it gets expensive: 31 more forms buy 85 more cases. The first steps are also
+the smallest: the greedy order starts `?`, `sub`, `add`, `and`, `bl`, because after `adr` the corpus's cases each carry
+several refusals and no single form finishes many of them.
+
+**6. The gate-windows job now dumps any trace a row left behind.** The sweep row writes its trace to a descriptor and
+removes the file from its `EXIT` handler; a death that runs no handler leaves the file on disk with the trace up to the
+moment the shell stopped, which is the only record that survives a death below bash. A step in the `gate-windows` job after
+the gate, with `if: always()`, prints `TMPDIR=` and then every `row-*.trace` it finds under both `${TMPDIR:-/tmp}` and
+`/tmp`, and never fails the job. Both directories are globbed and TMPDIR is printed because an empty dump has to mean "no
+file" rather than "looked in the wrong place": the trace path is `${TMPDIR:-/tmp}/row-arm64-sp-sweep.$$.trace`, so on a
+runner with TMPDIR set the `/tmp` glob alone would report the wrong answer. The step is generic and sits in the workflow
+rather than in the sweep, because any row that dies this way needs it.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report,
+by the run that lands this entry.
+
+**What this entry does not establish.** Nothing about how long a form takes to land: the curve counts forms, not cuts, and
+each form in this tree costs the four artifacts section 1 lists. Nothing about the real object either, where the frequency
+of a form in `libluanti.so` and not its place in this curve is what decides the order, and nothing about the 148th form
+being worth landing at all.
+
+Executable tree: `07111246a3c08530` over 1056 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states); recomputed by `scripts/entry-tree-hash.py`.

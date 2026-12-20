@@ -45,9 +45,12 @@ _start:
     bl case_35
     bl case_36
     bl case_37
+    bl case_38
+    bl case_39
+    bl case_40
     mov x0, #1
     adr x1, out
-    mov x2, #(72 * 38)
+    mov x2, #(72 * 41)
     mov x8, #64
     svc #0
     mov x0, #0
@@ -65,7 +68,7 @@ case_proof:
     and x7, x7, #15
     ret
 
-// add_imm with Rd = 31
+// adr with Rd = 31 (the table declares no field here)
 case_0:
     adr x9, in
     adr x11, scratch
@@ -78,7 +81,7 @@ case_0:
     mov x13, #256
     add x13, x11, x13
     mov sp, x13
-    .inst 0x1100001f
+    .inst 0x1000001f
     mov x13, #256
     add x13, x11, x13
     mov sp, x13
@@ -91,7 +94,7 @@ case_0:
     add x12, x12, #72
     ret
 
-// add_imm with Rn = 31
+// adr with Rn = 31 (the table declares no field here)
 case_1:
     adr x9, in
     adr x11, scratch
@@ -104,7 +107,7 @@ case_1:
     mov x13, #512
     add x13, x11, x13
     mov sp, x13
-    .inst 0x110003e0
+    .inst 0x100003e0
     mov x13, #512
     add x13, x11, x13
     mov sp, x13
@@ -117,7 +120,7 @@ case_1:
     add x12, x12, #72
     ret
 
-// add_reg with Rd = 31 (the table declares no field here)
+// adr with Rm = 31 (the table declares no field here)
 case_2:
     adr x9, in
     adr x11, scratch
@@ -130,7 +133,7 @@ case_2:
     mov x13, #768
     add x13, x11, x13
     mov sp, x13
-    .inst 0x8b00001f
+    .inst 0x101f0000
     mov x13, #768
     add x13, x11, x13
     mov sp, x13
@@ -143,7 +146,7 @@ case_2:
     add x12, x12, #72
     ret
 
-// add_reg with Rn = 31 (the table declares no field here)
+// add_imm with Rd = 31
 case_3:
     adr x9, in
     adr x11, scratch
@@ -156,7 +159,7 @@ case_3:
     mov x13, #1024
     add x13, x11, x13
     mov sp, x13
-    .inst 0x8b0003e0
+    .inst 0x1100001f
     mov x13, #1024
     add x13, x11, x13
     mov sp, x13
@@ -169,7 +172,7 @@ case_3:
     add x12, x12, #72
     ret
 
-// add_reg with Rm = 31 (the table declares no field here)
+// add_imm with Rn = 31
 case_4:
     adr x9, in
     adr x11, scratch
@@ -182,7 +185,7 @@ case_4:
     mov x13, #1280
     add x13, x11, x13
     mov sp, x13
-    .inst 0x8b1f0000
+    .inst 0x110003e0
     mov x13, #1280
     add x13, x11, x13
     mov sp, x13
@@ -195,7 +198,7 @@ case_4:
     add x12, x12, #72
     ret
 
-// sub_reg with Rd = 31 (the table declares no field here)
+// add_reg with Rd = 31 (the table declares no field here)
 case_5:
     adr x9, in
     adr x11, scratch
@@ -208,7 +211,7 @@ case_5:
     mov x13, #1536
     add x13, x11, x13
     mov sp, x13
-    .inst 0xcb00001f
+    .inst 0x8b00001f
     mov x13, #1536
     add x13, x11, x13
     mov sp, x13
@@ -221,7 +224,7 @@ case_5:
     add x12, x12, #72
     ret
 
-// sub_reg with Rn = 31 (the table declares no field here)
+// add_reg with Rn = 31 (the table declares no field here)
 case_6:
     adr x9, in
     adr x11, scratch
@@ -234,7 +237,7 @@ case_6:
     mov x13, #1792
     add x13, x11, x13
     mov sp, x13
-    .inst 0xcb0003e0
+    .inst 0x8b0003e0
     mov x13, #1792
     add x13, x11, x13
     mov sp, x13
@@ -247,7 +250,7 @@ case_6:
     add x12, x12, #72
     ret
 
-// sub_reg with Rm = 31 (the table declares no field here)
+// add_reg with Rm = 31 (the table declares no field here)
 case_7:
     adr x9, in
     adr x11, scratch
@@ -260,7 +263,7 @@ case_7:
     mov x13, #2048
     add x13, x11, x13
     mov sp, x13
-    .inst 0xcb1f0000
+    .inst 0x8b1f0000
     mov x13, #2048
     add x13, x11, x13
     mov sp, x13
@@ -273,7 +276,7 @@ case_7:
     add x12, x12, #72
     ret
 
-// and_reg with Rd = 31 (the table declares no field here)
+// sub_reg with Rd = 31 (the table declares no field here)
 case_8:
     adr x9, in
     adr x11, scratch
@@ -286,7 +289,7 @@ case_8:
     mov x13, #2304
     add x13, x11, x13
     mov sp, x13
-    .inst 0x8a00001f
+    .inst 0xcb00001f
     mov x13, #2304
     add x13, x11, x13
     mov sp, x13
@@ -299,7 +302,7 @@ case_8:
     add x12, x12, #72
     ret
 
-// and_reg with Rn = 31 (the table declares no field here)
+// sub_reg with Rn = 31 (the table declares no field here)
 case_9:
     adr x9, in
     adr x11, scratch
@@ -312,7 +315,7 @@ case_9:
     mov x13, #2560
     add x13, x11, x13
     mov sp, x13
-    .inst 0x8a0003e0
+    .inst 0xcb0003e0
     mov x13, #2560
     add x13, x11, x13
     mov sp, x13
@@ -325,7 +328,7 @@ case_9:
     add x12, x12, #72
     ret
 
-// and_reg with Rm = 31 (the table declares no field here)
+// sub_reg with Rm = 31 (the table declares no field here)
 case_10:
     adr x9, in
     adr x11, scratch
@@ -338,7 +341,7 @@ case_10:
     mov x13, #2816
     add x13, x11, x13
     mov sp, x13
-    .inst 0x8a1f0000
+    .inst 0xcb1f0000
     mov x13, #2816
     add x13, x11, x13
     mov sp, x13
@@ -351,7 +354,7 @@ case_10:
     add x12, x12, #72
     ret
 
-// orr_reg with Rd = 31 (the table declares no field here)
+// and_reg with Rd = 31 (the table declares no field here)
 case_11:
     adr x9, in
     adr x11, scratch
@@ -364,7 +367,7 @@ case_11:
     mov x13, #3072
     add x13, x11, x13
     mov sp, x13
-    .inst 0xaa00001f
+    .inst 0x8a00001f
     mov x13, #3072
     add x13, x11, x13
     mov sp, x13
@@ -377,7 +380,7 @@ case_11:
     add x12, x12, #72
     ret
 
-// orr_reg with Rn = 31 (the table declares no field here)
+// and_reg with Rn = 31 (the table declares no field here)
 case_12:
     adr x9, in
     adr x11, scratch
@@ -390,7 +393,7 @@ case_12:
     mov x13, #3328
     add x13, x11, x13
     mov sp, x13
-    .inst 0xaa0003e0
+    .inst 0x8a0003e0
     mov x13, #3328
     add x13, x11, x13
     mov sp, x13
@@ -403,7 +406,7 @@ case_12:
     add x12, x12, #72
     ret
 
-// orr_reg with Rm = 31 (the table declares no field here)
+// and_reg with Rm = 31 (the table declares no field here)
 case_13:
     adr x9, in
     adr x11, scratch
@@ -416,7 +419,7 @@ case_13:
     mov x13, #3584
     add x13, x11, x13
     mov sp, x13
-    .inst 0xaa1f0000
+    .inst 0x8a1f0000
     mov x13, #3584
     add x13, x11, x13
     mov sp, x13
@@ -429,7 +432,7 @@ case_13:
     add x12, x12, #72
     ret
 
-// eor_reg with Rd = 31 (the table declares no field here)
+// orr_reg with Rd = 31 (the table declares no field here)
 case_14:
     adr x9, in
     adr x11, scratch
@@ -442,7 +445,7 @@ case_14:
     mov x13, #3840
     add x13, x11, x13
     mov sp, x13
-    .inst 0xca00001f
+    .inst 0xaa00001f
     mov x13, #3840
     add x13, x11, x13
     mov sp, x13
@@ -455,7 +458,7 @@ case_14:
     add x12, x12, #72
     ret
 
-// eor_reg with Rn = 31 (the table declares no field here)
+// orr_reg with Rn = 31 (the table declares no field here)
 case_15:
     adr x9, in
     adr x11, scratch
@@ -468,7 +471,7 @@ case_15:
     mov x13, #4096
     add x13, x11, x13
     mov sp, x13
-    .inst 0xca0003e0
+    .inst 0xaa0003e0
     mov x13, #4096
     add x13, x11, x13
     mov sp, x13
@@ -481,7 +484,7 @@ case_15:
     add x12, x12, #72
     ret
 
-// eor_reg with Rm = 31 (the table declares no field here)
+// orr_reg with Rm = 31 (the table declares no field here)
 case_16:
     adr x9, in
     adr x11, scratch
@@ -494,7 +497,7 @@ case_16:
     mov x13, #4352
     add x13, x11, x13
     mov sp, x13
-    .inst 0xca1f0000
+    .inst 0xaa1f0000
     mov x13, #4352
     add x13, x11, x13
     mov sp, x13
@@ -507,7 +510,7 @@ case_16:
     add x12, x12, #72
     ret
 
-// ldr_x with Rd = 31 (the table declares no field here)
+// eor_reg with Rd = 31 (the table declares no field here)
 case_17:
     adr x9, in
     adr x11, scratch
@@ -520,7 +523,7 @@ case_17:
     mov x13, #4608
     add x13, x11, x13
     mov sp, x13
-    .inst 0xf940001f
+    .inst 0xca00001f
     mov x13, #4608
     add x13, x11, x13
     mov sp, x13
@@ -533,7 +536,7 @@ case_17:
     add x12, x12, #72
     ret
 
-// ldr_x with Rn = 31
+// eor_reg with Rn = 31 (the table declares no field here)
 case_18:
     adr x9, in
     adr x11, scratch
@@ -546,7 +549,7 @@ case_18:
     mov x13, #4864
     add x13, x11, x13
     mov sp, x13
-    .inst 0xf94003e0
+    .inst 0xca0003e0
     mov x13, #4864
     add x13, x11, x13
     mov sp, x13
@@ -559,7 +562,7 @@ case_18:
     add x12, x12, #72
     ret
 
-// str_x with Rd = 31 (the table declares no field here)
+// eor_reg with Rm = 31 (the table declares no field here)
 case_19:
     adr x9, in
     adr x11, scratch
@@ -572,7 +575,7 @@ case_19:
     mov x13, #5120
     add x13, x11, x13
     mov sp, x13
-    .inst 0xf900001f
+    .inst 0xca1f0000
     mov x13, #5120
     add x13, x11, x13
     mov sp, x13
@@ -585,7 +588,7 @@ case_19:
     add x12, x12, #72
     ret
 
-// str_x with Rn = 31
+// ldr_x with Rd = 31 (the table declares no field here)
 case_20:
     adr x9, in
     adr x11, scratch
@@ -598,7 +601,7 @@ case_20:
     mov x13, #5376
     add x13, x11, x13
     mov sp, x13
-    .inst 0xf90003e0
+    .inst 0xf940001f
     mov x13, #5376
     add x13, x11, x13
     mov sp, x13
@@ -611,7 +614,7 @@ case_20:
     add x12, x12, #72
     ret
 
-// ldr_w with Rd = 31 (the table declares no field here)
+// ldr_x with Rn = 31
 case_21:
     adr x9, in
     adr x11, scratch
@@ -624,7 +627,7 @@ case_21:
     mov x13, #5632
     add x13, x11, x13
     mov sp, x13
-    .inst 0xb940001f
+    .inst 0xf94003e0
     mov x13, #5632
     add x13, x11, x13
     mov sp, x13
@@ -637,7 +640,7 @@ case_21:
     add x12, x12, #72
     ret
 
-// ldr_w with Rn = 31
+// str_x with Rd = 31 (the table declares no field here)
 case_22:
     adr x9, in
     adr x11, scratch
@@ -650,7 +653,7 @@ case_22:
     mov x13, #5888
     add x13, x11, x13
     mov sp, x13
-    .inst 0xb94003e0
+    .inst 0xf900001f
     mov x13, #5888
     add x13, x11, x13
     mov sp, x13
@@ -663,7 +666,7 @@ case_22:
     add x12, x12, #72
     ret
 
-// str_w with Rd = 31 (the table declares no field here)
+// str_x with Rn = 31
 case_23:
     adr x9, in
     adr x11, scratch
@@ -676,7 +679,7 @@ case_23:
     mov x13, #6144
     add x13, x11, x13
     mov sp, x13
-    .inst 0xb900001f
+    .inst 0xf90003e0
     mov x13, #6144
     add x13, x11, x13
     mov sp, x13
@@ -689,7 +692,7 @@ case_23:
     add x12, x12, #72
     ret
 
-// str_w with Rn = 31
+// ldr_w with Rd = 31 (the table declares no field here)
 case_24:
     adr x9, in
     adr x11, scratch
@@ -702,7 +705,7 @@ case_24:
     mov x13, #6400
     add x13, x11, x13
     mov sp, x13
-    .inst 0xb90003e0
+    .inst 0xb940001f
     mov x13, #6400
     add x13, x11, x13
     mov sp, x13
@@ -715,7 +718,7 @@ case_24:
     add x12, x12, #72
     ret
 
-// subs_reg with Rd = 31 (the table declares no field here)
+// ldr_w with Rn = 31
 case_25:
     adr x9, in
     adr x11, scratch
@@ -728,7 +731,7 @@ case_25:
     mov x13, #6656
     add x13, x11, x13
     mov sp, x13
-    .inst 0xeb00001f
+    .inst 0xb94003e0
     mov x13, #6656
     add x13, x11, x13
     mov sp, x13
@@ -741,7 +744,7 @@ case_25:
     add x12, x12, #72
     ret
 
-// subs_reg with Rn = 31
+// str_w with Rd = 31 (the table declares no field here)
 case_26:
     adr x9, in
     adr x11, scratch
@@ -754,7 +757,7 @@ case_26:
     mov x13, #6912
     add x13, x11, x13
     mov sp, x13
-    .inst 0xeb0003ff
+    .inst 0xb900001f
     mov x13, #6912
     add x13, x11, x13
     mov sp, x13
@@ -767,7 +770,7 @@ case_26:
     add x12, x12, #72
     ret
 
-// subs_reg with Rm = 31
+// str_w with Rn = 31
 case_27:
     adr x9, in
     adr x11, scratch
@@ -780,7 +783,7 @@ case_27:
     mov x13, #7168
     add x13, x11, x13
     mov sp, x13
-    .inst 0xeb1f001f
+    .inst 0xb90003e0
     mov x13, #7168
     add x13, x11, x13
     mov sp, x13
@@ -793,7 +796,7 @@ case_27:
     add x12, x12, #72
     ret
 
-// subs_imm with Rd = 31 (the table declares no field here)
+// subs_reg with Rd = 31 (the table declares no field here)
 case_28:
     adr x9, in
     adr x11, scratch
@@ -806,7 +809,7 @@ case_28:
     mov x13, #7424
     add x13, x11, x13
     mov sp, x13
-    .inst 0x7100001f
+    .inst 0xeb00001f
     mov x13, #7424
     add x13, x11, x13
     mov sp, x13
@@ -819,7 +822,7 @@ case_28:
     add x12, x12, #72
     ret
 
-// subs_imm with Rn = 31
+// subs_reg with Rn = 31
 case_29:
     adr x9, in
     adr x11, scratch
@@ -832,7 +835,7 @@ case_29:
     mov x13, #7680
     add x13, x11, x13
     mov sp, x13
-    .inst 0x710003ff
+    .inst 0xeb0003ff
     mov x13, #7680
     add x13, x11, x13
     mov sp, x13
@@ -845,7 +848,7 @@ case_29:
     add x12, x12, #72
     ret
 
-// lsr_imm with Rd = 31 (the table declares no field here)
+// subs_reg with Rm = 31
 case_30:
     adr x9, in
     adr x11, scratch
@@ -858,7 +861,7 @@ case_30:
     mov x13, #7936
     add x13, x11, x13
     mov sp, x13
-    .inst 0xd348fd3f
+    .inst 0xeb1f001f
     mov x13, #7936
     add x13, x11, x13
     mov sp, x13
@@ -871,7 +874,7 @@ case_30:
     add x12, x12, #72
     ret
 
-// lsr_imm with Rn = 31
+// subs_imm with Rd = 31 (the table declares no field here)
 case_31:
     adr x9, in
     adr x11, scratch
@@ -884,7 +887,7 @@ case_31:
     mov x13, #8192
     add x13, x11, x13
     mov sp, x13
-    .inst 0xd348ffe9
+    .inst 0x7100001f
     mov x13, #8192
     add x13, x11, x13
     mov sp, x13
@@ -897,7 +900,7 @@ case_31:
     add x12, x12, #72
     ret
 
-// ldr_reg with Rd = 31 (the table declares no field here)
+// subs_imm with Rn = 31
 case_32:
     adr x9, in
     adr x11, scratch
@@ -910,7 +913,7 @@ case_32:
     mov x13, #8448
     add x13, x11, x13
     mov sp, x13
-    .inst 0xb862583f
+    .inst 0x710003ff
     mov x13, #8448
     add x13, x11, x13
     mov sp, x13
@@ -923,7 +926,7 @@ case_32:
     add x12, x12, #72
     ret
 
-// ldr_reg with Rn = 31
+// lsr_imm with Rd = 31 (the table declares no field here)
 case_33:
     adr x9, in
     adr x11, scratch
@@ -936,7 +939,7 @@ case_33:
     mov x13, #8704
     add x13, x11, x13
     mov sp, x13
-    .inst 0xb8625be9
+    .inst 0xd348fd3f
     mov x13, #8704
     add x13, x11, x13
     mov sp, x13
@@ -949,7 +952,7 @@ case_33:
     add x12, x12, #72
     ret
 
-// ldr_reg with Rm = 31 (the table declares no field here)
+// lsr_imm with Rn = 31
 case_34:
     adr x9, in
     adr x11, scratch
@@ -962,7 +965,7 @@ case_34:
     mov x13, #8960
     add x13, x11, x13
     mov sp, x13
-    .inst 0xb87f5829
+    .inst 0xd348ffe9
     mov x13, #8960
     add x13, x11, x13
     mov sp, x13
@@ -975,7 +978,7 @@ case_34:
     add x12, x12, #72
     ret
 
-// ldr_reg_x with Rd = 31 (the table declares no field here)
+// ldr_reg with Rd = 31 (the table declares no field here)
 case_35:
     adr x9, in
     adr x11, scratch
@@ -988,7 +991,7 @@ case_35:
     mov x13, #9216
     add x13, x11, x13
     mov sp, x13
-    .inst 0xf862783f
+    .inst 0xb862583f
     mov x13, #9216
     add x13, x11, x13
     mov sp, x13
@@ -1001,7 +1004,7 @@ case_35:
     add x12, x12, #72
     ret
 
-// ldr_reg_x with Rn = 31
+// ldr_reg with Rn = 31
 case_36:
     adr x9, in
     adr x11, scratch
@@ -1014,7 +1017,7 @@ case_36:
     mov x13, #9472
     add x13, x11, x13
     mov sp, x13
-    .inst 0xf8627be9
+    .inst 0xb8625be9
     mov x13, #9472
     add x13, x11, x13
     mov sp, x13
@@ -1027,7 +1030,7 @@ case_36:
     add x12, x12, #72
     ret
 
-// ldr_reg_x with Rm = 31 (the table declares no field here)
+// ldr_reg with Rm = 31 (the table declares no field here)
 case_37:
     adr x9, in
     adr x11, scratch
@@ -1040,8 +1043,86 @@ case_37:
     mov x13, #9728
     add x13, x11, x13
     mov sp, x13
-    .inst 0xf87f7829
+    .inst 0xb87f5829
     mov x13, #9728
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    add x12, x12, #72
+    ret
+
+// ldr_reg_x with Rd = 31 (the table declares no field here)
+case_38:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    add x12, x12, #2736
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #9984
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0xf862783f
+    mov x13, #9984
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    add x12, x12, #72
+    ret
+
+// ldr_reg_x with Rn = 31
+case_39:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    add x12, x12, #2808
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #10240
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0xf8627be9
+    mov x13, #10240
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    add x12, x12, #72
+    ret
+
+// ldr_reg_x with Rm = 31 (the table declares no field here)
+case_40:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    add x12, x12, #2880
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #10496
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0xf87f7829
+    mov x13, #10496
     add x13, x11, x13
     mov sp, x13
     mrs x10, nzcv
@@ -1067,7 +1148,7 @@ in:
     .balign 16
     AA_DATA sp_out
 out:
-    .space 2736
+    .space 2952
     AA_DATA_END sp_out
     .balign 16
     AA_DATA sp_scratch
