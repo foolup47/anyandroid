@@ -104,6 +104,14 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("ldr_reg", 0xffe0_0c00, 0xb862_5829, RN),
     ("ldr_reg_x", 0xffe0_0c00, 0xf862_7829, RN),
     ("ret", 0xffff_ffff, 0xd65f_03c0, 0),
+    // The branch family, built to the object's own list (docs/DECISIONS.md entry 657): each is its own form with its own
+    // mask, value and case, and the HINT space is deliberately not folded into one arm, because 225 of its 230 words in the
+    // object are BTI and pointer authentication.
+    ("bl", 0xfc00_0000, 0x9400_0000, 0),
+    ("cbz_w", 0x7f00_0000, 0x3400_0000, 0),
+    ("cbnz_w", 0x7f00_0000, 0x3500_0000, 0),
+    ("cbz_x", 0x7f00_0000, 0xb400_0000, 0),
+    ("cbnz_x", 0x7f00_0000, 0xb500_0000, 0),
 ];
 
 /// The form a word matches and the fields in which its register 31 is the stack pointer, or `None` when no form matches.
@@ -272,8 +280,9 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
                     insns: insns + 1,
                 });
             }
-            Flow::Stop => {
-                emit::mov_imm64(&mut a.bytes, Reg::RAX, STOP);
+            Flow::Ret => {
+                // x[30] at the moment the block returns, which is why this cannot be a fixed immediate.
+                emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, 30 * 8);
                 epilogue(&mut a);
                 a.bind_here(0);
                 a.bind();
@@ -291,8 +300,14 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
 enum Flow {
     Next,
     Jump(u64),
-    Cond { taken: u64, fall: u64 },
-    Stop,
+    Cond {
+        taken: u64,
+        fall: u64,
+    },
+    /// A `ret`: the next pc is whatever x[30] holds at the moment the block returns, so it is read from the context
+    /// rather than fixed at build time. This is the interpreter's own `ret` semantics - a jump to x[30], with the run
+    /// ending only when that address is the stop word - and a translator that stopped instead would end every call.
+    Ret,
 }
 
 fn read_word(mem: &[u8], at: u64) -> Option<u32> {
@@ -695,8 +710,42 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Jump((pc as i64).wrapping_add(imm) as u64));
     }
 
+    // bl: `b`'s pc-relative branch with the return address left in x30, so the callee's `ret` comes back to the word
+    // after the call.
+    if word & 0xfc00_0000 == 0x9400_0000 {
+        let imm = sext((word & 0x3ffffff) as u64, 26) << 2;
+        let target = (pc as i64).wrapping_add(imm) as u64;
+        emit::mov_imm64(&mut a.bytes, Reg::RAX, pc + 4);
+        st_x(a, 30, Reg::RAX);
+        return Ok(Flow::Jump(target));
+    }
+
+    // cbz / cbnz, both widths. The block wants its predicate as 0 or 1 in rax, so the compare against zero is turned into
+    // one by setcc and the byte is zero-extended before the block's `and rax, rax` reads it.
+    // The mask clears bit 24, which is the bit that separates cbz from cbnz, so one test covers both and the bit is read
+    // below rather than tested twice: a second comparison against 0x3500_0000 under the same mask can never hold, which is
+    // what clippy said about the first version of this line.
+    if word & 0x7e00_0000 == 0x3400_0000 {
+        let not_zero = word & 0x0100_0000 != 0;
+        let rt = word & 0x1f;
+        let imm = sext(((word >> 5) & 0x7ffff) as u64, 19) << 2;
+        let taken = (pc as i64).wrapping_add(imm) as u64;
+        load_base(a, rt);
+        if word & 0x8000_0000 == 0 {
+            emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        }
+        emit::mov_imm64(&mut a.bytes, Reg::RDX, 0);
+        emit::cmp_reg(&mut a.bytes, Reg::RAX, Reg::RDX);
+        emit::setcc(&mut a.bytes, if not_zero { 0x5 } else { 0x4 }, Reg::RAX);
+        emit::movzx_byte(&mut a.bytes, Reg::RAX, Reg::RAX);
+        return Ok(Flow::Cond {
+            taken,
+            fall: pc + 4,
+        });
+    }
+
     if word == RET_WORD {
-        return Ok(Flow::Stop);
+        return Ok(Flow::Ret);
     }
 
     Err(unsupported)
@@ -860,6 +909,10 @@ mod tests {
     const CASE_SP: &[u8] = include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-sp.bin");
     const CASE_ADR: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-adr.bin");
+    const CASE_BRANCH_ZERO: &[u8] =
+        include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-branch-zero.bin");
+    const CASE_BRANCH_NONZERO: &[u8] =
+        include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-branch-nonzero.bin");
     const CODE: u64 = 0x1000;
     const DATA: u64 = 0x1040;
 
@@ -875,6 +928,7 @@ mod tests {
         let mut m = Machine::new(mem);
         m.pc = CODE;
         m.sp = DATA; // the same guest address the translated block reads from its x[31] slot
+        m.x[30] = TEST_STOP; // the translated run seeds x[30] with it, and x[30] is compared like any other register
         let mut steps = 0;
         while read_word(&m.mem.borrow(), m.pc) != Some(RET_WORD) {
             m.step()
@@ -886,12 +940,25 @@ mod tests {
         (mem, m.x, m.nzcv, steps)
     }
 
+    /// The word the tests put in x[30] so that a `ret` ends the run, the same convention the pair uses.
+    const TEST_STOP: u64 = 0xdead_beef_dead_beef;
+
+    /// A fresh context: x[30] carries the stop word so a `ret` ends the run, and x[31] the data page, because a reset to
+    /// zeros would make every `ret` jump to address 0.
+    fn reset_x() -> [u64; 32] {
+        let mut x = [0u64; 32];
+        x[30] = TEST_STOP;
+        x[31] = DATA;
+        x
+    }
+
     /// Run the same case through the builder: translate a block, run it, follow the pc it returns, until a `ret`.
     fn translate_all(case: &[u8]) -> (Vec<u8>, Ctx, usize) {
         let mut mem = image(case);
         let mut ctx = Ctx {
             x: {
                 let mut x = [0u64; 32];
+                x[30] = TEST_STOP; // a `ret` jumps to x[30]; the run ends when that is the stop word
                 x[31] = DATA; // SP, at the same guest address the interpreter is given
                 x
             },
@@ -906,7 +973,7 @@ mod tests {
             let next = block.run(&mut ctx);
             blocks += 1;
             assert!(blocks < 16, "the translated case did not stop");
-            if next == STOP {
+            if next == STOP || next == TEST_STOP {
                 break;
             }
             pc = next;
@@ -927,6 +994,103 @@ mod tests {
         // The 32-bit case: x4 = 5 + 7 = 12, stored as a word, read back as 64 bits, so the compare is equal and the
         // fallthrough path leaves x7 = x5 + 1.
         compare(CASE_W, 1, false);
+    }
+
+    /// The branch family's taken path, and only what that path can produce (docs/DECISIONS.md entry 657). The case is a
+    /// non-leaf function in the object's shape: x9 holds the address of a scratch word, x30 is stored there, a `bl` calls
+    /// the stub, x30 is loaded back, and the case ends in `ret`. One linear pass cannot show both outcomes of a conditional
+    /// branch, so this case asserts the taken one: `cbz` on zero skips the two instructions after it, which is why x3 and x4
+    /// are zero rather than 99. The stub stores the x30 it was entered with into `slot2` at 0x68, and the instruction after
+    /// the `bl` is at 0xc, so the call must have left `CODE + 0xc` there.
+    #[test]
+    fn the_branch_case_takes_the_zero_path() {
+        let (interp_mem, interp_x, interp_nzcv, _steps) = interpret(CASE_BRANCH_ZERO);
+        let (trans_mem, ctx, _blocks) = translate_all(CASE_BRANCH_ZERO);
+        assert_eq!(
+            ctx.x[..31],
+            interp_x[..],
+            "the zero-path case's registers disagree between the engines"
+        );
+        assert_eq!(
+            ctx.nzcv, interp_nzcv as u64,
+            "the zero-path case's flags disagree between the engines"
+        );
+        assert_eq!(
+            interp_mem, trans_mem,
+            "the zero-path case's memory disagrees between the engines"
+        );
+        assert_eq!(
+            interp_x[1], 0x1061,
+            "the stub did not run: it sets x1 to the slot base plus one"
+        );
+        assert_eq!(
+            interp_x[3], 0,
+            "the cbz on zero did not skip the fall-through block"
+        );
+        assert_eq!(
+            interp_x[4], 0,
+            "the cbz on zero did not skip the fall-through block"
+        );
+        let slot2 = u64::from_le_bytes(
+            interp_mem[(CODE + 0x68) as usize..(CODE + 0x70) as usize]
+                .try_into()
+                .unwrap(),
+        );
+        assert_eq!(
+            slot2,
+            CODE + 0x10,
+            "the call did not leave the address after the bl in x30"
+        );
+        let slot = u64::from_le_bytes(
+            interp_mem[(CODE + 0x60) as usize..(CODE + 0x68) as usize]
+                .try_into()
+                .unwrap(),
+        );
+        assert_eq!(
+            slot, TEST_STOP,
+            "the saved x30 was not restored to the value the case started with"
+        );
+    }
+
+    /// The branch family's not-taken paths, which the other case cannot show: `cbnz` on a non-zero register takes its
+    /// branch (so x5 keeps its value) and `cbnz` on zero falls through (so x6 is written). `slot2` is at 0x48 here and the
+    /// instruction after the `bl` is at 0xc, so the call's return address is the same one.
+    #[test]
+    fn the_branch_case_takes_the_nonzero_paths() {
+        let (interp_mem, interp_x, interp_nzcv, _steps) = interpret(CASE_BRANCH_NONZERO);
+        let (trans_mem, ctx, _blocks) = translate_all(CASE_BRANCH_NONZERO);
+        assert_eq!(
+            ctx.x[..31],
+            interp_x[..],
+            "the non-zero case's registers disagree between the engines"
+        );
+        assert_eq!(
+            ctx.nzcv, interp_nzcv as u64,
+            "the non-zero case's flags disagree between the engines"
+        );
+        assert_eq!(
+            interp_mem, trans_mem,
+            "the non-zero case's memory disagrees between the engines"
+        );
+        assert_eq!(
+            interp_x[1], 0x1041,
+            "the stub did not run: it sets x1 to the slot base plus one"
+        );
+        assert_eq!(
+            interp_x[5], 0,
+            "the cbnz on a non-zero register did not take its branch"
+        );
+        assert_eq!(interp_x[6], 0x1041, "the cbnz on zero did not fall through");
+        let slot2 = u64::from_le_bytes(
+            interp_mem[(CODE + 0x48) as usize..(CODE + 0x50) as usize]
+                .try_into()
+                .unwrap(),
+        );
+        assert_eq!(
+            slot2,
+            CODE + 0x10,
+            "the call did not leave the address after the bl in x30"
+        );
     }
 
     /// The `adr` case, and the values it must produce, committed here rather than only described in an entry
@@ -1042,7 +1206,26 @@ mod tests {
         for (name, _, value, _fields) in COVERED {
             // The two branch forms carry no register operand: their bits 4:0 are a condition, not Rd, so a sweep that set
             // them to 31 would be building a different instruction rather than moving a field.
-            if *name == "b" || *name == "b_cond" {
+            // Forms whose bits 4:0 are not a register operand are skipped for the same reason: `bl`'s low bits are part of
+            // its immediate, and the HINT and barrier words have no register at all, so setting them to 31 would build a
+            // different instruction rather than move a field (docs/DECISIONS.md entry 657).
+            if matches!(
+                *name,
+                "b" | "b_cond"
+                    | "bl"
+                    | "nop"
+                    | "yield"
+                    | "bti"
+                    | "paciasp"
+                    | "autiasp"
+                    | "autia1716"
+                    | "autib1716"
+                    | "barrier"
+                    | "cbz_w"
+                    | "cbnz_w"
+                    | "cbz_x"
+                    | "cbnz_x"
+            ) {
                 continue;
             }
             for (_, shift, label) in [(RD, 0u32, "Rd"), (RN, 5, "Rn"), (RM, 16, "Rm")] {
@@ -1062,8 +1245,8 @@ mod tests {
                     (Ok(()), Ok(_)) => {
                         let (trans_mem, ctx, _) = translate_all(&case);
                         assert_eq!(
-                            ctx.x[..31],
-                            m.x[..],
+                            ctx.x[..30],
+                            m.x[..30],
                             "`{name}` with {label} = 31 (0x{word:08x}) translated to different registers than the interpreter, so the declaration is missing {label}"
                         );
                         assert_eq!(ctx.nzcv, m.nzcv.into(), "`{name}` with {label} = 31 (0x{word:08x}) disagreed on the flags");
@@ -1194,7 +1377,7 @@ mod tests {
                 .expect("every word of the case is a covered form");
             let insns = block.insns as u64;
             let next = block.run(ctx);
-            if next == STOP {
+            if next == STOP || next == TEST_STOP {
                 return;
             }
             executed += insns;
@@ -1217,11 +1400,7 @@ mod tests {
         let mut gens = vec![0u64; mem.len() / crate::GRANULE as usize + 1];
         let mut t = Translator::new(16);
         let mut ctx = Ctx {
-            x: {
-                let mut x = [0u64; 32];
-                x[31] = DATA; // SP, at the same guest address the interpreter is given
-                x
-            },
+            x: reset_x(),
             nzcv: 0,
             mem: std::ptr::null_mut(),
         };
@@ -1235,7 +1414,7 @@ mod tests {
         mem[at..at + 4].copy_from_slice(&0x5400_0000u32.to_le_bytes());
         let hits = t.counts().hits;
         let stale = t.counts().stale;
-        ctx.x = [0; 32];
+        ctx.x = reset_x();
         run_translated(&mut t, &mem, &mut ctx, &gens, CODE);
         assert!(
             t.counts().hits > hits,
@@ -1254,7 +1433,7 @@ mod tests {
 
         // The store bumped the granule; the next lookup must rebuild.
         gens[at / crate::GRANULE as usize] += 1;
-        ctx.x = [0; 32];
+        ctx.x = reset_x();
         run_translated(&mut t, &mem, &mut ctx, &gens, CODE);
         assert!(
             t.counts().stale > stale,
@@ -1401,15 +1580,16 @@ mod tests {
     #[test]
     fn a_word_outside_the_covered_forms_is_refused_with_its_pc() {
         let mut mem = image(CASE);
-        // 0xd503201f is `nop`, which no form here covers.
-        mem[CODE as usize..CODE as usize + 4].copy_from_slice(&0xd503201fu32.to_le_bytes());
+        // 0x00000000 is UDF, an unallocated encoding no form here covers and none will: `nop` used to stand here until
+        // entry 657 covered it, which is why the witness is an unallocated word rather than a hint.
+        mem[CODE as usize..CODE as usize + 4].copy_from_slice(&0x0000_0000u32.to_le_bytes());
         match build(&mem, CODE, 4) {
             Err(BuildError::Unsupported { pc, word }) => {
                 assert_eq!(pc, CODE);
-                assert_eq!(word, 0xd503201f);
+                assert_eq!(word, 0x0000_0000);
             }
             other => panic!(
-                "expected the builder to refuse nop, got {:?}",
+                "expected the builder to refuse an unallocated word, got {:?}",
                 other.map(|b| b.insns)
             ),
         }

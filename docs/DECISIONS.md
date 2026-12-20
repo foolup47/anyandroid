@@ -31576,3 +31576,86 @@ image but never executed is still counted here. Nothing about the tail of the ob
 the cost of an arm, which still rests on one arm landed.
 
 Executable tree: `0cd94e9822cf22ab` over 1057 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states); recomputed by `scripts/entry-tree-hash.py`.
+
+## 657. The branch family's first five forms, and a `ret` returns x[30]
+
+**1. What landed.** Five forms from 656's fifteen-row table: `bl` (`0xfc00_0000`/`0x9400_0000`), `cbz_w` and `cbnz_w`
+(`0x7f00_0000`/`0x3400_0000` and `0x3500_0000`), `cbz_x` and `cbnz_x` (`0x7f00_0000`/`0xb400_0000` and `0xb500_0000`). `bl`
+writes `pc + 4` into x30 and jumps; `cbz`/`cbnz` compare the named register against zero, turn the comparison into the block's
+0-or-1 predicate with `setcc` and a byte zero-extension, and branch. Both widths are read from bit 31, which is why they are
+four rows in the covered table and one arm in the decoder.
+
+**2. The two differing cases were one cause, and it was `ret`.** With `bl` landed and `ret` still a stop, the pair reported
+`case_branch_call` (`x0: interpreter 0x7, translated 0x123456789abcdef; x2: interpreter 0x9, translated 0x7`) and `case_smc`
+(`x2: interpreter 0x3, translated 0x1; x3: interpreter 0x3, translated 0x8000000000000000; x10: interpreter 0xd2800062,
+translated 0x0; x30: interpreter 0xdeadbeefdeadbeef, translated 0xf4c`). Neither was an arm defect. The translator's `ret`
+returned `Flow::Stop`, while the interpreter's `ret` jumps to x30 and ends the run only when that address is the stop word,
+so every call ended the translated run where the interpreter continued: in `case_branch_call` nothing ever entered at pc+4 and
+x0 kept its sentinel, and in `case_smc` the run stopped on one side of a self-modifying write while the interpreter walked
+past it. `Flow` now carries `Ret`, `build` emits it as a load of x[30] from the context followed by the epilogue, and
+`translate` returns it for `RET_WORD` 0xd65f03c0.
+
+**3. This entry reverses a rule 651 states, and 651 is pushed.** 651 says: "The condition is now `next == STOP` alone", and
+explains that the pair's earlier rule - breaking on `next == STOP || ctx.x[30] == STOP_WORD` - "stopped after its first
+block" because the seed puts the stop word in x[30]. That was right then, and it was right for exactly one reason: a `ret`
+was a static stop, so x[30] carried the seed's sentinel and nothing else, and reading it as a stop could only cut a run
+short. With `ret` returning x[30], x[30] is the block's next pc, and the stop word in it is how a run ends - the same
+sentinel, now load-bearing. The pair's loop stops on `next == STOP || next == STOP_WORD`, and 651's reasoning is not wrong so
+much as expired: a reader who has both entries needs this paragraph to know which is current.
+
+**4. The stop word is a placeholder, and the note belongs with the case convention.** 0xdeadbeefdeadbeef stands in for
+something a real run has and this harness does not: a guest `ret` leaves the translated region for the runtime's exit path,
+and the stop word is the cheapest way to say "left the region" while there is no runtime to leave to. When the block's real
+exit lands for `brk` and the fault path, the sentinel goes and the exit takes its place; a reader finding it in a case should
+read it as a stand-in and not as the design.
+
+**5. The two branch cases, assembled rather than written.** `fixtures/arm64/block-b1a/case-branch-zero.s` and
+`case-branch-nonzero.s` are the branch family's two paths, and their bytes are the assembler's, and the word lists below are the code each file starts with rather than the whole file:
+each is 32 words, and what follows the code is four `nop` padding words and a sixteen-word zero input table for the zero case,
+and two `nop`s and the same table for the nonzero case, which is what makes the twelve and fourteen words hash to the two pins
+below. `case-branch-zero.bin` is
+`0x90000009 0x91018129 0xf900013e 0x94000006 0xf940013e 0xb4000062 0x91018d23 0x91018924 0xd65f03c0 0xf900053e 0x91000521
+0x17fffff9`, pinned at `e46b2ee77c9e004cbd2c27c4445160bd7db0be6c308673a258217ee17333520d`, and `case-branch-nonzero.bin` is
+`0x90000009 0x91010129 0xf900013e 0x94000008 0xf940013e 0x91000527 0xb5000047 0x91018d25 0xb5000048 0x91000526 0xd65f03c0
+0xf900053e 0x91000521 0x17fffff7`, pinned at `0eb6939505a86ddb67deb6b8c5ecbc75714883640f99a10c5d67bc4a033b35d0`. Each is a
+non-leaf function in the object's shape: it saves x30, calls a stub, reloads x30 and returns, and the stub stores the x30 it
+was entered with into slot2 so the call's return address is a value the case checks rather than an inference. The stub returns
+with `b cont` and not with `ret`, because the runner stops when the pc points at a `ret`, so a `ret` inside the stub would end
+the run instead of returning from the call - the stop rule this entry's cases are built on, stated here as the convention it
+is. `the_branch_case_takes_the_zero_path` requires x3 and x4 to stay zero (the `cbz` on zero skipped both), slot2 to hold
+`CODE + 0x10` and the saved x30 to come back as the stop word; `the_branch_case_takes_the_nonzero_paths` requires x5 to keep
+its value (the `cbnz` on a non-zero register took its branch) and x6 to be written (the `cbnz` on zero fell through).
+
+**6. The numbers, and the case that moved.** The pair now reads `16 fixture(s) with a case corpus, 251 case(s) enumerated, 4
+agreed on 31 registers, sp and nzcv, 247 refused a form, 0 differed, floor 4`, and the floor is raised to the measured 4. The
+fourth agreeing case is `case_smc`, which was one of the two that differed before this cut: it agreed after the arm and the
+`ret` change and did not before, which is the evidence that the arm is wired to the instrument rather than merely compiling.
+`case_branch_call` is still refused a form, so this cut does not claim it. The crate's tests read `test result: ok. 32
+passed; 0 failed; 0 ignored`. The sweep row is the tree's own check that the arms and the committed corpus agree - it
+regenerates a case for every covered form and fails when the committed fixture stops matching the table - which is why this
+cut's gate went red on that row and not on a hand-written case. It does not cover this cut's five forms, and the entry says
+so rather than leaving it to be inferred: the sweep covers 25 forms in 41 cases and none of `bl`, `cbz_w`, `cbnz_w`, `cbz_x`
+or `cbnz_x`. The four conditional branches and `bl` are excluded for two reasons and neither is a claim about the encodings. The first
+is structural in the fixture rather than the architecture: a sweep case is a straight line of instructions and these forms
+branch, so with them left in the generator emitted 53 cases and four trapped in the interpreter, `case_41 runaway
+pc=0x1008`, `case_46 fault pc=0x3f1d4`, `case_47 runaway pc=0x1230` and `case_52 fault pc=0x3f3fc`. The second is a gap in
+the builder, and the entry says so rather than dressing it as a justification: `cbz x31` is a legal encoding - Rt = 31 is
+XZR, which is zero, so the branch is always taken, and clang assembles it to `0xb400005f` - and this tree accepts that word
+and then compares the stack pointer instead, because the arm decodes Rt and calls `load_base`, which maps register 31 to the
+SP slot. The pair says it in one line on a four-word case: `pair case_cbz31: DIFFERED: x0: interpreter 0x0, translated
+0x63`. A register-31 sweep over these forms would therefore measure a defect and report it as coverage. The five new forms are
+covered by the two committed branch cases for the call and for both branch paths, and by the crate's 32 unit tests for the
+masks and the field sweep; a reader can see which instrument covers them and that the sweep is not one of them.
+
+**What this entry does not establish.** Nothing about `case_branch_call`, which still refuses a form and sits outside this
+cut. And it does not fix the register-31 hole it names: `0xb400005f` is accepted and mis-executed - the architecture reads
+XZR and takes the branch, the builder reads the SP slot - and the place to start is `load_base` in `crates/arm64/src/block.rs`,
+which maps register 31 to `CTX_SP` for every caller, including the `cbz`/`cbnz` arm that needs zero there. Nothing about the cache's invalidation being proved rather than present: the self-modifying test goes through
+`Translator::block_at` and passes, but it has not been forced to fail for the reason it names, so "the key covers the granule
+a store writes" is still a reading of the code and not a measurement. Nothing about the HINT space, which is the next cut and
+goes oracle first: the interpreter refuses `yield`, `bti`, `paciasp`, `autiasp`, `autia1716`, `autib1716`, `ic` and `dc`,
+and executes `nop`, `dmb`, `dsb` and `isb`. Nothing about `mrs` or `brk`, which are their own arm and are not started.
+
+Executable tree: `ae040a495f921c9b` over 1061 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

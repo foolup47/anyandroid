@@ -99,7 +99,10 @@ fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<([u64; 32], u8), ()
         // Only the block's own stop is a stop. The first version also broke when x[30] held the stop word, which it does
         // from the seed, so every translated case stopped after one block and the pair reported differences that were its
         // own (docs/DECISIONS.md entry 651).
-        if next == STOP {
+        // A `ret` now returns x[30] rather than the block's own stop, so the stop word in x[30] is how a run ends: the
+        // earlier rule that ignored x[30] was right only while `ret` was a static stop (entry 651, and the continuation
+        // entry that replaced it).
+        if next == STOP || next == STOP_WORD {
             break;
         }
         pc = next;
