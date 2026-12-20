@@ -8,8 +8,12 @@
 # so this row asserts it rather than printing it.
 #
 # Usage: bash scripts/row-tls-surface.sh [object]
+#
+# The normal route is no argument: the row fetches the pinned APK from the cache and verifies the object's sha256 after
+# fetching, so its numbers come from the pinned object. An argument is for a caller that has an object in hand. There is no
+# default path, because the one this row used to carry was a path nothing in the tree writes (docs/DECISIONS.md entry 633).
 set -u
-object=${1:-target/android-object/libluanti.so}
+object=${1:-}
 # An argument that names nothing fails rather than falling back: the fallback is for a run that names no object at all, and
 # an argument the row ignores is decoration (docs/DECISIONS.md entry 632).
 if [ $# -ge 1 ] && [ ! -f "$object" ]; then
@@ -36,7 +40,14 @@ cache=${A5_CACHE:-$HOME/.cache/a5}
 work=$(mktemp -d -t tls-surface.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 supplied="the object at $object"
-if [ ! -f "$object" ]; then
+# An argument that names nothing fails: the fallback is for a run that names no object at all, and an argument the row
+# ignores is decoration (docs/DECISIONS.md entry 632).
+if [ -n "$object" ] && [ ! -f "$object" ]; then
+  echo "tls surface: FAILED: the object named on the command line ($object) does not exist, and a named object that is not there is not the same as none named"
+  exit 1
+fi
+if [ -z "$object" ]; then
+  echo "tls surface: no object named, so the pinned APK is fetched from the cache and the object it carries is measured - the normal route for this row"
   apk=$cache/net.minetest.minetest_5180001.apk
   if [ ! -f "$apk" ] || [ "$(sha256sum "$apk" | cut -d' ' -f1)" != "$apk_sha" ]; then
     echo "tls surface: skipped, neither $object nor the pinned APK at $apk is there, and this row fetches nothing of its own, so it has nothing to measure"

@@ -81,14 +81,16 @@ pub const SP_SUPPORTED: u8 = 1 << 7;
 /// the only case instruction that exercises a form reds too (docs/DECISIONS.md entry 627). The list is checked against the
 /// builder by `every_covered_form_is_built`, and its SP fields are checked by `the_stack_pointer_is_refused_in_every_field_a_form_declares`,
 /// which builds each declared field's 31 from the entry itself.
+/// 31 in any field of the shifted-register group is the zero register rather than the stack pointer, so those forms declare
+/// no SP field at all (docs/DECISIONS.md entry 633).
 pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("adrp", 0x9f00_0000, 0x9000_0000, 0),
     ("add_imm", 0x7f80_0000, 0x1100_0000, RD | RN | SP_SUPPORTED),
-    ("add_reg", 0xff20_0000, 0x8b00_0000, RD | RN | SP_SUPPORTED),
-    ("sub_reg", 0xff20_0000, 0xcb00_0000, RD | RN | SP_SUPPORTED),
-    ("and_reg", 0xff20_0000, 0x8a00_0000, RD | RN | RM),
-    ("orr_reg", 0xff20_0000, 0xaa00_0000, RD | RN | RM),
-    ("eor_reg", 0xff20_0000, 0xca00_0000, RD | RN | RM),
+    ("add_reg", 0xff20_0000, 0x8b00_0000, 0),
+    ("sub_reg", 0xff20_0000, 0xcb00_0000, 0),
+    ("and_reg", 0xff20_0000, 0x8a00_0000, 0),
+    ("orr_reg", 0xff20_0000, 0xaa00_0000, 0),
+    ("eor_reg", 0xff20_0000, 0xca00_0000, 0),
     ("ldr_x", 0xffc0_0000, 0xf940_0000, RN | SP_SUPPORTED),
     ("str_x", 0xffc0_0000, 0xf900_0000, RN | SP_SUPPORTED),
     ("ldr_w", 0xffc0_0000, 0xb940_0000, RN | SP_SUPPORTED),
@@ -450,7 +452,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         if shift != 0 {
             return Err(unsupported);
         }
-        load_base(a, rn);
+        ld_x(a, Reg::RAX, rn);
         ld_x(a, Reg::RCX, rm);
         if amount != 0 {
             emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
@@ -460,7 +462,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         } else {
             emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
         }
-        store_base(a, rd, Reg::RAX);
+        st_x(a, rd, Reg::RAX);
         return Ok(Flow::Next);
     }
 
@@ -858,6 +860,51 @@ mod tests {
         compare(CASE_W, 1, false);
     }
 
+    /// The anchor for the one architectural question this tree got wrong twice: in ADD/SUB (shifted register) register 31
+    /// is the ZERO register, not the stack pointer, and the immediate and extended forms of the same instruction are where
+    /// SP is allowed. The expected values are hand-computed from the ARM ARM's operation for ADD (shifted register) -
+    /// `operand1 = X{}(n)`, `X{datasize}(d) = result` - and from ADD (extended register), which reads `SP{}(n)` when Rn is
+    /// 31; the assembler's own encodings confirm which form is which: `add x0, sp, x1` is 0x8b2163e0 (extended, bit 21
+    /// set) and `neg w5, w6` is 0x4b0603e5 (shifted, Rn = 31 meaning zero). SP is 0x1_0000_0000 and x1 = 8 throughout, so a
+    /// reading that used SP where the architecture uses zero differs by 0x1_0000_0000 and cannot pass by luck
+    /// (docs/DECISIONS.md entry 633).
+    #[test]
+    fn the_shifted_register_group_reads_register_31_as_zero() {
+        let run = |word: u32| {
+            let mut case = word.to_le_bytes().to_vec();
+            case.extend_from_slice(&RET_WORD.to_le_bytes());
+            let mem = image(&case);
+            let mut m = Machine::new(mem);
+            m.pc = CODE;
+            m.sp = 0x1_0000_0000;
+            m.x[1] = 8;
+            m.x[3] = 0x10;
+            m.x[4] = 0x20;
+            m.step().expect("the word is implemented");
+            (m.x[0], m.x[2], m.x[5])
+        };
+        // add x0, sp, x1 encoded in the shifted group: zero + 8, not SP + 8.
+        assert_eq!(
+            run(0x8b01_03e0).0,
+            8,
+            "the shifted form read SP where the architecture reads zero"
+        );
+        // add x0, sp, x1 encoded in the extended group: SP + 8.
+        assert_eq!(
+            run(0x8b21_63e0).0,
+            0x1_0000_0008,
+            "the extended form did not read SP"
+        );
+        // neg w2, w1 is sub w2, wzr, w1: 0 - 8 in 32 bits.
+        assert_eq!(
+            run(0x4b01_03e2).1,
+            0xffff_fff8,
+            "neg did not subtract from zero"
+        );
+        // The translated side of the same rule is held by the differential sweep below, which runs both engines over the
+        // same words with a real stack pointer; this test anchors the values the architecture requires.
+    }
+
     /// The differential sweep the declaration cannot hide from: for every form in the table and every register field position
     /// in that encoding, the form's own sample word is rebuilt with that field set to 31 and run through both engines, with a
     /// known non-zero stack pointer and a known word in memory. The two engines must agree, or both must refuse. A form that
@@ -1177,7 +1224,7 @@ mod tests {
             }
         }
         assert!(
-            checked >= 20,
+            checked >= 12,
             "the walk checked {checked} fields, so the table's SP declarations shrank"
         );
         for (word, form_want, text) in [

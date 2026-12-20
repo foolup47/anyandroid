@@ -1554,20 +1554,20 @@ impl Machine {
                     return Err(Trap::Unimplemented { pc, word: insn });
                 }
                 let b = Self::shift(self.r(rm) & mask, shift, imm6, width) & mask;
-                // Register 31 in Rn and Rd of this group is the stack pointer, not XZR; only Rm is XZR here. The extended
-                // form below already read it that way, and the differential sweep in the translator found the difference on
-                // `add x0, sp, x1` (docs/DECISIONS.md entry 631).
-                let a = self.base(rn) & mask;
+                // Register 31 in this group is the zero register on both sides, not the stack pointer. The ARM ARM's
+                // ADD (shifted register) operation reads `operand1 = X{}(n)` and writes `X{datasize}(d)`, where the
+                // immediate and extended forms of the same instruction read and write `SP{}(n)` and `SP{}(d)`; the
+                // assembler agrees, emitting `add x0, sp, x1` as the extended form 0x8b2163e0 and `neg w5, w6` as the
+                // shifted form 0x4b0603e5 with Rn = 31 meaning zero (docs/DECISIONS.md entry 633). Entry 631 read this
+                // as SP and was wrong.
+                let a = self.r(rn) & mask;
                 let (res, carry, ovf) = if op {
                     Self::sub_flags(a, b, width)
                 } else {
                     Self::add_flags(a, b, width)
                 };
                 let res = res & mask;
-                // With S set, register 31 is XZR on the destination side: `cmp x0, #1` is a SUBS whose result is discarded.
-                if !(s && rd == 31) {
-                    self.set_base(rd, res);
-                }
+                self.w(rd, res);
                 if s {
                     let sign = (res >> (width - 1)) & 1 == 1;
                     self.set_nzcv(sign, res == 0, carry, ovf);
