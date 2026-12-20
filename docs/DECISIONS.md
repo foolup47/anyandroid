@@ -31036,6 +31036,19 @@ files were fixed, and the tree now reads `96 file(s) scanned under scripts, crat
 encoding`. The row proves itself by refusing a probe file whose `open()` names no encoding and naming its line. The first
 version of the checker matched the word inside docstrings and reported itself three times, which is why it is a token scan.
 
+**6a. The lint was the defect, and its only self-test was the positive case.** The first version of
+`python-encoding-check.py` matched `\bopen(`, and a word boundary sits after the dot in `z.open(`, so it demanded an
+encoding from a `ZipFile` method that takes none. The sweep then satisfied it by adding an argument the method does not
+accept, and the lint reported `0 open() call(s) without an encoding` on a tree that could not run: a check that passed by
+manufacturing the thing it was written to prevent, and it reddened both build jobs. The scope is now the builtin only
+(`(?<![\w.])open(` in the pattern, and a token check that the name is not preceded by a dot), with the receiver forms
+named in the script rather than pushed onto the allowlist. And the row carries the probe it was missing: a file whose only
+call is `z.open("x")` must NOT be flagged, which is the case that would have caught this one. A lint whose only self-test
+is the positive case will keep finding false positives, and each "fix" is a real defect.
+
+**6b. The counter-example that worked.** The audit step failed rather than skipping when it could not run, which is why the
+bad argument was seen on the first CI run instead of the third. A gate that cannot run must not pass.
+
 **7. One thing the audit table must not be read to say.** `cold-windows` at `native-loader.yml:838` already had
 `fetch-depth: 0`, and it was the job that ran red four nights in five: history was never its problem, and the audit is not
 an explanation of those nights.
@@ -31044,6 +31057,59 @@ an explanation of those nights.
 and the proof that probe-guard can now see history is that run's to report. Nothing here touches the restamp tool, the
 baseline, the extractor siblings, the three call sites or the pair; those move to 649.
 
-Executable tree: `a139ea157b2eee44` over 1048 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+Executable tree: `64008d72d1b680ad` over 1050 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 649. The pair runs the whole corpus, and the translator covers none of it yet
+
+The pair is the stage's real acceptance and this is its first honest output, which belongs at the top rather than at the
+bottom: **248 cases enumerated across 16 fixtures, 0 agreed, 248 refused a form, 0 differed.** The translator refuses the
+first instruction of every case in the interpreter's corpus, and the first refusal is a MOV-wide form
+(`Unsupported { pc: 1336, word: 3531613281 }` on `case_dpimm_addsub`). That is the state of 6b's translator, not a defect
+in the pair: the block builder covers a handful of forms and the corpus exercises the interpreter's whole surface.
+
+**1. What the pair is.** `crates/arm64/examples/pair.rs` runs each `case_*` symbol of a fixture's symbol table through both
+engines and compares the whole machine state: 31 general registers, the stack pointer and the four flags. Both engines
+start from the fixture's own `in` table, at `STACK_POINTER = 0x1_0000_0000` with `x[30] = 0xdead_beef_dead_beef`, which is
+what `examples/run.rs` gives the interpreter, so the pair and the interpreter row run the same case from the same state.
+
+**2. Two numbers, not one.** The pair prints lanes compared and lanes exercised, and the row prints them on the same line.
+A case that writes x0 and nzcv leaves the other lanes holding the seed on both engines and they agree because neither
+engine touched them, so "248 cases agreed on 31 registers" would claim coverage the corpus does not have. Today both numbers
+are zero, because every case is refused, and that is the honest reading: nothing is claimed.
+
+**3. The corpus is enumerated by listing, and the bytes are named.** The row lists `fixtures/arm64/*/prebuilt`, prints the
+count beside the source (`16 fixture(s) with a case corpus` out of 23 directories listed, the rest having no
+`cases.text`/`cases.syms` pair or no `in` table), and prints the sha256 of each `cases.text` and `cases.syms` it reads, so a
+future change cannot point the pair and the interpreter row at different copies and stay green.
+
+**4. The row asserts accounting, not agreement.** Cases enumerated must equal agreed plus refused plus differed, per fixture
+and in total, so a case that silently stops being run is a failure rather than a smaller green count. A non-zero differed is
+a failure; a non-zero refused is not, because a refusal is the translator's coverage and not a wrong answer. The comparator
+probe runs first and must name a difference before the row reports that it sees none.
+
+**5. What is owed next, named here so it is not lost.** The pair's first agreement needs the translator to cover a form the
+corpus uses. The cheapest first target is the MOV-wide group, which is the first refusal in every fixture; after that the
+corpus will report agreed cases one form at a time, and the lane figures will start to mean something.
+
+**6. A green gate over a tree that does not build, and the lint that excluded the builtin it was written for.**
+`gate-linux` reported 184 rows green on e657943 while the linux and windows build jobs both failed: a green gate on a
+tree that cannot compile is a false signal, not a weaker one. `gate-linux` now declares `needs: linux`, so a failed build
+shows the gate as skipped rather than green. `gate-windows` cannot do the same, and the reason is structural rather than a
+choice: its build job lives in `ci.yml`, `needs:` does not cross workflow files, and the guard there stays `needs: fixture`.
+Until this cut, a green gate did not imply a tree that builds; after it, the Linux half does.
+
+The encoding lint's first fix excluded every dot-preceded name, which took `z.open(` out correctly and `io.open(` out
+incorrectly: `io.open` is the builtin under another name, so the sentence "the scope is the builtin only" was false for one
+of the two spellings it claims, which is the same defect one level in. The pattern now matches `(?<![\w.])open(` and
+`(?<![\w])io\.open(`, the token scan reads the module name, and the row carries three probes rather than two: builtin
+`open()` refused, `io.open()` refused, `z.open()` not flagged, each printed by the row.
+
+**What this entry does not establish.** Nothing about correctness of the translator on any form: with every case refused,
+the comparison has not run on a single case in the corpus. The six hand-built `block-b1a` cases still agree through the
+unit tests, and that is the only agreement this tree has.
+
+Executable tree: `64008d72d1b680ad` over 1050 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

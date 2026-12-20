@@ -1,0 +1,105 @@
+#!/bin/bash
+# The pair: every case of every fixture through the interpreter and through the translator, compared on the whole machine
+# state (docs/DECISIONS.md entry 649).
+#
+# What the row asserts is the method rather than the number: the corpus is enumerated by LISTING the fixture directories,
+# the count is printed beside the source it was listed from, the sha256 of every case file the pair reads is printed so the
+# pair and the interpreter row can be shown to read the same bytes, and the cases enumerated equal agreed plus refused plus
+# differed, so a case that silently stops being run is a failure rather than a smaller green count.
+#
+# The coverage figure is reported as it is. A large refused count is the stage's real state: it says the translator does
+# not yet cover the forms the interpreter's corpus uses, and the row prints it at the top rather than dressing it as
+# agreement.
+set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$HOME/llvm/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+failures=0
+fail() { echo "arm64 pair: FAILED: $1"; failures=$((failures + 1)); }
+
+cargo build -q -p anyandroid-arm64 --example pair
+pair=./target/debug/examples/pair
+
+# The corpus, listed rather than globbed: a glob whose pattern nobody checked cost this tree two cases2.syms files, and the
+# count is printed beside the source so a reader can see what was listed (docs/DECISIONS.md entries 642 and 649).
+dirs=()
+while IFS= read -r d; do
+  dirs+=("$d")
+done < <(ls -d fixtures/arm64/*/prebuilt 2>/dev/null | sort)
+listed=${#dirs[@]}
+echo "arm64 pair: $listed fixture director(ies) listed from fixtures/arm64/*/prebuilt"
+
+cases_total=0; agreed_total=0; refused_total=0; differed_total=0; paired=0; unpaired=0
+for d in "${dirs[@]}"; do
+  blob="$d/cases.text"; syms="$d/cases.syms"
+  if [ ! -f "$blob" ] || [ ! -f "$syms" ]; then
+    echo "arm64 pair: $d carries no cases.text/cases.syms pair, so it is not a case corpus and is not counted"
+    continue
+  fi
+  rung=$(basename "$(dirname "$d")")
+  out=$("$pair" "$blob" 0x0 "$syms" 2>&1) || true
+  line=$(printf '%s\n' "$out" | grep -m1 '^pair: ' || true)
+  if [ -z "$line" ]; then
+    echo "arm64 pair: $rung printed no summary line, and its output was:"
+    printf '%s\n' "$out" | head -5 | sed 's/^/  /'
+    fail "$rung produced no summary, so nothing about that fixture was measured"
+    continue
+  fi
+  case "$line" in
+    *"no \`in\` symbol"*)
+      echo "arm64 pair: $rung has no input table, so it is not a case corpus for this comparison"
+      unpaired=$((unpaired + 1))
+      continue
+      ;;
+  esac
+  paired=$((paired + 1))
+  n=$(printf '%s' "$line" | sed -n 's/^pair: \([0-9]*\) case(s) enumerated.*/\1/p')
+  a=$(printf '%s' "$line" | sed -n 's/.*, \([0-9]*\) agreed,.*/\1/p')
+  r=$(printf '%s' "$line" | sed -n 's/.*, \([0-9]*\) refused a form,.*/\1/p')
+  x=$(printf '%s' "$line" | sed -n 's/.*, \([0-9]*\) differed$/\1/p')
+  lanes=$(printf '%s\n' "$out" | grep -m1 'lane(s) compared' || true)
+  echo "arm64 pair: $rung $(sha256sum "$blob" | cut -d' ' -f1) $(sha256sum "$syms" | cut -d' ' -f1) cases=$n agreed=$a refused=$r differed=$x"
+  echo "arm64 pair: $rung $lanes"
+  if [ -z "$n" ] || [ -z "$a" ] || [ -z "$r" ] || [ -z "$x" ]; then
+    fail "$rung's summary line could not be read as four counts: $line"
+    continue
+  fi
+  if [ $((a + r + x)) -ne "$n" ]; then
+    fail "$rung enumerated $n case(s) and accounted for $((a + r + x)): agreed $a, refused $r, differed $x"
+  fi
+  cases_total=$((cases_total + n)); agreed_total=$((agreed_total + a))
+  refused_total=$((refused_total + r)); differed_total=$((differed_total + x))
+done
+
+echo "arm64 pair: $paired fixture(s) with a case corpus, $cases_total case(s) enumerated, $agreed_total agreed on 31 registers, sp and nzcv, $refused_total refused a form, $differed_total differed"
+if [ "$cases_total" -eq 0 ]; then
+  fail "no case was enumerated, so the pair measured nothing"
+fi
+if [ "$differed_total" -ne 0 ]; then
+  fail "$differed_total case(s) differed between the engines"
+fi
+
+# The harness proves it can see a difference before it reports that it sees none: the comparator probe runs on the first
+# corpus fixture, and the row refuses if the probe does not name a difference.
+probe=""
+for d in "${dirs[@]}"; do
+  if [ -f "$d/cases.text" ] && [ -f "$d/cases.syms" ]; then probe=$d; break; fi
+done
+if [ -n "$probe" ]; then
+  out=$("$pair" "$probe/cases.text" 0x0 "$probe/cases.syms" --self-check 2>&1) || true
+  probe_line=$(printf '%s\n' "$out" | grep -m1 'pair self-check: the comparator named' || true)
+  if [ -n "$probe_line" ]; then
+    echo "arm64 pair: $probe_line"
+  else
+    fail "the comparator probe did not name a difference, so this harness cannot see one"
+  fi
+fi
+
+if [ "$failures" -ne 0 ]; then
+  echo "arm64 pair: $failures failure(s)"
+  exit 1
+fi
+echo "arm64 pair: every enumerated case is accounted for as agreed, refused or differed, and the probe can see a difference"

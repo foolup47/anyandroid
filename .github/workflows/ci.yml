@@ -629,6 +629,10 @@ jobs:
   # scripts/gate-ci.sh or if the chunk plan stops covering every row once.
   gate-linux:
     runs-on: ubuntu-latest
+    # A green gate on a tree that does not build is a false signal: on e657943 gate-linux reported 184 rows green while the
+    # linux and windows build jobs both failed, so the gate was skipped rather than allowed to report
+    # (docs/DECISIONS.md entry 649).
+    needs: linux
     env:
       GATE_LOG: target/gate-ci.log
     steps:

@@ -158,7 +158,9 @@ def ensure_framework_jar():
             with urllib.request.urlopen(url, timeout=120) as r, open(zip_path, "wb") as f:
                 f.write(r.read())
             with zipfile.ZipFile(zip_path) as z:
-                with z.open("android-34/android.jar", encoding="utf-8") as src, open(FW + ".tmp", "wb") as dst:
+                # ZipFile.open takes name, mode and pwd; the bytes are decoded here rather than asked of a method that
+                # has no encoding argument (docs/DECISIONS.md entry 648).
+                with z.open("android-34/android.jar") as src, open(FW + ".tmp", "wb") as dst:
                     dst.write(src.read())
             os.replace(FW + ".tmp", FW)
             os.remove(zip_path)
