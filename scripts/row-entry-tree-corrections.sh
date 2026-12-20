@@ -15,6 +15,9 @@ while IFS= read -r line; do
   case "$line" in ''|'#'*) continue ;; esac
   old=${line%%->*}
   new=${line##*->}
+  # A pair may record the commit its value belongs to as `new@sha`; the document holds the value, not the commit
+  # (docs/DECISIONS.md entry 647).
+  new=${new%%@*}
   if grep -q "^Executable tree: \`$old\`" "$doc"; then
     fail "the correction $old->$new is recorded, and a tree line still reads $old"
   fi
@@ -55,6 +58,11 @@ fi
 added=$(git diff HEAD~1 -- "$doc" 2>/dev/null | grep -c '^+Executable tree: `' || true)
 rm -f /tmp/.tree-corrections.out
 echo "entry tree corrections: $added added tree line(s), each naming this tree or a recorded correction, and this tree is $tree"
+# A correction may not launder a value nothing computes: every recorded new value is checked against the tree of the commit
+# recorded with it, so a pair whose new value is not a tree fails and names the pair (docs/DECISIONS.md entry 647).
+if ! python3 scripts/entry-tree-correction-check.py "$record" "$doc"; then
+  failures=$((failures + 1))
+fi
 
 if [ "$failures" -ne 0 ]; then
   echo "entry tree corrections: $failures failure(s)"

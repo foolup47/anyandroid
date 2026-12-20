@@ -30422,7 +30422,7 @@ Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on t
 
 **What this entry does not establish.** That the interpreter is now correct on the benchmark body: the 1-source group is closed, and the form audit - which of the body's 698 instructions has a committed case - has not been run, so the next gap is unknown rather than absent. That `rev` can enter the builder yet: it can now be compared against the oracle, and it still needs its own case and its own statement before it does. That SP is inside the comparison: it is not, and the builder's refusal is what keeps that safe until the form that reads or writes SP arrives with a case and a mutation.
 
-Executable tree: `a8677e9895e7dd16` over 1023 files, by `git ls-files -z | grep -zv '^docs/DECISIONS.md$' | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), recomputed by `scripts/entry-tree-hash.py`.
+Executable tree: `cbd07d2fa35e6d3a` over 1018 files, by `git ls-files -z | grep -zv '^docs/DECISIONS.md$' | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
 
@@ -30905,5 +30905,73 @@ what is proven on Linux is the equivalence of the two recipes at 2fc851c, the th
 rows still pass here. Nothing here says the sweep's Windows failure is fixed, only that the next run will say what it is.
 
 Executable tree: `235861a067978516` over 1044 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 647. A partition with no bucket for a real filter, a correction that laundered a value nothing computes, and seven lines 646 did not quote
+
+Main is red on a public repository, so this cut is three fixes and nothing else: no new tool, no baseline, no siblings, no
+pair.
+
+**1. The partition was two-way, and a real object does not fit one.** `arm64-obj.py` asserted input = output plus the
+`$` exclusion, and every real object has symbols that are dropped for other reasons: a name that is not a function or an
+object, a name outside `.text`, an entry with no name at all. Those names were in neither set, so a filter the extractor really applies had nowhere to land and the row failed on b1a with
+`arm64-obj.py reports that its exclusion does not partition the names it read: NO`. The buckets are now named and every
+symbol table entry lands in exactly one: on the b1a object the extractor prints `122 symbol table entries, written 114,
+compiler temporary 7, not a function or object 0, outside .text 0, unnamed symbol table entry 1, and they partition: yes`.
+A name in no bucket is the failure, and the row now echoes the extractor's own lines and the object path instead of only the
+verdict. Forced, by removing the bucket from the branch that records unnamed entries: `FAILED: arm64-obj.py reports that
+its exclusion does not partition the names it read: NO`, followed by `the object was target/arm64-b1a/cases.o from
+fixtures/arm64/b1a/cases.s, and the extractor's own lines were:` and the bucket counts. The same mutation on the `$` branch
+is caught earlier by the older count check, so the unnamed branch is the one that isolates the new check.
+
+**2. A correction could launder a non-tree.** The corrections row only required a recorded new value to be
+present in the document and the old one absent, so it accepted `cbd07d2fa35e6d3a->a8677e9895e7dd16` while `a8677e98` is a
+tree no commit produces. Each pair now records the commit its value belongs to as `old->new@commit`, and
+`scripts/entry-tree-correction-check.py` recomputes the tree at that commit with the shipping recipe and fails when the
+value is not the tree there. Forced, with a pair whose value is in the document but whose anchor computes another tree:
+`FAILED: the pair cafebabecafebabe->235861a067978516 records a value that is not a tree: commit 95dd324c0, which last
+touched the line stating it, computes 704e02cfe9d7996a over 1018 files`. All three recorded pairs now name a tree.
+
+**3. 626 was right, and 644 made it wrong.** Entry 626 originally stated `cbd07d2fa35e6d3a` over 1018 files. The
+pushed commit whose document first contains 626's heading is `2dbf9b484`, and the shipping recipe there prints
+`cbd07d2fa35e6d3a` over 1018: the value 626 stated when it was written reproduces from a pushed commit today. 644's
+"correction" to `a8677e9895e7dd16` over 1023 was the error, and this entry's own first attempt to re-derive it inherited
+that error by anchoring on a local cut commit. The line is restored to `cbd07d2fa35e6d3a` over 1018 and the pair is removed
+from the corrections file rather than replaced: a correction that corrects a correct value is not a correction, and a pair
+left in the file would invite the next reader to make the same edit again. The line it replaced, quoted as it stood:
+
+- was: Executable tree: `a8677e9895e7dd16` over 1023 files, by `git ls-files -z | grep -zv '^docs/DECISIONS.md$' | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), recomputed by `scripts/entry-tree-hash.py`.
+
+The cause is worth stating: the earlier audit
+anchored each line on the commit that LAST TOUCHED it rather than the commit that ADDED it, so a correct value read as a
+wrong one.
+
+**3a. A correction's anchor has to be a commit anyone else has.** Two of this entry's first pairs were anchored to `80d49fd`
+and `95dd324c0`, which are local cut commits: the verifier re-commits every bundle onto main, so those ids exist only on this
+box and a reader cannot resolve them. The check now separates the two failures it used to conflate: an anchor that is not in
+the repository, and an anchor that is a pushed commit but computes another tree. Forced, with a pair anchored to a local
+commit: `FAILED: the pair aaaaaaaaaaaaaaaa->235861a067978516 is anchored to 80d49fd, which is not a pushed commit, so a
+reader cannot resolve it`. And with a pushed anchor that computes another tree: `FAILED: the pair
+cafebabecafebabe->5579ce435a85aa36 records a value that is not a tree: commit 0dc7337, which last touched the line stating
+it, computes 235861a067978516 over 1044 files`.
+
+**4. The seven lines 646 restamped and did not quote.** `row-entry-history.py` refuses a change to a pushed line that the
+new entries do not quote, and 646 restamped seven lines without quoting six of them. Editing 646's block to add them would
+create a second round of unquoted changes, so they are quoted here instead, each as it stood:
+
+- was: Executable tree: `cbd07d2fa35e6d3a` over 1018 files, by `git ls-files -z | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), taking the first 16 hex characters of the digest, recomputed by `scripts/entry-tree-hash.py`.
+- was: Executable tree: `89848499b130f54a` over 1040 files, by `git ls-files -z | grep -zv '^docs/DECISIONS.md$' | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), recomputed by `scripts/entry-tree-hash.py`.
+- was: Executable tree: `89848499b130f54a` over 1040 files, by `git ls-files -z | grep -zv '^docs/DECISIONS.md$' | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), recomputed by `scripts/entry-tree-hash.py`.
+- was: Executable tree: `89848499b130f54a` over 1040 files, by `git ls-files -z | grep -zv '^docs/DECISIONS.md$' | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), recomputed by `scripts/entry-tree-hash.py`.
+- was: **2. What changed.** All three lines in that block state `793d6299047a262d`, because that is the tree the commit delivers and the line says what the tree is. The row now takes the added lines from `git diff HEAD~1 -- docs/DECISIONS.md`, keeps the ones that are `Executable tree:` lines, and requires each to name the tree this tree computes by the recipe every one of those lines states. It is the same check extended from one line to the lines a cut adds, which is what "the block being added" means.
+- was: **3. It fires.** Run against this tree before the correction was committed, with the tree computing `623119a0177d83ee`, it printed `entry tree corrections: FAILED: an added tree line names a tree this tree does not deliver, and the tree is 623119a0177d83ee: Executable tree: `89848499b130f54a` over 1040 files, by `git ls-files -z | grep` and `entry tree corrections: 3 added tree line(s), each checked against 623119a0177d83ee`, then `1 failure(s)`. So it names the line, the value it carries and the value it should carry, and it counts the lines it checked rather than reporting a bare pass.
+- was: Executable tree: `89848499b130f54a` over 1040 files, by `git ls-files -z | grep -zv '^docs/DECISIONS.md$' | xargs -0 sha256sum | LC_ALL=C sort -k2 | sha256sum | cut -c1-16`, over every tracked file except docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states), recomputed by `scripts/entry-tree-hash.py`.
+
+**What this entry does not establish.** The bucket counts for objects other than b1a's are not in this entry, because this
+host cannot assemble them: the number comes from CI once the buckets echo, and the bucket names are what this cut needed.
+The 42 non-reproducing values are unchanged by this cut and their baseline is still held.
+
+Executable tree: `7f0add970ade7eda` over 1045 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

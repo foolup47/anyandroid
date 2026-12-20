@@ -112,10 +112,14 @@ fixture_provenance() {
         return 1
       fi
     elif [ "$partition" != "yes" ]; then
+      # The detail lines are echoed, not only the verdict: a row that fails without naming the object and the names is the
+      # silent-failure defect this tree keeps removing (docs/DECISIONS.md entry 647).
       echo "FAILED: $(basename "$extractor") reports that its exclusion does not partition the names it read: $partition"
+      echo "the object was $work/cases.o from $src, and the extractor's own lines were:"
+      sed 's/^/  /' "$work/extract.txt" | head -40
       return 1
     else
-      echo "the exclusion in $(basename "$extractor") partitions the names it read: $(grep -c 'excluded ' "$work/extract.txt") name(s) named, none lost"
+      echo "the exclusion in $(basename "$extractor") partitions the names it read: $(grep -m1 'and they partition: yes' "$work/extract.txt" | sed 's/^arm64-obj: //')"
     fi
     if cmp -s "$work/asm.text" "$dir/cases.text"; then
       echo "assembled .text against the committed bytes: RAN and equal, $(wc -c < "$work/asm.text") bytes"
