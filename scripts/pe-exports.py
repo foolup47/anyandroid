@@ -96,7 +96,7 @@ def main(argv):
         for n in names:
             print(n)
     if len(args) > 1:
-        wanted = [l.strip() for l in open(args[1]) if l.strip() and not l.startswith("#")]
+        wanted = [l.strip() for l in open(args[1], encoding="utf-8") if l.strip() and not l.startswith("#")]
         missing = [w for w in wanted if w not in names]
         print("pe-exports: %d of %d name(s) from %s are exports of this image" % (len(wanted) - len(missing), len(wanted), args[1]))
         for m in missing:

@@ -154,16 +154,16 @@ def emit(names, path):
 
 
 def main():
-    names = members(open(HEADER).read())
+    names = members(open(HEADER, encoding="utf-8").read())
     if len(sys.argv) == 3 and sys.argv[1] == "--emit-vm":
-        emit_vm(vm_members(open(HEADER).read()), sys.argv[2])
+        emit_vm(vm_members(open(HEADER, encoding="utf-8").read()), sys.argv[2])
         return 0
     if len(sys.argv) == 3 and sys.argv[1] == "--emit":
         emit(names, sys.argv[2])
         return 0
     problems = []
 
-    declared = re.search(r"pub const ENTRIES: usize = (\d+);", open(ENTRIES).read())
+    declared = re.search(r"pub const ENTRIES: usize = (\d+);", open(ENTRIES, encoding="utf-8").read())
     if declared is None:
         problems.append("%s: no `pub const ENTRIES: usize = N;`" % ENTRIES)
     elif int(declared.group(1)) != len(names):
@@ -173,7 +173,7 @@ def main():
         )
 
     for index, name in re.findall(
-        r"t\[(\d+)\] = (\w+) as \*const", open(ENV).read()
+        r"t\[(\d+)\] = (\w+) as \*const", open(ENV, encoding="utf-8").read()
     ):
         want = ANSWERS.get(name)
         have = names[int(index)] if int(index) < len(names) else None
@@ -184,13 +184,13 @@ def main():
                 "%s: t[%s] = %s, and the header's index %s is %s" % (ENV, index, name, index, have)
             )
 
-    if re.search(r"JNI_ENV_ENTRIES: u64 = \d+;", open(RUNNER).read()):
+    if re.search(r"JNI_ENV_ENTRIES: u64 = \d+;", open(RUNNER, encoding="utf-8").read()):
         problems.append(
             "%s: JNI_ENV_ENTRIES is a literal; it has to come from %s" % (RUNNER, ENTRIES)
         )
 
-    vm_names = vm_members(open(HEADER).read())
-    vm_text = open("crates/native/src/jnivm_refusals.rs").read()
+    vm_names = vm_members(open(HEADER, encoding="utf-8").read())
+    vm_text = open("crates/native/src/jnivm_refusals.rs", encoding="utf-8").read()
     # The JavaVM names are checked here as well as by the row's regenerate-and-diff step, so a drift is caught by a
     # check that does not need a formatter on the box (docs/DECISIONS.md entry 373).
     for index, name in re.findall(r"refuse_named\((\d+), \"([A-Za-z_][A-Za-z0-9_]*)\"\)", vm_text):
@@ -207,7 +207,7 @@ def main():
             )
     # A refusal message that recites the answered entries by name goes stale the moment the table grows, which is how
     # the environment's message still named six after it answered nine (docs/DECISIONS.md entry 375).
-    if re.search(r"it answers (GetVersion|IsSameObject|PushLocalFrame)", open("crates/native/src/jni_refusals.rs").read()):
+    if re.search(r"it answers (GetVersion|IsSameObject|PushLocalFrame)", open("crates/native/src/jni_refusals.rs", encoding="utf-8").read()):
         problems.append(
             "crates/native/src/jni_refusals.rs: a refusal recites the answered entries by name; that list goes stale"
         )

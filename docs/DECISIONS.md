@@ -30975,3 +30975,75 @@ The 42 non-reproducing values are unchanged by this cut and their baseline is st
 Executable tree: `7f0add970ade7eda` over 1045 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 648. A job that could not see history, and a bundle that carried what no commit held
+
+Two reds and a lesson. The reds are small; the lesson is the paragraph to keep.
+
+**1. probe-guard ran history rows on a single-commit clone.** The job's `actions/checkout@v4` had no `fetch-depth`, so it
+got the default shallow clone and none of the four correction anchors existed in it: the row failed on every pair with
+`is anchored to <id>, which is not in this repository`. The row was right and the job was wrong. It now carries
+`fetch-depth: 0`. The row is not taught to detect a shallow repository and go quiet: a row that cannot see history should
+fail, because a shallow job that explains itself away is how a real bad anchor hides.
+
+**2. Every checkout in every workflow, and what each job runs.** The audit, from the files rather than from memory:
+
+| job | file:line | fetch-depth | rows it runs that read history |
+| --- | --- | --- | --- |
+| linux | `ci.yml:39` | default (1) | none |
+| windows | `ci.yml:209` | default (1) | none |
+| gate-linux | `ci.yml:639` | 0 | the gate |
+| fixture | `native-loader.yml:62` | 0 | `entry-tree-hash.py`, `entry-blocks.py` |
+| probe | `native-loader.yml:525` | default (1) | `row-guard-null-repro.sh` only |
+| probe-guard | `native-loader.yml:640` | **0, this cut** | `row-entry-history.py`, `row-entry-structure.sh`, `row-entry-tree-corrections.sh`, `entry-blocks.py` |
+| gate-windows | `native-loader.yml:722` | 0 | the gate |
+| cold-windows | `native-loader.yml:838` | 0 | the cold record |
+| fsgsbase | `tls-spike.yml:37` | default (1) | none |
+
+probe-guard was the only job that both lacked history and read it. The three shallow jobs that remain run no row that
+resolves a commit, which is why they stay shallow: a full clone is a cost, and this audit is the reason it is spent only
+where it buys something.
+
+**3. A bundle carried files no commit held, three times.** `pair.rs` rode into 646's first tarball and the restamp tool into
+647's, and each time a grep caught it after the cut. `scripts/bundle.sh` now refuses a worktree that is not clean, before it
+packs anything. Forced, with a stray file present:
+`bundle: refusing: the worktree is not clean, so the tarball would carry files no commit holds:` followed by the three
+paths and exit status 2.
+
+**4. The lesson: a commit that exists only on the box that made it is not evidence.** Four times tonight a value was
+anchored to a commit nobody else could resolve: `f142a8d`, `80d49fd`, `95dd324c0` and `3d417ad`. The first three were cut
+commits for 645, 646 and 626, which the verifier re-commits onto main; the fourth was cited by entry 644 as the basis of a
+correction. Each was offered as proof by something that could see it, and each failed the only test that matters:
+`git merge-base --is-ancestor <id> origin/main`. The rule that follows, and it is a rule rather than a preference: check
+that test before a commit id appears in an entry, and an entry citing a value computed at a commit says the commit is on
+main, or does not cite it. The correction mechanism now enforces the same rule for its own anchors, with its own message,
+because "not in this repository" and "computes another tree" are different failures and were conflated for two cuts.
+
+**5. A row that exits without naming its line.** The sweep still exited 1 on Windows with no reason, and the step it died
+in was one the 646 guard does not cover. Every `scripts/row-*.sh` now installs, immediately after its `set` line,
+`trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR`, so a row names its file, its line and its
+command wherever it runs, including a gate host nobody can open afterwards. All 133 rows carry it. Forced, by putting a
+bare `false` after the trap in the sweep row: `FAILED at scripts/row-arm64-sp-sweep.sh:19: false`, exit 1, and the row
+green again once removed. This closes the class rather than the one instance: the sweep's Windows failure will name itself
+on the next run, and that is when it gets diagnosed rather than guessed at.
+
+**6. A text open without an encoding, closed by a lint.** `entry-structure.py:147` was `text = open(path).read()`, which
+decodes with the host default and is a `UnicodeDecodeError` on the Windows runners' cp1252. That was the third instance of
+the class in three files, so the fix is a check: `scripts/python-encoding-check.py` scans `scripts/`, `crates/` and
+`.github/` with a token scan rather than a line pattern, and `scripts/row-python-encoding.sh` fails on any text `open()`
+that names no encoding, with `scripts/python-encoding-allowed.txt` naming the binary opens that are allowed. 74 calls in 41
+files were fixed, and the tree now reads `96 file(s) scanned under scripts, crates, .github, 0 open() call(s) without an
+encoding`. The row proves itself by refusing a probe file whose `open()` names no encoding and naming its line. The first
+version of the checker matched the word inside docstrings and reported itself three times, which is why it is a token scan.
+
+**7. One thing the audit table must not be read to say.** `cold-windows` at `native-loader.yml:838` already had
+`fetch-depth: 0`, and it was the job that ran red four nights in five: history was never its problem, and the audit is not
+an explanation of those nights.
+
+**What this entry does not establish.** The workflow changes are not run by the gate: they take effect on the next CI run,
+and the proof that probe-guard can now see history is that run's to report. Nothing here touches the restamp tool, the
+baseline, the extractor siblings, the three call sites or the pair; those move to 649.
+
+Executable tree: `a139ea157b2eee44` over 1048 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

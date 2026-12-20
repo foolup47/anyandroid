@@ -22,7 +22,7 @@ def tuples(path: str) -> list[tuple[int, int]]:
     things allowed to carry no numbers (docs/DECISIONS.md entry 545).
     """
     out: list[tuple[int, int]] = []
-    with open(path, errors="replace") as handle:
+    with open(path, errors="replace", encoding="utf-8") as handle:
         for number, line in enumerate(handle, start=1):
             stripped = line.strip()
             if not stripped or stripped.startswith("#"):

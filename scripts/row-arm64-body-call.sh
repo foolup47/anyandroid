@@ -10,6 +10,9 @@
 # The caller is `crates/arm64/examples/call.rs`, the first thing here that calls a body function with arguments rather than
 # driving a fixture's own input table. The canary word past the output is asserted unchanged, because a function that writes
 # past its buffer would otherwise go unnoticed while the eight bytes come out right.
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 set -uo pipefail
 cd "$(dirname "$0")/.."
 work=target/arm64-body-call

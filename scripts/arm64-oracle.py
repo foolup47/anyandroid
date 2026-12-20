@@ -50,7 +50,7 @@ def main(argv):
     blob = open(args[0], "rb").read()
     base = int(args[1], 16)
     symbols = []
-    for line in open(args[2]):
+    for line in open(args[2], encoding="utf-8"):
         parts = line.split()
         # `llvm-nm` prints `address type name`; a two-field line is `name address`.
         if len(parts) >= 3:

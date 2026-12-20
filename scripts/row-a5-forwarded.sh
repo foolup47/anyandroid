@@ -8,6 +8,9 @@
 # and fopen/fprintf/fclose inside the shim, and checks what comes back against values computed here (docs/DECISIONS.md
 # entry 286). It skips with a named reason when the pinned artifact is unavailable, the same contract as the A5 row.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 require_linux "a5 forwarded" "loads an Android ELF object and a Linux .so built by this row"
 cd "$(dirname "$0")/.."

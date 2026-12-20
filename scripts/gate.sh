@@ -497,6 +497,7 @@ step bash scripts/row-entry-numbers.sh
 # no paragraph that belongs to another entry (docs/DECISIONS.md entry 617).
 step bash scripts/row-entry-structure.sh
 step bash scripts/row-entry-tree-corrections.sh
+step bash scripts/row-python-encoding.sh
 step bash scripts/row-gate-row-budget.sh
 step bash scripts/row-unsafe-safety-docs.sh
 step bash scripts/row-gate-skip-count.sh

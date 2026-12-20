@@ -45,7 +45,7 @@ def main(argv) -> int:
             skip = int(argv[i + 1])
     cache = {}
     if os.path.exists(CACHE):
-        cache = json.load(open(CACHE))
+        cache = json.load(open(CACHE, encoding="utf-8"))
     with open(doc, encoding="utf-8") as handle:
         lines = handle.read().splitlines()
     checked = reproduced = 0
@@ -99,7 +99,7 @@ def main(argv) -> int:
         print(
             "entry tree audit: FAILED: line %d states %s over %d, and %s" % (number, stated, count, reason)
         )
-    json.dump(cache, open(CACHE, "w"))
+    json.dump(cache, open(CACHE, "w", encoding="utf-8"))
     print("entry tree audit: this pass covered tree lines %d to %d" % (skip + 1, skip + checked))
     if failures:
         print("entry tree audit: %d line(s) are not reproduced" % len(failures))

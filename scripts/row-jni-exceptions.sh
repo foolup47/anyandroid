@@ -5,6 +5,9 @@
 # pending row measures them. Each refusal is measured from the native's side, one child per entry, in
 # crates/native/tests/jni_exceptions.rs.
 set -u
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 out=$(cargo test -p anyandroid-native --test jni_exceptions 2>&1)
 grep -q 'test result: ok\. 1 passed' <<<"$out" || {
   printf '%s\n' "$out" | tail -25

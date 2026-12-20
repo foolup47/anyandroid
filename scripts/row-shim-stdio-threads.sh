@@ -4,6 +4,9 @@
 # 64 threads released together by a barrier, then opens through fopen from the same 64, and counts what came back:
 # distinct streams, distinct descriptors, every slot returned.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 require_linux "shim stdio threads" "compiles a C fixture against the shim and dlopens the Linux .so"
 cd "$(dirname "$0")/.."

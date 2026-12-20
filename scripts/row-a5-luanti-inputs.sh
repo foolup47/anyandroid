@@ -7,6 +7,9 @@
 # the pin fails the row because the artifact changed. An artifact that cannot be fetched is a declared skip, not a failure,
 # so a green gate never implies this row ran - it prints which it did.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 cd "$(dirname "$0")/.."
 url=${A5_LUANTI_URL:-https://f-droid.org/repo/net.minetest.minetest_5180001.apk}

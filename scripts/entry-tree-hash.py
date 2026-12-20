@@ -79,7 +79,7 @@ RECIPE = (
 
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else DOC
-    text = open(path).read()
+    text = open(path, encoding="utf-8").read()
     heads = list(HEADING.finditer(text))
     if not heads:
         print("entry tree hash: %s defines no entry, so there is nothing to check" % path)

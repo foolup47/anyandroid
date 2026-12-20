@@ -13,6 +13,9 @@
 # pointer, or an interpreter that shared one thread pointer between machines, would put both threads in the
 # same block and report the same seeded word twice.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 # The fixture is committed as bytes as well as source, with a digest over each file (docs/DECISIONS.md entries 589-592 and
 # 606). The helper carries the pins, the staging and the provenance assertions, and prints each only after it has run.

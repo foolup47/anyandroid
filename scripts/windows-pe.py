@@ -162,7 +162,7 @@ def compare_baseline(path, provided):
     if not os.path.exists(path):
         print("windows-pe: there is no baseline at %s to compare against" % path)
         return 1
-    with open(path) as handle:
+    with open(path, encoding="utf-8") as handle:
         baseline = {line.strip() for line in handle if line.strip() and not line.startswith("#")}
     measured = set(provided)
     missing = sorted(measured - baseline)
@@ -196,7 +196,7 @@ def main(argv):
                 index += 1
         if provided_path is None or baseline_path is None:
             raise SystemExit("windows-pe: compare needs --provided and --baseline")
-        with open(provided_path) as handle:
+        with open(provided_path, encoding="utf-8") as handle:
             provided = sorted({line.strip() for line in handle if line.strip()})
         if not provided:
             print("windows-pe: the loader provided none of the census's names, which is the state entry 321 found and "
@@ -240,7 +240,7 @@ def main(argv):
                     index += 1
             if system_dir is None or guest is None:
                 raise SystemExit("windows-pe: census needs --system-dir and --guest")
-            with open(guest) as handle:
+            with open(guest, encoding="utf-8") as handle:
                 guest_names = [line.strip() for line in handle if line.strip()]
             found, provided, trapped, exported = census(data, system_dir, guest_names)
             for library, names in found:

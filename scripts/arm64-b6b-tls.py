@@ -35,7 +35,7 @@ def main(argv):
     blob = open(argv[1], "rb").read()
     base = int(argv[2], 16)
     where = {}
-    for line in open(argv[3]):
+    for line in open(argv[3], encoding="utf-8"):
         parts = line.split()
         if len(parts) >= 3:
             where[parts[2]] = int(parts[0], 16)

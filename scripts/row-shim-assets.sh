@@ -8,6 +8,9 @@
 #
 # Linux-guarded: it builds a C harness and dlopens the shim to reach the surface from outside a guest.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 require_linux "shim assets" "builds a C harness and dlopens the shim to call the AAsset surface from outside a guest"
 cd "$(dirname "$0")/.."

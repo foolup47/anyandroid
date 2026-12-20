@@ -127,7 +127,7 @@ def main(argv: list[str]) -> int:
     # Compute before opening the file for writing: the first version opened it for writing and then called stamp(), so a refusal
     # truncated docs/DECISIONS.md to nothing (docs/DECISIONS.md entry 550). A step that can destroy the file it edits must not
     # open it until it has the whole new text in hand.
-    text = open(PATH).read()
+    text = open(PATH, encoding="utf-8").read()
     stamped = stamp(text, value, count)
     if stamped == text:
         print(f"entry-stamp: the newest block already carries `{value}` over {count} files; nothing written")

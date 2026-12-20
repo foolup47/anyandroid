@@ -3,6 +3,9 @@
 # (scripts/jni-table.py checks the generated file), and what a native sees when it reaches one of them, measured from
 # the native's side in crates/native/tests/jni_javavm.rs (docs/DECISIONS.md entry 371).
 set -u
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 python3 scripts/jni-table.py || { echo "shim jni javavm: the JavaVM table disagrees with the header"; exit 1; }
 tmp=$(mktemp)
 python3 scripts/jni-table.py --emit-vm "$tmp" >/dev/null || { echo "shim jni javavm: the JavaVM refusals could not be generated"; exit 1; }

@@ -81,7 +81,7 @@ def check_strict(number, body):
     if not os.path.exists(log_path):
         return ("shape only", "entry %d's cold gate line names %s line %d and quotes a gate line; that log is not on this"
                 " host, so only the shape of the quote was checked" % (number, log_path, line_number))
-    lines = open(log_path, errors="replace").read().splitlines()
+    lines = open(log_path, errors="replace", encoding="utf-8").read().splitlines()
     if not 0 < line_number <= len(lines):
         return (
             "names a line the log does not have",
@@ -101,7 +101,7 @@ def check_strict(number, body):
 
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else DOC
-    text = open(path).read()
+    text = open(path, encoding="utf-8").read()
     heads = list(HEADING.finditer(text))
     if not heads:
         print("entry cold gate: %s defines no entry, so nothing can be checked" % path)

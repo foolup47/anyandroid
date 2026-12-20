@@ -13,6 +13,9 @@
 #   * a dependency that is present but not beside the guest is refused too - the mutation for "loaded but not in scope";
 #   * a cycle (each image names the other) stops with the name it could not place instead of recursing.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 require_linux "loader dependencies" "builds ELF guests with the host's compiler and loads them in a Linux process"
 cd "$(dirname "$0")/.."

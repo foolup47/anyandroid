@@ -95,7 +95,7 @@ def main(argv):
         return 2
     path = argv[1]
     write = "--write" in argv[2:]
-    lines = open(path).read().split("\n")
+    lines = open(path, encoding="utf-8").read().split("\n")
 
     # Split the file into the preamble and one segment per case, so a directive can be written above its label and every
     # other line stays where it was.

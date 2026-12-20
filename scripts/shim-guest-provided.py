@@ -39,7 +39,7 @@ def main(argv):
         print("shim-guest-provided: %s defines %d names" % (path, len(got)))
         guest |= got
     guest = os.environ.get("SHIM_GUEST", "luanti")
-    census = [l.strip() for l in open("crates/shim/census/%s.symbols.txt" % guest)
+    census = [l.strip() for l in open("crates/shim/census/%s.symbols.txt" % guest, encoding="utf-8")
               if l.strip() and not l.startswith("#")]
     shared = sorted(set(census) & guest)
     # The header travels with the list: this file is a snapshot tied to those two objects, it is committed, and it

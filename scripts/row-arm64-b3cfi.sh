@@ -17,6 +17,9 @@
 # This is B3 groundwork, not B7 acceptance and not exception handling: no personality routine, no landing pad, no
 # throw, and every CFI form this fixture does not use is refused by name rather than guessed at.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 require_linux "arm64 b3cfi" "builds an AArch64 fixture with the host assembler and linker and reads the object it produced"
 cd "$(dirname "$0")/.."

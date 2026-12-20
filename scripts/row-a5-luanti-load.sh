@@ -19,6 +19,9 @@
 # trapped name resolves into the shim, a guest name into a guest object, a host name into the shim or another library.
 # The count of traps is printed in the row's own output, and a doctored report is refused.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 require_linux "a5 luanti load" "dlopens an Android ELF object against a Linux .so built by this row"
 cd "$(dirname "$0")/.."

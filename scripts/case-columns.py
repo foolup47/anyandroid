@@ -31,7 +31,7 @@ def macros_in(path):
     """The fixture's own macros, so a case written through one is read rather than counted as writing nothing."""
     macros = {}
     current = None
-    for line in open(path):
+    for line in open(path, encoding="utf-8"):
         text = line.strip()
         m = re.match(r"^\.macro\s+([A-Za-z_][A-Za-z0-9_]*)", text)
         if m:
@@ -65,7 +65,7 @@ def read(path):
     pending = None
     cur = None
     macros = macros_in(path)
-    for line in open(path):
+    for line in open(path, encoding="utf-8"):
         text = line.strip()
         m = re.match(r"^//\s*compare:\s*(.*)$", text)
         if m:
@@ -99,7 +99,7 @@ def read(path):
 def mask(path, decl):
     kept = 0
     out = path + ".masked"
-    with open(path) as src, open(out, "w", encoding="utf-8", newline="\n") as dst:
+    with open(path, encoding="utf-8") as src, open(out, "w", encoding="utf-8", newline="\n") as dst:
         for line in src:
             parts = line.split()
             if not parts or parts[0] not in decl:

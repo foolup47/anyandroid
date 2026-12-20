@@ -144,7 +144,7 @@ def check_stray_paragraph(entry, others):
 
 def main() -> int:
     path = sys.argv[1] if len(sys.argv) > 1 else "docs/DECISIONS.md"
-    text = open(path).read()
+    text = open(path, encoding="utf-8").read()
     found = entries(text)
     if not found:
         print("entry structure: no entries in %s, so nothing is checked" % path)

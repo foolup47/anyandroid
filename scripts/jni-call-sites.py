@@ -65,7 +65,7 @@ def main():
         at = args.index("--offset")
         offset_of_interest = int(args[at + 1], 0)
         del args[at:at + 2]
-    text = open(args[0]).read() if args else sys.stdin.read()
+    text = open(args[0], encoding="utf-8").read() if args else sys.stdin.read()
     lines = text.splitlines()
     totals = {"stack-slot": 0, "rodata": 0, "register": 0, "no-write-in-window": 0}
     per_offset = {}

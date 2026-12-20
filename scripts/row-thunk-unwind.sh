@@ -12,6 +12,9 @@
 # cannot run because an earlier one failed says so, and the exit status is the verdict's, not the first check's
 # (entry 418).
 set -u
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.." || exit 1
 out=target/thunk
 mkdir -p "$out"

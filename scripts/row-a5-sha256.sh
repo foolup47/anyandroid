@@ -7,6 +7,9 @@
 # a fetch that times out - and it says which it did in its own output, so a green gate never implies the row ran.
 # A digest that does not match the pin is not unavailability: the artifact changed, and that fails.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 require_linux "a5 sha256" "loads an Android ELF object and a Linux .so built by this row"
 cd "$(dirname "$0")/.."

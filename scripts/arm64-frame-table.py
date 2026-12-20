@@ -22,7 +22,7 @@ import sys
 def capture(path):
     registers = None
     stack = {}
-    for line in open(path):
+    for line in open(path, encoding="utf-8"):
         parts = line.split()
         if not parts:
             continue
@@ -42,7 +42,7 @@ def capture(path):
 
 def unwind(path):
     frames = []
-    for line in open(path):
+    for line in open(path, encoding="utf-8"):
         line = line.strip()
         # Only the frame's own line is a frame: the line after it says where the saved frame pointer was read, and a
         # `no FDE covers` line ends the walk. Anything else in this file is commentary.

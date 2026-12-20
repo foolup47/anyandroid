@@ -48,7 +48,7 @@ def main(argv):
     if len(argv) < (2 if pairs else 3):
         print(__doc__.strip().splitlines()[1], file=sys.stderr)
         return 2
-    source = open(argv[1]).read()
+    source = open(argv[1], encoding="utf-8").read()
     start = source.index("pub const COVERED")
     end = source.index("];", start)
     forms = re.findall(r'\("([a-z_0-9]+)",\s*(0x[0-9a-f_]+),\s*(0x[0-9a-f_]+),\s*([A-Z_0-9 |]+)\)', source[start:end])

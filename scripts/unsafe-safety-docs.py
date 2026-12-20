@@ -26,7 +26,7 @@ FN = re.compile(r"^\s*pub (?:const )?unsafe (?:extern \"[^\"]*\" )?fn (\w+)")
 
 def hidden_by_allow(path):
     """Functions a file's own `allow(clippy::missing_safety_doc)` keeps out of the lint, counted so the debt is visible."""
-    with open(path, errors="replace") as fh:
+    with open(path, errors="replace", encoding="utf-8") as fh:
         text = fh.read()
     if "allow(clippy::missing_safety_doc)" not in text:
         return 0
@@ -34,7 +34,7 @@ def hidden_by_allow(path):
 
 
 def scan(path):
-    with open(path, errors="replace") as fh:
+    with open(path, errors="replace", encoding="utf-8") as fh:
         lines = fh.readlines()
     bad = []
     for i, line in enumerate(lines):
@@ -74,7 +74,7 @@ def load_baseline(root, path=None, normalise=True):
         return set(), 0
     out = set()
     rewritten = 0
-    for line in open(path):
+    for line in open(path, encoding="utf-8"):
         line = line.strip()
         if not line or line.startswith("#"):
             continue

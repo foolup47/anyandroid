@@ -27,7 +27,7 @@ def build_report() -> str:
                      key=os.path.getmtime)
     if not reports:
         sys.exit("shim-traps: the shim build wrote no exports-report.txt, so there is no trap column to read")
-    return open(reports[-1]).read()
+    return open(reports[-1], encoding="utf-8").read()
 
 
 def trap_names(report: str) -> list[str]:
@@ -79,7 +79,7 @@ def main() -> int:
     text = render(names)
     print(f"shim traps: the build classifies {len(names)} names as traps")
     if args.check:
-        current = open(OUT).read() if os.path.exists(OUT) else ""
+        current = open(OUT, encoding="utf-8").read() if os.path.exists(OUT) else ""
         if current != text:
             print("shim traps: crates/native/src/shim/traps_gen.rs is not what this script generates")
             return 1

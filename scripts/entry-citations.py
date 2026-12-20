@@ -24,7 +24,7 @@ NUM = re.compile(r"\b(\d{1,3})\b")
 
 
 def entry_numbers(path):
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         text = fh.read()
     return {int(n) for n in re.findall(r"^## (\d+)\.", text, re.M)}
 
@@ -37,7 +37,7 @@ def citations(root):
                 if not name.endswith(EXTS):
                     continue
                 path = os.path.join(dirpath, name)
-                with open(path, errors="replace") as fh:
+                with open(path, errors="replace", encoding="utf-8") as fh:
                     for lineno, line in enumerate(fh, 1):
                         for m in CITE.finditer(line):
                             tail = m.group(1)
@@ -52,7 +52,7 @@ def exceptions(root):
     path = os.path.join(root, "scripts", "entry-citation-exceptions.txt")
     out = []
     if os.path.exists(path):
-        for line in open(path):
+        for line in open(path, encoding="utf-8"):
             line = line.strip()
             if not line or line.startswith("#"):
                 continue

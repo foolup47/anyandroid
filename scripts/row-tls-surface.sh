@@ -13,6 +13,9 @@
 # fetching, so its numbers come from the pinned object. An argument is for a caller that has an object in hand. There is no
 # default path, because the one this row used to carry was a path nothing in the tree writes (docs/DECISIONS.md entry 633).
 set -u
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 object=${1:-}
 # An argument that names nothing fails rather than falling back: the fallback is for a run that names no object at all, and
 # an argument the row ignores is decoration (docs/DECISIONS.md entry 632).

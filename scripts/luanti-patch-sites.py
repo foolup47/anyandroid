@@ -48,7 +48,7 @@ def main(argv):
             % (object_path, _vaddr, _offset, vaddr, offset))
     base = guard = None
     rows = []
-    for line in open(sites):
+    for line in open(sites, encoding="utf-8"):
         fields = line.split()
         if not fields:
             continue

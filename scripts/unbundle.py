@@ -6,8 +6,8 @@ def flush():
     p=os.path.join(out,cur); os.makedirs(os.path.dirname(p),exist_ok=True)
     t=''.join(buf)
     t=t[:-1] if t.endswith('\n\n') else t
-    open(p,'w',newline='').write(t)
-for line in open(src,newline=''):
+    open(p,'w',newline='', encoding="utf-8").write(t)
+for line in open(src,newline='', encoding="utf-8"):
     if line.startswith('#===FILE '):
         flush(); cur=line[9:].strip(); buf=[]
     elif cur is not None: buf.append(line)

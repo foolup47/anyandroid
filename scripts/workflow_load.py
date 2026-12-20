@@ -46,7 +46,7 @@ RejectDuplicates.add_constructor(
 
 def load(path):
     """Return the parsed document, or raise DuplicateKey / yaml.YAMLError."""
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         return yaml.load(fh, Loader=RejectDuplicates)
 
 

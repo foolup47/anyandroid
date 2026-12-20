@@ -7,6 +7,9 @@
 # must check are the census's own numbers for this object (entry 316): RELATIVE 45027, R_X86_64_64 3728, and 1174 for
 # the GLOB_DAT and JUMP_SLOT slots together (230 + 944).
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 # No host guard: nothing here is Linux-only. The object is parsed, mapped and read back through the loader's own
 # `Pages`, which has a Windows backend (`crates/loader/src/platform.rs`, `#[cfg(windows)]`), and the row builds no

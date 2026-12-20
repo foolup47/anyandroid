@@ -31,7 +31,7 @@ def main(argv):
     found = []
     for path in scripts(root):
         try:
-            lines = open(path, errors="replace").read().splitlines()
+            lines = open(path, errors="replace", encoding="utf-8").read().splitlines()
         except OSError:
             continue
         for i, line in enumerate(lines):

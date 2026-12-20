@@ -60,11 +60,11 @@ def number(word):
 
 def main():
     # Distinct indices, not assignments: one entry can be assigned under two cfg blocks, and that is still one entry.
-    answered = len(set(ANSWER.findall(open(ENV).read())))
+    answered = len(set(ANSWER.findall(open(ENV, encoding="utf-8").read())))
     problems = []
     for path in FILES:
         try:
-            text = open(path).read()
+            text = open(path, encoding="utf-8").read()
         except OSError:
             continue
         for pattern in PATTERNS:

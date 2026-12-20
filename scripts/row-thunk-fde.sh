@@ -7,6 +7,9 @@
 # numbers, none of which may exceed the 17 a walker can ask for. The check that this can fail is a mutation: the FDE's CIE
 # pointer is set back to zero, which is the value this tree used to write, and readelf then reads the FDE as a CIE.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 # The tools this row needs, declared rather than assumed: it assembles a .s with `as` and decodes it with `readelf`, and a
 # host without them cannot run it. A row that reddens the gate for a toolchain it does not have trains people to ignore

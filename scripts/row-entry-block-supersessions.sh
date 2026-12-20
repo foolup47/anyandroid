@@ -15,6 +15,9 @@
 #   4. a correction that is not in the log is refused, so a successor's prose alone is not enough;
 #   5. a supersession excuses exactly one line: another line of the same block missing from the log still fails.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 cd "$(dirname "$0")/.."
 failures=0

@@ -11,6 +11,9 @@
 # hazard belongs to, and it runs against a guest it did not build: the fixture job builds the guest and uploads it, this
 # job downloads it, and both print its sha256 so the two runs are shown to measure the same bytes.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"

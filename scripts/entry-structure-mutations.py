@@ -38,7 +38,7 @@ def main() -> int:
     doc = sys.argv[1] if len(sys.argv) > 1 else "docs/DECISIONS.md"
     out = sys.argv[2] if len(sys.argv) > 2 else "/tmp/entry-structure"
     os.makedirs(out, exist_ok=True)
-    text = open(doc).read()
+    text = open(doc, encoding="utf-8").read()
     start, end = newest_span(text)
     newest = text[start:end]
 

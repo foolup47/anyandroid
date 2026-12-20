@@ -16,6 +16,15 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 n=${1:-}
+# A bundle carries the worktree, so an untracked file rides into it: pair.rs did twice and the restamp tool once, and each
+# time a human grep caught it after the cut rather than the cut refusing it. A dirty worktree has no commit to belong to, and
+# a tarball that carries files no commit holds is a tree nobody can reproduce (docs/DECISIONS.md entry 648).
+dirty=$(git status --porcelain 2>/dev/null)
+if [ -n "$dirty" ]; then
+  echo "bundle: refusing: the worktree is not clean, so the tarball would carry files no commit holds:"
+  printf '%s\n' "$dirty" | head -10 | sed 's/^/  /'
+  exit 2
+fi
 if [ -z "$n" ]; then
   echo "bundle: usage: scripts/bundle.sh <number>"
   exit 1

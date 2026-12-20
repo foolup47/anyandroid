@@ -9,6 +9,9 @@
 # below run on every invocation so the row proves which difference it is looking at instead of printing two lists of the
 # same names.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 
 out=$(python3 scripts/unsafe-safety-docs.py .) || {

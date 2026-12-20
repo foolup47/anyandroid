@@ -7,6 +7,9 @@
 #
 # Proved able to fail: adding a name to the file makes the regenerated text differ and the row red.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 require_linux "shim traps generated" "builds the shim for the luanti census and reads its exports report"
 cd "$(dirname "$0")/.."

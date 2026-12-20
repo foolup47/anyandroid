@@ -18,7 +18,7 @@ CALLED = re.compile(r"scripts/[A-Za-z0-9_.-]+\.(?:sh|py)")
 def main(argv):
     gate = argv[1] if len(argv) > 1 else "scripts/gate.sh"
     root = argv[2] if len(argv) > 2 else "scripts"
-    text = open(gate).read()
+    text = open(gate, encoding="utf-8").read()
     called = sorted(set(CALLED.findall(text)))
     present = set()
     for name in os.listdir(root):

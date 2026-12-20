@@ -56,7 +56,7 @@ def table_classes():
     declares is a failure that names the reason. It never becomes a shorter audit that passes.
     """
     try:
-        with open(TABLE) as f:
+        with open(TABLE, encoding="utf-8") as f:
             text = f.read()
     except OSError as e:
         sys.stderr.write("signature-audit: cannot read " + TABLE + ": " + str(e) + "\n")
@@ -158,7 +158,7 @@ def ensure_framework_jar():
             with urllib.request.urlopen(url, timeout=120) as r, open(zip_path, "wb") as f:
                 f.write(r.read())
             with zipfile.ZipFile(zip_path) as z:
-                with z.open("android-34/android.jar") as src, open(FW + ".tmp", "wb") as dst:
+                with z.open("android-34/android.jar", encoding="utf-8") as src, open(FW + ".tmp", "wb") as dst:
                     dst.write(src.read())
             os.replace(FW + ".tmp", FW)
             os.remove(zip_path)
@@ -173,7 +173,7 @@ def ensure_framework_jar():
 
 def deviations_from_file(path):
     """Read a deviation list produced earlier (one "class#member -> detail" per line)."""
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return [l.strip() for l in f if l.strip() and not l.startswith("#")]
 
 
@@ -231,7 +231,7 @@ def main():
     baseline = sys.argv[sys.argv.index("--baseline") + 1] if "--baseline" in sys.argv else BASELINE
     known = set()
     if os.path.exists(baseline):
-        with open(baseline) as f:
+        with open(baseline, encoding="utf-8") as f:
             known = {l.strip() for l in f if l.strip() and not l.startswith("#")}
     new = [l for l in lines if l not in known]
     fixed = sorted(known - set(lines))

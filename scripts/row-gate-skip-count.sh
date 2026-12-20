@@ -6,6 +6,9 @@
 # a line that only looks like a skip but is not at the start of the line. The summary must count exactly one skip, name
 # it, and count all three rows.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 
 d=$(mktemp -d)

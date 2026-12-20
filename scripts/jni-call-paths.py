@@ -61,7 +61,7 @@ def symbols_with_sizes(path):
 
 def disassembly(path, given):
     if given:
-        with open(given) as handle:
+        with open(given, encoding="utf-8") as handle:
             return handle.read().splitlines()
     out = subprocess.run(
         ["objdump", "-d", "--no-show-raw-insn", path], capture_output=True, text=True, encoding="utf-8", check=True

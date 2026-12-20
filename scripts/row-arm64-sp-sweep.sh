@@ -13,6 +13,9 @@
 # engine disagreement every time, which is the wrong reading. Running the cases in the reverse order and requiring the same
 # per-case results turns that into a plain fixture failure.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 fixture=fixtures/arm64/sp-sweep

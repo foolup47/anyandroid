@@ -6,6 +6,9 @@
 # version asserts the state the correction leaves behind, which is stable: for each recorded correction the old value must appear
 # as no tree line in the current file, and the new value must appear as one.
 set -u
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 doc=docs/DECISIONS.md
 record=scripts/entry-tree-corrections.txt

@@ -14,6 +14,9 @@
 # The same run re-reads the APK's ARM64 library, so the parser numbers from entry 186 are still the ones this
 # tree produces, and asks the x86_64-only entry point to refuse the fixture by machine.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 require_linux "elf-image" "maps an ELF object built by the host toolchain"
 cd "$(dirname "$0")/.."

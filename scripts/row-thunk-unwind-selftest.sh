@@ -6,6 +6,9 @@
 # verdict it has not reached is worse than one that hides a diagnostic. This runs the row twice - once as it stands, once
 # with a named check forced to fail - and asserts what the output says about itself (docs/DECISIONS.md entry 419).
 set -u
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.." || exit 1
 pass_line="thunk unwind: every check passed"
 frontier="thunk unwind: frontier on"

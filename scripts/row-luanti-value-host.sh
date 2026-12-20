@@ -15,6 +15,9 @@
 # the oracle computed here from the APK; a mismatch is a failure, and the frontier is printed only when the load is refused
 # (docs/DECISIONS.md entries 493 and 506).
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 # The row branches on which half it can run and prints which, before it measures anything. The extraction and the oracle are
 # portable (python's zipfile and hashlib); what the Windows half still needs is a link line that puts the shim into a PE object

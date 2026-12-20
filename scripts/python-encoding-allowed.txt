@@ -1,0 +1,2 @@
+# Binary opens that need no encoding, one path per line, with the reason after the path.
+# An entry here is a record, not a rule: the check fails on any other text open without an encoding.

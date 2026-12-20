@@ -393,7 +393,7 @@ def match_symbols(path, funcs_path, section_address):
     data = open(path, "rb").read()
     cies, fdes = parse(data, section_address)
     funcs = {}
-    for line in open(funcs_path):
+    for line in open(funcs_path, encoding="utf-8"):
         parts = line.split()
         if len(parts) == 3:
             funcs[int(parts[0], 16)] = int(parts[1], 16)
@@ -417,12 +417,12 @@ def unwind(path, section_address, stack_path, frames_path, limit):
     data = open(path, "rb").read()
     cies, fdes = parse(data, section_address)
     stack = {}
-    for line in open(stack_path):
+    for line in open(stack_path, encoding="utf-8"):
         parts = line.split()
         if len(parts) == 3 and parts[0] == "stack":
             stack[int(parts[1], 0)] = int(parts[2], 16)
     first = None
-    for line in open(frames_path):
+    for line in open(frames_path, encoding="utf-8"):
         parts = line.split()
         if len(parts) == 4 and parts[0] == "frame":
             first = (int(parts[1], 16), int(parts[2], 16), int(parts[3], 16))
@@ -523,7 +523,7 @@ def main(argv):
     cfa = registers.get(cfa_reg, 0) + cfa_offset
     ra_at = cfa + ra_offset
     stack = {}
-    for line in open(argv[5]):
+    for line in open(argv[5], encoding="utf-8"):
         parts = line.split()
         if len(parts) == 3 and parts[0] == "stack":
             stack[int(parts[1], 0)] = int(parts[2], 16)

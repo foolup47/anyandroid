@@ -5,6 +5,9 @@
 # `struct JNINativeInterface` has 233, so a guest calling entry 232 - GetObjectRefType - indexed one word
 # past the end of the table.
 set -u
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 python3 scripts/jni-table.py || { echo "shim jni table: the constants disagree with the header"; exit 1; }
 # Every sentence that names how many entries this environment answers has to name the number it answers
 # (docs/DECISIONS.md entry 370): a comment that says six while the test asserts nine reads green and misinforms.

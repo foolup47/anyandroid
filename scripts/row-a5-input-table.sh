@@ -7,6 +7,9 @@
 # checked against the artifact, so this row reads every row of the table, takes the named object out of the pinned APK, and
 # compares path, digest and size. Two mutations prove it can fail: a flipped digest and a path moved to the other ABI.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 cd "$(dirname "$0")/.."
 failures=0

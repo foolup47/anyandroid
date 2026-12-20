@@ -6,6 +6,9 @@
 # a run, and each check is proved able to fail by a mutation of the thing it checks - a selector that ran every row, and
 # a merge that accepted a gap. A check that cannot fail is the defect this repository keeps finding
 # (docs/DECISIONS.md entry 285 and the entries it names).
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 set -uo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)

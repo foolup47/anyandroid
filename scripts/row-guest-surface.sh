@@ -10,6 +10,9 @@
 # The skip contract is the A5 rows': an unavailable artifact skips with a named reason and exit 0, a digest that does
 # not match the pin fails.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 require_linux "guest surface" "loads an Android ELF object and a Linux .so built by this row"
 cd "$(dirname "$0")/.."

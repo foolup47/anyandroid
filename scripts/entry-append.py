@@ -35,7 +35,7 @@ def main() -> int:
             continue
         kept.append(line)
     path = "docs/DECISIONS.md"
-    text = open(path).read().rstrip("\n")
+    text = open(path, encoding="utf-8").read().rstrip("\n")
     text += "\n\n" + "\n".join(kept).rstrip("\n") + "\n\n" + CLOSING
     open(path, "w", encoding="utf-8", newline="\n").write(text)
     print("entry-append: the entry is appended and the closing block is written once")

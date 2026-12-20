@@ -58,8 +58,8 @@ def members(text):
 
 
 def main():
-    names = members(open(HEADER).read())
-    rows = re.findall(r"\((\d+), \"([A-Za-z_][A-Za-z0-9_]*)\"\)", open(TABLE).read())
+    names = members(open(HEADER, encoding="utf-8").read())
+    rows = re.findall(r"\((\d+), \"([A-Za-z_][A-Za-z0-9_]*)\"\)", open(TABLE, encoding="utf-8").read())
     problems = []
     seen = set()
     for index, name in rows:

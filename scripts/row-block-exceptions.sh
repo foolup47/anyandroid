@@ -6,6 +6,9 @@
 # one-line log, checks that a declared exception turns the failing entries green, and then mutates the exception file
 # once per rule the guard states, because a rule with no mutation behind it is a sentence rather than a check
 # (docs/DECISIONS.md entry 285 and the entries it names).
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 set -uo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)

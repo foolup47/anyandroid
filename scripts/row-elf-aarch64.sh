@@ -10,6 +10,9 @@
 # caller that maps or runs a file keeps using it, which this row checks by asking the strict entry point to
 # refuse the ARM64 file by name.
 set -euo pipefail
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
 require_linux "elf-aarch64" "reads an ELF object with the host toolchain"
 cd "$(dirname "$0")/.."

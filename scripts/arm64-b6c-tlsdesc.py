@@ -35,7 +35,7 @@ IMAGE = 0x8000
 
 def read_syms(path):
     out = {}
-    for line in open(path):
+    for line in open(path, encoding="utf-8"):
         parts = line.split()
         if len(parts) >= 3:
             out[parts[2]] = int(parts[0], 16)

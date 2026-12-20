@@ -9,6 +9,9 @@
 # negative return is refused by the probe before this row sees a line, so `-1` can never be recorded as completion
 # (docs/DECISIONS.md entry 386).
 set -u
+# A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
+# line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 out=$(bash scripts/probe-jni-guest-environment.sh 2>&1)
 printf '%s\n' "$out" | grep -E 'jni trace|probe jni guest environment' || true
 reached=$(printf '%s\n' "$out" | sed -n 's/.*first call through this environment is entry \([0-9]*\) \(.*\), stopped because \(.*\) against \(.*\)$/\1 \2 \3 \4/p' | head -1)

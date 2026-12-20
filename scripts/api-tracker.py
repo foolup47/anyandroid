@@ -388,9 +388,9 @@ def main():
     print(json.dumps(res, indent=2))
     if "--update" in sys.argv:
         p = os.path.join(ROOT, "compat", "tracker.json")
-        t = json.load(open(p))
+        t = json.load(open(p, encoding="utf-8"))
         t["framework_apis"] = res
-        json.dump(t, open(p, "w", encoding="utf-8", newline="\n"), indent=2); open(p, "a").write("\n")
+        json.dump(t, open(p, "w", encoding="utf-8", newline="\n"), indent=2); open(p, "a", encoding="utf-8").write("\n")
         listing = os.path.join(ROOT, "compat", "api-resolution.txt")
         open(listing, "w", encoding="utf-8", newline="\n").write(resolution_text(api, parents, impl, stubs, res_members))
         print("wrote %s" % listing, file=sys.stderr)
