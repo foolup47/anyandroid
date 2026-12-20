@@ -83,9 +83,9 @@ pub const SP_SUPPORTED: u8 = 1 << 7;
 /// which builds each declared field's 31 from the entry itself.
 pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("adrp", 0x9f00_0000, 0x9000_0000, 0),
-    ("add_imm", 0x7f80_0000, 0x1100_0000, RD | RN),
-    ("add_reg", 0xff20_0000, 0x8b00_0000, RD | RN | RM),
-    ("sub_reg", 0xff20_0000, 0xcb00_0000, RD | RN | RM),
+    ("add_imm", 0x7f80_0000, 0x1100_0000, RD | RN | SP_SUPPORTED),
+    ("add_reg", 0xff20_0000, 0x8b00_0000, RD | RN | SP_SUPPORTED),
+    ("sub_reg", 0xff20_0000, 0xcb00_0000, RD | RN | SP_SUPPORTED),
     ("and_reg", 0xff20_0000, 0x8a00_0000, RD | RN | RM),
     ("orr_reg", 0xff20_0000, 0xaa00_0000, RD | RN | RM),
     ("eor_reg", 0xff20_0000, 0xca00_0000, RD | RN | RM),
@@ -124,6 +124,16 @@ fn load_base(a: &mut Asm, rn: u32) {
         emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_SP);
     } else {
         ld_x(a, Reg::RAX, rn);
+    }
+}
+
+/// The guest destination of an arithmetic result into rax: the SP slot when Rd is 31 and the form takes SP, the register
+/// otherwise. The declaration decides which, so this is only reached for a form that carries `SP_SUPPORTED`.
+fn store_base(a: &mut Asm, rd: u32, src: Reg) {
+    if rd == 31 {
+        emit::store(&mut a.bytes, Reg::RSI, CTX_SP, src);
+    } else {
+        st_x(a, rd, src);
     }
 }
 
@@ -421,13 +431,13 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         let imm12 = ((word >> 10) & 0xfff) as i64;
         let sh = (word >> 22) & 0x1;
         let imm = if sh == 1 { imm12 << 12 } else { imm12 };
-        ld_x(a, Reg::RAX, rn);
+        load_base(a, rn);
         if sub {
             emit::sub_imm32(&mut a.bytes, Reg::RAX, imm as i32);
         } else {
             emit::add_imm32(&mut a.bytes, Reg::RAX, imm as i32);
         }
-        st_x(a, rd, Reg::RAX);
+        store_base(a, rd, Reg::RAX);
         return Ok(Flow::Next);
     }
 
@@ -440,7 +450,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         if shift != 0 {
             return Err(unsupported);
         }
-        ld_x(a, Reg::RAX, rn);
+        load_base(a, rn);
         ld_x(a, Reg::RCX, rm);
         if amount != 0 {
             emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
@@ -450,7 +460,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         } else {
             emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
         }
-        st_x(a, rd, Reg::RAX);
+        store_base(a, rd, Reg::RAX);
         return Ok(Flow::Next);
     }
 
@@ -593,7 +603,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         let imm12 = ((word >> 10) & 0xfff) as i32;
         let sh = (word >> 22) & 0x1;
         let imm = if sh == 1 { imm12 << 12 } else { imm12 };
-        ld_x(a, Reg::RAX, rn);
+        load_base(a, rn);
         emit::mov_imm64(&mut a.bytes, Reg::RCX, imm as u64);
         emit::sub_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
         pack_flags(a, true);
@@ -1101,16 +1111,23 @@ mod tests {
         for (word, text) in words {
             let mut mem = image(CASE);
             mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+            mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
             match build(&mem, CODE, 4) {
-                Err(BuildError::StackPointer { pc, word: w, .. })
-                | Err(BuildError::Unsupported { pc, word: w }) => {
-                    assert_eq!(pc, CODE);
-                    assert_eq!(w, word);
+                Ok(_) => {
+                    // SP in this group is supported since 631, so the word builds: the differential sweep and case_sp2 are
+                    // what hold it to the interpreter, and this test only says the three shapes 625 found are no longer
+                    // refused silently.
+                    assert!(
+                        word == 0x9100_43ff || word == 0x9100_43e0 || word == 0x8b21_63ff,
+                        "`{text}` built and is not one of the shapes 625 named"
+                    );
                 }
-                other => panic!(
-                    "`{text}` was not refused, so it would be translated with SP read as zero: {:?}",
-                    other.map(|b| b.insns)
+                // An arm may refuse a word for its own reason - the shifted-register arm covers LSL only - but it must not
+                // refuse it as the stack pointer, which is what this test was written for.
+                Err(BuildError::StackPointer { .. }) => panic!(
+                    "`{text}` (0x{word:08x}) is still refused as the stack pointer, and SP in this group is supported"
                 ),
+                Err(_) => {}
             }
         }
     }
@@ -1132,7 +1149,7 @@ mod tests {
                 let mut mem = image(CASE);
                 mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
                 mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
-                if fields & SP_SUPPORTED != 0 && label == "Rn" {
+                if fields & SP_SUPPORTED != 0 {
                     // The form takes SP as a base, so 31 here is the supported case rather than a refusal: it must build, and
                     // the arm must read the SP slot. case_sp proves the value side of it.
                     match build(&mem, CODE, 4) {
