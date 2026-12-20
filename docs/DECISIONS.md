@@ -31146,3 +31146,54 @@ the arm's correctness is untested, since it was reverted before any branch fix c
 Executable tree: `26f41adfde42ef7d` over 1051 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 651. MOV-wide lands, and the two differences were the harness
+
+**1. The two "branch defects" were the harness.** 650 reported `case_branch_cond` and `case_branch_ge` as differing on x1 to
+x4 and nzcv once MOV-wide let them past the refusal, and the theory that followed was about the branch group. It was wrong.
+`pair.rs` broke out of the translated loop on `next == STOP || ctx.x[30] == STOP_WORD`, and x[30] holds the stop word from
+the seed, so **every translated case stopped after its first block**. The translator was running one instruction and the
+pair was reporting the rest as differences. The condition is now `next == STOP` alone, and the case that reproduced it in
+isolation (`movz x1,#0; movz x2,#0; subs xzr,x0,x3; b.ge; …` with the fixture's own inputs) agrees. A pair that reports a
+difference has to be shown able to run the case before the difference is believed, and this one had not been.
+
+**2. MOV-wide is in, and the corpus moved.** The MOVZ/MOVN/MOVK arm is back from 650's patch (32 and 64-bit, shifts 0 and
+16, MOVK as read, masked clear and or), and the pair now reads
+`248 case(s) enumerated, 2 agreed on 31 registers, sp and nzcv, 246 refused a form, 0 differed`. The two agreeing cases are
+`case_branch_cond` and `case_branch_ge`, the two that "differed" in 650. Each form was also checked in isolation against the
+interpreter: `movz x1,#7`, `movz x1,#0x5678; movk x1,#0x1234,lsl 16`, and `movn x2,#0` all agree on one lane each.
+
+**3. The floor is raised to the measured number, not to the ambition.** `scripts/arm64-pair-floor.txt` now holds `2`, the
+count this cut measured, and the row prints it beside the actual: `… 2 agreed …, floor 2`. Forced one above:
+`FAILED: 2 case(s) agreed and the recorded floor is 3: a form that stopped agreeing has lowered coverage`, exit 1, green
+again at 2. Nothing here claims coverage the pair did not measure: 246 cases still refuse a form, and the next form to land
+moves the floor by exactly what it measures.
+
+**4. `differed > 0` does fail the row.** `scripts/row-arm64-pair.sh` calls `fail` on any non-zero differed total, and the
+run in this cut shows `0 differed` in the same line as the floor. A translator bug therefore cannot sit in a green tree: it
+either differs, which is red, or it refuses, which is counted and capped by nothing but the floor's other side.
+
+**5. The trap was not inherited, and that is why three cuts of guards did not reach the sweep.** `set -e` does not
+carry an `ERR` trap into a function body or a subshell unless `errtrace` is on, so a command that failed inside one of the
+sweep row's functions exited the shell without the trap running: the row died after the `.text` comparison and printed
+nothing, which is exactly the Windows shape. All 135 row scripts now carry `set -Eeuo pipefail` (or `-E` added to whatever
+`set` line they had), and the proof is the one that matters rather than a top-level `false`: a `false` placed inside a
+function in the sweep row prints `FAILED at scripts/row-arm64-sp-sweep.sh:20: false` and exits 1, and the row is green
+again when the function is removed. The earlier proof passed at top level and told us nothing about the case that was
+failing.
+
+**6. A third producer confirms the golden cannot carry compiler-named symbols.** The verifier reports that on its own
+assembler (zig, cross-compiling aarch64-linux-gnu) b1a's `.text` is identical to the committed one while the symbol table is
+not: 131 entries, 114 written, 11 compiler temporaries and 6 unnamed, against 122/114/7/1 from the CI host. The 114 written
+symbols are the same, so the case labels the pair reads are stable and the pair is unaffected by the divergence. What varies
+is exactly the names a partition would bucket, which is the reason this cut buckets them instead of pinning them: a golden
+carrying compiler-chosen names cannot be producer-independent, and the divergence is now legible rather than invisible. The
+fixture's symbol design is left for its own cut; nothing here depends on it.
+
+**What this entry does not establish.** Nothing about the branch group's correctness beyond these two cases: they agree now,
+and 246 cases still never reach a comparison. The MOV-wide arm's 32-bit and shifted-by-16 MOVK paths have no case in the
+corpus that exercises them, so they are built and no case in the corpus has compared them.
+
+Executable tree: `2930dc7621322bfb` over 1051 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

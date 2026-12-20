@@ -5,7 +5,7 @@
 # rather than for the rows - the second time in a day that a row landed in a job that could not log it. The checker reads
 # every workflow, every job and every step, and requires the log at job level or on the step that runs the row. A mutation
 # proves it can fail: a copy of the workflow with the fixture job's job-level GATE_LOG removed is refused, naming the steps.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

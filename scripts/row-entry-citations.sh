@@ -2,7 +2,7 @@
 # An entry cited is an entry that exists. The tree cited entry 296 in three files before 296 was written, and the fence
 # guards could not see it: they check that an entry carrying a fence is in a guard list, not that a citation resolves
 # to an entry at all (docs/DECISIONS.md entry 296).
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

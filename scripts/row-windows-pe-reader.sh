@@ -7,7 +7,7 @@
 # different answer the reader must give, including the two that are failures: a library the image imports that the
 # system directory does not hold, and a census where the platform provides nothing - the state entry 321 found, which
 # must never pass quietly.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

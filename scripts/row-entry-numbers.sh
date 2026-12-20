@@ -6,7 +6,7 @@
 # file did not have (docs/DECISIONS.md entry 441). This row reads every heading in the file, requires the numbers to
 # increase strictly, and requires any known duplicate to still be exactly where it is recorded - so the exception is
 # checked too, and an exception that stops being true fails rather than sitting there.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

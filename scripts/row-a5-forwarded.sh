@@ -7,7 +7,7 @@
 # its stdio. This row calls the object's own CRYPTO_malloc/CRYPTO_free and its BIO file path, which reach malloc/free
 # and fopen/fprintf/fclose inside the shim, and checks what comes back against values computed here (docs/DECISIONS.md
 # entry 286). It skips with a named reason when the pinned artifact is unavailable, the same contract as the A5 row.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

@@ -4,7 +4,7 @@
 # An unwinder finds an object's frame tables by asking dl_iterate_phdr for its load bias and program headers. A
 # wrong bias does not fail, it unwinds in the wrong place, so the value is compared with the bias the loader
 # wrote into the module's relocations before anything is built on it (docs/DECISIONS.md entry 404).
-set -u
+set -Eu
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The stream a guest writes to is the object this shim exports, not a host FILE*: that is the measurement that
 # decided the stdio design (docs/NATIVE_SHIM_SPIKE.md, 3.3), so the row asserts it rather than describing it.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

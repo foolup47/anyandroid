@@ -9,7 +9,7 @@
 #
 # The list is the tool's output and not a memory of one: this script is the record, and it fails when it finds no
 # writer at all, because a script that printed nothing would be indistinguishable from a tree with nothing to find.
-set -u
+set -Eu
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

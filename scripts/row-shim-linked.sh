@@ -2,7 +2,7 @@
 # A guest that links against the shim, not one that loads it with dlopen: the C runtime names have to resolve to the
 # shim at link time and forward to the host from there. This is the shape a real guest has
 # (docs/NATIVE_SHIM_PLAN.md, section 7).
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

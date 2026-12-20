@@ -425,6 +425,48 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     let rm = (word >> 16) & 0x1f;
     let rt = rd;
 
+    // mov wide immediate: MOVZ, MOVN and MOVK, 32 and 64-bit, with the 16-bit shifts the encodings allow. The group was
+    // the first refusal in every case of the interpreter's corpus (docs/DECISIONS.md entry 650), so it is the first form
+    // the translator has to cover before the pair can compare anything at all.
+    if word & 0x1f80_0000 == 0x1280_0000 {
+        let sf = (word >> 31) & 1 == 1;
+        let opc = (word >> 29) & 0x3;
+        let hw = (word >> 21) & 0x3;
+        let imm16 = ((word >> 5) & 0xffff) as u64;
+        // A 32-bit MOV-wide may shift by 0 or 16 only; hw 2 and 3 are unallocated there and are refused rather than
+        // silently folded, because a wrong answer here would be compared against the interpreter and blamed on the pair.
+        if !sf && hw > 1 {
+            return Err(unsupported);
+        }
+        let shift = hw * 16;
+        let value = imm16 << shift;
+        let mask = if sf { u64::MAX } else { 0xffff_ffff };
+        match opc {
+            0b10 => {
+                // MOVZ: the register becomes the immediate, everything else zero.
+                emit::mov_imm64(&mut a.bytes, Reg::RAX, value & mask);
+                st_x(a, rd, Reg::RAX);
+            }
+            0b00 => {
+                // MOVN: the register becomes the complement of the shifted immediate.
+                emit::mov_imm64(&mut a.bytes, Reg::RAX, (!value) & mask);
+                st_x(a, rd, Reg::RAX);
+            }
+            0b11 => {
+                // MOVK: one 16-bit field is replaced and the rest of the register is kept, so this is a read, a masked
+                // clear and an or rather than a single store.
+                ld_x(a, Reg::RAX, rd);
+                emit::mov_imm64(&mut a.bytes, Reg::RCX, (!(0xffffu64 << shift)) & mask);
+                emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+                emit::mov_imm64(&mut a.bytes, Reg::RCX, value & mask);
+                emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+                st_x(a, rd, Reg::RAX);
+            }
+            _ => return Err(unsupported),
+        }
+        return Ok(Flow::Next);
+    }
+
     // adrp: 1 immlo 10000 immhi Rd
     if word & 0x9f00_0000 == 0x9000_0000 {
         let immlo = ((word >> 29) & 0x3) as u64;

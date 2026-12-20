@@ -8,7 +8,7 @@
 #
 # The row runs on either host and says which one it ran on: on Windows that is the measurement A4 is about, and on Linux
 # it is the same thunk with the same mapping, which is what the selftest checks before the guest is built.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

@@ -27,7 +27,7 @@
 # Host: the condition this probe looks for can only appear on a Windows host, where the guard row counts a repeat
 # faulting in a phase it does not promise. On any other host the row skips by name rather than reaching the cap and
 # reporting a "did not reproduce" over something that host cannot produce (entries 602 and 603).
-set -u
+set -Eu
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

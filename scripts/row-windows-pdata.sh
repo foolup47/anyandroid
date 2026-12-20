@@ -6,7 +6,7 @@
 # the RUNTIME_FUNCTION entries and decodes the first UNWIND_INFO headers. On a host with no .pdata it runs the negative
 # path instead: an image without an exception directory has to be reported as having none
 # (docs/DECISIONS.md entry 437).
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

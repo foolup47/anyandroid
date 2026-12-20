@@ -9,7 +9,7 @@
 #
 # The population is libmain.so, the pinned Dolphin object: 348 undefined symbols. It is not the A5 target's 818 across
 # libluanti.so and libc++_shared.so, and this row makes no claim about those.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

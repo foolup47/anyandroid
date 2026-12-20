@@ -7,7 +7,7 @@
 # Three checks, because any one alone can be right while another is wrong: the header's four numbers sum to the census,
 # the body's own lines counted by prefix agree with the header, and the check itself fails when it should - the last
 # one run against a doctored copy of the report, so the row proves its own teeth on every run rather than once.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

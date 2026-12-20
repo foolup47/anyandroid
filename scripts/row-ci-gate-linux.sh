@@ -6,7 +6,7 @@
 # Four things, each proved able to fail: the job is in the workflow and calls scripts/gate-ci.sh; deleting the job from a
 # copy of the workflow makes the same check refuse it; the chunk plan tiles every row exactly once; and the tiling check
 # itself refuses a plan with a gap.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

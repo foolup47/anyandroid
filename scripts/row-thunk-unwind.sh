@@ -11,7 +11,7 @@
 # an early exit and the runner's log lost the reading it was added for, so the row no longer has early exits: a check that
 # cannot run because an earlier one failed says so, and the exit status is the verdict's, not the first check's
 # (entry 418).
-set -u
+set -Eu
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

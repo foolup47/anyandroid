@@ -11,7 +11,7 @@
 # What this still does not establish is in the entry: a Java implementation holding the APK could compute the same number
 # from the same bytes, so this is provenance of the app's code rather than a secret only the app knows, and the app itself
 # still does not run.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

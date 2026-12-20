@@ -18,7 +18,7 @@
 # 607). The bytes are the relocated text: this object leaves its TLS offsets as TPREL relocations, so the script that applies
 # them the way a static linker does is named here as the extractor, and the provenance assertion compares what that script
 # produces - the same program the committed bytes and the golden came from - rather than the object's unrelocated section.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

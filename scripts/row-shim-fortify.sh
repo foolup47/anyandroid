@@ -5,7 +5,7 @@
 # function copies correctly or returns garbage, because none of them ever calls it with a valid bound. This row calls
 # each name the osslspeedtest guest asks for with a passing case and checks the bytes that come back, then proves one
 # violation aborts (docs/DECISIONS.md entry 282).
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

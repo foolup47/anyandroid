@@ -96,7 +96,10 @@ fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<([u64; 32], u8), ()
         if blocks > 4096 {
             return Err(());
         }
-        if next == STOP || ctx.x[30] == STOP_WORD {
+        // Only the block's own stop is a stop. The first version also broke when x[30] held the stop word, which it does
+        // from the seed, so every translated case stopped after one block and the pair reported differences that were its
+        // own (docs/DECISIONS.md entry 651).
+        if next == STOP {
             break;
         }
         pc = next;

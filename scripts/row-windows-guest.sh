@@ -19,7 +19,7 @@
 # Where the host cannot run the measurement at all (Linux), the row runs its own selftest first - the frontier text a
 # failed build produces, the build itself, and the probe against a mutated guest - and then skips with its reason. The
 # selftest is what makes the sentences in this row falsifiable on a host that can run them.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

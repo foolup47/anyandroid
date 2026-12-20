@@ -7,7 +7,7 @@
 # for core". The gate is chunked and a chunk has to be runnable on its own, so a row may not depend on a side effect of a
 # later row. The row now ensures the target itself, idempotently and the way scripts/row-windows-target-check.sh does, and
 # prints which path it took, so a reader can see whether the install happened inside this row.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

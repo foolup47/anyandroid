@@ -10,7 +10,7 @@
 #
 # What this does not cover, said here rather than left to a reader: quoted row output that is not a compiler identity is
 # not checked at all. A wrong quoted `RAN and equal` would pass this row.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

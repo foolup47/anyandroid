@@ -17,7 +17,7 @@
 # The fixture is committed as bytes as well as source, with a digest over each file (docs/DECISIONS.md entries 589-592 and
 # 607). The golden is the oracle's output for three seeds in order, named here rather than living only on a command line
 # nothing re-runs, and the bytes are the text scripts/arm64-reloc.py produces from the assembled object.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

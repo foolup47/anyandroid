@@ -5,7 +5,7 @@
 # transition - it takes the pointer the loader gives it, casts it to a sysv64 function and calls it - so the mapping that
 # has to hold is the host's placement against the guest's own frame, and the row prints that mapping from the host's side
 # rather than assuming it (docs/DECISIONS.md entries 429 and 430).
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

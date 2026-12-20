@@ -9,7 +9,7 @@
 # Three runs, each in its own process: the call that succeeds, a call whose argument does not match the signature, and a
 # call made with an exception pending. The first must print the call and the text; the other two must refuse, and each
 # refusal is a line this row reads.
-set -u
+set -Eu
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

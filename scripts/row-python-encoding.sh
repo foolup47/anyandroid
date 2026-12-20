@@ -3,7 +3,7 @@
 #
 # The row runs the checker over the tree, then proves the checker fires: a temporary tree with one bad open must be
 # refused, and the refusal must name the file and the line. A lint that cannot fail is the defect it was written against.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

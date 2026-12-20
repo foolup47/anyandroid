@@ -4,7 +4,7 @@
 # The defect: entry 485 quoted `378 required at LIBC, implemented 46, forwarded 332, trapped 0` from a build line.
 # `scripts/shim-versions.py` prints it, and every row that runs `scripts/build-shim.sh` redirects that output to a file or
 # to /dev/null, so the 484 gate-linux log contains `required at LIBC` zero times: the entry quoted something no log carried.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

@@ -6,7 +6,7 @@
 # checks the pointer arithmetic: the addend-0 slot is the resolver's address, the addend-16 slot is that address plus
 # sixteen and dereferences to the array's fifth element, and the call through the PLT returns what the resolver's
 # function returns. The row fails if the fixture carries either kind zero times, because then nothing was measured.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

@@ -10,7 +10,7 @@
 #   * a log that names no URL is refused with that reason, not with a fetch failure it never attempted;
 #   * and the mutation: a script whose loop runs once is caught, because the first-attempt-fails case then never lands the
 #     archive - which is what the retry is for.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

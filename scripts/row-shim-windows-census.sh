@@ -14,7 +14,7 @@
 #
 #   cargo run -q -p anyandroid-native --example hostresolve -- index \
 #     crates/shim/census/luanti.symbols.txt --write crates/shim/windows-provided.txt
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

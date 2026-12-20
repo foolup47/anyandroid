@@ -1,7 +1,7 @@
 #!/bin/bash
 # The two failure branches of row-shim-versions-numbers.sh, exercised (docs/DECISIONS.md entry 601).
 #
-# The row could not print why it failed: its capture was `line=$(... | grep ... | tail -1)` under `set -euo pipefail`, and
+# The row could not print why it failed: its capture was `line=$(... | grep ... | tail -1)` under `set -Eeuo pipefail`, and
 # grep exiting 1 on no match aborted the assignment before the branch that prints the reason. A row whose failure message
 # has never been printed is a row whose failure message is unproven, so both branches are run here against a scratch tree
 # with a stub for the script the row reads.

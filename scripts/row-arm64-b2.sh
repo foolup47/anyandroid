@@ -11,7 +11,7 @@
 # LSE atomics (LDADD, SWP, CAS) are not encodable for an older architecture. And the oracle is asked for its
 # widest CPU model: the library's default model predates LSE and raises an undefined-instruction exception on
 # those words, so the default would report the fixture as illegal rather than run it.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

@@ -5,7 +5,7 @@
 # the real `map::load`: with a resolver that answers nothing, and with one that answers. The first line is the
 # measurement - our loader binds eagerly, so the failure lands at load - and the second shows the PLT slot holding the
 # resolver's address, by calling the guest's own function through it.
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

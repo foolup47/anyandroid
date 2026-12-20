@@ -4,7 +4,7 @@
 # entry 364). The defect this row exists for: the environment's table was 232 entries while the header's
 # `struct JNINativeInterface` has 233, so a guest calling entry 232 - GetObjectRefType - indexed one word
 # past the end of the table.
-set -u
+set -Eu
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

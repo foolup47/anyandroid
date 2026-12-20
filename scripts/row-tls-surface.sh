@@ -12,7 +12,7 @@
 # The normal route is no argument: the row fetches the pinned APK from the cache and verifies the object's sha256 after
 # fetching, so its numbers come from the pinned object. An argument is for a caller that has an object in hand. There is no
 # default path, because the one this row used to carry was a path nothing in the tree writes (docs/DECISIONS.md entry 633).
-set -u
+set -Eu
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR

@@ -10,7 +10,7 @@
 # The walk is a function over a root so the mutation can go through it. The first version described its missing-pins case in
 # a sentence and never ran it, because the mutant lived outside the tree the walk covered: a row that says what it would do
 # instead of doing it is the defect this project keeps closing (entry 590).
-set -euo pipefail
+set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
