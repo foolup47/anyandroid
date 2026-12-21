@@ -2162,7 +2162,6 @@ fn run_bytes(code: &[u8], ctx: &mut Ctx) -> u64 {
                 fd: i32,
                 off: i64,
             ) -> *mut c_void;
-            fn munmap(addr: *mut c_void, len: usize) -> i32;
         }
         const PROT_RWX: i32 = 0x7;
         const MAP_PRIVATE_ANON: i32 = 0x02 | 0x20;
@@ -2171,26 +2170,36 @@ fn run_bytes(code: &[u8], ctx: &mut Ctx) -> u64 {
             code.len() <= page,
             "a block longer than one page is not something this rung supports"
         );
-        let map = unsafe {
-            mmap(
-                std::ptr::null_mut(),
-                page,
-                PROT_RWX,
-                MAP_PRIVATE_ANON,
-                -1,
-                0,
-            )
-        };
-        assert!(!map.is_null(), "the executable mapping failed");
-        unsafe {
-            std::ptr::copy_nonoverlapping(code.as_ptr(), map as *mut u8, code.len());
+        // The executable page is mapped once per thread and reused, not mapped and unmapped around every run. Two
+        // syscalls per block run cost about 2.8 microseconds here, which was the whole of the translated path's time: a
+        // block that runs three guest instructions took a thousand times the interpreter's per-instruction cost, and the
+        // ratio was measuring mmap (docs/DECISIONS.md entry 696). One page per thread means a block cannot be running
+        // while another block runs on the same thread, which is the shape the tree has; a nested run would need a stack
+        // of pages, and nothing here runs a block from inside a block.
+        thread_local! {
+            static PAGE: usize = {
+                let map = unsafe {
+                    mmap(
+                        std::ptr::null_mut(),
+                        4096usize,
+                        PROT_RWX,
+                        MAP_PRIVATE_ANON,
+                        -1,
+                        0,
+                    )
+                };
+                assert!(!map.is_null(), "the executable mapping failed");
+                map as usize
+            };
         }
-        let f: BlockFn = unsafe { std::mem::transmute(map) };
-        let next = f(ctx as *mut Ctx);
-        unsafe {
-            munmap(map, page);
-        }
-        next
+        PAGE.with(|p| {
+            let map = *p as *mut u8;
+            unsafe {
+                std::ptr::copy_nonoverlapping(code.as_ptr(), map, code.len());
+            }
+            let f: BlockFn = unsafe { std::mem::transmute(map) };
+            f(ctx as *mut Ctx)
+        })
     }
     #[cfg(windows)]
     {
@@ -2198,7 +2207,6 @@ fn run_bytes(code: &[u8], ctx: &mut Ctx) -> u64 {
         extern "system" {
             fn VirtualAlloc(addr: *mut c_void, size: usize, kind: u32, protect: u32)
                 -> *mut c_void;
-            fn VirtualFree(addr: *mut c_void, size: usize, kind: u32) -> i32;
         }
         const MEM_COMMIT_RESERVE: u32 = 0x1000 | 0x2000;
         const PAGE_EXECUTE_READWRITE: u32 = 0x40;
@@ -2208,27 +2216,34 @@ fn run_bytes(code: &[u8], ctx: &mut Ctx) -> u64 {
             code.len() <= page,
             "a block longer than one page is not something this rung supports"
         );
-        let map = unsafe {
-            VirtualAlloc(
-                std::ptr::null_mut(),
-                page,
-                MEM_COMMIT_RESERVE,
-                PAGE_EXECUTE_READWRITE,
-            )
-        };
-        assert!(
-            !map.is_null(),
-            "VirtualAlloc with PAGE_EXECUTE_READWRITE failed"
-        );
-        unsafe {
-            std::ptr::copy_nonoverlapping(code.as_ptr(), map as *mut u8, code.len());
+        // Mapped once per thread and reused, for the reason the unix arm gives (docs/DECISIONS.md entry 696).
+        thread_local! {
+            static PAGE: usize = {
+                let map = unsafe {
+                    VirtualAlloc(
+                        std::ptr::null_mut(),
+                        4096usize,
+                        MEM_COMMIT_RESERVE,
+                        PAGE_EXECUTE_READWRITE,
+                    )
+                };
+                assert!(
+                    !map.is_null(),
+                    "VirtualAlloc with PAGE_EXECUTE_READWRITE failed"
+                );
+                map as usize
+            };
         }
-        let f: BlockFn = unsafe { std::mem::transmute(map) };
-        let next = f(ctx as *mut Ctx);
-        unsafe {
-            VirtualFree(map, 0, MEM_RELEASE);
-        }
-        next
+        // The page is never released: it belongs to the thread and is reused by every block that thread runs.
+        let _ = MEM_RELEASE;
+        PAGE.with(|p| {
+            let map = *p as *mut u8;
+            unsafe {
+                std::ptr::copy_nonoverlapping(code.as_ptr(), map, code.len());
+            }
+            let f: BlockFn = unsafe { std::mem::transmute(map) };
+            f(ctx as *mut Ctx)
+        })
     }
     #[cfg(not(any(unix, windows)))]
     {

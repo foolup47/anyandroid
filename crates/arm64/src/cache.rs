@@ -128,11 +128,12 @@ impl<B, E> BlockCache<B, E> {
                 return Ok(&self.blocks.get(&pc).expect("just looked up").block);
             }
             self.counts.stale += 1;
-        } else {
-            self.counts.misses += 1;
         }
         // A refusal recorded at this address answers the question only if it is the same address in the same generation
-        // AND the same word: the granules say the code has not changed, and the word says what was refused.
+        // AND the same word: the granules say the code has not changed, and the word says what was refused. It is asked
+        // BEFORE the miss is counted, because a lookup that a cached refusal answers is not a miss: the builder is not
+        // asked, nothing is built, and counting it as a miss made 19,300 refusal lookups in P0 read as a cache that did
+        // not hold (docs/DECISIONS.md entry 696).
         if let Some(refusal) = self.refusals.get(&pc) {
             if refusal.key == key {
                 if refusal.word == word {
@@ -142,6 +143,7 @@ impl<B, E> BlockCache<B, E> {
                 self.counts.refusal_stale += 1;
             }
         }
+        self.counts.misses += 1;
         // Validate after build: the key was read before the bytes, so a store that landed in between would install a
         // block built from code the key does not describe. The generation is read again after the build and the block is
         // thrown away if it moved (docs/DECISIONS.md entry 663). The budget is small because a guest that writes faster

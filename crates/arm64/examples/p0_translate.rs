@@ -171,6 +171,72 @@ fn main() -> ExitCode {
         trans_nanos.push(started.elapsed().as_nanos());
     }
 
+    // One more iteration with the dispatch timed in two pieces: the lookup and the block's own run. The medians above
+    // are measured without this, so the ratio stays the ratio; this pass exists to say where the translated path's time
+    // goes, because a per-block cost that dwarfs the interpreter's per-instruction cost is the harness's loop and not the
+    // emitted code (docs/DECISIONS.md entry 696).
+    m.pc = entry;
+    m.sp = sp;
+    m.x = [0; 31];
+    for (k, v) in regs.iter().enumerate() {
+        m.x[k] = *v;
+    }
+    m.x[30] = stop;
+    let mut lookup_nanos: u128 = 0;
+    let mut run_nanos: u128 = 0;
+    let mut ctx_nanos: u128 = 0;
+    let mut dispatch_blocks: u64 = 0;
+    while m.pc != stop {
+        let mem = unsafe { std::slice::from_raw_parts(mem_ptr, len) };
+        let at = m.pc;
+        let t0 = Instant::now();
+        let built = t.block_at(mem, at, |g| gens[(g / anyandroid_arm64::GRANULE) as usize]);
+        lookup_nanos += t0.elapsed().as_nanos();
+        match built {
+            Ok(block) => {
+                let insns = block.insns as u64;
+                let t1 = Instant::now();
+                let mut ctx = Ctx {
+                    x: [0; 32],
+                    nzcv: m.nzcv as u64,
+                    mem: mem_ptr,
+                    mem_len: mem.len() as u64,
+                    ..Ctx::default()
+                };
+                ctx.x[..31].copy_from_slice(&m.x);
+                ctx.x[31] = m.sp;
+                ctx_nanos += t1.elapsed().as_nanos();
+                let t2 = Instant::now();
+                let next = match block.run(&mut ctx) {
+                    anyandroid_arm64::block::Ended::Next(pc) => pc,
+                    anyandroid_arm64::block::Ended::Fault => {
+                        eprintln!("p0_translate: the translated block faulted in the timed pass");
+                        return ExitCode::from(1);
+                    }
+                };
+                run_nanos += t2.elapsed().as_nanos();
+                m.x.copy_from_slice(&ctx.x[..31]);
+                m.sp = ctx.x[31];
+                m.nzcv = (ctx.nzcv & 0xf) as u8;
+                dispatch_blocks += 1;
+                m.pc = if next == STOP { m.x[30] } else { next };
+                let _ = insns;
+            }
+            Err(_) => {
+                if let Err(trap) = m.step() {
+                    eprintln!("p0_translate: trap at pc=0x{:x}: {trap:?}", m.pc);
+                    return ExitCode::from(1);
+                }
+            }
+        }
+    }
+    if dispatch_blocks > 0 {
+        println!(
+            "p0t dispatch nanos lookup {lookup_nanos} ctx {ctx_nanos} run {run_nanos} blocks {dispatch_blocks} per_block {}",
+            (lookup_nanos + ctx_nanos + run_nanos) / dispatch_blocks as u128
+        );
+    }
+
     for (i, n) in interp_nanos.iter().enumerate() {
         println!("p0t interpreter raw iteration {i} nanos {n}");
     }
@@ -189,8 +255,15 @@ fn main() -> ExitCode {
     }
     let counts = t.counts();
     println!(
-        "p0t cache hits {} misses {} stale {} built {}",
-        counts.hits, counts.misses, counts.stale, counts.built
+        "p0t cache hits {} misses {} stale {} built {} refused {} refusal_recorded {} refusal_stale {} rebuilt {}",
+        counts.hits,
+        counts.misses,
+        counts.stale,
+        counts.built,
+        counts.refused,
+        counts.refusal_recorded,
+        counts.refusal_stale,
+        counts.rebuilt
     );
     let mut a = interp_nanos.clone();
     a.sort_unstable();

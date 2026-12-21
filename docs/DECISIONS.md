@@ -33520,3 +33520,55 @@ translator_accepted 2505181
 Executable tree: `ce725663094de675` over 1102 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 696. The cache held, and the ratio was measuring mmap
+
+695 ended with a fraction of 0.7663, 22,160 block runs, 19,481 cache misses and a ratio of 0.021, and the reading was that the cache did not hold: 348 distinct block starts cannot produce 19,481 misses unless a block is rebuilt about three times per iteration. This entry finds that the reading was wrong about the cache and right about the cost, and that the cost was two syscalls per block run.
+
+**1. The counter was wrong, not the cache.** `misses` was incremented before the refusal map was consulted, so every visit to a word the builder refuses counted as a cache miss: the builder is never asked, nothing is built, and the lookup is answered from the refusal map. The counters now answer separately, and P0 prints `p0t cache hits 23087 misses 348 stale 0 built 181 refused 20098 refusal_recorded 167 refusal_stale 0 rebuilt 0` with `cache_misses 348` in the bench line. 348 misses against 348 distinct block starts, 0 stale, 0 rebuilt: the cache held every block it built, and 695's 19,481 were 20,098 refusal lookups plus the first builds. No retention fix was needed, and saying so is the point of the section: a fix here would have been a change made to satisfy a counter.
+
+**2. The four reasons, as counters.** A lookup now ends in exactly one of: a hit; a miss, which is a first visit or a build that failed; a stale block, whose granules' generations moved; a rebuild, whose build was thrown away because the generation moved while it was being built; or a refusal served from the refusal map, which also checks the word. In P0 the last three are zero, so nothing in this workload invalidates anything, which is what a guest that writes no code should look like.
+
+**3. Where the time was.** The dispatch is timed in three pieces for one extra iteration, after the medians are taken: `p0t dispatch nanos lookup 164955 ctx 31044 run 554833 blocks 1108 per_block 677`. The lookup is 149 nanoseconds per block and building the context 28; the block's own run was 2.8 microseconds per block, and the reason is in `run_bytes`: every run mapped a page with `mmap`, copied the block's bytes into it, called it, and `munmap`ped it. Two syscalls per block run, 1,108 runs per iteration. The executable page is now mapped once per thread and reused, with the block's bytes copied in on each run, and the run cost fell from 2,817 to 501 nanoseconds per block.
+
+**4. The ratio, beside the fraction.** The bench prints `fraction 0.7663 blocks 22160 avg_block_instructions 2.86 cache_hits 23087 cache_misses 348 interpreter_median_ns 68330 translated_median_ns 716625 interpreter_over_translated 0.095 (mix)`: the hybrid is 10.5 times slower than the interpreter, against 47 times in 695 and 13.3 times in 694. That is not the bar and this entry does not call it one; what remains is 677 nanoseconds per block for 2.86 guest instructions, about 237 nanoseconds per guest instruction against the interpreter's 17, and finding out where that goes is the next measurement. The acceptance the last entry set was cache misses against distinct blocks, and it is 348 against 348.
+
+**5. The first ratio measured with a correct stack pointer.** Every ratio quoted before this one - 0.075 in 694, 0.021 in 695 - was measured on a translated context whose stack pointer was zero, because neither P0 example filled `Ctx`'s `x[31]`; 695 fixed that and this is the first ratio measured with the stack pointer carried in and out of every block. The earlier numbers are not wrong about what they measured, but they measured a machine on which no translated block had ever touched the stack, and P0 does touch it. A reader comparing 0.095 with 0.075 and 0.021 is comparing measurements that differ in that as well as in the code.
+
+**6. The disassembler search, and the host behind 695's quoted block.** 695's section 7 quotes a block of mnemonics that the row produced by calling `llvm-mc-14` and nothing else, so a host without that one name printed the words with no mnemonics at all and could not produce the block it quoted. The row now searches `llvm-mc-14` through `llvm-mc-17`, then `llvm-mc` on PATH, then `$HOME/llvm/usr/bin/llvm-mc` with its libraries, prints which one it used with its version, and names every place it looked when none is found. The block 695 quotes was produced on this Linux builder host, by `llvm-mc-14`, and the row prints `arm64 p0 histogram: mnemonics from llvm-mc-14 (Ubuntu LLVM version 14.0.0)` so that the next entry quotes the provenance rather than asserting it.
+
+**7. The limit the reused page carries.** One page per thread means a block cannot be running while another block runs on the same thread, because the second would overwrite the first's code. Nothing in the tree runs a block from inside a block, and the page is never released: it belongs to the thread and every block that thread runs copies into it.
+
+**8. 695's section 7, corrected by name, and the class behind it.** 695's section 7 quotes ten mnemonic lines as the row's output. They were the row's output on the host that cut 695, which had `llvm-mc-14` on PATH; the row at that time searched that one name and nothing else, so on the runner it printed `llvm-mc-14 is not on PATH, so the refused words are printed without mnemonics` and the block in the entry was not the tree's output there. entry-blocks named it on main: `entry block line not in the log: entry 695, block at line 19, its line 1: arm64 p0 histogram: refusal 392 0x4a090108 unsupported eor w8, w8, w9`. The block is correct as text and it was a claim about one host printed as if it were a claim about the tree.
+
+The class is the one the tree has met five times in a day, and it is worth naming because it keeps arriving in a new shape: a row that produces text an entry quotes must find its tools the way a reader would and print where it looked when it cannot. The sweep row's `command -v clang` hid a fixture that had drifted; the census default hid an object that was not there; the disassembler search hid a disassembler that was there under another name. Each time the row passed on the host that had the tool and produced nothing checkable on the host that did not.
+
+The row now searches `llvm-mc-14` through `llvm-mc-17`, then `llvm-mc` on PATH, then `$HOME/llvm/usr/bin/llvm-mc` with its libraries, prints which one it used with its version, and names every place it looked when none is found. It printed `arm64 p0 histogram: mnemonics from llvm-mc-14 (Ubuntu LLVM version 14.0.0)` on this builder host, and that line is what makes the block below checkable: an entry that quotes mnemonics now quotes the tool that produced them beside them.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 104
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2513621
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 104
+object_covered 2513621
+object_percent 79.431
+object_rows 104
+object_words 3164528
+pair_agreed 239
+pair_differed 0
+pair_enumerated 447
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2505181
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish where the remaining 677 nanoseconds per block goes, whether in the emitted prologue and epilogue, in the access function in front of every load and store, or in the copy into the page. It does not establish the four form families, the object-wide interpreter gap, the trap's word site, the oracle's per-case fault, or the pc comparison, all carried.
+
+Executable tree: `15500e900164088d` over 1102 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

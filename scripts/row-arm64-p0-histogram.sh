@@ -138,7 +138,17 @@ fi
 # section 3 gave one of these as `and w8, w8, w9, lsl #2` for the word 0x0a090108, which is plain `and w8, w8, w9` - the
 # transcription was of a different word - so the mnemonic is printed here, beside the word and the count it belongs to,
 # and an entry quotes this line instead of assembling one (docs/DECISIONS.md entry 695 corrects 694 by name).
-if command -v llvm-mc-14 >/dev/null 2>&1; then
+# The disassembler, by the same search the sweep row got for clang: a host without the one name the first version asked
+# for printed the words with no mnemonics at all, which meant an entry's quoted block was one that host could not produce.
+mc=""
+for candidate in llvm-mc-14 llvm-mc-15 llvm-mc-16 llvm-mc-17 llvm-mc; do
+  if command -v "$candidate" >/dev/null 2>&1; then mc=$candidate; break; fi
+done
+if [ -z "$mc" ] && [ -x "$HOME/llvm/usr/bin/llvm-mc" ]; then
+  mc="$HOME/llvm/usr/bin/llvm-mc"
+  export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+fi
+if [ -n "$mc" ]; then
   sed -n 's/^p0h refusal \([0-9]*\) \(0x[0-9a-f]*\) \(.*\)/\1 \2 \3/p' "$log" > "$work/refused.txt"
   if [ -s "$work/refused.txt" ]; then
     : > "$work/refused.bytes"
@@ -146,15 +156,16 @@ if command -v llvm-mc-14 >/dev/null 2>&1; then
       v=$((word))
       printf '0x%02x 0x%02x 0x%02x 0x%02x\n' $((v & 0xff)) $(((v >> 8) & 0xff)) $(((v >> 16) & 0xff)) $(((v >> 24) & 0xff)) >> "$work/refused.bytes"
     done < "$work/refused.txt"
-    llvm-mc-14 --disassemble --triple=aarch64 < "$work/refused.bytes" 2>/dev/null | grep -v '^\s*\.' | grep -v '^$' | sed 's/^\s*//' > "$work/mnemonics.txt"
+    "$mc" --disassemble --triple=aarch64 < "$work/refused.bytes" 2>/dev/null | grep -v '^\s*\.' | grep -v '^$' | sed 's/^\s*//' > "$work/mnemonics.txt"
     if [ "$(wc -l < "$work/mnemonics.txt")" -eq "$(wc -l < "$work/refused.txt")" ]; then
+      echo "arm64 p0 histogram: mnemonics from $mc ($("$mc" --version 2>/dev/null | head -1))"
       awk 'NR==FNR { m[FNR]=$0; next } { printf "arm64 p0 histogram: refusal %s %s %s %s\n", $1, $2, $3, m[FNR] }' "$work/mnemonics.txt" "$work/refused.txt"
     else
-      echo "arm64 p0 histogram: llvm-mc-14 printed $(wc -l < "$work/mnemonics.txt") line(s) for $(wc -l < "$work/refused.txt") word(s), so no mnemonic is printed rather than a misaligned one"
+      echo "arm64 p0 histogram: $mc printed $(wc -l < "$work/mnemonics.txt") line(s) for $(wc -l < "$work/refused.txt") word(s), so no mnemonic is printed rather than a misaligned one"
     fi
   fi
 else
-  echo "arm64 p0 histogram: llvm-mc-14 is not on PATH, so the refused words are printed without mnemonics"
+  echo "arm64 p0 histogram: no disassembler found - looked for llvm-mc-14, llvm-mc-15, llvm-mc-16, llvm-mc-17 and llvm-mc on PATH, and for $HOME/llvm/usr/bin/llvm-mc - so the refused words are printed without mnemonics"
 fi
 
 executed_forms=$(sed -n 's/^p0h form [0-9]* \(.*\) translates$/\1/p' "$log" | tr '\n' ',' | sed 's/,$//')
