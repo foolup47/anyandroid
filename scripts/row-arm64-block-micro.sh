@@ -26,27 +26,38 @@ cargo build -q --release -p anyandroid-arm64 --example block_micro
 cat "$work/micro.log"
 
 per_run() { sed -n "s/^block_micro: $1 nop(s).* \([0-9]*\) ns per run, .*/\1/p" "$work/micro.log" | head -1; }
+emitted() { sed -n "s/^block_micro: $1 nop(s), \([0-9]*\) bytes of emitted code.*/\1/p" "$work/micro.log" | head -1; }
 one=$(per_run 1)
 four=$(per_run 4)
-mem_per_instruction=$(sed -n 's/^block_micro: 3 instruction(s) touching memory.* \([0-9]*\) ns per instruction$/\1/p' "$work/micro.log" | head -1)
-nop_per_instruction=$(sed -n 's/^block_micro: 4 nop(s).* \([0-9]*\) ns per instruction$/\1/p' "$work/micro.log" | head -1)
+one_bytes=$(emitted 1)
+four_bytes=$(emitted 4)
+mem_per_run=$(sed -n 's/^block_micro: 3 instruction(s) touching memory.* \([0-9]*\) ns per run, .*/\1/p' "$work/micro.log" | head -1)
 
-for v in one four mem_per_instruction nop_per_instruction; do
+for v in one four one_bytes four_bytes mem_per_run; do
   if [ -z "${!v:-}" ]; then fail "the measurement did not print $v, so the line below is not a measurement"; fi
 done
 if [ "$failures" -ne 0 ]; then echo "arm64 block micro: verdict - $failures check(s) failed"; exit 1; fi
 
-# 1. The fixed cost does not grow with the number of instructions: one nop and four nops cost the same run. If this ever
-#    reds, the "fixed cost" the entry quotes is not fixed and the split below is measuring something else.
-if [ "$one" -ne "$four" ] && { [ "$one" -gt $((four * 2)) ] || [ "$four" -gt $((one * 2)) ]; }; then
-  fail "one nop costs $one ns per run and four nops cost $four ns per run, so what the entry calls the fixed cost grows with the instruction count"
+# 1. The premise the subtraction rests on: a nop emits nothing. The one-nop and four-nop blocks emit the same bytes,
+#    which are the prologue and the epilogue, so their per-run cost is what a block run costs before any guest
+#    instruction. If a nop ever starts emitting code, the fixed cost stops being fixed and the incremental number below
+#    is computed from a premise that no longer holds - which is why this is asserted rather than assumed.
+if [ "$one_bytes" -ne "$four_bytes" ]; then
+  fail "the one-nop block emits $one_bytes bytes and the four-nop block $four_bytes, so a nop emits code and the fixed cost is not fixed: the incremental cost below would be wrong"
 fi
-# 2. The memory block's per-instruction cost is larger than a nop's, which is what makes it the interesting one: a nop does
-#    nothing and the memory block loads, adds and stores through the context.
-if [ "$mem_per_instruction" -le "$nop_per_instruction" ]; then
-  fail "the block that loads, adds and stores costs $mem_per_instruction ns per instruction and the nop block $nop_per_instruction, so the memory traffic the entry blames is not visible"
+# 2. And the fixed cost does not grow with the number of instructions.
+if [ "$one" -ne "$four" ] && { [ "$one" -gt $((four * 2)) ] || [ "$four" -gt $((one * 2)) ]; }; then
+  fail "one nop costs $one ns per run and four nops cost $four ns per run, so what this row calls the fixed cost grows with the instruction count"
+fi
+# 3. The two numbers the entry quotes, both measured rather than averaged: the fixed cost of a run, and what one
+#    memory-touching instruction adds to it. The second is the difference between the three-instruction block and the
+#    one-nop block, divided by three, and there is deliberately no per-nop figure: a nop's marginal cost is not something
+#    this data can measure, because the nop blocks emit no instructions at all (docs/DECISIONS.md entry 698).
+incremental=$(( (mem_per_run - one) / 3 ))
+if [ "$incremental" -le 0 ]; then
+  fail "the block that loads, adds and stores costs $mem_per_run ns per run and the one-nop block $one, so the incremental cost per memory-touching instruction came out $incremental"
 fi
 
-echo "arm64 block micro: fixed $one ns per block run, $nop_per_instruction ns per nop instruction, $mem_per_instruction ns per instruction that touches memory"
-echo "arm64 block micro: a block run costs the same for one nop and four, and a guest instruction that touches memory costs more than one that does not, which is the split the entry quotes"
+echo "arm64 block micro: fixed $one ns per block run, incremental $incremental ns per instruction that touches memory"
+echo "arm64 block micro: the fixed cost is the one-nop block's own per-run cost (both nop blocks emit $one_bytes byte(s) and no instruction), and the incremental cost is ($mem_per_run - $one) / 3"
 if [ "$failures" -ne 0 ]; then echo "arm64 block micro: verdict - $failures check(s) failed"; exit 1; fi
