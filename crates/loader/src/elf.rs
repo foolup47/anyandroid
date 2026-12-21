@@ -225,6 +225,13 @@ pub enum Relocation {
 
 impl Relocation {
     /// The address the relocation writes to, as the object states it.
+    /// How many bytes a relocation writes. One place, because a probe that excludes a relocated byte has to exclude the
+    /// bytes the loader actually wrote: every variant is written as a `u64` in `map.rs`, so this is 8 for all of them, and
+    /// a variant that ever writes fewer bytes changes this rather than a window in a probe (docs/DECISIONS.md entry 685).
+    pub fn width(&self) -> u64 {
+        8
+    }
+
     pub fn at(&self) -> u64 {
         match self {
             Relocation::Relative { at, .. }

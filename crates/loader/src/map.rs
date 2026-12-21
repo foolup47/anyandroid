@@ -261,6 +261,20 @@ pub fn load(
             Relocation::Descriptor { .. } => return Err(Error::ThreadLocalRelocation),
         };
         memory.write(at, &value.to_le_bytes())?;
+        // The relocations, printed in the same form as the copies and behind the same variable. A probe that compares the
+        // mapped bytes against the file's bytes is comparing against the unrelocated file, so the slots a relocation wrote
+        // are bytes it must not compare - and without this list a reader cannot tell which of the two wrote a byte
+        // (docs/DECISIONS.md entry 685).
+        if std::env::var_os("ANYANDROID_TRACE_COPY").is_some() {
+            eprintln!(
+                "loader reloc: at {:#x} = base {:#x} + {:#x}, page {} of the reservation, value {:#018x}",
+                at,
+                base,
+                relocation.at(),
+                at.saturating_sub(base) / 4096,
+                value
+            );
+        }
     }
 
     if let Some(relro) = object.relro() {

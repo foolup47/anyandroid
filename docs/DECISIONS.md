@@ -33051,3 +33051,49 @@ translator_accepted 2417490
 Executable tree: `6f52bacc4ad53c35` over 1098 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 685. The byte was a relocation, and the fixture is built where it builds
+
+683 printed the loader's copies and the Windows log cleared them: every destination was base plus the vaddr, every page index agreed, the congruences were as the fixture says, and the protections matched. What it could not print was the relocations, and the byte that reddened was one of them.
+
+**1. The row was comparing a relocated byte against the file's unrelocated byte.** The loader writes the relocations after it copies the segments, so a segment start that a relocation lands on holds the relocated value while the file holds the original - and the row compared the two as if the mapping had written something wrong. It is not a Windows-only fact: on this host the row now prints "granule: segment 3: first byte at 0x3ee0 is a relocated slot, so it is not compared with the file", and the byte it would have compared is the same one the Windows run reddened on. The loader is right and the row was wrong, which is the better of the two outcomes and is the one the trace was built to distinguish.
+
+**2. The comparison is over the file's own bytes, and the number it prints is the number it compares.** The example refuses to compare a byte any relocation wrote - it asks the object's relocation list, so the answer comes from the file rather than from a guess - and the row prints "a1 granule: 1 byte(s) were not compared because a relocation wrote them, so the comparison is over the file's own bytes". A comparison that excludes nothing and one that excludes the relocated slots are different claims, and the line says which one ran. The first version of this fix printed the count and then failed on the same byte anyway, because the example still printed the relocated byte in the form the comparison reads: the sentence and the comparison were two different claims about one number. The example prints a relocated slot as `0x60 (relocated, file 0x00)` now, which the comparison does not match, so the count of skipped bytes is the count of lines that never entered it - and a synthetic Windows log carrying `first byte 0x60 (relocated, file 0x00)` plus the relocated-slot line passes the comparison, which it did not before. The window is the relocation's own width rather than eight bytes assumed at the call site: `Relocation::width` is the one place that says how many bytes the loader writes, so a variant that writes fewer changes one function instead of a probe's arithmetic.
+
+**3. The last byte is the file's last byte.** For a segment whose `memsz` exceeds its `filesz` the tail is zero-filled by the loader, and the row compared the mapped last byte of the *segment* against the last byte of the *file*: two different regions that happened to agree here. It compares the last byte the file carries, and the zero-filled tail is reported separately as what it is.
+
+**4. The relocations are printed in the same form as the copies.** "loader reloc: at 0x… = base 0x… + 0x…, page N of the reservation, value 0x…" - the address, the page, and the value written - behind the same `ANYANDROID_TRACE_COPY`, and the row prints the count of each: "a1 granule: 4 copy call(s) and 4 relocation(s) printed by the loader". A byte that differs now either appears in that list or does not, and the question is settled by reading.
+
+**5. The fixture is built where it builds.** `row-guard-null-repro.sh` builds `target/native-fixture/libguardfixture.so` when it is not there, and MinGW cannot build it: its linker rejects `--hash-style`, and the fixtures use GNU TLS models that need `__emutls_get_address` and a `DllStartupCRTStartup` entry, which MinGW's runtime does not provide. The flag probe added in 682 was necessary and not sufficient. The fixture job uploads `target/native-fixture/` as `native-fixtures-<run attempt>` and the Windows job downloads it into the same path before its first row, so the reproducer reads the fixtures the Linux job built instead of asking a compiler that cannot make them.
+
+**6. A re-run of one job will fail at the download, and that is the attempt number.** The artifact is named `native-fixtures-${{ github.run_attempt }}`, so re-running only the Windows job increments the attempt and there is no artifact under that name; the download fails before any row runs. That is the right failure - loud, early, and impossible to mistake for a green run - but it will look like a fixture bug to whoever re-runs the job, so it is written here: re-run the whole workflow, not one job.
+
+**7. The fixture is rebuilt per host, so its addresses differ.** A reader comparing the addresses in this entry with a Windows log will not find them: the Linux fixture's segments are vaddr 0x0, 0x1000, 0x2000, 0x3ee0 at offsets 0x0, 0x1000, 0x2000, 0x2ee0, and the Windows build's are 0x0, 0x1460, 0x24b8, 0x35a0 at 0x0, 0x460, 0x4b8, 0x5a0. Both carry the case this entry is about - a segment congruent at 4 KB and not at 64 KB - and the segment numbers match while the addresses do not.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 101
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2425930
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 101
+object_covered 2425930
+object_percent 76.660
+object_rows 101
+object_words 3164528
+pair_agreed 231
+pair_differed 0
+pair_enumerated 440
+pair_faulted 4
+pair_floor 4
+pair_refused 205
+translator_accepted 2417490
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish that every byte the row compares is unrelocated: the example excludes a byte any relocation's eight-byte write covers, which is the whole of a 64-bit relocation and none of a partial one, and a relocation narrower than its slot would still be compared. Nor does it establish that the Windows job passes now: the fixture artifact removes one failure and the row's new sentences are what the next log will carry.
+
+Executable tree: `750bb842cd19c338` over 1098 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

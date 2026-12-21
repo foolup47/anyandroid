@@ -59,10 +59,12 @@ fi
 
 # The lines this row reads, printed by the probe and echoed here, so the log shows what was measured rather than a
 # verdict about it.
-grep -E '^granule: (base|page|pages|segment [0-9]+: vaddr|segment [0-9]+: (first|last) page|segment [0-9]+: byte at)' "$out"
+grep -E '^granule: (base|page|pages|segment [0-9]+: vaddr|segment [0-9]+: (first|last) page|segment [0-9]+: byte at|segment [0-9]+: first byte|segment [0-9]+: last file byte)' "$out"
 # The copy calls, printed by the loader when this row asks for them: the Windows log that reddened on a byte could not say
 # which copy wrote it, and these lines carry the four numbers that answer it (docs/DECISIONS.md entry 683).
 grep -E '^loader copy:' "$out"
+grep -E '^loader reloc:' "$out" | head -20
+echo "a1 granule: $(grep -cE '^loader copy:' "$out") copy call(s) and $(grep -cE '^loader reloc:' "$out") relocation(s) printed by the loader"
 
 grep -qE '^granule: base 0x[0-9a-f]+, on the 64 KB granule, size 0x[0-9a-f]+, is a whole number of granules$' "$out" || {
   echo "a1 granule: the reservation is not on the granule, or its size is not a whole number of granules"; head -3 "$out"; exit 1; }
@@ -73,11 +75,16 @@ import re, sys
 text = open(sys.argv[1]).read()
 bad = []
 seen = 0
-for m in re.finditer(r'first byte 0x([0-9a-f]{2}) \(file 0x([0-9a-f]{2})\), last byte 0x([0-9a-f]{2}) \(file 0x([0-9a-f]{2})\)', text):
+# Every segment's byte line is counted, but only the ones that carry a file byte are compared: a relocated slot is
+# printed as "(relocated, file 0x..)" and is a byte the loader wrote, not one the mapping got wrong (entry 685).
+for m in re.finditer(r'first byte 0x([0-9a-f]{2}) \((?:relocated, )?file 0x([0-9a-f]{2})\), last byte 0x([0-9a-f]{2}) \((?:relocated, )?file 0x([0-9a-f]{2})\)', text):
     seen += 1
+    if '(relocated' in m.group(0):
+        continue
     got_first, want_first, got_last, want_last = m.groups()
     if got_first != want_first or got_last != want_last:
         bad.append(m.group(0))
+skipped = len(re.findall(r'is a relocated slot, so it is not compared', text))
 if seen == 0:
     print("a1 granule: no segment's bytes were reported")
     sys.exit(1)
@@ -93,6 +100,8 @@ PY
 
 # Every page the load named, against the platform's own answer. A page whose protection is not the one the ELF asked
 # for is named, so a red run says which page and which way it went.
+skipped=$(grep -cE 'is a relocated slot, so it is not compared' "$out" || true)
+echo "a1 granule: $skipped byte(s) were not compared because a relocation wrote them, so the comparison is over the file's own bytes"
 named=$(grep -cE '^granule: page \+0x[0-9a-f]+ intended' "$out")
 mismatch=$(grep -cE '^granule: page \+0x[0-9a-f]+ intended .* MISMATCH$' "$out" || true)
 echo "a1 granule: $named named page(s), $mismatch where the hardware protection is not the one the ELF asked for"

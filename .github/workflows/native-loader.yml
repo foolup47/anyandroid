@@ -534,6 +534,15 @@ jobs:
           name: measured-object-${{ github.run_attempt }}
           path: target/android-object/
           if-no-files-found: error
+      # The ELF fixtures, carried to the Windows job rather than built there: MinGW cannot produce them at all - its ld
+      # rejects --hash-style, and the TLS models the fixtures use need __emutls_get_address and a DllStartupCRTStartup
+      # entry - so the flag probe was necessary and not sufficient, and the answer is to build them once where they build
+      # and hand them over (docs/DECISIONS.md entry 685).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-fixtures-${{ github.run_attempt }}
+          path: target/native-fixture/
+          if-no-files-found: error
       # The log the rows wrote, kept so a reader can hand it to the guards (docs/DECISIONS.md entry 486).
       - name: Keep the job's log
         if: always()
@@ -771,6 +780,13 @@ jobs:
       # The same environment ci.yml's windows job gives its build: the JDK the Java tests need and the fonts the
       # renderer needs. Without them the gate stops on a dependency that job already knows how to install.
       - uses: Swatinem/rust-cache@v2
+      # The ELF fixtures, built by the fixture job and downloaded here: the guard reproducer reads one and MinGW cannot
+      # build it, so without this the row reds on the Windows runner for a fixture the other job already made
+      # (docs/DECISIONS.md entry 685).
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-fixtures-${{ github.run_attempt }}
+          path: target/native-fixture/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

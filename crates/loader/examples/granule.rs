@@ -82,8 +82,25 @@ fn main() {
                 .trim()
         );
         // The bytes the file carries, at both ends of the segment, read through the mapping.
+        //
+        // Two corrections since the row first reddened on Windows (docs/DECISIONS.md entry 685). A byte a relocation wrote
+        // is not the file's byte: the loader writes the relocations after the copies, so a segment start that is a
+        // relocated slot differs from the file by design and comparing it says nothing about the mapping. And the last
+        // byte is the last byte the *file* carries, not the last byte of the segment: a segment whose memsz exceeds its
+        // filesz ends in a zero-filled tail, and comparing that tail against the file compared two different regions.
         let bytes =
             unsafe { std::slice::from_raw_parts(first as *const u8, segment.memsz as usize) };
+        // The width comes from the relocation itself, not from a window written here: a probe that excluded eight bytes
+        // for a four-byte relocation would skip bytes nobody wrote, and one that excluded four would compare a byte the
+        // loader had (docs/DECISIONS.md entry 685).
+        let relocated = |at: u64| {
+            object.relocations.iter().any(|relocation| {
+                relocation.at() <= at && at < relocation.at() + relocation.width()
+            })
+        };
+        let first_relocated = relocated(segment.vaddr);
+        let last_file_vaddr = segment.vaddr + segment.filesz.saturating_sub(1);
+        let last_relocated = segment.filesz > 0 && relocated(last_file_vaddr);
         let file_first = data[segment.offset as usize];
         let file_last = data[(segment.offset + segment.filesz - 1) as usize];
         // The arithmetic, printed beside the bytes so a red run says which byte was compared with which: the address is
@@ -98,11 +115,51 @@ fn main() {
             segment.vaddr,
             segment.offset
         );
+        // A relocated byte is printed in a form the comparison does not read, so the number this line carries and the
+        // number the row compares are the same number: the row said a byte was not compared and then failed on it, because
+        // the sentence and the comparison were two different claims about one byte (docs/DECISIONS.md entry 685). The
+        // file's byte is still printed beside it, because a reader wants to know what the difference was.
+        let tail = if segment.memsz > segment.filesz {
+            format!("{} byte(s)", segment.memsz - segment.filesz)
+        } else {
+            "none".to_string()
+        };
+        let first_field = if first_relocated {
+            format!("{:#04x} (relocated, file {:#04x})", bytes[0], file_first)
+        } else {
+            format!("{:#04x} (file {:#04x})", bytes[0], file_first)
+        };
+        let last_byte = if segment.filesz > 0 {
+            bytes[segment.filesz as usize - 1]
+        } else {
+            0
+        };
+        let last_field = if last_relocated {
+            format!("{:#04x} (relocated, file {:#04x})", last_byte, file_last)
+        } else {
+            format!("{:#04x} (file {:#04x})", last_byte, file_last)
+        };
         println!(
+            "granule: segment {i}: first byte {first_field}, last byte {last_field}, zero-filled tail {tail}"
+        );
+        if first_relocated {
+            println!(
+                "granule: segment {i}: first byte {:#04x} (relocated), last byte {:#04x} ({}), zero-filled tail {}",
+                bytes[0],
+                if segment.filesz > 0 { bytes[segment.filesz as usize - 1] } else { 0 },
+                if last_relocated { "relocated" } else { "file" },
+                if segment.memsz > segment.filesz {
+                    format!("{} byte(s)", segment.memsz - segment.filesz)
+                } else {
+                    "none".to_string()
+                }
+            );
+        } else {
+            println!(
             "granule: segment {i}: first byte {:#04x} (file {:#04x}), last byte {:#04x} (file {:#04x}), zero-filled tail {}",
             bytes[0],
             file_first,
-            bytes[segment.memsz as usize - 1],
+            if segment.filesz > 0 { bytes[segment.filesz as usize - 1] } else { 0 },
             file_last,
             if segment.memsz > segment.filesz {
                 format!("{} byte(s)", segment.memsz - segment.filesz)
@@ -110,6 +167,19 @@ fn main() {
                 "none".to_string()
             }
         );
+        }
+        if first_relocated {
+            println!(
+                "granule: segment {i}: first byte at 0x{:x} is a relocated slot, so it is not compared with the file",
+                segment.vaddr
+            );
+        }
+        if last_relocated {
+            println!(
+                "granule: segment {i}: last file byte at 0x{:x} is a relocated slot, so it is not compared with the file",
+                last_file_vaddr
+            );
+        }
         // The page after this segment, inside the same granule, must not be readable through the segment's own end.
         let next_page = (last / PAGE + 1) * PAGE;
         if next_page / GRANULARITY == last / GRANULARITY {
