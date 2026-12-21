@@ -30,7 +30,7 @@ LABEL = {RD: "Rd", RN: "Rn", RM: "Rm"}
 # A form that declares no register position is not sweep material either: setting bits 4:0 of `nop` builds 0xd50323ff, which
 # is no longer `nop`, and the generator now refuses the table rather than emitting it. The HINT words joined the table in
 # entry 665 and are the first fieldless forms the sweep has had to skip for that reason alone.
-SKIP = {"b", "b_cond", "ret", "bl", "cbz_w", "cbnz_w", "cbz_x", "cbnz_x", "nop", "yield", "bti", "paciasp", "autiasp"}
+SKIP = {"b", "b_cond", "ret", "bl", "br_reg", "blr_reg", "cbz_w", "cbnz_w", "cbz_x", "cbnz_x", "nop", "yield", "bti", "paciasp", "autiasp"}
 # `fmov` between a GPR and a vector keeps its opcode in bits 20:16, so poking that field builds a different instruction
 # rather than moving a register: the mask match below fails by construction and there is no field there to sweep. The two
 # rows also declare no fields, because the interpreter refuses register 31 in both positions for them (docs/DECISIONS.md

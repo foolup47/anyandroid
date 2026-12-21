@@ -107,6 +107,25 @@ case_dpimm_subimm_shifts:
     subs x5, x5, #0x2000
     ret
 
+// Branching: the indirect forms entry 692 added - a computed target, and a call through a register that leaves pc+4 in
+// x30. The landing and call labels are not `case_` names because a `case_` label is a case to the pair.
+// compare: x1 x2 x3
+case_branch_indirect:
+    mov x11, x30
+    adr x9, ind_landing
+    br x9
+    mov x1, #0xdead
+ind_landing:
+    mov x1, #0x11
+    adr x10, ind_call
+    blr x10
+    mov x2, #0x22
+    mov x30, x11
+    ret
+ind_call:
+    mov x3, #0x33
+    ret
+
 // Data processing, immediate: logical with ands, over masks that exercise the bitmask decoder at
 // several element sizes, and a 32-bit form.
 // compare: x1 x2 x3 x4 x5

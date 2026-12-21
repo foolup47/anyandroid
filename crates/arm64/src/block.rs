@@ -237,6 +237,8 @@ pub const ARMS: &[&str] = &[
     "str_reg_x_uxtw",
     "str_reg_x_uxtw_s",
     "ret",
+    "br_reg",
+    "blr_reg",
     "nop",
     "yield",
     "bti",
@@ -370,6 +372,10 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
         RD | RN | ZR_OK,
     ),
     ("ret", 0xffff_ffff, 0xd65f_03c0, 0),
+    // The indirect branch and the indirect call: every PLT stub ends in one and every call through a function
+    // pointer is one, so a translator without them cannot call into a library at all (docs/DECISIONS.md entry 692).
+    ("br_reg", 0xffff_fc1f, 0xd61f_0000, 0),
+    ("blr_reg", 0xffff_fc1f, 0xd63f_0000, 0),
     // The HINT space's no-ops, in the object's own order after the branches (docs/DECISIONS.md entry 665): each is its own
     // row with its own mask, because the object carries them as distinct words and an arm that folded them together would
     // report coverage of one form for four. Register 31 means nothing here, so no form declares a position.
@@ -743,6 +749,17 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
                     arm: a.arm,
                 });
             }
+            Flow::JumpReg => {
+                // rax already holds the target: the arm loaded it, so nothing is emitted here beyond the epilogue.
+                finish(&mut a);
+                return Ok(Block {
+                    bytes: a.bytes,
+                    start_pc: pc,
+                    end_pc: STOP,
+                    insns: insns + 1,
+                    arm: a.arm,
+                });
+            }
             Flow::Ret => {
                 // x[30] at the moment the block returns, which is why this cannot be a fixed immediate.
                 emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, 30 * 8);
@@ -770,6 +787,11 @@ enum Flow {
     /// rather than fixed at build time. This is the interpreter's own `ret` semantics - a jump to x[30], with the run
     /// ending only when that address is the stop word - and a translator that stopped instead would end every call.
     Ret,
+    /// `br` and `blr`: the next pc is the value in a register, which the arm has already loaded into rax. It is the same
+    /// shape as `Ret` and different from it in one way that matters - the register is not x[30], so the block cannot name
+    /// it at build time and the dispatcher is the only place that sees where the branch went
+    /// (docs/DECISIONS.md entry 692).
+    JumpReg,
 }
 
 fn read_word(mem: &[u8], at: u64) -> Option<u32> {
@@ -1952,6 +1974,21 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     if word == RET_WORD {
         a.name("ret");
         return Ok(Flow::Ret);
+    }
+
+    // br and blr: the target is a value in a register, so the block cannot know it at build time and hands it back to the
+    // dispatcher in rax, exactly as `ret` hands back x[30]. blr writes pc+4 into x30 first, which is what makes it a call
+    // rather than a jump. Register 31 in Rn is the zero register here, not the stack pointer, so it is not refused.
+    if word & 0xffff_fc1f == 0xd61f_0000 || word & 0xffff_fc1f == 0xd63f_0000 {
+        let link = word & 0xffff_fc1f == 0xd63f_0000;
+        a.name(if link { "blr_reg" } else { "br_reg" });
+        let rn = (word >> 5) & 0x1f;
+        if link {
+            emit::mov_imm64(&mut a.bytes, Reg::RAX, pc + 4);
+            st_x(a, 30, Reg::RAX);
+        }
+        ld_x(a, Reg::RAX, rn);
+        return Ok(Flow::JumpReg);
     }
 
     Err(unsupported)
