@@ -97,6 +97,73 @@ case_stp_pre:
     ret
 
     .align 3
+// The unscaled and immediate forms the object spends most of its words on (docs/DECISIONS.md entry 676). These are the
+// corpus's blind spot: `ldur` is 112,090 words of the object and `movz` 137,063, and before this fixture no case stopped
+// on either, so the stop count could shrink while the game still could not execute its own instructions.
+// compare: x0 x1
+case_ldur_x:
+    adr x10, vec
+    ldur x0, [x10, #3]
+    ldur x1, [x10, #-5]
+    ret
+
+// compare: x0 x1
+case_ldur_w:
+    adr x10, vec
+    ldur w0, [x10, #7]
+    ldur w1, [x10, #-9]
+    ret
+
+// compare: x0 x1
+case_ldur_q:
+    adr x10, vec
+    ldur q0, [x10, #16]
+    ldur q1, [x10, #32]
+    stur q0, [x10, #64]
+    stur q1, [x10, #80]
+    ldur x0, [x10, #64]
+    ldur x1, [x10, #72]
+    ret
+
+// compare: x0 x1
+case_stur_x:
+    adr x10, vec
+    stur x3, [x10, #11]
+    stur x4, [x10, #-13]
+    ldur x0, [x10, #11]
+    ldur x1, [x10, #-13]
+    ret
+
+// compare: x0 x1
+case_stur_d:
+    adr x10, vec
+    stur d0, [x10, #21]
+    stur d1, [x10, #-29]
+    ldur x0, [x10, #21]
+    ldur x1, [x10, #-29]
+    ret
+
+// compare: x0 x1
+case_movz_x:
+    movz x0, #0xbeef
+    movz x1, #0x1234, lsl #32
+    ret
+
+// compare: x0 x1
+case_movk_x:
+    movz x0, #0x1111
+    movk x0, #0x2222, lsl #16
+    movz x1, #0x3333
+    movk x1, #0x4444, lsl #48
+    ret
+
+// compare: x0 x1
+case_and_bitmask:
+    movz x0, #0xffff
+    and x1, x0, #0x00ff00ff00ff00ff
+    and x0, x0, #0xfffffffffffffffe
+    ret
+
 in:
     AA_DATA b5c_1
     .quad 0x0123456789abcdef

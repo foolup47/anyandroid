@@ -66,7 +66,26 @@ reported=$(sed -n 's/^covered forms: \([0-9]*\)$/\1/p' "$work/count.txt" | head 
 if [ -z "$reported" ] || [ "$reported" -eq 0 ]; then
   fail "the code did not report a covered-form count, so the parser's count cannot be checked against it"
 fi
-if ! check crates/arm64/src/block.rs "$cases"/case*.bin > "$work/coverage.txt" 2>&1; then
+# The coverage check runs over every committed case in the tree, not only block-b1a: the cases for the unscaled loads and
+# stores live in b5c's `cases.text`, and a row that reads one directory reports a form as unexercised while the case for it
+# sits two directories away (docs/DECISIONS.md entry 676). The count under the old single-directory reading is printed
+# beside the new one so the change is visible rather than silent.
+rm -rf "$work/cases-all" && mkdir -p "$work/cases-all"
+n=0
+for d in fixtures/arm64/*/prebuilt; do
+  for f in "$d"/case*.bin "$d"/cases.text; do
+    [ -f "$f" ] || continue
+    n=$((n + 1))
+    cp "$f" "$work/cases-all/$(basename "$(dirname "$d")")-$(basename "$f")"
+  done
+done
+if [ "$n" -eq 0 ]; then
+  fail "no committed case bytes were found under fixtures/arm64/*/prebuilt, so nothing was checked"
+fi
+old_count=$(check crates/arm64/src/block.rs "$cases"/case*.bin 2>&1 | tail -1 || true)
+echo "arm64 form coverage: the old reading, block-b1a alone: $old_count"
+echo "arm64 form coverage: the new reading, $n case file(s) from every fixture"
+if ! check crates/arm64/src/block.rs "$work/cases-all"/* > "$work/coverage.txt" 2>&1; then
   sed 's/^/arm64 form coverage: /' "$work/coverage.txt"
   fail "a form the builder covers has no committed case"
 else
@@ -81,10 +100,10 @@ fi
 # checking against that file alone named nine forms, which is what a mutation that is not specific to the form it names
 # looks like: the row has to be run over the whole case set with the blanked copies among them, or it is measuring the
 # absence of a file rather than the absence of a form.
-python3 - "$cases" "$work" <<'PY'
+python3 - "$work/cases-all" "$work" <<'PY'
 import struct, sys, pathlib
 cases, work = sys.argv[1], sys.argv[2]
-for path in pathlib.Path(cases).glob("case*.bin"):
+for path in pathlib.Path(cases).iterdir():
     data = bytearray(path.read_bytes())
     changed = 0
     for i in range(0, len(data) - 3, 4):
@@ -102,8 +121,8 @@ if [ "$blanked" -eq 0 ]; then
   fail "the blanking mutation could not be built, so the refusal this row is for was not exercised"
 else
   # The blanked copies stand in for their originals, and every other case stays: the row runs over the whole set.
-  rm -rf "$work/cases-blanked" && cp -r "$cases" "$work/cases-blanked" && for f in "$work"/blanked-*.bin; do cp "$f" "$work/cases-blanked/${f##*/blanked-}"; done
-  if check crates/arm64/src/block.rs "$work/cases-blanked"/case*.bin > "$work/blanked.txt" 2>&1; then
+  rm -rf "$work/cases-blanked" && cp -r "$work/cases-all" "$work/cases-blanked" && for f in "$work"/blanked-*; do cp "$f" "$work/cases-blanked/${f##*/blanked-}"; done
+  if check crates/arm64/src/block.rs "$work/cases-blanked"/* > "$work/blanked.txt" 2>&1; then
     fail "every ret in every case was blanked and the row was still satisfied, so it does not notice a form losing its only case"
   else
     missing=$(grep -m1 'no committed case' "$work/blanked.txt" | sed 's/^arm64 form coverage: FAILED: the builder covers //; s/ and no committed case executes.*//')
@@ -115,10 +134,22 @@ else
   fi
 fi
 
+# The new reading has to be able to see the case it was widened for, and the old one has to be shown not to: the coverage
+# output names `ldur_x` with a count under the new reading, and the old single-directory reading reds naming it.
+if grep -q '^arm64 form coverage: ldur_x *[1-9]' "$work/coverage.txt"; then
+  echo "arm64 form coverage: the widened reading sees ldur_x in the committed cases, which block-b1a alone did not carry"
+else
+  fail "the widened reading does not name ldur_x with a count, so it does not see the case it was widened for"
+fi
+case "$old_count" in
+  *ldur_x*) echo "arm64 form coverage: the old reading reds naming ldur_x, so the two readings really differ" ;;
+  *) fail "the old single-directory reading did not name ldur_x, so the before-and-after comparison is not showing the change" ;;
+esac
+
 # And the other direction: a form dropped from the list while the case still exercises it stays green, because the row
 # asserts coverage of what the builder claims, not the presence of a fixed list.
 sed '/("b", 0xfc00_0000, 0x1400_0000, 0),/d' crates/arm64/src/block.rs > "$work/without-b.rs"
-if check "$work/without-b.rs" "$cases"/case*.bin > "$work/without-b.txt" 2>&1; then
+if check "$work/without-b.rs" "$work/cases-all"/* > "$work/without-b.txt" 2>&1; then
   echo "arm64 form coverage: a form dropped from the list is accepted, which is right: the row checks what the builder claims"
 else
   fail "dropping a form from the list reddened the row, so it is checking a fixed list rather than the builder's own"

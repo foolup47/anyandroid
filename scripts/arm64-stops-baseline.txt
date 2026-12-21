@@ -1,10 +1,10 @@
-case_29 sp-sweep 3164 3942646783 StackPointer
-case_30 sp-sweep 3260 3944677407 StackPointer
-case_32 sp-sweep 3452 1895826431 StackPointer
-case_34 sp-sweep 3644 3544776681 StackPointer
-case_36 sp-sweep 3836 3093453801 StackPointer
-case_39 sp-sweep 4124 4167203817 StackPointer
-case_62 sp-sweep 6332 236915712 Unsupported
+case_29 sp-sweep 3212 3942646783 StackPointer
+case_30 sp-sweep 3308 3944677407 StackPointer
+case_32 sp-sweep 3500 1895826431 StackPointer
+case_34 sp-sweep 3692 3544776681 StackPointer
+case_36 sp-sweep 3884 3093453801 StackPointer
+case_39 sp-sweep 4172 4167203817 StackPointer
+case_62 sp-sweep 6380 236915712 Unsupported
 case_add_b b5b 52 1310819330 Unsupported
 case_add_negzero b4 52 509683714 Unsupported
 case_add_qnan b4 32 509683714 Unsupported
@@ -18,6 +18,7 @@ case_addp_s b5f 88 1319222274 Unsupported
 case_addv_h b5h 224 1316075522 Unsupported
 case_addv_s b5f 120 1320269826 Unsupported
 case_and_b b5b 124 1310792706 Unsupported
+case_and_bitmask b5c 388 2449513473 Unsupported
 case_barrier b2 668 3365928224 Unsupported
 case_bitfield_extract b1a 1428 3544734721 Unsupported
 case_bitfield_insert b1a 10132 3011001409 Unsupported
@@ -64,6 +65,7 @@ case_fcvt_rm b4b 60 1476398313 Unsupported
 case_fcvt_rn b4b 4 1476398633 Unsupported
 case_fcvt_rp b4b 32 1476398473 Unsupported
 case_fcvt_rz b4b 88 1476398153 Unsupported
+case_fmov_imm b5c 400 1325659648 Unsupported
 case_fp32_round_add b1a 6104 505872705 Unsupported
 case_fp32_round_div b1a 5304 505872705 Unsupported
 case_fp32_round_div_exact b1a 5464 505872705 Unsupported
@@ -78,7 +80,7 @@ case_fp32_round_underflow_boundary b1a 6736 505872705 Unsupported
 case_fp_fpsr_div b1a 2744 510072835 Unsupported
 case_fp_fpsr_invalid b1a 2868 509622275 Unsupported
 case_fp_movi b1a 1572 788653121 Unsupported
-case_fp_pair_d b1a 9848 4162814244 Unsupported
+case_fp_pair_d b1a 9864 1828717856 Unsupported
 case_fp_regoffset b1a 1632 1017272608 Unsupported
 case_fp_round b1a 1720 509683714 Unsupported
 case_fp_round_denorm b1a 2148 509683714 Unsupported
@@ -106,9 +108,8 @@ case_fp_round_sub b1a 4296 509741088 Unsupported
 case_fp_round_ucvtf b1a 7264 2657288480 Unsupported
 case_fp_round_underflow_boundary b1a 6616 509741088 Unsupported
 case_fp_round_zero b1a 2020 509683715 Unsupported
-case_fp_single_d b1a 9908 4162814244 Unsupported
+case_fp_single_d b1a 9944 505872549 Unsupported
 case_fp_uf b1a 3016 509675524 Unsupported
-case_fp_unaligned_q b1a 10004 1015034144 Unsupported
 case_frint_mode b4b 420 1476395433 Unsupported
 case_frint_n b4b 380 1476395945 Unsupported
 case_frint_z b4b 400 1476395721 Unsupported
@@ -134,7 +135,7 @@ case_mul_denorm b4 92 509675522 Unsupported
 case_mul_h b5j 60 1315019778 Unsupported
 case_mul_s b5j 100 1319214082 Unsupported
 case_orr_b b5b 160 1319181314 Unsupported
-case_proof sp-sweep 324 2453671143 Unsupported
+case_proof sp-sweep 372 2453671143 Unsupported
 case_rev16_8b b5k 180 236984322 Unsupported
 case_rev16_b b5k 100 1310726146 Unsupported
 case_rev32_b b5k 60 1847592962 Unsupported
@@ -147,10 +148,10 @@ case_sel_eq b4b 324 509616128 Unsupported
 case_sel_ne b4b 348 509616128 Unsupported
 case_shl_s b5d 192 1327715330 Unsupported
 case_simd_ext b1a 8956 1845624868 Unsupported
-case_simd_permute b1a 3520 1019248930 Unsupported
-case_simd_permute2 b1a 3680 1019248930 Unsupported
-case_simd_sat b1a 3156 1019248930 Unsupported
-case_simd_sat2 b1a 3320 1019248930 Unsupported
+case_simd_permute b1a 3524 1308768291 Unsupported
+case_simd_permute2 b1a 3684 1321351203 Unsupported
+case_simd_sat b1a 3168 1847790692 Unsupported
+case_simd_sat2 b1a 3328 1315048483 Unsupported
 case_simd_sri b1a 2228 1476396010 Unsupported
 case_simd_tbl b1a 3860 1308753956 Unsupported
 case_simd_tbl2 b1a 9008 - PastEnd
@@ -190,7 +191,7 @@ case_umov_b b5a 68 235355136 Unsupported
 case_umov_d b5a 128 1309162496 Unsupported
 case_umov_h b5a 88 235027456 Unsupported
 case_umov_s b5a 108 235682816 Unsupported
-case_unaligned b2 716 3087044898 Unsupported
+case_unaligned b2 732 960498982 Unsupported
 case_uqadd_d b5i 340 1860242434 Unsupported
 case_uqsub_4h b5i 412 778120194 Unsupported
 case_uqsub_b b5i 160 1847667714 Unsupported

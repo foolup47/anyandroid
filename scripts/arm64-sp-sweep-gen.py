@@ -59,6 +59,14 @@ NOT_A_REGISTER = {
     # The vector immediates (docs/DECISIONS.md entry 675) carry imm5 at 20:16, which is the element width and the shift,
     # not a register: poking it builds a different immediate rather than moving one.
     "movi": {RM},
+    # The unscaled loads and stores (docs/DECISIONS.md entry 676) carry imm9 at 20:16: a case that set those bits to 31
+    # would build an access at sp - 8 rather than move a register, which is how the sweep trapped on case_65.
+    "ldur_x": {RM},
+    "ldur_w": {RM},
+    "ldur_q": {RM},
+    "stur_x": {RM},
+    "stur_d": {RM},
+    "stur_q": {RM},
     # The pair loads and stores carry their offset at 20:16, exactly like the single load and store immediates above: a
     # case that set those bits to 31 reads 248 bytes past its own table, and the two engines then disagree because the
     # bytes past the table are not the same image on both sides. The sweep caught that as `case_43` reading instruction

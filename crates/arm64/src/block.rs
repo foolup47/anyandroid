@@ -220,6 +220,14 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("cbnz_w", 0x7f00_0000, 0x3500_0000, RD | ZR_OK),
     ("cbz_x", 0x7f00_0000, 0xb400_0000, RD | ZR_OK),
     ("cbnz_x", 0x7f00_0000, 0xb500_0000, RD | ZR_OK),
+    // The unscaled forms, one row per width, because the size field is part of the encoding and a row whose value
+    // carried size bits its mask did not cover would be a row that can never match (docs/DECISIONS.md entry 676).
+    ("ldur_x", 0xffe0_0c00, 0xf840_0000, RD | RN | ZR_OK),
+    ("ldur_w", 0xffe0_0c00, 0xb840_0000, RD | RN | ZR_OK),
+    ("ldur_q", 0xffe0_0c00, 0x3cc0_0000, RD | RN | ZR_OK),
+    ("stur_x", 0xffe0_0c00, 0xf800_0000, RD | RN | ZR_OK),
+    ("stur_d", 0xffe0_0c00, 0xfc00_0000, RD | RN | ZR_OK),
+    ("stur_q", 0xffe0_0c00, 0x3c80_0000, RD | RN | ZR_OK),
 ];
 
 /// The form a word matches and the fields in which its register 31 is the stack pointer, or `None` when no form matches.
@@ -916,12 +924,19 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         _ => None,
     };
     if let Some((load, scale)) = reg_offset {
+        // No StackPointer refusal here, and that is the honest declaration rather than an omission: in this form all
+        // three fields have a defined meaning at 31 - Rn is the stack pointer, Rm is XZR as an offset, Rd is XZR as a
+        // destination - so there is nothing to refuse. What was wrong was the base being read with `ld_x`, which is the
+        // data-processing convention for a value (docs/DECISIONS.md entry 676, the P0).
         let option = (word >> 13) & 0x7;
         if option != 0b011 && option != 0b010 {
             return Err(unsupported);
         }
         let scaled = (word >> 12) & 0x1 == 1;
-        ld_x(a, Reg::RAX, rn);
+        // The base is a base: Rn = 31 is the stack pointer here, not XZR, and reading it with `ld_x` made a guest store
+        // through SP write to guest address zero (docs/DECISIONS.md entry 676, the P0). The offset register keeps `ld_x`,
+        // because Rm = 31 in an offset position is XZR.
+        load_base(a, rn);
         ld_x(a, Reg::RCX, rm);
         if option == 0b010 {
             emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX); // uxtw: read the offset as 32 bits
@@ -1020,6 +1035,100 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             taken,
             fall: pc + 4,
         });
+    }
+
+    // The unscaled immediate loads and stores, LDUR/STUR (docs/DECISIONS.md entry 676): the object's heaviest uncovered
+    // family at 112,090 `ldur` words and 45,078 `stur`, plus 8,797 vector stores. The offset is imm9 at 20:12, signed and
+    // unscaled, which is the only difference from the unsigned-offset forms below. One row per register class and
+    // direction covers every width, because the size field is outside the mask and the arm reads it.
+    let unscaled = word & 0x3fe0_0c00;
+    if unscaled == 0x3800_0000
+        || unscaled == 0x3840_0000
+        || unscaled == 0x3c00_0000
+        || unscaled == 0x3c40_0000
+        || unscaled == 0x3c80_0000
+        || unscaled == 0x3cc0_0000
+    {
+        let load = unscaled == 0x3840_0000 || unscaled == 0x3c40_0000 || unscaled == 0x3cc0_0000;
+        // The vector class spells its width two ways: opc 01 with size 10 or 11 is `s` or `d`, and opc 11 is `q` with
+        // size 00. That is why `ldur q0` is 0x3cc0_0000 and `ldur d0` is 0xfc40_0000, and a mask that hid opc would
+        // read a q load as a d load - a wrong answer rather than a refusal (docs/DECISIONS.md entry 676).
+        let vector = unscaled == 0x3c00_0000
+            || unscaled == 0x3c40_0000
+            || unscaled == 0x3c80_0000
+            || unscaled == 0x3cc0_0000;
+        let quad = unscaled == 0x3cc0_0000 || unscaled == 0x3c80_0000;
+        let size = (word >> 30) & 0x3;
+        let rt = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let raw = ((word >> 12) & 0x1ff) as i32;
+        let imm = if raw & 0x100 != 0 { raw - 0x200 } else { raw };
+        let bytes = if vector {
+            if quad {
+                16
+            } else {
+                match size {
+                    2 => 4,
+                    3 => 8,
+                    _ => return Err(unsupported),
+                }
+            }
+        } else {
+            1usize << size
+        };
+        load_base(a, rn);
+        if imm != 0 {
+            emit::add_imm32(&mut a.bytes, Reg::RAX, imm);
+        }
+        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        if vector {
+            let slot = CTX_V + (rt as i32) * 16;
+            if load {
+                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+                emit::store(&mut a.bytes, Reg::RSI, slot, Reg::RCX);
+                if bytes == 16 {
+                    emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 8);
+                    emit::store(&mut a.bytes, Reg::RSI, slot + 8, Reg::RCX);
+                } else {
+                    emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+                    emit::store(&mut a.bytes, Reg::RSI, slot + 8, Reg::RCX);
+                }
+            } else {
+                emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, slot);
+                emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+                if bytes == 16 {
+                    emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, slot + 8);
+                    emit::store(&mut a.bytes, Reg::RAX, 8, Reg::RCX);
+                }
+                log_store(a, Reg::RAX, bytes);
+            }
+            return Ok(Flow::Next);
+        }
+        if load {
+            match bytes {
+                1 => {
+                    emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+                    emit::mov_imm64(&mut a.bytes, Reg::RDX, 0xff);
+                    emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+                }
+                2 => {
+                    emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+                    emit::mov_imm64(&mut a.bytes, Reg::RDX, 0xffff);
+                    emit::and_reg(&mut a.bytes, Reg::RCX, Reg::RDX);
+                }
+                4 => emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+                _ => emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0),
+            }
+            st_x(a, rt, Reg::RCX);
+        } else {
+            ld_x(a, Reg::RCX, rt);
+            match bytes {
+                1 | 2 | 4 => emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                _ => emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+            }
+            log_store(a, Reg::RAX, bytes);
+        }
+        return Ok(Flow::Next);
     }
 
     // The vector loads and stores, LDR/STR (immediate, SIMD&FP) with an unsigned offset, and `fmov` between a GPR and the
@@ -2492,6 +2601,48 @@ mod tests {
             "the interpreter wrote a register it was not asked to"
         );
         assert_eq!(m.sp, DATA, "the interpreter's stack pointer moved");
+    }
+
+    /// A store through the stack pointer with a register offset: `str w9, [sp, w2, uxtw #2]` (0xb8225be9). The base is SP,
+    /// so the store lands at sp + (w2 << 2); the arm read its base with `ld_x`, which returns zero for register 31, and a
+    /// guest store through SP therefore wrote to guest address zero (docs/DECISIONS.md entry 676, the P0). The test asserts
+    /// where the bytes went, not that the block ran, because "it ran" was true of the broken arm too.
+    #[test]
+    fn a_store_through_the_stack_pointer_writes_where_sp_points() {
+        let word: u32 = 0xb822_5be9;
+        let mut mem = vec![0u8; 0x4000];
+        mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+        mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
+        let mut ctx = Ctx {
+            x: {
+                let mut x = [0u64; 32];
+                x[30] = TEST_STOP;
+                x[31] = DATA; // the stack pointer slot
+                x[2] = 4; // the offset register
+                x[9] = 0x1234_5678;
+                x
+            },
+            nzcv: 0,
+            mem: std::ptr::null_mut(),
+            ..Ctx::default()
+        };
+        ctx.mem = mem.as_mut_ptr();
+        let block = build(&mem, CODE, 16).expect("the word is a covered form");
+        block.run(&mut ctx);
+        let at_sp = u32::from_le_bytes(
+            mem[(DATA as usize + 16)..(DATA as usize + 20)]
+                .try_into()
+                .expect("four bytes"),
+        );
+        let at_zero = u32::from_le_bytes(mem[0x10..0x14].try_into().expect("four bytes"));
+        assert_eq!(
+            at_sp, 0x1234_5678,
+            "the store through SP did not land at sp + (w2 << 2)"
+        );
+        assert_eq!(
+            at_zero, 0,
+            "the store through SP wrote to guest address zero, so the base was read as XZR"
+        );
     }
 
     /// The destination-31 probe: `fmov x31, d9` (0x9e66013f) writes XZR, so the write is discarded. In the translated
