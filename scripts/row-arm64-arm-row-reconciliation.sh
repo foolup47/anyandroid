@@ -16,10 +16,20 @@ export PATH="$HOME/.cargo/bin:${PATH:-}"
 # alone, which the row says in its own line.
 if [ -n "${1:-}" ]; then
   obj=$1
-elif obj=$(bash scripts/arm64-object.sh 2>/dev/null); then
-  :
 else
-  obj=""
+  # A failed fetch is never a fallback to a different corpus: the first version set obj="" and measured the committed
+  # corpora, so a runner without a network passed while measuring something else, which is worse than a red because
+  # nothing says so. 3 is an environment and skips; anything else is a changed pinned input and reds
+  # (docs/DECISIONS.md entry 690).
+  fetch_rc=0
+  obj=$(bash scripts/arm64-object.sh 2>/dev/null) || fetch_rc=$?
+  case "$fetch_rc" in
+    0) ;;
+    3) echo "arm row reconciliation: skipped: the object could not be fetched, which is an environment, and a failed fetch is not a reason to measure the committed corpora instead"
+       exit 0 ;;
+    *) echo "arm row reconciliation: FAILED: the object fetch exited $fetch_rc - bytes came back that are not the pinned object, so the pinned input changed under us"
+       exit 1 ;;
+  esac
 fi
 work=target/arm64-arm-row
 mkdir -p "$work"

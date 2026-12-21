@@ -38,7 +38,13 @@ if [ "${1:-}" = "--probe-got" ]; then got_probe=1; else got_probe=0; fi
 echo "arm64 adrp: the count this row was given is $expected"
 
 if [ ! -f "$work/libluanti.so" ]; then
-  bash scripts/a5-apk.sh > "$work/apk.txt" 2>&1 || { echo "arm64 adrp: the pinned APK is not available:"; tail -3 "$work/apk.txt"; exit 1; }
+  apk_rc=0
+  bash scripts/a5-apk.sh > "$work/apk.txt" 2>&1 || apk_rc=$?
+  if [ "$apk_rc" -eq 3 ]; then
+    echo "arm64 adrp: skipped: the pinned APK could not be fetched, which is an environment:"; tail -3 "$work/apk.txt"; exit 0
+  elif [ "$apk_rc" -ne 0 ]; then
+    echo "arm64 adrp: FAILED: the pinned APK came back as other bytes (exit $apk_rc), so the pinned input changed under us:"; tail -3 "$work/apk.txt"; exit 1
+  fi
   apk=${A5_CACHE:-$HOME/.cache/a5}/net.minetest.minetest_5180001.apk
   python3 - "$apk" "$work" <<'PY'
 import sys, zipfile

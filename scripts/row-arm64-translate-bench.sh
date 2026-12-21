@@ -31,11 +31,17 @@ if [ ! -f "$work/image.bin" ]; then
   # Every attempt's own words, not the last three lines: fetch.sh prints one line per attempt precisely so a failure is
   # diagnosable from the job log, and `tail -3` cut attempts 1 to 3 off the log while the fetch's own message said they
   # were above (docs/DECISIONS.md entry 675). The whole trace is printed, and its path is named so a reader can open it.
-  bash scripts/a5-apk.sh > "$work/apk.txt" 2>&1 || {
-    echo "arm64 translate bench: the pinned APK is not available; the whole fetch trace from $work/apk.txt follows:"
+  apk_rc=0
+  bash scripts/a5-apk.sh > "$work/apk.txt" 2>&1 || apk_rc=$?
+  if [ "$apk_rc" -eq 3 ]; then
+    echo "arm64 translate bench: skipped: the pinned APK could not be fetched, which is an environment; the fetch trace from $work/apk.txt follows:"
+    cat "$work/apk.txt"
+    exit 0
+  elif [ "$apk_rc" -ne 0 ]; then
+    echo "arm64 translate bench: FAILED: the pinned APK came back as other bytes (exit $apk_rc), so the pinned input changed under us; the fetch trace from $work/apk.txt follows:"
     cat "$work/apk.txt"
     exit 1
-  }
+  fi
   apk=${A5_CACHE:-$HOME/.cache/a5}/net.minetest.minetest_5180001.apk
   python3 - "$apk" "$work" <<'PY'
 import sys, zipfile

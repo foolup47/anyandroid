@@ -23,11 +23,20 @@ apk=$cache/net.minetest.minetest_5180001.apk
 doc=docs/NATIVE_SHIM_SPIKE.md
 # The APK is a step of its own: fetched, retried once, and checked against the pin before this row reads it, so a flaky
 # download costs seconds and one clear line instead of a red row (docs/DECISIONS.md entry 539).
-if ! apk=$(bash scripts/a5-apk.sh); then
+# The fetch's exit status says which failure this was: 3 is "the bytes never came", an environment, and skips; anything
+# else is "the bytes came and are not the pinned APK", a defect, and reds. Collapsing the two reds a runner without a
+# network and hides a changed pin behind the same line (docs/DECISIONS.md entries 688 and 690).
+fetch_rc=0
+apk=$(bash scripts/a5-apk.sh) || fetch_rc=$?
+if [ "$fetch_rc" -ne 0 ]; then
   # The captured text first, then the row's own line: a diagnostic that went into the capture would otherwise be
   # printed by nobody, which is the shape this step exists to remove (docs/DECISIONS.md entry 539).
   printf '%s\n' "$apk" >&2
-  echo "a5 census: the pinned APK could not be fetched or is not the pinned one, so this row did not run" >&2
+  if [ "$fetch_rc" -eq 3 ]; then
+    echo "a5 census: skipped: the pinned APK could not be fetched, which is an environment; the fetch's own reason is above" >&2
+    exit 0
+  fi
+  echo "a5 census: FAILED: the pinned APK came back as other bytes (exit $fetch_rc), so the pinned input changed under us; the fetch's own reason is above" >&2
   exit 1
 fi
 

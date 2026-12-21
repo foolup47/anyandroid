@@ -21,7 +21,13 @@ export PATH="$HOME/llvm/usr/bin:$HOME/.cargo/bin:$PATH"
 work=target/p0-ceiling
 mkdir -p "$work"
 
-bash scripts/a5-apk.sh > "$work/apk.txt" 2>&1 || { echo "p0 ceiling: the pinned APK is not available:"; tail -3 "$work/apk.txt"; exit 1; }
+apk_rc=0
+bash scripts/a5-apk.sh > "$work/apk.txt" 2>&1 || apk_rc=$?
+if [ "$apk_rc" -eq 3 ]; then
+  echo "p0 ceiling: skipped: the pinned APK could not be fetched, which is an environment:"; tail -3 "$work/apk.txt"; exit 0
+elif [ "$apk_rc" -ne 0 ]; then
+  echo "p0 ceiling: FAILED: the pinned APK came back as other bytes (exit $apk_rc), so the pinned input changed under us:"; tail -3 "$work/apk.txt"; exit 1
+fi
 apk=${A5_CACHE:-$HOME/.cache/a5}/net.minetest.minetest_5180001.apk
 python3 - "$apk" "$work" <<'PY'
 import sys, zipfile
