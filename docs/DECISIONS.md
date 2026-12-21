@@ -33135,3 +33135,45 @@ translator_accepted 2417490
 Executable tree: `a97b4ae189884ad5` over 1099 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 687. The table gets the sub-immediate row the encoding always needed
+
+A `sub x0, x1, #imm` is an `add` with bit 30 flipped, and `add_imm`'s mask includes bit 30. So the encoding that subtracts a constant matched no row at all, was refused whole, and the table had no row named `sub_imm` - the same absence seen from the mask and from the name. This cut adds the row, so the table gets the instruction the encoding always needed, and with it the mask the row requires, the fixture that drifted behind it, and the measurement that was wrong three times before it was right.
+
+**1. The row, and why bit 22 belongs in its mask.** `sub_imm` is a `COVERED` row with mask 0x7fc0_0000 and value 0x5100_0000: bits 30..23 are op, S and 100010, and bit 22 is `sh`, so the row claims the unshifted form and refuses the shifted one. The first version stopped the mask at bit 23 while its translate arm required `sh = 0`, and the drift row priced that: 272 words the table claimed and the translator refused, exactly the corpus's `sh = 1` count. With bit 22 in the mask the covered count falls by those 272 - 2,461,982 to 2,461,710 - and `sub_imm` leaves the over-claim list. The arm emits `sub_imm32`, is asked before `add_imm` because the two masks overlap on bit 30, and names itself, so the arm-row reconciliation counts 102 arms where it counted 101.
+
+**2. What the row was worth: the prologue.** The object carries 36,052 sub-immediate words in 4,504 distinct encodings, and the commonest is `sub sp, sp, #0x30` - word 0xd100c3ff, 2,009 occurrences - with #0x40, #0x50, #0x80, #0x90 and #0xc0 behind it. Those are function prologues. Every real function starts with one, so the table was refusing the first instruction of most functions in the object while reporting 76.660% coverage, and the percentage was never the point: the row is the difference between a translator that enters a function and one that refuses at its first instruction. The stops row priced the same thing from the other side: 203 case(s) measured, 74 stop later than the baseline, 0 regressed, and two cases new - case_31 and case_34 - so `scripts/arm64-stops-baseline.txt` is rewritten in this cut by `python3 scripts/arm64-stops.py --write`, which prints "wrote the baseline with 203 case(s) from this run". The coverage row now prints "2461710 word(s) of 3164528 covered, 77.791%, counted with each row's own arm predicates (102 row(s)) over the executable sections .text 3130128, .plt 34400".
+
+**3. The correction chain, and the instrument behind it.** The 36,052 was right the first time. It was then reported as `sub_reg`'s number, then as zero in `.text` and `.plt`, then as 695 words of padding in the executable segment - three readings of one wrong constant, 0x5180_0000, which puts bit 23 inside the mask and turns the opcode field into 100011, an encoding no instruction has. A mask that admits nothing is indistinguishable from an instruction that is absent, and every count built on it agreed with the belief already in hand. By their own masks `sub_reg` is 23,885 and `add_imm` is 209,064. Entry 684's sentence that the object's code carries no sub-immediate word is false and is corrected here by name: when two measurements disagree, the instrument is checked before either is believed.
+
+**4. The fixture was rebuilt from its source and is now pinned to it.** The sp-sweep source is generated from the builder's own table, so the new form grew it to 175 cases from 100 forms, and the committed bytes had to follow: cases.text 161,328 bytes, cases.syms 176 `case_*` symbols, oracle.txt 176 lines. The reason they could drift at all is the row's own assembler search, which asked `command -v clang` and printed NOT RUN on a host that had one at `~/llvm/usr/bin/clang`; a skip that says "no assembler" on a host with an assembler is the same class as a check that cannot fail, and it hid a fixture whose bytes no longer described its source. The search is now a list - clang on PATH, `~/llvm/usr/bin/clang` with its libraries, clang-14 through clang-17 - a candidate counts only if it runs, and a host with none prints the paths it searched. The general answer is the source digest: `pins.txt` carries `e0ee07e9f5d9abda842697a5226b73385f62a1f8803743af7b4c22a166864def  ../cases.s` and the row compares it on every host, needing no assembler to detect a drift and only to repair one. The check was proved by forcing its failure - one hex digit changed in the pin reds the row with both digests named - and then restored.
+
+**5. The corpus case, and the pair.** `fixtures/arm64/b1a/cases.s` carries `case_dpimm_subimm`: four plain subtractions, 64-bit and 32-bit, because the shifted form and `subs` are refused by arms of their own and a case that mixed them would report one refusal for four forms. `scripts/arm64-fixture.sh` gained `FIXTURE_WRITE=1`, which writes the bytes this run assembled and the golden this host's oracle produced into the fixture directory, so a fixture is regenerated by the row that checks it rather than by a hand nobody can repeat. The pair now prints "17 fixture(s) with a case corpus, 443 case(s) enumerated, 236 agreed on x0 to x30, sp, v0 to v31 and nzcv, 203 refused a form, 4 both faulted, 0 differed, floor 4", with sp-sweep at 176 cases and 173 agreed, and the sweep's own row reports the interpreter and the oracle agreeing on all 176 cases with the proof case among them.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 102
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2461710
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 102
+object_covered 2461710
+object_percent 77.791
+object_rows 102
+object_words 3164528
+pair_agreed 236
+pair_differed 0
+pair_enumerated 443
+pair_faulted 4
+pair_floor 4
+pair_refused 203
+translator_accepted 2453270
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish the below-base guard case: `fixtures/arm64/guard/cases.s` has the case written, `sub x10, x10, #0x400` from `guard_end`, but the guard fixture has no regeneration path - the pair enumerates five of its six `case_*` labels and fails when the source carries one more - so the case is not in this cut and the guard fixture needs the `FIXTURE_WRITE` treatment the b1a fixture now has. Nor does it establish that `subs` immediate and the shifted sub-immediate are covered: both are still refused, by arms of their own. Nor that the byte equality holds on a host with another assembler: it ran here with clang 14 and says nothing about what clang 17 emits.
+
+Executable tree: `99da0f5291876628` over 1099 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

@@ -112,6 +112,19 @@ else
   fail "the committed fixture does not match its pins, so nothing below describes the bytes in this tree"
 fi
 
+# 1b. The source's own digest is pinned beside the bytes, so a source that grew without the bytes being rebuilt reds on
+# every host. The byte comparison in step 3 needs an AArch64 assembler and is NOT RUN where there is none, which is how the
+# committed bytes drifted from their own source once already (docs/DECISIONS.md entry 687). A digest needs no assembler.
+src_pin=$(sed -n 's/^\([0-9a-f]\{64\}\)  \.\.\/cases\.s$/\1/p' "$fixture/prebuilt/pins.txt")
+src_now=$(sha256sum "$fixture/cases.s" | cut -d' ' -f1)
+if [ -z "$src_pin" ]; then
+  fail "pins.txt carries no digest for cases.s, so a source that changed without its bytes being rebuilt reds nowhere"
+elif [ "$src_pin" = "$src_now" ]; then
+  ok "the source's digest is pinned beside the bytes and matches: $src_now"
+else
+  fail "cases.s is $src_now and pins.txt pins $src_pin: the source changed and the committed bytes were not rebuilt from it"
+fi
+
 # 2. The generator generates what it claims: the committed source, regenerated from the builder's own form table.
 if python3 scripts/arm64-sp-sweep-gen.py crates/arm64/src/block.rs "$work/gen.s" > "$work/gen.log" 2>&1; then
   sed 's/^/sp sweep: /' "$work/gen.log"
@@ -158,10 +171,32 @@ else
 fi
 
 # 3. The assembled bytes against the committed ones, where this host has an AArch64 assembler.
+# The first version asked `command -v clang` and nothing else, and on this host the assembler sat at
+# ~/llvm/usr/bin/clang the whole time: the row printed NOT RUN on a machine that had one, and the committed bytes drifted
+# from their own source behind that line (docs/DECISIONS.md entry 687). So the search is a list, a candidate counts only if
+# it runs, and a host with none prints the paths it searched rather than the thing it lacked.
 cc=
-for c in clang clang-14 clang-15 clang-16 clang-17; do
-  if command -v "$c" > /dev/null 2>&1; then cc=$c; break; fi
+cc_ld=
+searched=()
+for cand in "clang|" "$HOME/llvm/usr/bin/clang|$HOME/llvm/usr/lib/x86_64-linux-gnu" "clang-14|" "clang-15|" "clang-16|" "clang-17|"; do
+  bin=${cand%%|*}
+  lib=${cand#*|}
+  searched+=("$bin")
+  [ -n "$cc" ] && continue
+  case "$bin" in
+    */*) [ -x "$bin" ] || continue ;;
+    *) command -v "$bin" > /dev/null 2>&1 || continue ;;
+  esac
+  # A candidate that cannot load its own libraries is not an assembler this row can use, and counting it would move the
+  # NOT RUN one line down instead of removing it.
+  if [ -n "$lib" ] && ! LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$bin" --version > /dev/null 2>&1; then
+    continue
+  fi
+  cc=$bin
+  cc_ld=$lib
 done
+[ -n "$cc" ] && [ -n "$cc_ld" ] && export LD_LIBRARY_PATH="$cc_ld${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+[ -n "$cc" ] && echo "sp sweep: assembler $cc${cc_ld:+ with libraries in $cc_ld}"
 if [ -n "$cc" ] && "$cc" --target=aarch64-linux-gnu -c "$fixture/cases.s" -o "$work/cases.o" 2> "$work/cc.err"; then
   python3 scripts/arm64-obj.py "$work/cases.o" "$work/built.text" "$work/built.syms"
   if cmp -s "$work/built.text" "$fixture/prebuilt/cases.text"; then
@@ -170,7 +205,7 @@ if [ -n "$cc" ] && "$cc" --target=aarch64-linux-gnu -c "$fixture/cases.s" -o "$w
     fail "assembled .text differs from the committed bytes, so the committed source and the committed bytes describe different code"
   fi
 else
-  echo "sp sweep: assembled .text against the committed bytes: NOT RUN, this host has no AArch64 assembler"
+  echo "sp sweep: assembled .text against the committed bytes: NOT RUN, no AArch64 assembler among: $(printf '%s ' "${searched[@]}")"
 fi
 
 cp "$fixture/prebuilt/cases.text" "$work/cases.text"

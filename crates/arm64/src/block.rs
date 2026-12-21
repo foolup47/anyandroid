@@ -186,6 +186,7 @@ pub const ARMS: &[&str] = &[
     "adr",
     "adrp",
     "add_imm",
+    "sub_imm",
     "add_reg",
     "sub_reg",
     "and_reg",
@@ -290,6 +291,11 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("adr", 0x9f00_0000, 0x1000_0000, RD | ZR_OK),
     ("adrp", 0x9f00_0000, 0x9000_0000, RD | ZR_OK),
     ("add_imm", 0x7f80_0000, 0x1100_0000, RD | RN | SP_SUPPORTED),
+    // The subtract half of the same encoding. add_imm's mask includes bit 30, so a `sub x0, x1, #1` matched no row and was
+    // refused; the row is the same mask with the op bit flipped, which is what makes the two tile the encoding rather than
+    // overlap it (docs/DECISIONS.md entry 687). The Luanti object carries none of these words, so this buys correctness for
+    // the first APK that does rather than coverage here.
+    ("sub_imm", 0x7fc0_0000, 0x5100_0000, RD | RN | SP_SUPPORTED),
     ("add_reg", 0xff20_0000, 0x8b00_0000, RD | RN | RM | ZR_OK),
     ("sub_reg", 0xff20_0000, 0xcb00_0000, RD | RN | RM | ZR_OK),
     ("and_reg", 0xff20_0000, 0x8a00_0000, RD | RN | RM | ZR_OK),
@@ -1145,6 +1151,20 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         let target = (pc as i64).wrapping_add(imm) as u64;
         emit::mov_imm64(&mut a.bytes, Reg::RAX, target);
         st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // subtract immediate, 64-bit, S = 0: the same encoding as add_imm with bit 30 set, and add_imm's mask includes that
+    // bit, so this arm has to exist and has to be asked first. Register 31 is the stack pointer here too, and
+    // `stack_pointer_refusal` has already refused a word that names it (docs/DECISIONS.md entry 687).
+    if word & 0x7f80_0000 == 0x5100_0000 && (word >> 22) & 0x1 == 0 {
+        a.name("sub_imm");
+        let imm12 = ((word >> 10) & 0xfff) as i64;
+        let sh = (word >> 22) & 0x1;
+        let imm = if sh == 1 { imm12 << 12 } else { imm12 };
+        load_base(a, rn);
+        emit::sub_imm32(&mut a.bytes, Reg::RAX, imm as i32);
+        store_base(a, rd, Reg::RAX);
         return Ok(Flow::Next);
     }
 

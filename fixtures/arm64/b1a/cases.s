@@ -83,6 +83,17 @@ case_dpimm_addsub:
     adds x5, x1, #1
     ret
 
+// Subtract immediate, which had no row in the table at all: add_imm's mask includes bit 30, so every one of these matched
+// no row and was refused (docs/DECISIONS.md entry 687). The unshifted and shifted forms, with and without flags.
+// compare: x1 x2 x3 x4 x5
+case_dpimm_subimm:
+    mov x1, #0x456
+    sub x2, x1, #0x56
+    sub w3, w2, #0x10
+    sub x4, x1, #1
+    sub w5, w4, #0x100
+    ret
+
 // Data processing, immediate: logical with ands, over masks that exercise the bitmask decoder at
 // several element sizes, and a 32-bit form.
 // compare: x1 x2 x3 x4 x5

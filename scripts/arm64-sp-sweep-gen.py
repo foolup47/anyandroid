@@ -95,6 +95,7 @@ NOT_A_REGISTER = {
     "stp_q": {RM},
     "adrp": {RD, RN, RM},
     "add_imm": {RM},
+    "sub_imm": {RM},
     "subs_imm": {RM},
     "lsr_imm": {RM},
     "ldr_x": {RM},
