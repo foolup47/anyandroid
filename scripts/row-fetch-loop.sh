@@ -14,7 +14,37 @@ set -Eeuo pipefail
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
-trap 'rm -rf "$work"; [ -n "${srv:-}" ] && kill "$srv" 2>/dev/null || true' EXIT
+# Teardown reaps the server before it removes anything. The first version removed first and killed afterwards, and on
+# Windows the server still had `$work/big.bin` open, so the row passed every assertion it makes and then died on
+# `rm: cannot remove .../big.bin: Device or resource busy` - a failure attributed to the teardown and read as a row that
+# does not work. A cleanup that assumes its child has finished is the third of the day (docs/DECISIONS.md entry 688).
+teardown() {
+  local rc=$? i alive=0
+  if [ -n "${srv:-}" ]; then
+    kill "$srv" 2>/dev/null || true
+    for i in $(seq 1 50); do
+      kill -0 "$srv" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 "$srv" 2>/dev/null; then
+      alive=1
+      kill -9 "$srv" 2>/dev/null || true
+    fi
+    wait "$srv" 2>/dev/null || true
+  fi
+  if [ "$alive" -eq 1 ]; then
+    echo "fetch loop: FAILED: the server was still running after five seconds and had to be killed, so it was reaped by force rather than exiting" >&2
+    rc=1
+  fi
+  # The removal is its own failure with its own line: a scratch directory that cannot be removed is how the next run
+  # inherits a stale file, and it must not be reported as the last assertion the row made.
+  if ! rm -rf "$work" 2>/dev/null || [ -e "$work" ]; then
+    echo "fetch loop: FAILED: the scratch directory $work could not be removed after the server was reaped" >&2
+    rc=1
+  fi
+  exit "$rc"
+}
+trap teardown EXIT
 failures=0
 fail() { echo "fetch loop: FAILED: $1"; failures=$((failures + 1)); }
 ok() { echo "fetch loop: ok: $1"; }

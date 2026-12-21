@@ -22,10 +22,18 @@ if [ -n "${LUANTI_OBJECT:-}" ]; then
     exit 0
   fi
 else
-  if ! object=$(bash scripts/arm64-object.sh); then
-    echo "arm64 object drift: skipped: the object could not be fetched, so nothing was measured; the fetch's own reason is above"
-    exit 0
-  fi
+  # The fetch's exit status decides between an environment and a defect: 3 is "the bytes never came" and skips, 1 is "the
+  # bytes came and are not the pinned object" and reds. The first version turned both into a skip, so a changed pin read as
+  # a runner without a network and only the gate's skipped count told them apart (docs/DECISIONS.md entry 688).
+  fetch_rc=0
+  object=$(bash scripts/arm64-object.sh) || fetch_rc=$?
+  case "$fetch_rc" in
+    0) ;;
+    3) echo "arm64 object drift: skipped: the object could not be fetched, which is an environment; the fetch's own reason is above"
+       exit 0 ;;
+    *) echo "arm64 object drift: FAILED: the object fetch exited $fetch_rc, which is not an environment (3) - bytes came back that are not the pinned object, so the pinned input changed under us; the fetch's own reason is above"
+       exit 1 ;;
+  esac
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

@@ -23,10 +23,18 @@ if [ -f "$out" ] && [ "$(sha256sum "$out" | cut -d' ' -f1)" = "$want" ]; then
   exit 0
 fi
 mkdir -p "$cache"
-apk=$(bash scripts/a5-apk.sh 2>&1 >/dev/null || true)
+apk_rc=0
+apk=$(bash scripts/a5-apk.sh 2>&1 >/dev/null) || apk_rc=$?
 apk_file=$cache/net.minetest.minetest_5180001.apk
+# Exit 1 from the APK fetch means bytes came back that are not the pinned APK: the pinned input changed under us, and this
+# script passes that on as its own exit 1 so the row that called it reds. Anything else is an environment - no network, no
+# mirror - and stays exit 3, which the rows turn into a skip with that reason (docs/DECISIONS.md entry 688).
+if [ "$apk_rc" -eq 1 ]; then
+  echo "arm64 object: the pinned APK came back as other bytes; scripts/a5-apk.sh said: $(printf '%s' "$apk" | tail -2 | tr '\n' ' ')" >&2
+  exit 1
+fi
 if [ ! -f "$apk_file" ]; then
-  echo "arm64 object: the pinned APK is not at $apk_file, so the object could not be fetched; scripts/a5-apk.sh said: $(printf '%s' "$apk" | tail -2 | tr '\n' ' ')" >&2
+  echo "arm64 object: the pinned APK is not at $apk_file, so the object could not be fetched, which is an environment; scripts/a5-apk.sh said: $(printf '%s' "$apk" | tail -2 | tr '\n' ' ')" >&2
   exit 3
 fi
 python3 - "$apk_file" "$out" <<'PY'

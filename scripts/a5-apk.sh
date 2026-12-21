@@ -46,7 +46,16 @@ if [ -f "$apk" ]; then
   echo "a5 apk: the cached file is not the pinned one, so it is removed rather than read by a row" >&2
   rm -f "$apk"
 fi
-fetch_pinned "a5 apk" "$url" "$apk" "$sha" ||
-  { echo "a5 apk: FAILED: the pinned APK could not be fetched from $url, and the rows that need it cannot run"; exit 1; }
+rc=0
+fetch_pinned "a5 apk" "$url" "$apk" "$sha" || rc=$?
+if [ "$rc" -eq 1 ]; then
+  # Bytes came back and are not the pinned APK. That is the pinned input changing under us, not a runner without a network,
+  # and it is the one of the two that must red (docs/DECISIONS.md entry 688).
+  echo "a5 apk: FAILED: the bytes fetched from $url are not the pinned APK, so the pinned input changed under us; this is a defect, not an environment" >&2
+  exit 1
+elif [ "$rc" -ne 0 ]; then
+  echo "a5 apk: the pinned APK could not be fetched from $url after the retry loop, which is an environment: exit $rc" >&2
+  exit 3
+fi
 printf '%s\n' "$apk"
 exit 0

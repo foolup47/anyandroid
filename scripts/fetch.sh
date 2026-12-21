@@ -99,6 +99,10 @@ fetch_pinned() {
       # the same wrong file again, so this stops here instead of spending the job's time on it.
       echo "$label: attempt $attempt completed with $(fetch_bytes "$part") bytes and sha256 $got, not the pinned $want; discarding it and stopping, because a complete download that hashes wrong is not a slow runner" >&2
       rm -f "$part"
+      # 1 is "the bytes came back and are not the pinned object", which is a defect in the pinned input or the mirror; 3 is
+      # "the bytes never came", which is an environment. A caller that cannot tell them apart reports a changed pin as a
+      # runner without a network, and the gate's skipped count is then the only thing that distinguishes the two
+      # (docs/DECISIONS.md entry 688).
       return 1
     fi
     # 22 is curl's HTTP error; 404 and 416 are the two that mean the bytes are not there to be had, and 416 with no
@@ -106,9 +110,9 @@ fetch_pinned() {
     if [ "$added" -le 0 ]; then
       echo "$label: attempt $attempt added no bytes, so the loop stops here rather than spending the job's remaining time" >&2
       echo "$label: could not fetch the pinned bytes from $url after $attempt attempt(s); the partial $part holds $after byte(s) and the next run resumes it" >&2
-      return 1
+      return 3
     fi
   done
   echo "$label: could not fetch the pinned bytes from $url in $attempt attempts; the partial $part holds $(fetch_bytes "$part") byte(s) and the next run resumes it" >&2
-  return 1
+  return 3
 }
