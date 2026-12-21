@@ -31,15 +31,12 @@ rows = [(n, int(m.replace('_', ''), 16), int(v.replace('_', ''), 16))
 
 def accepts(name, w):
     """The checks the arm makes after its mask matches, copied from block.rs. A row not listed here has none."""
-    if name == 'lsr_imm':
-        wide = w & 0x8000_0000 != 0
-        immr, imms = (w >> 16) & 0x3f, (w >> 10) & 0x3f
-        top = 63 if wide else 31
-        return imms == top and immr <= top
     if name in ('add_reg', 'sub_reg', 'and_reg', 'orr_reg', 'eor_reg'):
         return ((w >> 22) & 3) == 0 and ((w >> 10) & 0x3f) == 0
-    if name in ('ldr_reg', 'ldr_reg_x'):
-        return ((w >> 12) & 3) in (0, 1, 3) and ((w >> 10) & 3) == 0
+    if name.startswith(('ldr_reg', 'str_reg')):
+        # The sixteen register-offset rows pin their option and S, so the mask already decides this; the arm's own check
+        # is the option set, which the rows enumerate (docs/DECISIONS.md entry 677).
+        return ((w >> 13) & 7) in (0b011, 0b010)
     if name == 'movi':
         return ((w >> 12) & 0xf) != 0xf        # cmode 1111 is the FP immediate, refused by vector_immediate
     return True
@@ -64,20 +61,22 @@ zero = [n for (n, _, _), c in zip(rows, per_row) if c == 0]
 print("object coverage: %d row(s) admit no word in this object: %s" % (len(zero), ", ".join(zero)))
 
 # The count has to be able to be wrong in both directions, so both are shown on words this script builds itself: a word
-# that matches `lsr_imm`'s mask and is a different bitfield operation must be refused, and a real `lsr` must be accepted.
-loose = 0xd340_7c00          # lsl x0, x0, #0: matches lsr_imm's mask, fails its imms test
-real = 0xd348_fc29           # lsr x9, x1, #8
-row = [r for r in rows if r[0] == 'lsr_imm'][0]
+# that matches `movi`'s mask and is the FP immediate the arm refuses must be refused, and a real `movi` must be accepted.
+# The `lsr_imm` pair this used to use no longer discriminates, because its row now pins N and imms and the mask alone
+# refuses the lsl word - a control that cannot fail for the reason it names (docs/DECISIONS.md entry 677).
+loose = 0x4f03_f600          # the cmode-1111 FP immediate: matches movi's mask, refused by its cmode test
+real = 0x4f00_0400           # movi v0.4s, #0
+row = [r for r in rows if r[0] == 'movi'][0]
 def matched(w, r): return w & r[1] == r[2] & r[1]
 bad = 0
-if not (matched(loose, row) and not accepts('lsr_imm', loose)):
-    print("object coverage: FAILED: the lsr_imm predicate does not discriminate: it %s the lsl word"
+if not (matched(loose, row) and not accepts('movi', loose)):
+    print("object coverage: FAILED: the movi predicate does not discriminate: it %s the lsl word"
           % ("accepted" if accepts('lsr_imm', loose) else "did not match"))
     bad += 1
-if not (matched(real, row) and accepts('lsr_imm', real)):
+if not (matched(real, row) and accepts('movi', real)):
     print("object coverage: FAILED: the lsr_imm predicate refuses a real lsr word")
     bad += 1
 if bad:
     sys.exit(1)
-print("object coverage: the predicate discriminates: it refuses 0x%08x (lsl) and accepts 0x%08x (lsr)" % (loose, real))
+print("object coverage: the predicate discriminates: it refuses 0x%08x (the cmode-1111 immediate) and accepts 0x%08x (a movi)" % (loose, real))
 PY

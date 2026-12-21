@@ -67,7 +67,18 @@ missing=""
 for g in $required; do
   case " $groups " in *" $g "*) ;; *) missing="$missing $g" ;; esac
 done
-echo "arm64 b5c: $(grep -c '^case_' "$work/ours.txt") cases, groups covered: $groups($(echo $groups | wc -w) of $(echo $required | wc -w))"
+# The two halves of this line are the same measurement: the groups the fixture declares and the groups the interpreter
+# reported a case for. It used to print the covered count against the count of *required* groups - five - so a fixture with
+# sixteen groups printed "16 of 5", a numerator larger than its own denominator that nothing checked (docs/DECISIONS.md
+# entry 677). A denominator that is not the count of the things being counted is a printed number nobody can read.
+declared=$(grep '^case_' fixtures/arm64/b5c/cases.s | awk '{print $1}' | cut -d_ -f2 | sort -u | tr '\n' ' ')
+covered_count=$(echo $groups | wc -w)
+declared_count=$(echo $declared | wc -w)
+echo "arm64 b5c: $(grep -c '^case_' "$work/ours.txt") cases, $covered_count of $declared_count group(s) the fixture declares, reported: $groups"
+if [ "$covered_count" -ne "$declared_count" ]; then
+  echo "arm64 b5c: FAILED: the fixture declares $declared_count group(s) and the interpreter reported $covered_count: $groups"
+  exit 1
+fi
 if [ -n "$missing" ]; then
   echo "arm64 b5c: no case covers:$missing"
   exit 1

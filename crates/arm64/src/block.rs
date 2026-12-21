@@ -149,6 +149,114 @@ pub const ZR_OK: u8 = 1 << 6;
 /// which builds each declared field's 31 from the entry itself.
 /// 31 in any field of the shifted-register group is the zero register rather than the stack pointer, so those forms declare
 /// no SP field at all (docs/DECISIONS.md entry 633).
+/// The arms `translate` has, by the row name each one answers to. Every accepting branch sets its own name and
+/// `scripts/row-arm64-arm-row-reconciliation.sh` asserts that the names observed at run time are exactly this list and
+/// that each of them is claimed by a `COVERED` row - so an arm with no row and a row with no arm are both red, from the
+/// dispatch rather than from a pattern in the source (docs/DECISIONS.md entry 677).
+pub const ARMS: &[&str] = &[
+    "adr",
+    "adrp",
+    "add_imm",
+    "add_reg",
+    "sub_reg",
+    "and_reg",
+    "orr_reg",
+    "eor_reg",
+    "ldr_x",
+    "str_x",
+    "ldr_w",
+    "str_w",
+    "subs_reg",
+    "subs_imm",
+    "movn_w",
+    "movn_w_lsl16",
+    "movn_x",
+    "movn_x_lsl16",
+    "movn_x_lsl32",
+    "movn_x_lsl48",
+    "movz_w",
+    "movz_w_lsl16",
+    "movz_x",
+    "movz_x_lsl16",
+    "movz_x_lsl32",
+    "movz_x_lsl48",
+    "movk_w",
+    "movk_w_lsl16",
+    "movk_x",
+    "movk_x_lsl16",
+    "movk_x_lsl32",
+    "movk_x_lsl48",
+    "b_cond",
+    "b",
+    "lsr_imm",
+    "lsr_imm_w",
+    "ldr_reg_lsl",
+    "ldr_reg_lsl_s",
+    "ldr_reg_uxtw",
+    "ldr_reg_uxtw_s",
+    "ldr_reg_x_lsl",
+    "ldr_reg_x_lsl_s",
+    "ldr_reg_x_uxtw",
+    "ldr_reg_x_uxtw_s",
+    "str_reg_lsl",
+    "str_reg_lsl_s",
+    "str_reg_uxtw",
+    "str_reg_uxtw_s",
+    "str_reg_x_lsl",
+    "str_reg_x_lsl_s",
+    "str_reg_x_uxtw",
+    "str_reg_x_uxtw_s",
+    "ret",
+    "nop",
+    "yield",
+    "bti",
+    "paciasp",
+    "autiasp",
+    "ldr_q",
+    "ldr_d",
+    "str_q",
+    "str_d",
+    "fmov_d_from_x",
+    "fmov_x_from_d",
+    "ldp_x",
+    "stp_x",
+    "ldp_q",
+    "stp_q",
+    "mrs_nzcv",
+    "mrs_fpcr",
+    "mrs_fpsr",
+    "mrs_tpidr_el0",
+    "mrs_tpidrro_el0",
+    "msr_nzcv",
+    "msr_fpcr",
+    "msr_fpsr",
+    "msr_tpidr_el0",
+    "movi",
+    "dup_b",
+    "dup_h",
+    "dup_s",
+    "dup_d",
+    "bl",
+    "cbz_w",
+    "cbnz_w",
+    "cbz_x",
+    "cbnz_x",
+    "ldur_x",
+    "ldur_w",
+    "ldur_q",
+    "stur_x",
+    "stur_d",
+    "stur_q",
+    "ldur_b",
+    "stur_b",
+    "ldur_h",
+    "stur_h",
+    "stur_w",
+    "ldur_s",
+    "stur_s",
+    "ldur_d",
+];
+
 pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("adr", 0x9f00_0000, 0x1000_0000, RD | ZR_OK),
     ("adrp", 0x9f00_0000, 0x9000_0000, RD | ZR_OK),
@@ -162,13 +270,70 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("str_x", 0xffc0_0000, 0xf900_0000, RN | SP_SUPPORTED),
     ("ldr_w", 0xffc0_0000, 0xb940_0000, RN | SP_SUPPORTED),
     ("str_w", 0xffc0_0000, 0xb900_0000, RN | SP_SUPPORTED),
-    ("subs_reg", 0xff20_001f, 0xeb00_001f, RN | RM), // the compare: Rd is XZR, which is 31, so Rd is not an SP field
-    ("subs_imm", 0x7f80_001f, 0x7100_001f, RN),      // the compare against a constant: Rd is XZR
+    ("subs_reg", 0xff20_001f, 0xeb00_001f, RN), // the compare: Rd is XZR, which is 31, so Rd is not an SP field
+    ("subs_imm", 0x7f80_001f, 0x7100_001f, RN), // the compare against a constant: Rd is XZR
+    // The move-wide immediate group, enumerated: three opcodes (MOVN, MOVZ, MOVK) times the widths and the 16-bit shifts
+    // each width allows - four shifts for 64-bit, two for 32-bit, because hw 2 and 3 are unallocated there and the arm
+    // refuses them. The mask pins sf, opc and hw and leaves imm16 and Rd free, so each row is one encoding of the family
+    // rather than a row standing for a family with a field its mask frees (docs/DECISIONS.md entry 677). Rd = 31 is XZR
+    // here and the arm discards it, so every row declares RD | ZR_OK.
+    ("movn_w", 0xffe0_0000, 0x1280_0000, RD | ZR_OK),
+    ("movn_w_lsl16", 0xffe0_0000, 0x12a0_0000, RD | ZR_OK),
+    ("movn_x", 0xffe0_0000, 0x9280_0000, RD | ZR_OK),
+    ("movn_x_lsl16", 0xffe0_0000, 0x92a0_0000, RD | ZR_OK),
+    ("movn_x_lsl32", 0xffe0_0000, 0x92c0_0000, RD | ZR_OK),
+    ("movn_x_lsl48", 0xffe0_0000, 0x92e0_0000, RD | ZR_OK),
+    ("movz_w", 0xffe0_0000, 0x5280_0000, RD | ZR_OK),
+    ("movz_w_lsl16", 0xffe0_0000, 0x52a0_0000, RD | ZR_OK),
+    ("movz_x", 0xffe0_0000, 0xd280_0000, RD | ZR_OK),
+    ("movz_x_lsl16", 0xffe0_0000, 0xd2a0_0000, RD | ZR_OK),
+    ("movz_x_lsl32", 0xffe0_0000, 0xd2c0_0000, RD | ZR_OK),
+    ("movz_x_lsl48", 0xffe0_0000, 0xd2e0_0000, RD | ZR_OK),
+    ("movk_w", 0xffe0_0000, 0x7280_0000, RD | ZR_OK),
+    ("movk_w_lsl16", 0xffe0_0000, 0x72a0_0000, RD | ZR_OK),
+    ("movk_x", 0xffe0_0000, 0xf280_0000, RD | ZR_OK),
+    ("movk_x_lsl16", 0xffe0_0000, 0xf2a0_0000, RD | ZR_OK),
+    ("movk_x_lsl32", 0xffe0_0000, 0xf2c0_0000, RD | ZR_OK),
+    ("movk_x_lsl48", 0xffe0_0000, 0xf2e0_0000, RD | ZR_OK),
     ("b_cond", 0xff00_0010, 0x5400_0000, 0),
     ("b", 0xfc00_0000, 0x1400_0000, 0),
-    ("lsr_imm", 0xff80_0000, 0xd348_fd29, RN),
-    ("ldr_reg", 0xffe0_0c00, 0xb862_5829, RN),
-    ("ldr_reg_x", 0xffe0_0c00, 0xf862_7829, RN),
+    // `lsr` is UBFM with imms at the width's top and immr carrying the shift, so the mask pins the form's own bits, N and
+    // imms, and leaves immr free - which is the field that varies. One row per width, because sf and N are what separate
+    // them and the arm reads sf to choose its shift width (docs/DECISIONS.md entry 677).
+    ("lsr_imm", 0xffc0_fc00, 0xd340_fc00, RN | ZR_OK),
+    ("lsr_imm_w", 0xffc0_fc00, 0x5300_7c00, RN | ZR_OK),
+    // The register-offset loads and stores, enumerated: the arm accepts two options (LSL, 011, and UXTW, 010, which
+    // zero-extends the index) and both values of S, for each width and each direction, so the family is sixteen
+    // encodings and gets sixteen rows. The mask pins the form's bits, the option and S, and leaves the registers free.
+    // Every field is defined at 31 in this form - Rn is the stack pointer, Rm is XZR as an index, Rd is XZR as a
+    // destination - so each row declares all three, and the guard has nothing to refuse here (docs/DECISIONS.md
+    // entries 676 and 677).
+    ("ldr_reg_lsl", 0xffe0_fc00, 0xb860_6800, RD | RN | ZR_OK),
+    ("ldr_reg_lsl_s", 0xffe0_fc00, 0xb860_7800, RD | RN | ZR_OK),
+    ("ldr_reg_uxtw", 0xffe0_fc00, 0xb860_4800, RD | RN | ZR_OK),
+    ("ldr_reg_uxtw_s", 0xffe0_fc00, 0xb860_5800, RD | RN | ZR_OK),
+    ("ldr_reg_x_lsl", 0xffe0_fc00, 0xf860_6800, RD | RN | ZR_OK),
+    ("ldr_reg_x_lsl_s", 0xffe0_fc00, 0xf860_7800, RD | RN | ZR_OK),
+    ("ldr_reg_x_uxtw", 0xffe0_fc00, 0xf860_4800, RD | RN | ZR_OK),
+    (
+        "ldr_reg_x_uxtw_s",
+        0xffe0_fc00,
+        0xf860_5800,
+        RD | RN | ZR_OK,
+    ),
+    ("str_reg_lsl", 0xffe0_fc00, 0xb820_6800, RD | RN | ZR_OK),
+    ("str_reg_lsl_s", 0xffe0_fc00, 0xb820_7800, RD | RN | ZR_OK),
+    ("str_reg_uxtw", 0xffe0_fc00, 0xb820_4800, RD | RN | ZR_OK),
+    ("str_reg_uxtw_s", 0xffe0_fc00, 0xb820_5800, RD | RN | ZR_OK),
+    ("str_reg_x_lsl", 0xffe0_fc00, 0xf820_6800, RD | RN | ZR_OK),
+    ("str_reg_x_lsl_s", 0xffe0_fc00, 0xf820_7800, RD | RN | ZR_OK),
+    ("str_reg_x_uxtw", 0xffe0_fc00, 0xf820_4800, RD | RN | ZR_OK),
+    (
+        "str_reg_x_uxtw_s",
+        0xffe0_fc00,
+        0xf820_5800,
+        RD | RN | ZR_OK,
+    ),
     ("ret", 0xffff_ffff, 0xd65f_03c0, 0),
     // The HINT space's no-ops, in the object's own order after the branches (docs/DECISIONS.md entry 665): each is its own
     // row with its own mask, because the object carries them as distinct words and an arm that folded them together would
@@ -211,15 +376,23 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // op bit at 29 is the difference between them; `dup` names a general source register at 9:5 and a vector destination
     // at 4:0, and 31 is legal in both, so each declares RD | RN | ZR_OK.
     ("movi", 0x9ff8_0c00, 0x0f00_0400, RD | ZR_OK),
-    ("dup", 0x3fe0_0c00, 0x0e01_0c00, RD | RN | ZR_OK),
+    // `dup`'s imm5 selects the lane width, so it is one row per width the arm accepts rather than one row whose value
+    // carries imm5 while its mask frees it: `dup v.4s` and `dup v.8b` are different forms (docs/DECISIONS.md entry 677).
+    ("dup_b", 0x3fff_0c00, 0x0e01_0c00, RD | RN | ZR_OK),
+    ("dup_h", 0x3fff_0c00, 0x0e02_0c00, RD | RN | ZR_OK),
+    ("dup_s", 0x3fff_0c00, 0x0e04_0c00, RD | RN | ZR_OK),
+    ("dup_d", 0x3fff_0c00, 0x0e08_0c00, RD | RN | ZR_OK),
     // The branch family, built to the object's own list (docs/DECISIONS.md entry 657): each is its own form with its own
     // mask, value and case, and the HINT space is deliberately not folded into one arm, because 225 of its 230 words in the
     // object are BTI and pointer authentication.
     ("bl", 0xfc00_0000, 0x9400_0000, 0),
-    ("cbz_w", 0x7f00_0000, 0x3400_0000, RD | ZR_OK),
-    ("cbnz_w", 0x7f00_0000, 0x3500_0000, RD | ZR_OK),
-    ("cbz_x", 0x7f00_0000, 0xb400_0000, RD | ZR_OK),
-    ("cbnz_x", 0x7f00_0000, 0xb500_0000, RD | ZR_OK),
+    // The masks carry bit 31, because that bit is the whole difference between the 32- and 64-bit compare-and-branch: with
+    // it outside the mask every one of these four rows matched the other width's words as well, and the first match won
+    // (docs/DECISIONS.md entry 677).
+    ("cbz_w", 0xff00_0000, 0x3400_0000, RD | ZR_OK),
+    ("cbnz_w", 0xff00_0000, 0x3500_0000, RD | ZR_OK),
+    ("cbz_x", 0xff00_0000, 0xb400_0000, RD | ZR_OK),
+    ("cbnz_x", 0xff00_0000, 0xb500_0000, RD | ZR_OK),
     // The unscaled forms, one row per width, because the size field is part of the encoding and a row whose value
     // carried size bits its mask did not cover would be a row that can never match (docs/DECISIONS.md entry 676).
     ("ldur_x", 0xffe0_0c00, 0xf840_0000, RD | RN | ZR_OK),
@@ -228,14 +401,30 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("stur_x", 0xffe0_0c00, 0xf800_0000, RD | RN | ZR_OK),
     ("stur_d", 0xffe0_0c00, 0xfc00_0000, RD | RN | ZR_OK),
     ("stur_q", 0xffe0_0c00, 0x3c80_0000, RD | RN | ZR_OK),
+    // The widths 676 left out, because the arm accepts them and no row claimed them: byte and halfword integer loads and
+    // stores, the 32-bit store, and the `s` and `d` vector widths the arm reads from size. The reconciliation row is what
+    // found them - the arm named itself `ldur_b` and no row was called that - and adding them exposed the interpreter
+    // doing nothing at all for the `s` width, which is fixed in the same cut (docs/DECISIONS.md entry 677).
+    ("ldur_b", 0xffe0_0c00, 0x3840_0000, RD | RN | ZR_OK),
+    ("stur_b", 0xffe0_0c00, 0x3800_0000, RD | RN | ZR_OK),
+    ("ldur_h", 0xffe0_0c00, 0x7840_0000, RD | RN | ZR_OK),
+    ("stur_h", 0xffe0_0c00, 0x7800_0000, RD | RN | ZR_OK),
+    ("stur_w", 0xffe0_0c00, 0xb800_0000, RD | RN | ZR_OK),
+    ("ldur_s", 0xffe0_0c00, 0xbc40_0000, RD | RN | ZR_OK),
+    ("stur_s", 0xffe0_0c00, 0xbc00_0000, RD | RN | ZR_OK),
+    ("ldur_d", 0xffe0_0c00, 0xfc40_0000, RD | RN | ZR_OK),
 ];
 
 /// The form a word matches and the fields in which its register 31 is the stack pointer, or `None` when no form matches.
 /// First match wins, and the table is ordered so the narrower forms come first.
+/// Which row a word matches, and the fields it declares. Nothing in `translate` calls this any more - the guard that did is
+/// gone, and the arms refuse their own stack-pointer cases - so it is here for the rows and tests that ask the table what it
+/// claims, and it is marked accordingly so a reader does not look for a caller in the dispatch (docs/DECISIONS.md entry 677).
+#[cfg(test)]
 fn covered_form(word: u32) -> Option<(&'static str, u8)> {
     COVERED
         .iter()
-        .find(|(_, mask, value, _)| word & mask == value & mask)
+        .find(|(_, mask, value, _)| word & mask == *value)
         .map(|(name, _, _, sp)| (*name, *sp))
 }
 
@@ -275,22 +464,25 @@ fn store_base(a: &mut Asm, rd: u32, src: Reg) {
     }
 }
 
-fn stack_pointer_refusal(word: u32, pc: u64) -> Result<(), BuildError> {
-    let Some((form, fields)) = covered_form(word) else {
-        return Ok(());
-    };
-    if fields & ZR_OK != 0 {
-        return Ok(());
-    }
-    for (bit, shift, label) in [(RD, 0u32, "Rd"), (RN, 5, "Rn"), (RM, 16, "Rm")] {
-        if fields & bit != 0 && fields & SP_SUPPORTED == 0 && (word >> shift) & 0x1f == 31 {
-            return Err(BuildError::StackPointer {
-                pc,
-                word,
-                form,
-                field: label,
-            });
-        }
+/// The stack pointer is refused where a form reads register 31 as a value rather than as the stack pointer, and the arm
+/// that does the reading is the one that refuses it. The guard used to walk `COVERED` instead, which meant an arm with no
+/// row had no guard - the P0 of entry 676 was a store through SP that the table never saw - and it also meant the table
+/// decided behaviour rather than describing it. The reconciliation row now fails while any arm that accepts a word has no
+/// row, so the table can be a description again (docs/DECISIONS.md entry 677).
+fn refuse_sp(
+    word: u32,
+    pc: u64,
+    form: &'static str,
+    field: &'static str,
+    value: u32,
+) -> Result<(), BuildError> {
+    if value == 31 {
+        return Err(BuildError::StackPointer {
+            pc,
+            word,
+            form,
+            field,
+        });
     }
     Ok(())
 }
@@ -303,6 +495,8 @@ pub struct Block {
     pub start_pc: u64,
     pub end_pc: u64,
     pub insns: usize,
+    /// The arm that accepted the block's first word, for the reconciliation row (docs/DECISIONS.md entry 677).
+    pub arm: Option<&'static str>,
 }
 
 impl Block {
@@ -441,7 +635,16 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
             return Err(BuildError::PastEnd { pc });
         }
         let word = read_word(mem, at).ok_or(BuildError::Unsupported { pc: at, word: 0 })?;
-        match translate(&mut a, word, at)? {
+        // The arm's name belongs to the first instruction and only to it: a later word in the same block would otherwise
+        // name itself into the slot when the first word's arm does not name one, which is how a census read "every word
+        // was accepted by `ret`" and, after that was fixed, "no accepted word is unnamed" while an arm was unnamed
+        // (docs/DECISIONS.md entry 677).
+        let named_so_far = a.arm;
+        let translated = translate(&mut a, word, at);
+        if insns > 0 {
+            a.arm = named_so_far;
+        }
+        match translated? {
             Flow::Next => {
                 at += 4;
                 insns += 1;
@@ -456,6 +659,7 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
                     start_pc: pc,
                     end_pc: target,
                     insns: insns + 1,
+                    arm: a.arm,
                 });
             }
             Flow::Cond { taken, fall } => {
@@ -475,6 +679,7 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
                     start_pc: pc,
                     end_pc: taken,
                     insns: insns + 1,
+                    arm: a.arm,
                 });
             }
             Flow::Ret => {
@@ -488,6 +693,7 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
                     start_pc: pc,
                     end_pc: STOP,
                     insns: insns + 1,
+                    arm: a.arm,
                 });
             }
         }
@@ -715,9 +921,64 @@ fn imm_halves(pattern: [u8; 16]) -> (u64, u64) {
     )
 }
 
+/// The row name of one encoding of the register-offset family, so the arm names itself with the string the table uses
+/// (docs/DECISIONS.md entry 677).
+fn reg_offset_arm_name(load: bool, scale: u8, option: u32, scaled: bool) -> &'static str {
+    let base = match (load, scale) {
+        (true, 2) => "ldr_reg",
+        (false, 2) => "str_reg",
+        (true, _) => "ldr_reg_x",
+        (false, _) => "str_reg_x",
+    };
+    let opt = if option == 0b011 { "lsl" } else { "uxtw" };
+    match (base, opt, scaled) {
+        ("ldr_reg", "lsl", false) => "ldr_reg_lsl",
+        ("ldr_reg", "lsl", true) => "ldr_reg_lsl_s",
+        ("ldr_reg", _, false) => "ldr_reg_uxtw",
+        ("ldr_reg", _, true) => "ldr_reg_uxtw_s",
+        ("ldr_reg_x", "lsl", false) => "ldr_reg_x_lsl",
+        ("ldr_reg_x", "lsl", true) => "ldr_reg_x_lsl_s",
+        ("ldr_reg_x", _, false) => "ldr_reg_x_uxtw",
+        ("ldr_reg_x", _, true) => "ldr_reg_x_uxtw_s",
+        ("str_reg", "lsl", false) => "str_reg_lsl",
+        ("str_reg", "lsl", true) => "str_reg_lsl_s",
+        ("str_reg", _, false) => "str_reg_uxtw",
+        ("str_reg", _, true) => "str_reg_uxtw_s",
+        ("str_reg_x", "lsl", false) => "str_reg_x_lsl",
+        ("str_reg_x", "lsl", true) => "str_reg_x_lsl_s",
+        ("str_reg_x", _, false) => "str_reg_x_uxtw",
+        _ => "str_reg_x_uxtw_s",
+    }
+}
+
+/// The row name of one encoding of the move-wide family, so the arm names itself with the same string the table uses rather
+/// than a family name the reconciliation row could not match to a row (docs/DECISIONS.md entry 677).
+fn wide_arm_name(opc: u32, sf: bool, hw: u32) -> &'static str {
+    match (opc, sf, hw) {
+        (0b00, false, 0) => "movn_w",
+        (0b00, false, 1) => "movn_w_lsl16",
+        (0b00, true, 0) => "movn_x",
+        (0b00, true, 1) => "movn_x_lsl16",
+        (0b00, true, 2) => "movn_x_lsl32",
+        (0b00, true, 3) => "movn_x_lsl48",
+        (0b10, false, 0) => "movz_w",
+        (0b10, false, 1) => "movz_w_lsl16",
+        (0b10, true, 0) => "movz_x",
+        (0b10, true, 1) => "movz_x_lsl16",
+        (0b10, true, 2) => "movz_x_lsl32",
+        (0b10, true, 3) => "movz_x_lsl48",
+        (0b11, false, 0) => "movk_w",
+        (0b11, false, 1) => "movk_w_lsl16",
+        (0b11, true, 0) => "movk_x",
+        (0b11, true, 1) => "movk_x_lsl16",
+        (0b11, true, 2) => "movk_x_lsl32",
+        (0b11, true, 3) => "movk_x_lsl48",
+        _ => "move_wide_unknown",
+    }
+}
+
 fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     let unsupported = BuildError::Unsupported { pc, word };
-    stack_pointer_refusal(word, pc)?;
     let rd = word & 0x1f;
     let rn = (word >> 5) & 0x1f;
     let rm = (word >> 16) & 0x1f;
@@ -737,6 +998,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             return Err(unsupported);
         }
         let shift = hw * 16;
+        a.name(wide_arm_name(opc, sf, hw));
         let value = imm16 << shift;
         let mask = if sf { u64::MAX } else { 0xffff_ffff };
         match opc {
@@ -767,6 +1029,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
 
     // adrp: 1 immlo 10000 immhi Rd
     if word & 0x9f00_0000 == 0x9000_0000 {
+        a.name("adrp");
         let immlo = ((word >> 29) & 0x3) as u64;
         let immhi = ((word >> 5) & 0x7ffff) as u64;
         let imm = sext((immhi << 2) | immlo, 21) << 12;
@@ -781,6 +1044,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // It is the first refusal in two thirds of the pair's corpus (docs/DECISIONS.md entry 652), because a compiler puts an
     // address in a register early in nearly every function (docs/DECISIONS.md entry 654).
     if word & 0x9f00_0000 == 0x1000_0000 {
+        a.name("adr");
         let immlo = ((word >> 29) & 0x3) as u64;
         let immhi = ((word >> 5) & 0x7ffff) as u64;
         let imm = sext((immhi << 2) | immlo, 21);
@@ -793,6 +1057,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // add/sub immediate, 64-bit, S = 0. Register 31 is the stack pointer in this group and `stack_pointer_refusal` has
     // already refused a word that names it, so this arm decodes only general registers.
     if word & 0x7f80_0000 == 0x1100_0000 && (word >> 22) & 0x1 == 0 {
+        a.name("add_imm");
         let sub = (word >> 30) & 0x1 == 1;
         let imm12 = ((word >> 10) & 0xfff) as i64;
         let sh = (word >> 22) & 0x1;
@@ -810,6 +1075,11 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // add/sub shifted register, 64-bit, LSL only, S = 0. The table refuses register 31 in every field these forms name, so
     // this arm decodes only general registers.
     if word & 0xff20_0000 == 0x8b00_0000 || word & 0xff20_0000 == 0xcb00_0000 {
+        a.name(if word & 0xff20_0000 == 0x8b00_0000 {
+            "add_reg"
+        } else {
+            "sub_reg"
+        });
         let sub = (word >> 30) & 0x1 == 1;
         let shift = (word >> 22) & 0x3;
         let amount = ((word >> 10) & 0x3f) as u8;
@@ -835,6 +1105,13 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         || word & 0xff20_0000 == 0xaa00_0000
         || word & 0xff20_0000 == 0xca00_0000
     {
+        a.name(if word & 0xff20_0000 == 0x8a00_0000 {
+            "and_reg"
+        } else if word & 0xff20_0000 == 0xaa00_0000 {
+            "orr_reg"
+        } else {
+            "eor_reg"
+        });
         let opc = (word >> 29) & 0x3;
         let shift = (word >> 22) & 0x3;
         let amount = ((word >> 10) & 0x3f) as u8;
@@ -868,6 +1145,12 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         _ => None,
     };
     if let Some((load, scale)) = wide {
+        a.name(match (load, scale) {
+            (true, 8) => "ldr_x",
+            (false, 8) => "str_x",
+            (true, 4) => "ldr_w",
+            _ => "str_w",
+        });
         let disp = (((word >> 10) & 0xfff) as i32) * scale;
         load_base(a, rn);
         if disp != 0 {
@@ -899,6 +1182,10 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // different bitfield operation and is refused rather than approximated.
     if word & 0xff80_0000 == 0xd300_0000 || word & 0xff80_0000 == 0x5300_0000 {
         let wide = word & 0x8000_0000 != 0;
+        a.name(if wide { "lsr_imm" } else { "lsr_imm_w" });
+        // Register 31 in a UBFM's Rn is the zero register, not the stack pointer: the arm reads it with `ld_x`, which is
+        // the ZR convention, so refusing it contradicted the arm it belongs to and cost `lsr w10, w31, #1` - 0x53017fea and
+        // 0x53017feb, four occurrences in the object (docs/DECISIONS.md entry 677).
         let immr = (word >> 16) & 0x3f;
         let imms = (word >> 10) & 0x3f;
         let top = if wide { 63 } else { 31 };
@@ -933,6 +1220,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             return Err(unsupported);
         }
         let scaled = (word >> 12) & 0x1 == 1;
+        a.name(reg_offset_arm_name(load, scale, option, scaled));
         // The base is a base: Rn = 31 is the stack pointer here, not XZR, and reading it with `ld_x` made a guest store
         // through SP write to guest address zero (docs/DECISIONS.md entry 676, the P0). The offset register keeps `ld_x`,
         // because Rm = 31 in an offset position is XZR.
@@ -968,6 +1256,8 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
 
     // subs register, Rd = XZR: the compare
     if word & 0xff20_0000 == 0xeb00_0000 && rd == 31 {
+        a.name("subs_reg");
+        refuse_sp(word, pc, "subs_reg", "Rn", rn)?;
         ld_x(a, Reg::RAX, rn);
         ld_x(a, Reg::RCX, rm);
         emit::sub_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
@@ -977,6 +1267,8 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
 
     // subs immediate, Rd = XZR: the compare against a constant
     if word & 0x7f80_0000 == 0x7100_0000 && rd == 31 {
+        a.name("subs_imm");
+        refuse_sp(word, pc, "subs_imm", "Rn", rn)?;
         let imm12 = ((word >> 10) & 0xfff) as i32;
         let sh = (word >> 22) & 0x1;
         let imm = if sh == 1 { imm12 << 12 } else { imm12 };
@@ -989,6 +1281,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
 
     // b.cond
     if word & 0xff00_0010 == 0x5400_0000 {
+        a.name("b_cond");
         let cond = word & 0xf;
         let imm = sext(((word >> 5) & 0x7ffff) as u64, 19) << 2;
         let taken = (pc as i64).wrapping_add(imm) as u64;
@@ -999,6 +1292,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
 
     // b
     if word & 0xfc00_0000 == 0x1400_0000 {
+        a.name("b");
         let imm = sext((word & 0x3ffffff) as u64, 26) << 2;
         return Ok(Flow::Jump((pc as i64).wrapping_add(imm) as u64));
     }
@@ -1006,6 +1300,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // bl: `b`'s pc-relative branch with the return address left in x30, so the callee's `ret` comes back to the word
     // after the call.
     if word & 0xfc00_0000 == 0x9400_0000 {
+        a.name("bl");
         let imm = sext((word & 0x3ffffff) as u64, 26) << 2;
         let target = (pc as i64).wrapping_add(imm) as u64;
         emit::mov_imm64(&mut a.bytes, Reg::RAX, pc + 4);
@@ -1020,6 +1315,12 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // what clippy said about the first version of this line.
     if word & 0x7e00_0000 == 0x3400_0000 {
         let not_zero = word & 0x0100_0000 != 0;
+        a.name(match (not_zero, word & 0x8000_0000 != 0) {
+            (false, false) => "cbz_w",
+            (false, true) => "cbz_x",
+            (true, false) => "cbnz_w",
+            (true, true) => "cbnz_x",
+        });
         let rt = word & 0x1f;
         let imm = sext(((word >> 5) & 0x7ffff) as u64, 19) << 2;
         let taken = (pc as i64).wrapping_add(imm) as u64;
@@ -1076,6 +1377,27 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         } else {
             1usize << size
         };
+        a.name(if vector {
+            match (load, bytes) {
+                (true, 16) => "ldur_q",
+                (false, 16) => "stur_q",
+                (true, 8) => "ldur_d",
+                (false, 8) => "stur_d",
+                (true, 4) => "ldur_s",
+                _ => "stur_s",
+            }
+        } else {
+            match (load, bytes) {
+                (true, 1) => "ldur_b",
+                (false, 1) => "stur_b",
+                (true, 2) => "ldur_h",
+                (false, 2) => "stur_h",
+                (true, 4) => "ldur_w",
+                (false, 4) => "stur_w",
+                (true, 8) => "ldur_x",
+                _ => "stur_x",
+            }
+        });
         load_base(a, rn);
         if imm != 0 {
             emit::add_imm32(&mut a.bytes, Reg::RAX, imm);
@@ -1083,16 +1405,31 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
         if vector {
             let slot = CTX_V + (rt as i32) * 16;
+            // The access is `bytes` wide and the slot is 16, so the `s` width moves four bytes and leaves the rest of
+            // the vector zero: this path used to move eight for every width but `q`, so `stur s` wrote eight bytes over
+            // the guest's memory and `ldur s` read eight where four is the access (docs/DECISIONS.md entry 677).
             if load {
-                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
-                emit::store(&mut a.bytes, Reg::RSI, slot, Reg::RCX);
-                if bytes == 16 {
-                    emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 8);
+                if bytes == 4 {
+                    emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+                    emit::store32(&mut a.bytes, Reg::RSI, slot, Reg::RCX);
+                    emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+                    emit::store32(&mut a.bytes, Reg::RSI, slot + 4, Reg::RCX);
                     emit::store(&mut a.bytes, Reg::RSI, slot + 8, Reg::RCX);
                 } else {
-                    emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
-                    emit::store(&mut a.bytes, Reg::RSI, slot + 8, Reg::RCX);
+                    emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+                    emit::store(&mut a.bytes, Reg::RSI, slot, Reg::RCX);
+                    if bytes == 16 {
+                        emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 8);
+                        emit::store(&mut a.bytes, Reg::RSI, slot + 8, Reg::RCX);
+                    } else {
+                        emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+                        emit::store(&mut a.bytes, Reg::RSI, slot + 8, Reg::RCX);
+                    }
                 }
+            } else if bytes == 4 {
+                emit::load32(&mut a.bytes, Reg::RCX, Reg::RSI, slot);
+                emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+                log_store(a, Reg::RAX, 4);
             } else {
                 emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, slot);
                 emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
@@ -1122,8 +1459,14 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             st_x(a, rt, Reg::RCX);
         } else {
             ld_x(a, Reg::RCX, rt);
+            // The store moves the width the encoding names. It used to be `1 | 2 | 4 => store32`, which wrote four bytes
+            // for a byte and for a halfword - the arm read the size for its load and then ignored it for its store, so
+            // `sturb w8, [x1]` clobbered the three bytes above the one it was asked to write (docs/DECISIONS.md entry
+            // 677, found by the verifier's probe and reachable from 884 distinct byte-store words in the object).
             match bytes {
-                1 | 2 | 4 => emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                1 => emit::store8(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                2 => emit::store16(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
+                4 => emit::store32(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
                 _ => emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX),
             }
             log_store(a, Reg::RAX, bytes);
@@ -1138,6 +1481,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // architecture says a 64-bit load into a vector register does.
     if word & 0xffc0_0000 == 0x3dc0_0000 || word & 0xffc0_0000 == 0xfd40_0000 {
         let wide = word & 0xffc0_0000 == 0x3dc0_0000; // q: 16 bytes; d: 8
+        a.name(if wide { "ldr_q" } else { "ldr_d" });
         let rt = word & 0x1f;
         let rn = (word >> 5) & 0x1f;
         let imm = ((word >> 10) & 0xfff) as i64 * if wide { 16 } else { 8 };
@@ -1170,6 +1514,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     }
     if word & 0xffc0_0000 == 0x3d80_0000 || word & 0xffc0_0000 == 0xfd00_0000 {
         let wide = word & 0xffc0_0000 == 0x3d80_0000;
+        a.name(if wide { "str_q" } else { "str_d" });
         let rt = word & 0x1f;
         let rn = (word >> 5) & 0x1f;
         let imm = ((word >> 10) & 0xfff) as i64 * if wide { 16 } else { 8 };
@@ -1196,6 +1541,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
     if word & 0xffff_fc00 == 0x9e67_0000 {
+        a.name("fmov_d_from_x");
         // `fmov d(t), x(s)`: the GPR's 64 bits into the low half, the high half zeroed.
         let rt = word & 0x1f;
         let rn = (word >> 5) & 0x1f;
@@ -1211,6 +1557,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
     if word & 0xffff_fc00 == 0x9e66_0000 {
+        a.name("fmov_x_from_d");
         // `fmov x(d), d(t)`: the low half back out.
         let rd = word & 0x1f;
         let rn = (word >> 5) & 0x1f;
@@ -1229,6 +1576,12 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     {
         let load = word & 0xffc0_0000 == 0xa940_0000 || word & 0xffc0_0000 == 0xad40_0000;
         let simd = word & 0xffc0_0000 == 0xad40_0000 || word & 0xffc0_0000 == 0xad00_0000;
+        a.name(match (load, simd) {
+            (true, false) => "ldp_x",
+            (false, false) => "stp_x",
+            (true, true) => "ldp_q",
+            _ => "stp_q",
+        });
         let rt = word & 0x1f;
         let rt2 = (word >> 10) & 0x1f;
         let rn = (word >> 5) & 0x1f;
@@ -1298,6 +1651,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // the other four live in `sysreg`, appended after the vector file. A destination of 31 discards and a source of 31 reads
     // zero, through st_x and ld_x like every other general-register position.
     if word & 0xffff_ffe0 == 0xd53b_4200 {
+        a.name("mrs_nzcv");
         // MRS Xt, NZCV: the four flags at bits 31-28.
         let rt = word & 0x1f;
         emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_NZCV);
@@ -1314,6 +1668,13 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     {
         // MRS Xt, FPCR / FPSR / TPIDR_EL0 / TPIDRRO_EL0.
         let rt = word & 0x1f;
+        a.name(match word & 0xffff_ffe0 {
+            0xd53b_4200 => "mrs_nzcv",
+            0xd53b_4400 => "mrs_fpcr",
+            0xd53b_4420 => "mrs_fpsr",
+            0xd53b_d040 => "mrs_tpidr_el0",
+            _ => "mrs_tpidrro_el0",
+        });
         let off = if word & 0xffff_ffe0 == 0xd53b_4400 {
             SYSREG_FPCR
         } else if word & 0xffff_ffe0 == 0xd53b_4420 {
@@ -1328,6 +1689,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
     if word & 0xffff_ffe0 == 0xd51b_4200 {
+        a.name("msr_nzcv");
         // MSR NZCV, Xt: the flags out of bits 31-28.
         let rt = word & 0x1f;
         ld_x(a, Reg::RAX, rt);
@@ -1342,6 +1704,11 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         || word & 0xffff_ffe0 == 0xd51b_d040
     {
         // MSR FPCR / FPSR / TPIDR_EL0, Xt.
+        a.name(match word & 0xffff_ffe0 {
+            0xd51b_4400 => "msr_fpcr",
+            0xd51b_4420 => "msr_fpsr",
+            _ => "msr_tpidr_el0",
+        });
         let rt = word & 0x1f;
         let off = if word & 0xffff_ffe0 == 0xd51b_4400 {
             SYSREG_FPCR
@@ -1359,6 +1726,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // and `dup` from a general register. The immediate pattern is a compile-time constant, so the emitted code is two
     // 8-byte stores of constants; `dup` reads the register at run time and tiles its low element across the vector.
     if word & 0x9ff8_0c00 == 0x0f00_0400 {
+        a.name("movi");
         let Some(pattern) = vector_immediate(word) else {
             return Err(unsupported);
         };
@@ -1393,6 +1761,13 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         let rn = (word >> 5) & 0x1f;
         let q = (word >> 30) & 1 == 1;
         let imm5 = (word >> 16) & 0x1f;
+        a.name(match imm5 {
+            0b00001 => "dup_b",
+            0b00010 => "dup_h",
+            0b00100 => "dup_s",
+            0b01000 => "dup_d",
+            _ => "dup_unallocated",
+        });
         let esize = match imm5 {
             0b00001 => 1u32,
             0b00010 => 2,
@@ -1442,13 +1817,21 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // tree treats as no-ops because the host has no PAuth (docs/DECISIONS.md entries 661 and 665). They emit nothing and
     // fall through, which is what the architecture says they do on a machine without branch protection.
     if word == 0xd503_201f || word == 0xd503_203f || word == 0xd503_233f || word == 0xd503_23bf {
+        a.name(match word {
+            0xd503_201f => "nop",
+            0xd503_203f => "yield",
+            0xd503_233f => "paciasp",
+            _ => "autiasp",
+        });
         return Ok(Flow::Next);
     }
     if word & 0xffff_ff1f == 0xd503_241f {
+        a.name("bti");
         return Ok(Flow::Next);
     }
 
     if word == RET_WORD {
+        a.name("ret");
         return Ok(Flow::Ret);
     }
 
@@ -1465,6 +1848,10 @@ struct Asm {
     /// How many store instructions this block has emitted: the slot the next one logs to, and the index that makes the
     /// log a prefix rather than a set.
     stores: usize,
+    /// The name of the arm that accepted this block's first word, set at the arm rather than derived from the source by a
+    /// pattern: a row that greps the file cannot tell an arm exists, it can only tell a pattern appears (docs/DECISIONS.md
+    /// entry 677). `None` while no arm has accepted, and on a block built from a word nothing accepts.
+    arm: Option<&'static str>,
 }
 
 impl Asm {
@@ -1474,6 +1861,15 @@ impl Asm {
             fixups: Vec::new(),
             label: None,
             stores: 0,
+            arm: None,
+        }
+    }
+    /// Record the arm that accepted this block's first word. The first one wins: `build` translates instruction after
+    /// instruction and a block's later words are the code that follows the one the census is asking about, so an
+    /// unconditional assignment would report the block's last arm rather than the word's (docs/DECISIONS.md entry 677).
+    fn name(&mut self, arm: &'static str) {
+        if self.arm.is_none() {
+            self.arm = Some(arm);
         }
     }
     fn bind_here(&mut self, _label: usize) {
@@ -3496,23 +3892,133 @@ mod tests {
             checked >= 12,
             "the walk checked {checked} fields, so the table's SP declarations shrank"
         );
-        for (word, form_want, text) in [
-            (0xb862_5be9u32, "ldr_reg", "ldr w9, [sp, w2, uxtw #2]"),
-            (0xf862_5be9, "ldr_reg_x", "ldr x9, [sp, x2, uxtw #3]"),
+        // The register-offset shape is the one that used to be refused here and must not be: every field is defined at 31,
+        // the base is read through `load_base`, and the arm that reads it any other way is the P0 of entry 676. So these two
+        // words are asserted to build, and the address they compute is asserted by
+        // `a_store_through_the_stack_pointer_writes_where_sp_points` rather than by a refusal that no longer exists.
+        for (word, text) in [
+            (0xb862_5be9u32, "ldr w9, [sp, w2, uxtw #2]"),
+            (0xf862_5be9, "ldr x9, [sp, x2, uxtw #3]"),
         ] {
             let mut mem = image(CASE);
             mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+            mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
             match build(&mem, CODE, 4) {
-                Err(BuildError::StackPointer { form, field, .. }) => {
-                    assert_eq!(form, form_want);
-                    assert_eq!(field, "Rn");
-                }
+                Ok(_) => {}
                 other => panic!(
-                    "`{text}` (0x{word:08x}) was not refused, so it would read guest memory from a zero base: {:?}",
+                    "`{text}` (0x{word:08x}) is refused, and the form declares SP as its base: {:?}",
                     other.map(|b| b.insns)
                 ),
             }
         }
+    }
+
+    /// The FP immediate under `movi`'s mask is refused rather than approximated. The interpreter used to compute it through
+    /// the integer MOVI path and get 0x00007000 per lane where the architecture says 0x3f800000, and the translator has
+    /// never had an arm for it - so the translator's refusal is the honest answer and this test is what keeps it a refusal
+    /// rather than letting a later arm inherit the wrong value (docs/DECISIONS.md entries 676 and 677).
+    #[test]
+    fn the_fp_immediate_is_refused() {
+        for word in [0x4f03_f600u32, 0x6f03_f600, 0x4f07_f600, 0x6f07_f600] {
+            let mut mem = image(CASE);
+            mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+            mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
+            match build(&mem, CODE, 4) {
+                Err(BuildError::Unsupported { .. }) => {}
+                other => panic!(
+                    "0x{word:08x} is a cmode-1111 FP immediate and it was not refused: {:?}",
+                    other.map(|b| b.insns)
+                ),
+            }
+        }
+    }
+
+    /// Where register 31 means the stack pointer, and therefore where a form refuses it. The list is the whole of it, and it
+    /// is written out rather than derived from the flags it checks: a row that refuses a field has to appear here with the
+    /// reason 31 is SP in that encoding, so a refusal cannot be added by ticking a flag, and a field where 31 is the zero
+    /// register cannot be refused by accident. Two of these were wrong until a census found them - `lsr`'s Rn and `subs`'s Rm
+    /// are both the zero register, and refusing them cost `lsr w10, w31, #1` four occurrences in the object
+    /// (docs/DECISIONS.md entry 677).
+    const SP_REFUSALS: &[(&str, &str)] = &[
+        // SUBS (shifted register) reads Rn as the base and Rm as a value: 31 is SP in the first and XZR in the second.
+        ("subs_reg", "Rn"),
+        // SUBS (immediate) reads Rn as the base.
+        ("subs_imm", "Rn"),
+    ];
+
+    #[test]
+    fn the_refused_fields_are_exactly_the_ones_where_31_is_the_stack_pointer() {
+        let mut refusing: Vec<(String, String)> = Vec::new();
+        for (name, _, value, fields) in COVERED {
+            for (bit, shift, label) in [(RD, 0u32, "Rd"), (RN, 5, "Rn"), (RM, 16, "Rm")] {
+                if fields & bit == 0 || fields & ZR_OK != 0 || fields & SP_SUPPORTED != 0 {
+                    continue;
+                }
+                let word = (value & !(0x1f << shift)) | (31 << shift);
+                let mut mem = image(CASE);
+                mem[CODE as usize..CODE as usize + 4].copy_from_slice(&word.to_le_bytes());
+                mem[CODE as usize + 4..CODE as usize + 8].copy_from_slice(&RET_WORD.to_le_bytes());
+                if matches!(build(&mem, CODE, 4), Err(BuildError::StackPointer { .. })) {
+                    refusing.push((name.to_string(), label.to_string()));
+                }
+            }
+        }
+        let mut want: Vec<(String, String)> = SP_REFUSALS
+            .iter()
+            .map(|(n, f)| (n.to_string(), f.to_string()))
+            .collect();
+        refusing.sort();
+        want.sort();
+        assert_eq!(
+            refusing, want,
+            "the fields this table refuses are not the ones where register 31 is the stack pointer: a refusal with no line \
+             in SP_REFUSALS is a refusal nobody justified, and a line with no refusal is a check that stopped running"
+        );
+    }
+
+    /// Every row's own sample word maps back to that row: the table is read first-match, so a row whose sample an earlier
+    /// row also matches is a row nothing ever reaches through the table, and the coverage and case rows would be naming one
+    /// form for another's words (docs/DECISIONS.md entry 677).
+    #[test]
+    fn every_row_sample_maps_to_its_own_row() {
+        for (name, mask, value, _) in COVERED {
+            let word = *value;
+            let _ = mask;
+            match covered_form(word) {
+                Some((got, _)) => assert_eq!(
+                    got, *name,
+                    "0x{word:08x} is `{name}`'s own sample and the table reads it as `{got}`"
+                ),
+                None => panic!("0x{word:08x} is `{name}`'s own sample and no row matches it"),
+            }
+        }
+    }
+
+    /// Every row's value is inside its own mask. A row whose value carries a bit its mask leaves free admits no word under
+    /// the literal comparison `word & mask == value`, so it claims a form and covers nothing - and the comparison the tree
+    /// used, `word & mask == value & mask`, hid that by discarding the offending bit before comparing (docs/DECISIONS.md
+    /// entry 676, section 7). `VALUE_OUTSIDE_MASK` is the set this test found when it landed, and each entry there carries
+    /// a field the arm requires to hold a particular value while the row's mask leaves that field free: repairing one is a
+    /// change to the table's shape - a sample word kept apart from the value the mask compares - rather than a constant, so
+    /// the four are named here rather than silently exempted. The test asserts the list is exactly the set that violates
+    /// the invariant, so a new row cannot join it unnoticed and a repaired row cannot stay in it.
+    #[test]
+    fn no_row_carries_a_bit_its_mask_leaves_free() {
+        const VALUE_OUTSIDE_MASK: &[&str] = &[];
+        let mut violating: Vec<&str> = Vec::new();
+        for (name, mask, value, _) in COVERED {
+            if value & !mask != 0 {
+                violating.push(name);
+            }
+        }
+        let mut named = VALUE_OUTSIDE_MASK.to_vec();
+        named.sort_unstable();
+        violating.sort_unstable();
+        assert_eq!(
+            violating, named,
+            "the rows whose value carries a bit their mask leaves free are not the ones this test names: the list is the \
+             cut's record of what it could not repair, so it has to match the table"
+        );
     }
 
     /// Every form the covered list names is a form the builder accepts: a word matching the entry's mask and value, with

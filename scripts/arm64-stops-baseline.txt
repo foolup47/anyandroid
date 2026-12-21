@@ -1,10 +1,5 @@
-case_29 sp-sweep 3212 3942646783 StackPointer
-case_30 sp-sweep 3308 3944677407 StackPointer
-case_32 sp-sweep 3500 1895826431 StackPointer
-case_34 sp-sweep 3692 3544776681 StackPointer
-case_36 sp-sweep 3884 3093453801 StackPointer
-case_39 sp-sweep 4172 4167203817 StackPointer
-case_62 sp-sweep 6380 236915712 Unsupported
+case_29 sp-sweep 3604 3942646783 StackPointer
+case_32 sp-sweep 3892 1895826431 StackPointer
 case_add_b b5b 52 1310819330 Unsupported
 case_add_negzero b4 52 509683714 Unsupported
 case_add_qnan b4 32 509683714 Unsupported
@@ -65,7 +60,12 @@ case_fcvt_rm b4b 60 1476398313 Unsupported
 case_fcvt_rn b4b 4 1476398633 Unsupported
 case_fcvt_rp b4b 32 1476398473 Unsupported
 case_fcvt_rz b4b 88 1476398153 Unsupported
-case_fmov_imm b5c 400 1325659648 Unsupported
+case_fmov_imm_d b5c 496 1862530560 Unsupported
+case_fmov_imm_d_half b5c 520 1862530048 Unsupported
+case_fmov_imm_s b5c 400 1325659648 Unsupported
+case_fmov_imm_s_half b5c 424 1325659136 Unsupported
+case_fmov_imm_s_neg b5c 448 1325921792 Unsupported
+case_fmov_imm_s_two b5c 472 1325462528 Unsupported
 case_fp32_round_add b1a 6104 505872705 Unsupported
 case_fp32_round_div b1a 5304 505872705 Unsupported
 case_fp32_round_div_exact b1a 5464 505872705 Unsupported
@@ -135,7 +135,7 @@ case_mul_denorm b4 92 509675522 Unsupported
 case_mul_h b5j 60 1315019778 Unsupported
 case_mul_s b5j 100 1319214082 Unsupported
 case_orr_b b5b 160 1319181314 Unsupported
-case_proof sp-sweep 372 2453671143 Unsupported
+case_proof sp-sweep 764 2453671143 Unsupported
 case_rev16_8b b5k 180 236984322 Unsupported
 case_rev16_b b5k 100 1310726146 Unsupported
 case_rev32_b b5k 60 1847592962 Unsupported

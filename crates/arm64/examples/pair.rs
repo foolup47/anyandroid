@@ -70,8 +70,15 @@ fn interpret(blob: &[u8], at: u64, x: &[u64; 32]) -> Option<([u64; 32], u8, [u12
     }
 }
 
-/// `Err(())` when the builder refuses a form in the case: a refusal, counted apart from a difference.
-fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<([u64; 32], u8, [u128; 32]), ()> {
+/// What a translated case ends with: the register file, the flags, and the vector file.
+type Ended = ([u64; 32], u8, [u128; 32]);
+
+/// A refusal, carrying the pc it happened at and the word it refused, so a case that is dropped from comparison names the
+/// instruction that dropped it.
+type Refusal = (u64, u32);
+
+/// `Err` when the builder refuses a form in the case: a refusal, counted apart from a difference.
+fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<Ended, Refusal> {
     let mut mem = blob.to_vec();
     let mut ctx = Ctx {
         x: *x,
@@ -89,13 +96,27 @@ fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<([u64; 32], u8, [u1
                 if std::env::var("PAIR_DEBUG").is_ok() {
                     eprintln!("pair: refused at 0x{pc:x}: {e:?}");
                 }
-                return Err(());
+                // The error carries the word it refused when it has one, and the block's own first word otherwise: a
+                // case that fails to build must be reported on the instruction that failed, not on the case's first.
+                let word = match e {
+                    anyandroid_arm64::block::BuildError::Unsupported { word, .. } => word,
+                    _ => {
+                        if (pc as usize) + 4 <= mem.len() {
+                            u32::from_le_bytes(
+                                mem[pc as usize..pc as usize + 4].try_into().unwrap(),
+                            )
+                        } else {
+                            0
+                        }
+                    }
+                };
+                return Err((pc, word));
             }
         };
         let next = block.run(&mut ctx);
         blocks += 1;
         if blocks > 4096 {
-            return Err(());
+            return Err((pc, 0));
         }
         // Only the block's own stop is a stop. The first version also broke when x[30] held the stop word, which it does
         // from the seed, so every translated case stopped after one block and the pair reported differences that were its
@@ -266,8 +287,10 @@ fn main() -> ExitCode {
             continue;
         };
         match translated(&blob, *addr, &base_state) {
-            Err(()) => {
-                println!("pair {name}: refused a form, so there is nothing to compare");
+            Err((pc, word)) => {
+                println!(
+                    "pair {name}: refused a form at 0x{pc:x} on 0x{word:08x}, so there is nothing to compare"
+                );
                 refused += 1;
             }
             Ok((got, got_nzcv, got_v)) => {

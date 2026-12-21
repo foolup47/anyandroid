@@ -182,6 +182,27 @@ jobs:
       # (docs/DECISIONS.md entry 621). Both read committed bytes and the pinned object; neither needs an assembler.
       - name: The translated block, against the interpreter
         run: bash scripts/ci-log.sh bash scripts/row-arm64-block.sh
+      # The arms against the table, and the table against the object, in the gate's own order: the reconciliation row is the
+      # one the stack-pointer guard's removal depends on, and the object census is the row the coverage numbers in entries
+      # 676 and 677 came from. The seven rows after them lived outside the gate until entry 677's audit found them.
+      - name: Every arm that accepts has a row, and every declared arm is exercised
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-arm-row-reconciliation.sh
+      - name: The object census, counted the way the arms decide
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-object-coverage.sh
+      - name: The page protections the loader asked for
+        run: bash scripts/ci-log.sh bash scripts/row-a1-granule.sh
+      - name: The fetch cache path, asserted from both sides
+        run: bash scripts/ci-log.sh bash scripts/row-fetch-cache-path.sh
+      - name: The fetch retry loop, against a server the row owns
+        run: bash scripts/ci-log.sh bash scripts/row-fetch-loop.sh
+      - name: Every place this tree can write %fs
+        run: bash scripts/ci-log.sh bash scripts/row-fs-writers.sh
+      - name: The lost-base reproducer, which reports its own skip off Windows
+        run: bash scripts/ci-log.sh bash scripts/row-guard-null-repro.sh
+      - name: The lost-base reproducer's detector
+        run: bash scripts/ci-log.sh bash scripts/row-guard-null-repro-detector.sh
+      - name: The shim versions row's failure branches
+        run: bash scripts/ci-log.sh bash scripts/row-shim-versions-numbers-mutations.sh
       - name: Every form the builder covers, against the committed cases
         run: bash scripts/ci-log.sh bash scripts/row-arm64-form-coverage.sh
       - name: P0 through the translator, against the interpreter
@@ -680,6 +701,7 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-entry-quote-identities.sh
           bash scripts/ci-log.sh bash scripts/row-pdata-evidence.sh
           bash scripts/ci-log.sh bash scripts/row-entry-numbers.sh
+          bash scripts/ci-log.sh bash scripts/row-entry-figures.sh
           bash scripts/ci-log.sh bash scripts/row-entry-structure.sh
           bash scripts/ci-log.sh bash scripts/row-entry-tree-corrections.sh
           bash scripts/ci-log.sh bash scripts/row-python-encoding.sh

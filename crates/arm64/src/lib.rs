@@ -82,6 +82,24 @@ pub enum Trap {
 pub const GRANULE: u64 = 128;
 
 impl Machine {
+    /// The FP immediate an `fmov v.<T>, #imm` carries: `VFPExpandImm` from the architecture reference, which is
+    /// sign, exponent and fraction built from the eight bits rather than the eight bits themselves. The decoder used to
+    /// run cmode 1111 through the integer path, so `fmov v0.4s, #1.0` produced 0x00007000 per lane instead of 0x3f800000
+    /// and every agreement the pair had recorded over this form was measured against a wrong reference
+    /// (docs/DECISIONS.md entry 677).
+    fn vfp_expand_imm(imm8: u8, n: u32) -> u64 {
+        let sign = ((imm8 >> 7) & 1) as u64;
+        let b = ((imm8 >> 6) & 1) as u64;
+        let e = if n == 32 { 8u32 } else { 11 };
+        let f = n - e - 1;
+        let mut exp: u64 = ((1 - b) << (e - 1)) | (((imm8 >> 4) & 3) as u64);
+        if b == 1 {
+            exp |= ((1u64 << (e - 3)) - 1) << 2;
+        }
+        let frac = ((imm8 & 0xf) as u64) << (f - 4);
+        (sign << (n - 1)) | (exp << f) | frac
+    }
+
     pub fn new(mem: Vec<u8>) -> Machine {
         Machine {
             x: [0; 31],
@@ -2689,7 +2707,19 @@ impl Machine {
                 let rn = (insn >> 5) & 0x1f;
                 let rt = (insn & 0x1f) as usize;
                 let addr = self.base(rn).wrapping_add(imm9 as u64);
-                if load {
+                // The `s` width is 4 bytes and the loop below moves 8-byte words, so it ran zero times and this arm
+                // did nothing at all for `ldur s` and `stur s`: the load left the vector register as it was and the
+                // store wrote nothing, while the translator moved four bytes. It was invisible until a row existed for
+                // the width, because the pair compares only the cases the corpus carries and the corpus had no `s`
+                // word here (docs/DECISIONS.md entry 677).
+                if width == 4 {
+                    if load {
+                        self.v[rt] = self.load(addr, 4, pc)? as u128;
+                    } else {
+                        let lane = self.v[rt] as u64;
+                        self.store(addr, 4, lane, pc)?;
+                    }
+                } else if load {
                     let mut lane = 0u128;
                     for i in 0..(width as usize / 8) {
                         let word = self.load(addr.wrapping_add((i * 8) as u64), 8, pc)?;
@@ -3011,34 +3041,43 @@ impl Machine {
                 // (`movi d0, #0x00ff000000ff00` is cmode 1110 with op 1), and cmode 1111 with op 1 is not a
                 // MOVI at all but FMOV, which this decoder refuses rather than computing a wrong value
                 // (docs/DECISIONS.md entry 215).
-                let (shift, width, complement) = match (cmode, op) {
-                    (0b1110, false) => (0, 8u32, false),
-                    (0b1110, true) => (8, 8, false),
-                    (0b1111, false) => (8, 32, false),
-                    (0b0000, true) => (0, 32, true),
-                    (0b0010, true) => (8, 32, true),
-                    (0b0100, true) => (16, 32, true),
-                    (0b0110, true) => (24, 32, true),
-                    (0b1000, true) => (0, 16, true),
-                    (0b1010, true) => (8, 16, true),
-                    (0b0000, false) => (0, 32, false),
-                    (0b0010, false) => (8, 32, false),
-                    (0b0100, false) => (16, 32, false),
-                    (0b0110, false) => (24, 32, false),
-                    (0b1000, false) => (0, 16, false),
-                    (0b1010, false) => (8, 16, false),
-                    _ => return Err(Trap::Unimplemented { pc, word: insn }),
-                };
-                let lanemask = if width == 64 {
-                    u64::MAX
+                // cmode 1111 is not a MOVI at all: op 0 is `fmov v.<T>, #imm` with 32-bit lanes and op 1 the same with
+                // 64-bit lanes, and the immediate is an exponent-and-fraction, not the eight bits shifted. This arm used
+                // to fold it into the integer table as `(8, 32, false)`, which is where 0x00007000 came from.
+                if cmode == 0b1111 {
+                    let n = if op { 64u32 } else { 32 };
+                    let lane = Self::vfp_expand_imm(imm8 as u8, n);
+                    self.v[rd] = Self::simd_broadcast(lane as u128, n, q);
                 } else {
-                    (1u64 << width) - 1
-                };
-                let mut value = (imm8 << shift) & lanemask;
-                if complement {
-                    value = !value & lanemask;
+                    let (shift, width, complement) = match (cmode, op) {
+                        (0b1110, false) => (0, 8u32, false),
+                        (0b1110, true) => (8, 8, false),
+                        (0b1111, false) => (8, 32, false),
+                        (0b0000, true) => (0, 32, true),
+                        (0b0010, true) => (8, 32, true),
+                        (0b0100, true) => (16, 32, true),
+                        (0b0110, true) => (24, 32, true),
+                        (0b1000, true) => (0, 16, true),
+                        (0b1010, true) => (8, 16, true),
+                        (0b0000, false) => (0, 32, false),
+                        (0b0010, false) => (8, 32, false),
+                        (0b0100, false) => (16, 32, false),
+                        (0b0110, false) => (24, 32, false),
+                        (0b1000, false) => (0, 16, false),
+                        (0b1010, false) => (8, 16, false),
+                        _ => return Err(Trap::Unimplemented { pc, word: insn }),
+                    };
+                    let lanemask = if width == 64 {
+                        u64::MAX
+                    } else {
+                        (1u64 << width) - 1
+                    };
+                    let mut value = (imm8 << shift) & lanemask;
+                    if complement {
+                        value = !value & lanemask;
+                    }
+                    self.v[rd] = Self::simd_broadcast(value as u128, width, q);
                 }
-                self.v[rd] = Self::simd_broadcast(value as u128, width, q);
             }
 
             // Shift by immediate, and the widening shifts that share the same group: the seven-bit field at

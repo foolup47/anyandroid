@@ -36,7 +36,9 @@ import re, struct, sys
 source = open(sys.argv[1]).read()
 start = source.index("pub const COVERED")
 end = source.index("];", start)
-forms = re.findall(r'\("([a-z_0-9]+)",\s*(0x[0-9a-f_]+),\s*(0x[0-9a-f_]+),\s*([A-Z_0-9 |]+)\)', source[start:end])
+# `\(\s*` rather than `\(`: rustfmt splits a row whose name is long across lines, and a parser that needs the name on the
+# same line as the bracket silently drops those rows - it counted 99 of the 101 the builder publishes (entry 677).
+forms = re.findall(r'\(\s*"([a-z_0-9]+)",\s*(0x[0-9a-f_]+),\s*(0x[0-9a-f_]+),\s*([A-Z_0-9 |]+),?\s*\)', source[start:end])
 words = []
 for path in sys.argv[2:]:
     data = open(path, 'rb').read()

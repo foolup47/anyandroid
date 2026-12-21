@@ -215,6 +215,40 @@ pub fn store32(out: &mut Vec<u8>, base: Reg, disp: i32, src: Reg) {
     push_modrm_disp(out, src.0, base.0, disp);
 }
 
+/// `mov [base + disp], src8` - 88 /r with a byte operand size, the low byte of `src`. A byte store that wrote four bytes
+/// instead is the defect entry 677 fixed: the encoding names one byte and the store has to move one.
+pub fn store8(out: &mut Vec<u8>, base: Reg, disp: i32, src: Reg) {
+    let mut prefix = 0x40;
+    if src.0 & 8 != 0 {
+        prefix |= 0x04;
+    }
+    if base.0 & 8 != 0 {
+        prefix |= 0x01;
+    }
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x88);
+    push_modrm_disp(out, src.0 & 7, base.0, disp);
+}
+
+/// `mov [base + disp], src16` - 66 89 /r with a 16-bit operand size, the low halfword of `src`.
+pub fn store16(out: &mut Vec<u8>, base: Reg, disp: i32, src: Reg) {
+    out.push(0x66);
+    let mut prefix = 0x40;
+    if src.0 & 8 != 0 {
+        prefix |= 0x04;
+    }
+    if base.0 & 8 != 0 {
+        prefix |= 0x01;
+    }
+    if prefix != 0x40 {
+        out.push(prefix);
+    }
+    out.push(0x89);
+    push_modrm_disp(out, src.0, base.0, disp);
+}
+
 fn push_modrm_disp(out: &mut Vec<u8>, reg: u8, base: u8, disp: i32) {
     if (-128..=127).contains(&disp) {
         out.push(modrm(0b01, reg, base));

@@ -70,6 +70,41 @@ for d in "${dirs[@]}"; do
   if [ $((a + r + x)) -ne "$n" ]; then
     fail "$rung enumerated $n case(s) and accounted for $((a + r + x)): agreed $a, refused $r, differed $x"
   fi
+  # A case the pair never enumerates is worse than no case, because the fixture reads as coverage: `case_stur_s` and
+  # `case_ldur_s` existed for a cut and were counted "refused a form" rather than compared, because a word inside them
+  # (`fmov s1, w1`) was a form the translator does not have. So the number the pair enumerates is checked against the
+  # number of `case_*` symbols in the fixture's own table, and the cases in one and not the other are named
+  # (docs/DECISIONS.md entry 677).
+  tmpdir=$(mktemp -d)
+  awk '{for (i = 1; i <= NF; i++) if ($i ~ /^case_/) print $i}' "$syms" | sort > "$tmpdir/symbols.txt" || true
+  symbols_n=$(wc -l < "$tmpdir/symbols.txt" | tr -d ' ')
+  if [ "$symbols_n" -eq 0 ]; then
+    echo "arm64 pair: $rung names no case_* symbol, so the count against the pair's enumeration does not apply to it"
+  elif [ "$symbols_n" -ne "$n" ]; then
+    printf '%s\n' "$out" | sed -n 's/^pair \(case_[a-z0-9_]*\):.*/\1/p' | sort > "$tmpdir/enumerated.txt" || true
+    missing=$(comm -13 "$tmpdir/enumerated.txt" "$tmpdir/symbols.txt" | tr '\n' ' ')
+    fail "$rung has $symbols_n case_* symbol(s) and the pair enumerated $n; in the table and not enumerated: ${missing:-none}"
+  fi
+  src="fixtures/arm64/$rung/cases.s"
+  if [ -f "$src" ] && [ "$symbols_n" -gt 0 ]; then
+    labels_n=$(grep -c '^case_' "$src" || true)
+    if [ "$labels_n" -ne "$n" ]; then
+      labels_all=$(grep -c '^[a-z_][a-z0-9_]*:' "$src" || true)
+      fail "$rung's source carries $labels_n case_* label(s) and $labels_all label(s) in all, and the pair enumerated $n: a case in the source that the pair does not enumerate reads as coverage while nothing compares it"
+    fi
+  fi
+  rm -rf "$tmpdir"
+  refused_names=$(printf '%s\n' "$out" | sed -n 's/^pair \(case_[a-z0-9_]*\): refused a form.*/\1/p' | tr '\n' ' ')
+  if [ -n "$refused_names" ]; then
+    echo "arm64 pair: $rung refused a form in: $refused_names"
+  fi
+  # A case that is enumerated and then refused is a case nothing compares, and the count check above cannot see it. The
+  # case's name claims a form, so the refusal has to be on that form: `case_stur_s` refused on a word that is `fmov s1, w1`
+  # is a case testing nothing while every count stays green (docs/DECISIONS.md entry 677). The form is the longest prefix
+  # of the case's name that is a row's name; a case whose name claims no row is reported and skipped.
+  if ! printf '%s\n' "$out" | python3 scripts/arm64-case-refusal-form.py; then
+    fail "$rung has a case refused on a form other than the one its name claims (above)"
+  fi
   cases_total=$((cases_total + n)); agreed_total=$((agreed_total + a))
   refused_total=$((refused_total + r)); differed_total=$((differed_total + x))
 done

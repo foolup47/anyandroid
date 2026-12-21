@@ -164,6 +164,400 @@ case_and_bitmask:
     and x0, x0, #0xfffffffffffffffe
     ret
 
+// The FP immediate under `movi`'s mask, one case per form (docs/DECISIONS.md entry 677). `fmov v0.4s, #1.0` is
+// 0x4f03f600, `fmov v0.2d, #1.0` is 0x6f03f600, and the interpreter used to run both through the integer MOVI path, which
+// gave 0x00007000 per lane. These cases are compared against the oracle, so the reference is what says the value is right.
+// compare: x0 x1
+case_fmov_imm_s:
+    fmov v0.4s, #1.0
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+// compare: x0 x1
+case_fmov_imm_s_half:
+    fmov v0.4s, #0.5
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+// compare: x0 x1
+case_fmov_imm_s_neg:
+    fmov v0.4s, #-1.0
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+// compare: x0 x1
+case_fmov_imm_s_two:
+    fmov v0.4s, #2.0
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+// compare: x0 x1
+case_fmov_imm_d:
+    fmov v0.2d, #1.0
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+// compare: x0 x1
+case_fmov_imm_d_half:
+    fmov v0.2d, #0.5
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+// The 32-bit compare-and-branch, which no committed case executed while the table's four compare-and-branch rows all
+// shared a mask that left bit 31 free (docs/DECISIONS.md entry 677). One taken path, so both engines agree on x0 and x1.
+// compare: x0 x1
+case_cbz_w:
+    mov w1, #0
+    cbz w1, 1f
+    mov x0, #0x11
+    mov x1, #0x11
+    b 2f
+1:  mov x0, #0x22
+    mov x1, #0x22
+2:  ret
+
+// The register-offset load, 32-bit, x2 form (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_ldr_reg_lsl:
+    adr x10, vec
+    mov w9, #0x1234
+    mov x11, #8
+    str w9, [x10, #8]
+    ldr w0, [x10, x11]
+    mov x1, #0x1234
+    ret
+
+// The register-offset load, 32-bit, x2, form (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_ldr_reg_lsl_s:
+    adr x10, vec
+    mov w9, #0x1234
+    mov x11, #2
+    str w9, [x10, #8]
+    ldr w0, [x10, x11, lsl #2]
+    mov x1, #0x1234
+    ret
+
+// The register-offset load, 32-bit, w2 form (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_ldr_reg_uxtw:
+    adr x10, vec
+    mov w9, #0x1234
+    mov w11, #8
+    str w9, [x10, #8]
+    ldr w0, [x10, w11, uxtw #0]
+    mov x1, #0x1234
+    ret
+
+// The register-offset load, 64-bit, w2 form (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_ldr_reg_x_uxtw:
+    adr x10, vec
+    mov x9, #0x1234
+    mov w11, #8
+    str x9, [x10, #8]
+    ldr x0, [x10, w11, uxtw #0]
+    mov x1, #0x1234
+    ret
+
+// The register-offset load, 64-bit, w2, form (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_ldr_reg_x_uxtw_s:
+    adr x10, vec
+    mov x9, #0x1234
+    mov w11, #1
+    str x9, [x10, #8]
+    ldr x0, [x10, w11, uxtw #3]
+    mov x1, #0x1234
+    ret
+
+// The register-offset store, 32-bit, x2 form (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_str_reg_lsl:
+    adr x10, vec
+    mov w1, #0x77
+    mov x11, #8
+    str w1, [x10, x11]
+    ldr w0, [x10, #8]
+    ret
+
+// The register-offset store, 32-bit, x2, form (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_str_reg_lsl_s:
+    adr x10, vec
+    mov w1, #0x77
+    mov x11, #2
+    str w1, [x10, x11, lsl #2]
+    ldr w0, [x10, #8]
+    ret
+
+// The register-offset store, 32-bit, w2 form (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_str_reg_uxtw:
+    adr x10, vec
+    mov w1, #0x77
+    mov w11, #8
+    str w1, [x10, w11, uxtw #0]
+    ldr w0, [x10, #8]
+    ret
+
+// The register-offset store, 32-bit, w2, form (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_str_reg_uxtw_s:
+    adr x10, vec
+    mov w1, #0x77
+    mov w11, #2
+    str w1, [x10, w11, uxtw #2]
+    ldr w0, [x10, #8]
+    ret
+
+// The register-offset store, 64-bit, w2 form (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_str_reg_x_uxtw:
+    adr x10, vec
+    mov x1, #0x77
+    mov w11, #8
+    str x1, [x10, w11, uxtw #0]
+    ldr x0, [x10, #8]
+    ret
+
+// The register-offset store, 64-bit, w2, form (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_str_reg_x_uxtw_s:
+    adr x10, vec
+    mov x1, #0x77
+    mov w11, #1
+    str x1, [x10, w11, uxtw #3]
+    ldr x0, [x10, #8]
+    ret
+
+// One encoding of the move-wide family, so every row of it has a case (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_movn_w:
+    movn w0, #0x1234
+    mov x1, x0
+    ret
+
+// One encoding of the move-wide family, so every row of it has a case (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_movn_w_lsl16:
+    movn w0, #0x1234, lsl #16
+    mov x1, x0
+    ret
+
+// One encoding of the move-wide family, so every row of it has a case (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_movn_x_lsl16:
+    movn x0, #0x1234, lsl #16
+    mov x1, x0
+    ret
+
+// One encoding of the move-wide family, so every row of it has a case (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_movn_x_lsl32:
+    movn x0, #0x1234, lsl #32
+    mov x1, x0
+    ret
+
+// One encoding of the move-wide family, so every row of it has a case (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_movn_x_lsl48:
+    movn x0, #0x1234, lsl #48
+    mov x1, x0
+    ret
+
+// One encoding of the move-wide family, so every row of it has a case (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_movz_w_lsl16:
+    movz w0, #0x1234, lsl #16
+    mov x1, x0
+    ret
+
+// One encoding of the move-wide family, so every row of it has a case (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_movk_w:
+    movz w0, #0x1111
+    movk w0, #0x2222
+    mov x1, x0
+    ret
+
+// One encoding of the move-wide family, so every row of it has a case (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_movk_w_lsl16:
+    movz w0, #0x1111
+    movk w0, #0x2222, lsl #16
+    mov x1, x0
+    ret
+
+// One encoding of the move-wide family, so every row of it has a case (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+
+// `movk` with no shift, which is the hw = 0 row of the move-wide family and the one no case executed (entry 677).
+// compare: x0 x1
+case_movk_x_lsl0:
+    movz x0, #0x1111
+    movk x0, #0x2222
+    mov x1, x0
+    ret
+
+
+// The unscaled widths, each asserted so that it can fail on the two width defects entry 677 fixed: a store that wrote
+// four bytes for a byte or a halfword, and a vector `s` access that moved eight where four is the access. The marker is
+// eight bytes of 0xff written around the access and read back afterwards, so a store that writes past its width shows up
+// in x0 rather than passing on the one byte it was asked to write.
+// compare: x0 x1
+case_stur_b:
+    adr x10, vec
+    mov x9, #0xffffffffffffffff
+    stur x9, [x10, #8]
+    mov w1, #0x5a
+    sturb w1, [x10, #10]
+    ldur x0, [x10, #8]
+    movz x1, #0xffff
+    movk x1, #0xff5a, lsl #16
+    movk x1, #0xffff, lsl #32
+    movk x1, #0xffff, lsl #48
+    ret
+
+// compare: x0 x1
+case_stur_h:
+    adr x10, vec
+    mov x9, #0xffffffffffffffff
+    stur x9, [x10, #8]
+    mov w1, #0x5a5a
+    sturh w1, [x10, #10]
+    ldur x0, [x10, #8]
+    movz x1, #0xffff
+    movk x1, #0x5a5a, lsl #16
+    movk x1, #0xffff, lsl #32
+    movk x1, #0xffff, lsl #48
+    ret
+
+// compare: x0 x1
+case_ldur_b:
+    adr x10, vec
+    mov x9, #0xffffffffffffffff
+    stur x9, [x10, #8]
+    mov w1, #0x5a
+    sturb w1, [x10, #10]
+    ldurb w0, [x10, #10]
+    mov x1, #0x5a
+    ret
+
+// compare: x0 x1
+case_ldur_h:
+    adr x10, vec
+    mov x9, #0xffffffffffffffff
+    stur x9, [x10, #8]
+    mov w1, #0x5a5a
+    sturh w1, [x10, #10]
+    ldurh w0, [x10, #10]
+    mov x1, #0x5a5a
+    ret
+
+// compare: x0 x1
+case_stur_w:
+    adr x10, vec
+    mov x9, #0xffffffffffffffff
+    stur x9, [x10, #8]
+    movz w1, #0x5678
+    movk w1, #0x1234, lsl #16
+    stur w1, [x10, #12]
+    ldur x0, [x10, #8]
+    movz x1, #0xffff
+    movk x1, #0x1234, lsl #32
+    movk x1, #0x5678, lsl #48
+    ret
+
+// The `s` store: four bytes over a marker, read back eight, so a store that moved eight shows the marker gone.
+// compare: x0 x1
+case_stur_s:
+    adr x10, vec
+    mov x9, #0xffffffffffffffff
+    stur x9, [x10, #8]
+    stur x9, [x10, #16]
+    mov w1, #0x3f800000
+    dup v1.4s, w1
+    stur s1, [x10, #13]
+    ldur x0, [x10, #13]
+    movz x1, #0x3f80, lsl #16
+    movk x1, #0xffff, lsl #32
+    movk x1, #0xffff, lsl #48
+    ret
+
+// The `s` load: four bytes in, and the rest of the vector zero. v0 starts as 0xff.. in its low half, so a load that
+// read eight bytes leaves 0xffffffff in the top half of the low 64 bits and this reds.
+// compare: x0 x1
+case_ldur_s:
+    adr x10, vec
+    mov w1, #0x3f800000
+    dup v1.4s, w1
+    stur s1, [x10, #13]
+    mov x9, #0xffffffffffffffff
+    fmov d0, x9
+    ldur s0, [x10, #13]
+    fmov x0, d0
+    mov x1, #0x3f800000
+    ret
+
+// compare: x0 x1
+case_ldur_d:
+    adr x10, vec
+    movz x1, #0x1234
+    fmov d1, x1
+    stur d1, [x10, #8]
+    ldur d0, [x10, #8]
+    fmov x0, d0
+    ret
+
+
+// `mrs` of the condition flags, the one declared arm no committed case and no object word reached (entry 677).
+// compare: x0 x1
+case_mrs_nzcv:
+    movz x1, #0
+    mrs x0, nzcv
+    ret
+
+
+// The byte and doubleword `dup` widths, which the sp-sweep used to be the only case for and which the sweep now skips
+// (entry 677).
+// compare: x0 x1
+case_dup_b:
+    dup v0.8b, w1
+    adr x10, vec
+    str d0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+// compare: x0 x1
+case_dup_d:
+    dup v0.2d, x1
+    adr x10, vec
+    str q0, [x10]
+    ldr x0, [x10]
+    ldr x1, [x10, #8]
+    ret
+
+
 in:
     AA_DATA b5c_1
     .quad 0x0123456789abcdef
