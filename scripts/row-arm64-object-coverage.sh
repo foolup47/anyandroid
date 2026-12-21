@@ -23,7 +23,28 @@ if [ ! -f "$obj" ]; then
 fi
 python3 - "$obj" "$vaddr" "$size" <<'PY'
 import re, struct, sys
-obj, vaddr, size = sys.argv[1], int(sys.argv[2], 16), int(sys.argv[3], 16)
+obj = sys.argv[1]
+# Every executable section, not a range somebody passed in: the figure used to cover `.text` and nothing else, and this
+# object's `.plt` is 34,400 executable words the loader maps - which is where every sub-immediate in the object lives, so
+# the instruction the table had no row for was outside the instrument that reports coverage (docs/DECISIONS.md entry 684).
+def executable_sections(path):
+    data = open(path, 'rb').read()
+    shoff = struct.unpack_from('<Q', data, 0x28)[0]
+    shentsize = struct.unpack_from('<H', data, 0x3a)[0]
+    shnum = struct.unpack_from('<H', data, 0x3c)[0]
+    shstrndx = struct.unpack_from('<H', data, 0x3e)[0]
+    def header(index):
+        return struct.unpack_from('<IIQQQQIIQQ', data, shoff + index * shentsize)
+    names_at = header(shstrndx)[4]
+    found = []
+    for index in range(shnum):
+        fields = header(index)
+        flags, offset, size = fields[2], fields[4], fields[5]
+        if not (flags & 0x4) or size == 0:
+            continue
+        start = names_at + fields[0]
+        found.append((data[start:data.index(b'\0', start)].decode(), data[offset:offset + size]))
+    return found
 src = open('crates/arm64/src/block.rs', encoding='utf-8').read()
 i = src.index('pub const COVERED'); j = src.index('];', i)
 rows = [(n, int(m.replace('_', ''), 16), int(v.replace('_', ''), 16))
@@ -41,9 +62,10 @@ def accepts(name, w):
         return ((w >> 12) & 0xf) != 0xf        # cmode 1111 is the FP immediate, refused by vector_immediate
     return True
 
-with open(obj, 'rb') as f:
-    f.seek(vaddr); blob = f.read(size)
-words = struct.unpack_from('<%dI' % (len(blob) // 4), blob)
+words = []
+sections = executable_sections(obj)
+for name, blob in sections:
+    words.extend(struct.unpack_from('<%dI' % (len(blob) // 4), blob))
 covered = 0
 per_row = [0] * len(rows)
 for w in words:
@@ -55,8 +77,9 @@ for w in words:
     if hit:
         covered += 1
 total = len(words)
-print("object coverage: %d word(s) of %d covered, %.3f%%, counted with each row's own arm predicates (%d row(s))"
-      % (covered, total, 100.0 * covered / total, len(rows)))
+print("object coverage: %d word(s) of %d covered, %.3f%%, counted with each row's own arm predicates (%d row(s)) over the executable sections %s"
+      % (covered, total, 100.0 * covered / total, len(rows),
+         ", ".join("%s %d" % (name, len(blob) // 4) for name, blob in sections)))
 zero = [n for (n, _, _), c in zip(rows, per_row) if c == 0]
 print("object coverage: %d row(s) admit no word in this object: %s" % (len(zero), ", ".join(zero)))
 

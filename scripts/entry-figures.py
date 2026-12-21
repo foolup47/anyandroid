@@ -111,7 +111,12 @@ def figures():
     log = gate_log()
     # The pair's line carries the commit the run measured, so a log from an earlier tree is refused rather than read: the
     # numbers would be that tree's and the entry would certify them for this one.
-    seen = re.search(r'^arm64 pair: commit (\S+)$', log, re.M)
+    # The LAST commit line, because the log spans every chunk of a run and a run can be repeated: taking the first one
+    # compared this tree against a commit from an earlier run of the same log, which is the staleness the check exists to
+    # catch, arriving through the check itself (docs/DECISIONS.md entry 684).
+    seen = None
+    for seen in re.finditer(r'^arm64 pair: commit (\S+)$', log, re.M):
+        pass
     if seen:
         head = run('git rev-parse HEAD').strip()
         if seen.group(1) != head:
