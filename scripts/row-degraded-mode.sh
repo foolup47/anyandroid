@@ -27,7 +27,9 @@ export PATH="$HOME/.cargo/bin:${PATH:-}"
 # it, this row hid an earlier tree's census and then certified the rows that read it, and the path stayed alive in the tree
 # after entry-figures stopped using it (docs/DECISIONS.md entry 680). Unset means the drift row is already in the mode CI
 # runs, and this row says so rather than hiding a file it invented.
-object=${LUANTI_OBJECT:-/tmp/libluanti-arm64.so}
+# The object the rows fetch, in the cache scripts/arm64-object.sh fills: hidden here so the rows that read it run in the
+# configuration a host with no network has, which is the configuration CI had until 686 (docs/DECISIONS.md entry 686).
+object=${LUANTI_OBJECT:-${A5_CACHE:-$HOME/.cache/a5}/libluanti-arm64-468a51d769a2943e3b83a28defb3d0f26857a10c91a3f74c3bed65151dd58aa1.so}
 census=${LUANTI_CENSUS:-}
 hidden=()
 restore() {
@@ -48,6 +50,12 @@ hide() {
   fi
 }
 hide "$object"
+# And the source the fetch reads: a row that fetches its input does not skip because one cached copy is missing, it fetches
+# again - so the configuration a host with no network has is an empty cache, not a hidden file. This is the mode CI was in
+# until 686, and a row that passes in it is a row that measured nothing (docs/DECISIONS.md entry 686).
+empty_cache=$(mktemp -d)
+export A5_CACHE=$empty_cache
+echo "degraded mode: A5_CACHE is an empty directory, so a row that fetches its object cannot"
 if [ -n "$census" ]; then
   hide "$census"
 else
@@ -87,12 +95,19 @@ check() {
 # that is itself inside the gate, which is how 678's Windows job came to spend twenty-one minutes in one gate step
 # (docs/DECISIONS.md entry 679). A row that re-runs the gate's own work to prove a skip line is a cost with no assertion
 # behind it.
+# These three rows fetch the object they measure now (scripts/arm64-object.sh, the same pinned APK the a5 rows use), so
+# hiding a cached file no longer makes them skip - they fetch another. The state they can be put in is a named object that
+# is not there, which is what a caller measuring a different object gets when the path is wrong, and that is what this
+# exercises: the override's own failure, printed as the row's skip reason (docs/DECISIONS.md entry 686).
+export LUANTI_OBJECT=${TMPDIR:-/tmp}/no-such-object-for-degraded-mode.so
 check "object coverage" bash scripts/row-arm64-object-coverage.sh
-check "arm row" bash scripts/row-arm64-arm-row-reconciliation.sh
+# The arm row is not checked here: with no object it runs on the committed corpora alone, which is its normal state on a
+# host without one rather than a degraded one, and its own line says so (docs/DECISIONS.md entry 686).
 check "object drift" bash scripts/row-arm64-object-drift.sh
+unset LUANTI_OBJECT
 
 if [ "$failures" -ne 0 ]; then
   echo "degraded mode: $failures row(s) do not degrade - they fail or pass silently where CI runs them"
   exit 1
 fi
-echo "degraded mode: 3 row(s) run with every optional dependency moved aside, each exits 0 and prints the line that says what it did not measure"
+echo "degraded mode: 2 row(s) run with the object they read named and absent, each exits 0 and prints the line that says what it did not measure"

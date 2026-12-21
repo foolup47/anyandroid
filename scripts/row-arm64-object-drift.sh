@@ -11,10 +11,21 @@ set -Eeuo pipefail
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
-object=${LUANTI_OBJECT:-/tmp/libluanti-arm64.so}
-if [ ! -f "$object" ]; then
-  echo "arm64 object drift: skipped: no object at $object, so nothing was measured; set LUANTI_OBJECT to the object's path"
-  exit 0
+# The object is fetched by the row that needs it, the way the a5 rows fetch theirs, rather than defaulted to a /tmp path
+# that exists on one host and nowhere in a workflow: that default is how this row skipped on every CI run while the entry
+# said the figure was measured there (docs/DECISIONS.md entries 684 and 686). LUANTI_OBJECT still overrides, for a caller
+# measuring a different object, and the sha256 of whatever it read is in the row's line.
+if [ -n "${LUANTI_OBJECT:-}" ]; then
+  object=$LUANTI_OBJECT
+  if [ ! -f "$object" ]; then
+    echo "arm64 object drift: skipped: LUANTI_OBJECT names $object and it is not there, so nothing was measured"
+    exit 0
+  fi
+else
+  if ! object=$(bash scripts/arm64-object.sh); then
+    echo "arm64 object drift: skipped: the object could not be fetched, so nothing was measured; the fetch's own reason is above"
+    exit 0
+  fi
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

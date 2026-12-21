@@ -11,7 +11,16 @@ set -Eeuo pipefail
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:${PATH:-}"
-obj=${1:-/tmp/libluanti-arm64.so}
+# The object is fetched, not defaulted to a /tmp path that exists on one host and nowhere in a workflow
+# (docs/DECISIONS.md entry 686). A caller can still pass one, and a host that cannot fetch it runs on the committed corpora
+# alone, which the row says in its own line.
+if [ -n "${1:-}" ]; then
+  obj=$1
+elif obj=$(bash scripts/arm64-object.sh 2>/dev/null); then
+  :
+else
+  obj=""
+fi
 work=target/arm64-arm-row
 mkdir -p "$work"
 

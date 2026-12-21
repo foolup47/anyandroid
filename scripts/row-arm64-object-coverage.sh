@@ -14,14 +14,27 @@
 set -Eeuo pipefail
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
-obj=${1:-/tmp/libluanti-arm64.so}
-vaddr=${2:-0x626550}
-size=${3:-0xbf0c40}
+# The object is fetched rather than defaulted to a /tmp path (docs/DECISIONS.md entries 684 and 686), and the sections are
+# read from the file itself, so the two ranges this row used to take on the command line are gone with the default.
+if [ -n "${1:-}" ]; then
+  obj=$1
+elif [ -n "${LUANTI_OBJECT:-}" ]; then
+  obj=$LUANTI_OBJECT
+  if [ ! -f "$obj" ]; then
+    echo "object coverage: skipped: LUANTI_OBJECT names $obj and it is not there, so nothing was measured"
+    exit 0
+  fi
+else
+  if ! obj=$(bash scripts/arm64-object.sh); then
+    echo "object coverage: skipped: the object could not be fetched, so nothing was measured; the fetch's own reason is above"
+    exit 0
+  fi
+fi
 if [ ! -f "$obj" ]; then
   echo "object coverage: skipped: $obj is not on this host, so nothing was measured"
   exit 0
 fi
-python3 - "$obj" "$vaddr" "$size" <<'PY'
+python3 - "$obj" <<'PY'
 import re, struct, sys
 obj = sys.argv[1]
 # Every executable section, not a range somebody passed in: the figure used to cover `.text` and nothing else, and this

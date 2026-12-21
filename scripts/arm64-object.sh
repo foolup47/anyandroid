@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# The ARM64 object the coverage and drift figures are counted over, fetched by the row that needs it.
+#
+# Why this exists: both rows defaulted to /tmp/libluanti-arm64.so, a path that exists on the builder's host and nowhere in
+# any workflow, so on CI they skipped and the headline coverage figure was never measured on the runner - and entry 684 said
+# "so drift is measured on CI" when it was not (docs/DECISIONS.md entries 684 and 686). The a5 rows already fetch this
+# object out of the pinned Minetest APK; this is the same fetch in one place, with the object's sha256 printed so a reader
+# knows which bytes a figure is about.
+#
+#   scripts/arm64-object.sh [--print]   -> prints the path on stdout, everything else on stderr
+#
+# The object is cached under $A5_CACHE (default $HOME/.cache/a5) beside the APK, keyed by the digest in its name, so a
+# second row in the same run reuses it and a host with no network still works once the APK is there.
+set -Eeuo pipefail
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+cd "$(dirname "$0")/.."
+cache=${A5_CACHE:-$HOME/.cache/a5}
+want=468a51d769a2943e3b83a28defb3d0f26857a10c91a3f74c3bed65151dd58aa1
+out=$cache/libluanti-arm64-$want.so
+if [ -f "$out" ] && [ "$(sha256sum "$out" | cut -d' ' -f1)" = "$want" ]; then
+  echo "arm64 object: $out sha256 $want, from the cache" >&2
+  echo "$out"
+  exit 0
+fi
+mkdir -p "$cache"
+apk=$(bash scripts/a5-apk.sh 2>&1 >/dev/null || true)
+apk_file=$cache/net.minetest.minetest_5180001.apk
+if [ ! -f "$apk_file" ]; then
+  echo "arm64 object: the pinned APK is not at $apk_file, so the object could not be fetched; scripts/a5-apk.sh said: $(printf '%s' "$apk" | tail -2 | tr '\n' ' ')" >&2
+  exit 3
+fi
+python3 - "$apk_file" "$out" <<'PY'
+import sys, zipfile
+apk, out = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(apk) as z:
+    data = z.read('lib/arm64-v8a/libluanti.so')
+open(out, 'wb').write(data)
+PY
+got=$(sha256sum "$out" | cut -d' ' -f1)
+if [ "$got" != "$want" ]; then
+  echo "arm64 object: the APK's lib/arm64-v8a/libluanti.so is sha256 $got, and the figures in the entries are counted over $want, so nothing is measured over these bytes" >&2
+  exit 1
+fi
+echo "arm64 object: $out sha256 $want, $(( $(wc -c < "$out") )) bytes out of $apk_file" >&2
+echo "$out"
