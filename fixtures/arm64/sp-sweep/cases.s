@@ -66,9 +66,14 @@ _start:
     bl case_55
     bl case_56
     bl case_57
+    bl case_58
+    bl case_59
+    bl case_60
+    bl case_61
+    bl case_62
     mov x0, #1
     adr x1, out
-    mov x2, #(72 * 58)
+    mov x2, #(72 * 63)
     mov x8, #64
     svc #0
     mov x0, #0
@@ -1652,6 +1657,141 @@ case_57:
     add x12, x12, #72
     ret
 
+// movi with Rd = 31
+case_58:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #4176
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #15104
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x0f00041f
+    mov x13, #15104
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    add x12, x12, #72
+    ret
+
+// movi with Rn = 31 (the table declares no field here)
+case_59:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #4248
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #15360
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x0f0007e0
+    mov x13, #15360
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    add x12, x12, #72
+    ret
+
+// dup with Rd = 31
+case_60:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #4320
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #15616
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x0e010c1f
+    mov x13, #15616
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    add x12, x12, #72
+    ret
+
+// dup with Rn = 31
+case_61:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #4392
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #15872
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x0e010fe0
+    mov x13, #15872
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    add x12, x12, #72
+    ret
+
+// dup with Rm = 31 (the table declares no field here)
+case_62:
+    adr x9, in
+    adr x11, scratch
+    adr x12, out
+    mov x13, #4464
+    add x12, x12, x13
+    ldp x0, x1, [x9, #0]
+    ldp x2, x3, [x9, #16]
+    ldp x4, x5, [x9, #32]
+    ldp x6, x7, [x9, #48]
+    mov x13, #16128
+    add x13, x11, x13
+    mov sp, x13
+    .inst 0x0e1f0c00
+    mov x13, #16128
+    add x13, x11, x13
+    mov sp, x13
+    mrs x10, nzcv
+    stp x0, x1, [x12, #0]
+    stp x2, x3, [x12, #16]
+    stp x4, x5, [x12, #32]
+    stp x6, x7, [x12, #48]
+    str x10, [x12, #64]
+    add x12, x12, #72
+    ret
+
     AA_DATA sp_in
 in:
     .quad 0x0000000000000008
@@ -1666,7 +1806,7 @@ in:
     .balign 16
     AA_DATA sp_out
 out:
-    .space 4176
+    .space 4536
     AA_DATA_END sp_out
     .balign 16
     AA_DATA sp_scratch

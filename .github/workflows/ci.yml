@@ -673,12 +673,12 @@ jobs:
       - name: Restore the pinned APK cache
         uses: actions/cache@v4
         with:
-          path: ~/.cache/anyandroid-fetch
+          path: ${{ github.workspace }}/.apk-cache
           key: pinned-apks-6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698-6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac-343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9
       - name: The gate, in chunks, merged
         run: bash scripts/gate-ci.sh
         env:
-          ANYANDROID_FETCH_CACHE: ~/.cache/anyandroid-fetch
+          ANYANDROID_FETCH_CACHE: ${{ github.workspace }}/.apk-cache
       - name: Keep the gate log
         if: always()
         uses: actions/upload-artifact@v4

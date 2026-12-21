@@ -28,7 +28,14 @@ fail() { echo "arm64 translate bench: FAILED: $1"; failures=$((failures + 1)); }
 iterations=20
 
 if [ ! -f "$work/image.bin" ]; then
-  bash scripts/a5-apk.sh > "$work/apk.txt" 2>&1 || { echo "arm64 translate bench: the pinned APK is not available:"; tail -3 "$work/apk.txt"; exit 1; }
+  # Every attempt's own words, not the last three lines: fetch.sh prints one line per attempt precisely so a failure is
+  # diagnosable from the job log, and `tail -3` cut attempts 1 to 3 off the log while the fetch's own message said they
+  # were above (docs/DECISIONS.md entry 675). The whole trace is printed, and its path is named so a reader can open it.
+  bash scripts/a5-apk.sh > "$work/apk.txt" 2>&1 || {
+    echo "arm64 translate bench: the pinned APK is not available; the whole fetch trace from $work/apk.txt follows:"
+    cat "$work/apk.txt"
+    exit 1
+  }
   apk=${A5_CACHE:-$HOME/.cache/a5}/net.minetest.minetest_5180001.apk
   python3 - "$apk" "$work" <<'PY'
 import sys, zipfile

@@ -207,6 +207,11 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("msr_fpcr", 0xffff_ffe0, 0xd51b_4400, RD | ZR_OK),
     ("msr_fpsr", 0xffff_ffe0, 0xd51b_4420, RD | ZR_OK),
     ("msr_tpidr_el0", 0xffff_ffe0, 0xd51b_d040, RD | ZR_OK),
+    // The vector immediates and the lane broadcast (docs/DECISIONS.md entry 675). `movi`/`mvni` share one mask because the
+    // op bit at 29 is the difference between them; `dup` names a general source register at 9:5 and a vector destination
+    // at 4:0, and 31 is legal in both, so each declares RD | RN | ZR_OK.
+    ("movi", 0x9ff8_0c00, 0x0f00_0400, RD | ZR_OK),
+    ("dup", 0x3fe0_0c00, 0x0e01_0c00, RD | RN | ZR_OK),
     // The branch family, built to the object's own list (docs/DECISIONS.md entry 657): each is its own form with its own
     // mask, value and case, and the HINT space is deliberately not folded into one arm, because 225 of its 230 words in the
     // object are BTI and pointer authentication.
@@ -643,6 +648,63 @@ fn epilogue(a: &mut Asm) {
     emit::pop_reg(&mut a.bytes, Reg::RSI);
     emit::pop_reg(&mut a.bytes, Reg::RBX);
     emit::ret(&mut a.bytes);
+}
+
+/// The 16 bytes a `movi`/`mvni` vector-immediate writes, from the word alone (docs/DECISIONS.md entry 675): the 8-bit
+/// immediate is split across bits 18:16 and 9:5, `cmode` at 15:12 picks the element width and the shift, and `op` at bit 29
+/// inverts the result. `cmode` 1110 is 8-bit with `op` 0 and 64-bit with `op` 1, which is the one pair the encoding spells
+/// two ways; `cmode` 1111 is the float form and returns `None`, because an FP immediate is not an integer pattern.
+fn vector_immediate(word: u32) -> Option<[u8; 16]> {
+    let imm8 = (((word >> 16) & 0x7) << 5) | ((word >> 5) & 0x1f);
+    let cmode = (word >> 12) & 0xf;
+    let invert = (word >> 29) & 1 == 1;
+    // The table is read off the assembler rather than from memory: `movi v0.4s, #1, lsl #0/8/16/24` gives cmode 0, 2, 4 and
+    // 6, `movi v0.8h, #1, lsl #0/8` gives 8 and 10, `movi v0.16b, #1` gives 14, and `movi v0.2d` gives 14 with op set. cmode
+    // 12 and 13 are the `msl` forms and cmode 15 is the float form, and both are refused rather than approximated
+    // (docs/DECISIONS.md entry 675).
+    let (esize, shift) = match (cmode, invert) {
+        (0 | 2 | 4 | 6, _) => (4u32, cmode * 4),
+        (8 | 10, _) => (2, (cmode - 8) * 4),
+        (14, false) => (1, 0),
+        // (14, true) is the 64-bit form; the interpreter leaves it at zero rather than expanding the bits, so the
+        // translator refuses it too and the pair stays honest (docs/DECISIONS.md entry 675).
+        (14, true) => return None,
+        _ => return None,
+    };
+    // The 64-bit form is a bit expansion, not a byte: each bit of the 8-bit immediate becomes a byte of 0xff or 0x00, so
+    // `movi v0.2d, #0xff00ff00ff00ff00` carries imm8 = 0xaa. Every other width repeats the shifted byte inside its lane.
+    let lane = if esize == 8 {
+        let mut v = 0u64;
+        for bit in 0..8 {
+            if (imm8 >> (7 - bit)) & 1 == 1 {
+                v |= 0xffu64 << (bit * 8);
+            }
+        }
+        v
+    } else {
+        ((imm8 as u64) << shift) & ((1u64 << (esize * 8)) - 1)
+    };
+    let mut out = [0u8; 16];
+    let bytes = lane.to_le_bytes();
+    let mut at = 0usize;
+    while at < 16 {
+        out[at..at + esize as usize].copy_from_slice(&bytes[..esize as usize]);
+        at += esize as usize;
+    }
+    if invert {
+        for b in out.iter_mut() {
+            *b = !*b;
+        }
+    }
+    Some(out)
+}
+
+/// The two 8-byte halves of a vector-immediate's pattern, as the emitted code stores them.
+fn imm_halves(pattern: [u8; 16]) -> (u64, u64) {
+    (
+        u64::from_le_bytes(pattern[0..8].try_into().expect("8 bytes")),
+        u64::from_le_bytes(pattern[8..16].try_into().expect("8 bytes")),
+    )
 }
 
 fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
@@ -1184,6 +1246,89 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
+    // The vector immediates and the lane broadcast (docs/DECISIONS.md entry 675): `movi`/`mvni` with an integer `cmode`,
+    // and `dup` from a general register. The immediate pattern is a compile-time constant, so the emitted code is two
+    // 8-byte stores of constants; `dup` reads the register at run time and tiles its low element across the vector.
+    if word & 0x9ff8_0c00 == 0x0f00_0400 {
+        let Some(pattern) = vector_immediate(word) else {
+            return Err(unsupported);
+        };
+        let rt = word & 0x1f;
+        let q = (word >> 30) & 1 == 1;
+        let (lo, hi) = imm_halves(pattern);
+        emit::mov_imm64(&mut a.bytes, Reg::RAX, lo);
+        emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt as i32) * 16, Reg::RAX);
+        if q {
+            emit::mov_imm64(&mut a.bytes, Reg::RAX, hi);
+            emit::store(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rt as i32) * 16 + 8,
+                Reg::RAX,
+            );
+        } else {
+            emit::mov_imm64(&mut a.bytes, Reg::RAX, 0);
+            emit::store(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rt as i32) * 16 + 8,
+                Reg::RAX,
+            );
+        }
+        return Ok(Flow::Next);
+    }
+    if word & 0xbfe0_fc00 == 0x0e00_0c00 {
+        // DUP Vd.T, Xn: the low element of the general register, tiled across the vector. The element width is the lowest
+        // set bit of imm5 at 20:16, and Q at bit 30 decides whether the upper 8 bytes are written or zeroed.
+        let rt = word & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let q = (word >> 30) & 1 == 1;
+        let imm5 = (word >> 16) & 0x1f;
+        let esize = match imm5 {
+            0b00001 => 1u32,
+            0b00010 => 2,
+            0b00100 => 4,
+            0b01000 => 8,
+            _ => return Err(unsupported),
+        };
+        ld_x(a, Reg::RAX, rn);
+        // The element is the low `esize` bytes of the register and nothing above them: a case that sets x1 to 0x45678
+        // and duplicates the low halfword must broadcast 0x5678, not 0x45678, and the unmasked bits would be tiled along
+        // with it (the pair caught exactly that as v0 lanes 1 to 3 reading 0x567c).
+        if esize < 8 {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, (1u64 << (esize * 8)) - 1);
+            emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        // The element in RAX, tiled by repeated shifting: shift the value left by one element and OR it in, doubling the
+        // number of lanes each time, so eight bytes hold the element repeated. `esize` is the element's byte width.
+        let bits = esize * 8;
+        let mut shift = bits;
+        while shift < 64 {
+            emit::mov_reg(&mut a.bytes, Reg::RCX, Reg::RAX);
+            emit::shl_imm(&mut a.bytes, Reg::RCX, shift as u8);
+            emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+            shift *= 2;
+        }
+        emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt as i32) * 16, Reg::RAX);
+        if q {
+            emit::store(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rt as i32) * 16 + 8,
+                Reg::RAX,
+            );
+        } else {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, 0);
+            emit::store(
+                &mut a.bytes,
+                Reg::RSI,
+                CTX_V + (rt as i32) * 16 + 8,
+                Reg::RCX,
+            );
+        }
+        return Ok(Flow::Next);
+    }
+
     // The HINT space's no-ops: `nop`, `yield`, the four `bti` landing pads, and the two pointer-authentication words this
     // tree treats as no-ops because the host has no PAuth (docs/DECISIONS.md entries 661 and 665). They emit nothing and
     // fall through, which is what the architecture says they do on a machine without branch protection.
@@ -1371,6 +1516,8 @@ mod tests {
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-branch-zero.bin");
     const CASE_BRANCH_NONZERO: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-branch-nonzero.bin");
+    const CASE_IMM: &[u8] =
+        include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-imm.bin");
     const CASE_SYSREG: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-sysreg.bin");
     const CASE_PAIR: &[u8] =
@@ -1908,6 +2055,55 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The vector-immediate case, asserted lane by lane with its own message per lane (docs/DECISIONS.md entry 675). A
+    /// whole-register comparison would say a lane is wrong without saying which, and a `movi` that puts the right bytes in
+    /// the wrong lanes is exactly the defect this guards against, so each lane is named by index and element width.
+    #[test]
+    fn the_vector_immediate_case_writes_the_right_bytes_in_each_lane() {
+        let (interp_mem, _interp_x, _nzcv, interp_v, _steps) = interpret_with_vectors(CASE_IMM);
+        let (trans_mem, ctx, _blocks) = translate_all(CASE_IMM);
+        // v0: 0x0000ff00 in each of four 32-bit lanes.
+        for lane in 0..4 {
+            let want = 0x0000_ff00u128 << (lane * 32);
+            let got = (ctx.v[0] >> (lane * 32)) & 0xffff_ffff;
+            assert_eq!(
+                got,
+                want >> (lane * 32),
+                "v0 lane {lane} (32-bit) is not 0x0000ff00"
+            );
+        }
+        // v1: 0x001f in each of eight 16-bit lanes.
+        for lane in 0..8 {
+            let got = (ctx.v[1] >> (lane * 16)) & 0xffff;
+            assert_eq!(got, 0x001f, "v1 lane {lane} (16-bit) is not 0x001f");
+        }
+        // v2: 0xffffff00 in each of four 32-bit lanes.
+        for lane in 0..4 {
+            let got = (ctx.v[2] >> (lane * 32)) & 0xffff_ffff;
+            assert_eq!(
+                got, 0xffff_ff00,
+                "v2 lane {lane} (32-bit) is not 0xffffff00"
+            );
+        }
+        // v3: 0x00001234 in each of four 32-bit lanes, from `dup v3.4s, w5`.
+        for lane in 0..4 {
+            let got = (ctx.v[3] >> (lane * 32)) & 0xffff_ffff;
+            assert_eq!(
+                got, 0x0000_1234,
+                "v3 lane {lane} (32-bit) is not the broadcast 0x1234"
+            );
+        }
+        assert_eq!(
+            ctx.v, interp_v,
+            "the two engines disagree on the vector file"
+        );
+        assert_eq!(
+            trans_mem[0x1000..0x1000 + CASE_IMM.len()],
+            interp_mem[0x1000..0x1000 + CASE_IMM.len()],
+            "the two engines disagree on the case's own bytes"
+        );
     }
 
     /// The system-register case asserts each round trip on its own terms (docs/DECISIONS.md entry 673): `msr tpidr_el0, x1`

@@ -1,9 +1,10 @@
-case_29 sp-sweep 3144 3942646783 StackPointer
-case_30 sp-sweep 3240 3944677407 StackPointer
-case_32 sp-sweep 3432 1895826431 StackPointer
-case_34 sp-sweep 3624 3544776681 StackPointer
-case_36 sp-sweep 3816 3093453801 StackPointer
-case_39 sp-sweep 4104 4167203817 StackPointer
+case_29 sp-sweep 3164 3942646783 StackPointer
+case_30 sp-sweep 3260 3944677407 StackPointer
+case_32 sp-sweep 3452 1895826431 StackPointer
+case_34 sp-sweep 3644 3544776681 StackPointer
+case_36 sp-sweep 3836 3093453801 StackPointer
+case_39 sp-sweep 4124 4167203817 StackPointer
+case_62 sp-sweep 6332 236915712 Unsupported
 case_add_b b5b 52 1310819330 Unsupported
 case_add_negzero b4 52 509683714 Unsupported
 case_add_qnan b4 32 509683714 Unsupported
@@ -53,8 +54,6 @@ case_dpreg_extend b1a 10080 2334261249 Unsupported
 case_dpreg_longmul b1a 1540 704644065 Unsupported
 case_dpreg_muldiv b1a 1516 2600631297 Unsupported
 case_dup_elem b5c 156 1309410305 Unsupported
-case_dup_h b5c 124 1308757088 Unsupported
-case_dup_w b5c 100 1308888128 Unsupported
 case_eor_b b5b 196 1847663618 Unsupported
 case_excl_basic b2 456 3361701153 Unsupported
 case_excl_loop b2 492 3361701153 Unsupported
@@ -126,9 +125,6 @@ case_mla_s b5j 260 1319212034 Unsupported
 case_mls_4s b5j 420 1856082946 Unsupported
 case_mls_h b5j 340 1851888642 Unsupported
 case_mls_s b5j 380 1856082946 Unsupported
-case_movi_b b5c 4 1325590336 Unsupported
-case_movi_s b5c 28 1325532992 Unsupported
-case_movi_shift b5c 52 1325541184 Unsupported
 case_movins_b b5a 148 1308826688 Unsupported
 case_movins_s b5a 180 1309940832 Unsupported
 case_mul_4h b5j 180 241277954 Unsupported
@@ -137,9 +133,8 @@ case_mul_b b5j 20 1310825474 Unsupported
 case_mul_denorm b4 92 509675522 Unsupported
 case_mul_h b5j 60 1315019778 Unsupported
 case_mul_s b5j 100 1319214082 Unsupported
-case_mvni_s b5c 76 1862403904 Unsupported
 case_orr_b b5b 160 1319181314 Unsupported
-case_proof sp-sweep 304 2453671143 Unsupported
+case_proof sp-sweep 324 2453671143 Unsupported
 case_rev16_8b b5k 180 236984322 Unsupported
 case_rev16_b b5k 100 1310726146 Unsupported
 case_rev32_b b5k 60 1847592962 Unsupported

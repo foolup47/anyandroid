@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# The pinned fetch's retry loop, proved against a server this row controls (docs/DECISIONS.md entry 675).
+#
+# Why a row and not a sentence: 673's Windows gate failed on `a5 apk` after four attempts of at most 300 seconds, and the
+# budget was a count rather than a rate, so a runner moving at 10 KB/s was cut off 1.9 MB short. The loop now continues
+# while an attempt gains bytes. That claim is worth exactly what a test makes it worth, so this row runs a throttled
+# Range server and a one-second ceiling and asserts, one case per assertion:
+#   1. a resumed partial finishes across several attempts, and the finished file hashes to the pin
+#   2. the partial is resumed, not restarted: attempt 2 adds bytes and the file only grows
+#   3. a 404 with no bytes gained stops after one attempt
+#   4. a complete download that hashes wrong stops rather than spending the job's time on a second identical fetch
+#   5. a cached file with the pin's name is reused without a request
+set -Eeuo pipefail
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"; [ -n "${srv:-}" ] && kill "$srv" 2>/dev/null || true' EXIT
+failures=0
+fail() { echo "fetch loop: FAILED: $1"; failures=$((failures + 1)); }
+ok() { echo "fetch loop: ok: $1"; }
+
+python3 - "$work/big.bin" <<'PY'
+import os, sys
+with open(sys.argv[1], "wb") as f:
+    f.write(os.urandom(512 * 1024))
+PY
+cat > "$work/serv.py" <<'PY'
+import http.server, os, sys, time
+PATH, PORT, SLEEP = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if self.path != "/big.bin":
+            self.send_error(404); return
+        size = os.path.getsize(PATH)
+        rng = self.headers.get("Range"); start = 0
+        if rng and rng.startswith("bytes="):
+            start = int(rng.split("=")[1].split("-")[0])
+        self.send_response(206 if start else 200)
+        self.send_header("Content-Length", str(size - start))
+        if start:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, size - 1, size))
+        self.end_headers()
+        with open(PATH, "rb") as f:
+            f.seek(start)
+            while True:
+                chunk = f.read(65536)
+                if not chunk: break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+                time.sleep(SLEEP)
+http.server.HTTPServer(("127.0.0.1", PORT), H).serve_forever()
+PY
+port=8937
+python3 "$work/serv.py" "$work/big.bin" "$port" 0.35 & srv=$!
+for _ in $(seq 1 40); do (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null && break; sleep 0.1; done
+pin=$(sha256sum "$work/big.bin" | cut -d' ' -f1)
+url="http://127.0.0.1:$port/big.bin"
+export ANYANDROID_FETCH_CACHE="$work/cache"
+export ANYANDROID_FETCH_MAX_TIME=1
+. scripts/fetch.sh
+
+# 1 and 2: several attempts, each gaining bytes, ending in the pinned digest.
+: > "$work/log1.txt"
+if ! fetch_pinned "row" "$url" "$work/out.bin" "$pin" > "$work/log1.txt" 2>&1; then
+  fail "the loop did not finish a throttled 512 KB fetch under a one-second ceiling"
+  sed 's/^/  /' "$work/log1.txt"
+else
+  attempts=$(grep -c 'attempt [0-9]* from' "$work/log1.txt" || true)
+  got=$(sha256sum "$work/out.bin" | cut -d' ' -f1)
+  if [ "$got" = "$pin" ]; then ok "the fetched file hashes to the pin after $attempts attempt(s)"; else fail "the fetched file hashes to $got, not the pin"; fi
+  if [ "$attempts" -ge 2 ]; then ok "the fetch needed $attempts attempts, so the ceiling forced a resume"; else fail "the fetch finished in one attempt, so no resume was exercised"; fi
+  added=$(grep -o '[0-9]* byte(s) added' "$work/log1.txt" | grep -o '^[0-9]*' | tail -n +2 | head -1 || true)
+  if [ -n "$added" ] && [ "$added" -gt 0 ]; then ok "the second attempt added $added byte(s), so the partial was resumed rather than restarted"; else fail "the second attempt added no bytes, so the partial was not resumed"; fi
+  if [ -f "$work/cache/$pin" ]; then ok "the finished file was promoted into the cache under the pin"; else fail "the finished file was not promoted into the cache"; fi
+fi
+
+# 3: a 404 stops after one attempt. Its own cache directory, because a populated cache would answer before any request is
+# made and the case would pass without touching the 404 path at all.
+export ANYANDROID_FETCH_CACHE="$work/cache404"
+: > "$work/log3.txt"
+if fetch_pinned "row404" "http://127.0.0.1:$port/nope.bin" "$work/o404.bin" "$pin" > "$work/log3.txt" 2>&1; then
+  fail "a 404 was reported as a successful fetch"
+else
+  n=$(grep -c 'attempt [0-9]* from' "$work/log3.txt" || true)
+  if [ "$n" = 1 ] && grep -q 'added no bytes' "$work/log3.txt"; then ok "a 404 stopped after one attempt, naming that it added no bytes"; else fail "a 404 ran $n attempt(s) instead of stopping after the first"; fi
+fi
+
+# 4: complete bytes that hash wrong stop instead of being fetched again. Its own cache too, and its own partial.
+export ANYANDROID_FETCH_CACHE="$work/cachewrong"
+: > "$work/log4.txt"
+if fetch_pinned "rowwrong" "$url" "$work/ow.bin" 1111111111111111111111111111111111111111111111111111111111111111 > "$work/log4.txt" 2>&1; then
+  fail "a download that hashed wrong was reported as a successful fetch"
+else
+  # The download may need several attempts to complete under the one-second ceiling; what matters is that once it does
+  # complete and hashes wrong, the loop stops there rather than fetching the same wrong bytes again.
+  n=$(grep -c 'attempt [0-9]* from' "$work/log4.txt" || true)
+  last=$(tail -1 "$work/log4.txt")
+  case "$last" in
+    *"is not a slow runner"*)
+    ok "a complete download with the wrong digest stopped the loop after $n attempt(s), and no attempt followed it"
+    ;;
+  *)
+    fail "a wrong digest did not stop the loop: $last"
+    ;;
+  esac
+fi
+
+# 5: the cached copy is reused with no request at all.
+export ANYANDROID_FETCH_CACHE="$work/cache"
+: > "$work/log5.txt"
+if fetch_pinned "rowcache" "$url" "$work/oc.bin" "$pin" > "$work/log5.txt" 2>&1 && grep -q 'reused the cached' "$work/log5.txt"; then
+  ok "a second fetch of the same pin reused the cache without asking the server"
+else
+  fail "a second fetch of the same pin did not reuse the cache"
+fi
+
+# 6: a partial left by an older pin cannot be resumed into the new pin's file. The partial is keyed by the digest, so the
+# two names cannot collide; this asserts the consequence rather than the naming: the fetch starts from zero and the old
+# partial is still there afterwards, and the finished file hashes to the pin it was asked for.
+export ANYANDROID_FETCH_CACHE="$work/cacheold"
+mkdir -p "$work/cacheold"
+oldpin=2222222222222222222222222222222222222222222222222222222222222222
+head -c 100000 "$work/big.bin" > "$work/cacheold/$oldpin.part"
+: > "$work/log6.txt"
+if fetch_pinned "rowold" "$url" "$work/oo.bin" "$pin" > "$work/log6.txt" 2>&1; then
+  # The first attempt must have started from an empty file: bytes added equal bytes on disk after it. Under the one-second
+  # ceiling it cannot finish the file, so the whole-file comparison would be a claim about the throttling rather than about
+  # the partial, which is the shape of check this tree keeps meeting.
+  # The first line that is an attempt, not the first line of the log: when the partial IS resumed the log opens with the
+  # "resuming the partial" preamble, and `head -1` then yields no numbers at all (docs/DECISIONS.md entry 675).
+  first=$(grep -m1 'attempt [0-9]* from' "$work/log6.txt")
+  added=$(printf '%s' "$first" | sed -n 's/.*: curl exit [0-9]*, \([0-9]*\) byte(s) added, \([0-9]*\) on disk.*/\1/p')
+  ondisk=$(printf '%s' "$first" | sed -n 's/.*: curl exit [0-9]*, \([0-9]*\) byte(s) added, \([0-9]*\) on disk.*/\2/p')
+  if [ -n "$added" ] && [ "$added" = "$ondisk" ]; then
+    ok "a partial from an older pin was not resumed: the first attempt added $added bytes onto an empty file"
+  else
+    fail "a partial from an older pin was resumed into the new file: the first attempt added $added bytes onto $ondisk on disk"
+  fi
+  if [ -f "$work/cacheold/$oldpin.part" ]; then ok "the older pin's partial is untouched"; else fail "the older pin's partial was consumed"; fi
+else
+  fail "a fetch with an older pin's partial in the cache did not finish: $(tail -1 "$work/log6.txt")"
+fi
+
+if [ "$failures" -ne 0 ]; then echo "fetch loop: $failures failure(s)"; exit 1; fi
+echo "fetch loop: the retry loop resumes, stops on no progress, refuses wrong bytes, and reuses the cache"

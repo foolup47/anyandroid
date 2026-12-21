@@ -13,21 +13,33 @@
 #   - a cache keyed on the pinned digest, so a copy that hashed right once is not fetched again every run. The cache holds
 #     bytes, not trust: a cached file that does not hash to the pin is a refusal, never a fallback.
 #   - `-C -` on the retry, so a second attempt resumes a partial download instead of starting the 39 MB over.
-#   - a stated budget sized from the measured rate rather than a round figure: the failing runs on 63aa37b moved 4898461
-#     bytes and 9027229 bytes in 90 seconds, so the slow end is about 55 KB/s, and the 39458110-byte openvpn APK needs
-#     about twelve minutes of transfer. Four attempts of at most 300 seconds each with resume is a worst case of twenty
-#     minutes and about 66 MB of capacity against 39.4 MB - two attempts would have been ten minutes and 32 MB, which
-#     cannot succeed on the night it is needed.
+#   - a budget sized from the measured rate rather than a round figure, and then entry 675 replaced the count with
+#     progress: 673's Windows gate failed on `a5 apk` after four attempts of at most 300 seconds with the partial at
+#     12664437 of 14549803 bytes, which is a runner moving at about 10 KB/s and a loop that stopped for the wrong reason.
+#     The loop now keeps going while an attempt adds bytes, stops when one adds none or when a complete download hashes
+#     wrong, keys the partial by the pin so a later run resumes it, and prints every attempt's bytes, rate and elapsed.
 # A caller that cannot fetch must fail rather than skip: a timeout is not a statement that the row does not apply.
 
 fetch_cache_dir() {
   echo "${ANYANDROID_FETCH_CACHE:-${TMPDIR:-/tmp}/anyandroid-fetch-cache}"
 }
 
+# One attempt's byte count, or 0 when the file does not exist yet.
+fetch_bytes() {
+  if [ -f "$1" ]; then wc -c <"$1" | tr -d ' '; else echo 0; fi
+}
+
 fetch_pinned() {
   local label=$1 url=$2 out=$3 want=$4
-  local attempt rc err bytes got cached
+  local rc err cached part attempt before after added started elapsed rate got
+  # The per-attempt ceiling is overridable so the loop's own behaviour can be tested without a ten-minute test: the row
+  # that proves it runs a throttled server and a one-second ceiling (docs/DECISIONS.md entry 675).
+  local max_time=${ANYANDROID_FETCH_MAX_TIME:-600}
   cached=$(fetch_cache_dir)/$want
+  # The partial is keyed by the pin, not by the caller's output path, so a later run on a later runner resumes the same
+  # bytes rather than starting the 14 MB over (docs/DECISIONS.md entry 675). Its name cannot be mistaken for the finished
+  # artifact: the finished one is the pin's own name and the partial carries `.part`.
+  part=$cached.part
   mkdir -p "$(dirname "$cached")"
   if [ -f "$cached" ]; then
     got=$(sha256sum "$cached" | cut -d' ' -f1)
@@ -39,39 +51,64 @@ fetch_pinned() {
     echo "$label: reused the cached $cached for $url, $(wc -c <"$out") bytes sha256 $got" >&2
     return 0
   fi
-  for attempt in 1 2 3 4; do
+  # A partial that already hashes to the pin is the finished file under the wrong name; anything else is resumed, and the
+  # digest decides which, never the size and never the exit status.
+  if [ -f "$part" ]; then
+    got=$(sha256sum "$part" | cut -d' ' -f1)
+    if [ "$got" = "$want" ]; then
+      mv "$part" "$cached"
+      cp "$cached" "$out"
+      echo "$label: the partial $part already hashed to the pin, so it is promoted and used, $(wc -c <"$out") bytes sha256 $got" >&2
+      return 0
+    fi
+    echo "$label: resuming the partial $part from an earlier attempt or run, $(fetch_bytes "$part") bytes on disk" >&2
+  fi
+  attempt=0
+  # Progress-based, not attempt-count-based: a runner that adds bytes is not a runner that has failed, and a fixed count of
+  # four ended a download that was moving at 10 KB/s with 12.6 MB of 14.5 MB on disk (docs/DECISIONS.md entry 675). The
+  # loop stops when an attempt adds nothing, when the server refuses without progress, or at a hard ceiling that exists
+  # only so a pathological loop cannot outlive the job's own timeout.
+  while [ "$attempt" -lt 12 ]; do
+    attempt=$((attempt + 1))
+    before=$(fetch_bytes "$part")
     err=$out.curl-$attempt.log
-    if [ "$attempt" = 1 ] || [ ! -s "$out.part" ]; then
-      rm -f "$out.part"
-      curl -fsSL --max-time 300 -o "$out.part" "$url" 2>"$err"
+    started=$(date +%s)
+    if [ "$before" -gt 0 ]; then
+      curl -fsSL --max-time "$max_time" -C - -o "$part" "$url" 2>"$err"
     else
-      curl -fsSL --max-time 300 -C - -o "$out.part" "$url" 2>"$err"
+      curl -fsSL --max-time "$max_time" -o "$part" "$url" 2>"$err"
     fi
     rc=$?
-    if [ "$rc" != 0 ]; then
-      echo "$label: attempt $attempt from $url failed: curl exit $rc, and curl said: $(tr '\n' ' ' <"$err" | sed 's/  */ /g' | sed 's/ $//')" >&2
-      rm -f "$err"
-      continue
-    fi
-    if [ ! -s "$out.part" ]; then
-      echo "$label: attempt $attempt from $url produced no bytes: curl exited 0 and $out.part is missing or empty" >&2
-      rm -f "$err"
-      continue
-    fi
-    got=$(sha256sum "$out.part" | cut -d' ' -f1)
-    if [ "$got" != "$want" ]; then
-      bytes=$(wc -c <"$out.part")
-      echo "$label: attempt $attempt from $url gave $bytes bytes with sha256 $got, not the pinned $want" >&2
-      rm -f "$err"
-      continue
-    fi
-    mv "$out.part" "$out"
-    cp "$out" "$cached"
-    echo "$label: fetched $out from $url, $(wc -c <"$out") bytes sha256 $got" >&2
+    elapsed=$(( $(date +%s) - started ))
+    after=$(fetch_bytes "$part")
+    added=$(( after - before ))
+    if [ "$elapsed" -gt 0 ]; then rate=$(( added / elapsed )); else rate=0; fi
+    # Every attempt prints its own numbers, so the next failure is diagnosed from the log rather than from arithmetic
+    # done afterwards on somebody else's summary.
+    echo "$label: attempt $attempt from $url: curl exit $rc, $added byte(s) added, $after on disk, ${elapsed}s, ${rate} B/s, curl said: $(tr '\n' ' ' <"$err" | sed 's/  */ /g' | sed 's/ $//')" >&2
     rm -f "$err"
-    return 0
+    if [ "$rc" = 0 ]; then
+      got=$(sha256sum "$part" | cut -d' ' -f1)
+      if [ "$got" = "$want" ]; then
+        mv "$part" "$cached"
+        cp "$cached" "$out"
+        echo "$label: fetched $out from $url, $(wc -c <"$out") bytes sha256 $got" >&2
+        return 0
+      fi
+      # Complete bytes that hash wrong are a pin or mirror problem, not a network one: retrying the same URL would fetch
+      # the same wrong file again, so this stops here instead of spending the job's time on it.
+      echo "$label: attempt $attempt completed with $(fetch_bytes "$part") bytes and sha256 $got, not the pinned $want; discarding it and stopping, because a complete download that hashes wrong is not a slow runner" >&2
+      rm -f "$part"
+      return 1
+    fi
+    # 22 is curl's HTTP error; 404 and 416 are the two that mean the bytes are not there to be had, and 416 with no
+    # progress means the partial is past the end of what the server will serve.
+    if [ "$added" -le 0 ]; then
+      echo "$label: attempt $attempt added no bytes, so the loop stops here rather than spending the job's remaining time" >&2
+      echo "$label: could not fetch the pinned bytes from $url after $attempt attempt(s); the partial $part holds $after byte(s) and the next run resumes it" >&2
+      return 1
+    fi
   done
-  rm -f "$out.part"
-  echo "$label: could not fetch the pinned bytes from $url in 4 attempts of at most 300 seconds with resume; each attempt's own words are above" >&2
+  echo "$label: could not fetch the pinned bytes from $url in $attempt attempts; the partial $part holds $(fetch_bytes "$part") byte(s) and the next run resumes it" >&2
   return 1
 }

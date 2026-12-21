@@ -56,6 +56,9 @@ NOT_A_REGISTER = {
     "msr_fpcr": {RN, RM},
     "msr_fpsr": {RN, RM},
     "msr_tpidr_el0": {RN, RM},
+    # The vector immediates (docs/DECISIONS.md entry 675) carry imm5 at 20:16, which is the element width and the shift,
+    # not a register: poking it builds a different immediate rather than moving one.
+    "movi": {RM},
     # The pair loads and stores carry their offset at 20:16, exactly like the single load and store immediates above: a
     # case that set those bits to 31 reads 248 bytes past its own table, and the two engines then disagree because the
     # bytes past the table are not the same image on both sides. The sweep caught that as `case_43` reading instruction

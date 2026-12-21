@@ -127,6 +127,14 @@ def main() -> int:
             " a case is missing from this row"
         )
         return 1
+    # A cut that translates a form the corpus used to stop at moves those lines later, and the baseline has to move with
+    # it or the row would red on every later cut. The rewrite is asked for explicitly and prints the count it wrote, so
+    # the numbers before the rewrite stay in the cut's record (docs/DECISIONS.md entry 675).
+    if "--write" in sys.argv:
+        with open(BASELINE, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        print(f"arm64 stops: wrote the baseline with {len(lines)} case(s) from this run")
+        return 0
     if not os.path.exists(BASELINE):
         with open(BASELINE, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
