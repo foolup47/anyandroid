@@ -178,6 +178,12 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("str_d", 0xffc0_0000, 0xfd00_0000, RD | RN | ZR_OK),
     ("fmov_d_from_x", 0xffff_fc00, 0x9e67_0000, RD | RN | ZR_OK),
     ("fmov_x_from_d", 0xffff_fc00, 0x9e66_0000, RD | RN | ZR_OK),
+    // The pair forms (docs/DECISIONS.md entry 672): `ldp`/`stp` unsigned offset, 64-bit integer and SIMD `q`. Rt2 is a
+    // second register field at 14:10, and 31 is legal in both destination positions, so each declares RD | RN | ZR_OK.
+    ("ldp_x", 0xffc0_0000, 0xa940_0000, RD | RN | ZR_OK),
+    ("stp_x", 0xffc0_0000, 0xa900_0000, RD | RN | ZR_OK),
+    ("ldp_q", 0xffc0_0000, 0xad40_0000, RD | RN | ZR_OK),
+    ("stp_q", 0xffc0_0000, 0xad00_0000, RD | RN | ZR_OK),
     // The branch family, built to the object's own list (docs/DECISIONS.md entry 657): each is its own form with its own
     // mask, value and case, and the HINT space is deliberately not folded into one arm, because 225 of its 230 words in the
     // object are BTI and pointer authentication.
@@ -1019,6 +1025,80 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
+    // Load and store pair, unsigned offset (docs/DECISIONS.md entry 672): `ldp`/`stp` in the 64-bit integer form and the
+    // SIMD `q` form. The immediate is 7 bits scaled by 8 or 16, and the pair is two accesses at +0 and +8 (or +16). The
+    // integer form writes through st_x/ld_x so a destination of 31 discards, and the SIMD form writes CTX_V + 16*i.
+    if word & 0xffc0_0000 == 0xa940_0000
+        || word & 0xffc0_0000 == 0xa900_0000
+        || word & 0xffc0_0000 == 0xad40_0000
+        || word & 0xffc0_0000 == 0xad00_0000
+    {
+        let load = word & 0xffc0_0000 == 0xa940_0000 || word & 0xffc0_0000 == 0xad40_0000;
+        let simd = word & 0xffc0_0000 == 0xad40_0000 || word & 0xffc0_0000 == 0xad00_0000;
+        let rt = word & 0x1f;
+        let rt2 = (word >> 10) & 0x1f;
+        let rn = (word >> 5) & 0x1f;
+        let imm = ((word >> 15) & 0x7f) as i64 * if simd { 16 } else { 8 };
+        load_base(a, rn);
+        if imm != 0 {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, imm as u64);
+            emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        }
+        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        if load {
+            emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
+            emit::load(&mut a.bytes, Reg::RDX, Reg::RAX, 8);
+            if simd {
+                emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt as i32) * 16, Reg::RCX);
+                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 16);
+                emit::store(
+                    &mut a.bytes,
+                    Reg::RSI,
+                    CTX_V + (rt as i32) * 16 + 8,
+                    Reg::RDX,
+                );
+                emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt2 as i32) * 16, Reg::RCX);
+                emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 24);
+                emit::store(
+                    &mut a.bytes,
+                    Reg::RSI,
+                    CTX_V + (rt2 as i32) * 16 + 8,
+                    Reg::RCX,
+                );
+            } else {
+                st_x(a, rt, Reg::RCX);
+                st_x(a, rt2, Reg::RDX);
+            }
+        } else if simd {
+            emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_V + (rt as i32) * 16);
+            emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+            emit::load(
+                &mut a.bytes,
+                Reg::RCX,
+                Reg::RSI,
+                CTX_V + (rt as i32) * 16 + 8,
+            );
+            emit::store(&mut a.bytes, Reg::RAX, 8, Reg::RCX);
+            emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_V + (rt2 as i32) * 16);
+            emit::store(&mut a.bytes, Reg::RAX, 16, Reg::RCX);
+            emit::load(
+                &mut a.bytes,
+                Reg::RCX,
+                Reg::RSI,
+                CTX_V + (rt2 as i32) * 16 + 8,
+            );
+            emit::store(&mut a.bytes, Reg::RAX, 24, Reg::RCX);
+            log_store(a, Reg::RAX, 32);
+        } else {
+            ld_x(a, Reg::RCX, rt);
+            ld_x(a, Reg::RDX, rt2);
+            emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
+            emit::store(&mut a.bytes, Reg::RAX, 8, Reg::RDX);
+            log_store(a, Reg::RAX, 16);
+        }
+        return Ok(Flow::Next);
+    }
+
     // The HINT space's no-ops: `nop`, `yield`, the four `bti` landing pads, and the two pointer-authentication words this
     // tree treats as no-ops because the host has no PAuth (docs/DECISIONS.md entries 661 and 665). They emit nothing and
     // fall through, which is what the architecture says they do on a machine without branch protection.
@@ -1206,6 +1286,8 @@ mod tests {
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-branch-zero.bin");
     const CASE_BRANCH_NONZERO: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-branch-nonzero.bin");
+    const CASE_PAIR: &[u8] =
+        include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-pair.bin");
     const CASE_VECTOR: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-vector.bin");
     const CODE: u64 = 0x1000;
@@ -1648,6 +1730,132 @@ mod tests {
                 "the {name} run's eight-byte store wrote past its eight bytes"
             );
         }
+    }
+
+    /// The pair case asserts the two directions separately (docs/DECISIONS.md entry 672). `ldp x1, x2` reads 0x1111... and
+    /// 0x2222... from the source block, `ldp q2, q3` reads the next 32 bytes into v2 and v3, and the two stores write those
+    /// same eight words at dst. A case whose load and store were swapped would leave dst untouched and would also have to
+    /// invent the values, so the assertions below red on a swap rather than passing on it. The SIMD half is asserted on the
+    /// vector file, not on x registers, because an arm that moved x registers where the guest asked for v registers would
+    /// otherwise pass: `ldp q2, q3` must leave v2 = 0x4444...3333 and v3 = 0x6666...5555.
+    #[test]
+    fn the_pair_case_loads_and_stores_the_two_directions_separately() {
+        let src: [u64; 6] = [
+            0x1111_1111_1111_1111,
+            0x2222_2222_2222_2222,
+            0x3333_3333_3333_3333,
+            0x4444_4444_4444_4444,
+            0x5555_5555_5555_5555,
+            0x6666_6666_6666_6666,
+        ];
+        let (interp_mem, interp_x, _nzcv, interp_v, _steps) = interpret_with_vectors(CASE_PAIR);
+        let (trans_mem, ctx, _blocks) = translate_all(CASE_PAIR);
+        assert_eq!(
+            ctx.x[1], src[0],
+            "the translated `ldp x1, x2` did not load the first word"
+        );
+        assert_eq!(
+            ctx.x[2], src[1],
+            "the translated `ldp x1, x2` did not load the second word"
+        );
+        assert_eq!(
+            interp_x[1], src[0],
+            "the interpreter's `ldp x1, x2` did not load the first word"
+        );
+        assert_eq!(
+            interp_x[2], src[1],
+            "the interpreter's `ldp x1, x2` did not load the second word"
+        );
+        let v2 = u128::from_le_bytes(
+            [src[2], src[3]]
+                .map(u64::to_le_bytes)
+                .concat()
+                .try_into()
+                .unwrap(),
+        );
+        let v3 = u128::from_le_bytes(
+            [src[4], src[5]]
+                .map(u64::to_le_bytes)
+                .concat()
+                .try_into()
+                .unwrap(),
+        );
+        assert_eq!(
+            ctx.v[2], v2,
+            "the translated `ldp q2, q3` did not put the first pair in v2"
+        );
+        assert_eq!(
+            ctx.v[3], v3,
+            "the translated `ldp q2, q3` did not put the second pair in v3"
+        );
+        assert_eq!(
+            interp_v[2], v2,
+            "the interpreter's `ldp q2, q3` did not put the first pair in v2"
+        );
+        assert_eq!(
+            interp_v[3], v3,
+            "the interpreter's `ldp q2, q3` did not put the second pair in v3"
+        );
+        assert_eq!(
+            ctx.x[..31],
+            interp_x[..],
+            "the two engines disagree on the integer registers"
+        );
+        assert_eq!(
+            ctx.v, interp_v,
+            "the two engines disagree on the vector file"
+        );
+        // dst is at 0x1050: the integer pair at +0 and +8, the SIMD pair at +32..+64.
+        // The integer pair lands at dst+0 and the SIMD pair at dst+32, which is what the case's own offsets say; a store
+        // that wrote the SIMD pair at +16 would put 0x3333 where this reads zero.
+        let word = |mem: &[u8], at: usize| u64::from_le_bytes(mem[at..at + 8].try_into().unwrap());
+        for (name, mem) in [("translated", &trans_mem), ("interpreter", &interp_mem)] {
+            assert_eq!(
+                word(mem, 0x1050),
+                src[0],
+                "the {name} run's integer pair wrote the wrong first word"
+            );
+            assert_eq!(
+                word(mem, 0x1058),
+                src[1],
+                "the {name} run's integer pair wrote the wrong second word"
+            );
+            assert_eq!(
+                word(mem, 0x1060),
+                0,
+                "the {name} run wrote between the two pairs"
+            );
+            assert_eq!(
+                word(mem, 0x1068),
+                0,
+                "the {name} run wrote between the two pairs"
+            );
+            assert_eq!(
+                word(mem, 0x1070),
+                src[2],
+                "the {name} run's SIMD pair wrote the wrong first word"
+            );
+            assert_eq!(
+                word(mem, 0x1078),
+                src[3],
+                "the {name} run's SIMD pair wrote the wrong second word"
+            );
+            assert_eq!(
+                word(mem, 0x1080),
+                src[4],
+                "the {name} run's SIMD pair wrote the wrong third word"
+            );
+            assert_eq!(
+                word(mem, 0x1088),
+                src[5],
+                "the {name} run's SIMD pair wrote the wrong fourth word"
+            );
+        }
+        assert_eq!(
+            &trans_mem[0x1020..0x1050],
+            &interp_mem[0x1020..0x1050],
+            "the two engines disagree on the source block, which the case must not write"
+        );
     }
 
     /// Every interpreter site that reads or writes a general register through a five-bit field, in its register-31 form,

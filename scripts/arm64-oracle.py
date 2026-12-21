@@ -79,6 +79,12 @@ def main(argv):
     for name, addr in symbols:
         if not name.startswith("case_"):
             continue
+        # The memory is put back before every case. One Uc instance runs the whole file, so a case that writes into the
+        # arena used to change what a later case read, and the per-case results then depended on the order the cases ran
+        # in: `case_41` read two `bl` words in the forward order and the input value in the reverse one. The interpreter
+        # builds a fresh machine per case, so this is the oracle catching up rather than a fixture that touches its
+        # neighbours (docs/DECISIONS.md entry 672).
+        uc.mem_write(base, blob)
         uc.reg_write(UC_ARM64_REG_PC, addr)
         for i, v in enumerate(inputs):
             uc.reg_write(UC_ARM64_REG_X0 + i, v)

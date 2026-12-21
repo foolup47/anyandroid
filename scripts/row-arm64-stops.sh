@@ -8,4 +8,4 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$HOME/llvm/usr/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/llvm/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
 cargo build -q -p anyandroid-arm64 --example pair
-python3 scripts/arm64-stops.py
+python3 scripts/arm64-stops.py --self-check && python3 scripts/arm64-stops.py

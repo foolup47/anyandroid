@@ -12,12 +12,82 @@ PAIR = os.path.join(ROOT, "target", "debug", "examples", "pair")
 # Any refusal kind, not only Unsupported: two b1a cases (case_simd_tbl2, case_simd_tbl3) stop with PastEnd, and a parser
 # that only understood Unsupported dropped them from the row entirely - 243 lines against 245 refusals, with nothing in the
 # output saying a case was missing (docs/DECISIONS.md entry 668).
-REFUSED = re.compile(r"pair: refused at 0x[0-9a-f]+: (\w+)(?: \{ pc: (\d+), word: (\d+) \})?")
+# Any refusal kind, and any body: `Unsupported` and `PastEnd` carry pc and word, `StackPointer` carries pc, word, form and
+# field, and a regex that assumed one shape silently mis-paired the rest - six sp-sweep cases read as `now differs` when
+# they were refusing on a StackPointer word (docs/DECISIONS.md entry 672).
+REFUSED = re.compile(r"pair: refused at 0x[0-9a-f]+: (\w+)(?: \{ (.*) \})?")
+PC_WORD = re.compile(r"pc: (\d+)(?:, word: (\d+))?")
 ENUMERATED = re.compile(
     r"pair: (\d+) case\(s\) enumerated .*?, (\d+) agreed, (\d+) refused a form, (\d+) differed"
 )
 CASE_REFUSED = re.compile(r"pair (case_\S+): refused a form")
 CASE_DIFFERED = re.compile(r"pair (case_\S+): DIFFERED")
+
+
+def parse(text: str, rung: str) -> tuple:
+    """The cases a pair run names, each with the refusal that stopped it.
+
+    A refusal line and the case line it belongs to are matched by pending state, so a line shape this parser does not
+    recognise used to leave the previous case's refusal pending and the next case was recorded with it - a StackPointer
+    refusal was printed as "now differs" on the case after it (docs/DECISIONS.md entry 672). The self-check feeds one line
+    of each kind, interleaved, and requires each to land on its own case.
+    """
+    rows = []
+    expected = 0
+    pending = None
+    for line in text.splitlines():
+        m = REFUSED.search(line)
+        if m:
+            body = PC_WORD.search(m.group(2) or "")
+            pending = (
+                (body.group(1) if body else "-"),
+                (body.group(2) or "-") if body else "-",
+                m.group(1),
+            )
+            continue
+        m = CASE_REFUSED.search(line)
+        if m and pending:
+            rows.append((m.group(1), rung, pending[0], pending[1], pending[2]))
+            pending = None
+            continue
+        m = CASE_DIFFERED.search(line)
+        if m:
+            rows.append((m.group(1), rung, "-", "-", "-"))
+            pending = None
+            continue
+        m = ENUMERATED.search(line)
+        if m:
+            expected += int(m.group(3)) + int(m.group(4))
+    return rows, expected
+
+
+SELF_CHECK = """pair: refused at 0x10: Unsupported { pc: 16, word: 99 }
+pair case_a: refused a form, so there is nothing to compare
+pair: refused at 0x20: StackPointer { pc: 32, word: 77, form: "subs_reg", field: "Rm" }
+pair case_b: refused a form, so there is nothing to compare
+pair: refused at 0x30: PastEnd { pc: 48 }
+pair case_c: refused a form, so there is nothing to compare
+pair: 3 case(s) enumerated from x (the symbols table's case_* names), 0 agreed, 3 refused a form, 0 differed
+"""
+
+
+def self_check() -> int:
+    rows, expected = parse(SELF_CHECK, "probe")
+    want = [
+        ("case_a", "probe", "16", "99", "Unsupported"),
+        ("case_b", "probe", "32", "77", "StackPointer"),
+        ("case_c", "probe", "48", "-", "PastEnd"),
+    ]
+    if rows != want:
+        print("arm64 stops: self-check FAILED: the three refusal kinds did not land on their own cases", file=sys.stderr)
+        for got in rows:
+            print("arm64 stops:   got %s" % (got,), file=sys.stderr)
+        return 1
+    if expected != 3:
+        print("arm64 stops: self-check FAILED: the enumerated count read %d, not 3" % expected, file=sys.stderr)
+        return 1
+    print("arm64 stops: self-check: Unsupported, StackPointer and PastEnd each landed on its own case with its own pc and word")
+    return 0
 
 
 def run() -> tuple:
@@ -38,29 +108,15 @@ def run() -> tuple:
             [PAIR, blob, "0x0", syms], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=ROOT
         )
         text = out.stdout
-        pending = None
-        for line in text.splitlines():
-            m = REFUSED.search(line)
-            if m:
-                pending = (m.group(2) or "-", m.group(3) or "-", m.group(1))
-                continue
-            m = CASE_REFUSED.search(line)
-            if m and pending:
-                rows.append((m.group(1), rung, pending[0], pending[1], pending[2]))
-                pending = None
-                continue
-            m = CASE_DIFFERED.search(line)
-            if m:
-                rows.append((m.group(1), rung, "-", "-", "-"))
-                pending = None
-                continue
-            m = ENUMERATED.search(line)
-            if m:
-                expected += int(m.group(3)) + int(m.group(4))
+        rows_here, expected_here = parse(text, rung)
+        rows += rows_here
+        expected += expected_here
     return sorted(rows), expected
 
 
 def main() -> int:
+    if "--self-check" in sys.argv:
+        return self_check()
     now, expected = run()
     lines = [" ".join(r) for r in now]
     # The denominator is the corpus's own count, from the pair's enumerated line, not this row's length: a case that the

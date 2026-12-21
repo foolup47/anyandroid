@@ -44,6 +44,14 @@ SKIP |= {"ldr_q", "ldr_d", "str_q", "str_d"}
 # Where the field is not a register at all. `adrp` has no register in bits 20:16 or 4:0 (its immediate is split across
 # both), and the load and store immediates carry their offset at 20:16.
 NOT_A_REGISTER = {
+    # The pair loads and stores carry their offset at 20:16, exactly like the single load and store immediates above: a
+    # case that set those bits to 31 reads 248 bytes past its own table, and the two engines then disagree because the
+    # bytes past the table are not the same image on both sides. The sweep caught that as `case_43` reading instruction
+    # words where the oracle read data (docs/DECISIONS.md entry 672).
+    "ldp_x": {RM},
+    "stp_x": {RM},
+    "ldp_q": {RM},
+    "stp_q": {RM},
     "adrp": {RD, RN, RM},
     "add_imm": {RM},
     "subs_imm": {RM},

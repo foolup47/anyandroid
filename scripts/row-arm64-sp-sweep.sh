@@ -249,6 +249,32 @@ if [ -s "$work/oracle.txt" ]; then
       diff "$work/$side.sorted" "$work/$side-rev.sorted" | grep '^[<>]' | head -6
     fi
   done
+
+  # 6b. The same cases in a fixed permutation, so a case that reads another case's state reds even when the reverse
+  # order happens to agree: a fixed permutation rather than a seed, because a check that changes between runs cannot be
+  # reproduced from a log (docs/DECISIONS.md entry 672).
+  python3 - "$work/cases.syms" "$work/shuffled.syms" <<'PYSHUF'
+import random, sys
+lines = [l for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if l.strip()]
+random.Random(672).shuffle(lines)
+open(sys.argv[2], "w", encoding="utf-8").write("\n".join(lines) + "\n")
+PYSHUF
+  if cargo run -q -p anyandroid-arm64 --example run -- "$work/cases.text" 0x0 "$work/shuffled.syms" > "$work/ours-shuf.txt" 2> "$work/ours-shuf.err"; then
+    :
+  else
+    status=$?
+    fail "the interpreter run in the shuffled order exited $status: last line \"$(tail -1 "$work/ours-shuf.txt" 2>/dev/null || true)\""
+  fi
+  PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}" python3 scripts/arm64-oracle.py "$work/cases.text" 0x0 "$work/shuffled.syms" > "$work/oracle-shuf.txt"
+  for side in oracle ours; do
+    sort "$work/$side-shuf.txt" > "$work/$side-shuf.sorted"
+    if cmp -s "$work/$side.sorted" "$work/$side-shuf.sorted"; then
+      ok "$side's per-case results are the same under the fixed permutation, so no case reads another case's state"
+    else
+      fail "$side's results change under the fixed permutation, so a case is reading another case's state:"
+      diff "$work/$side.sorted" "$work/$side-shuf.sorted" | grep '^[<>]' | head -6
+    fi
+  done
 fi
 
 if [ "$failures" -ne 0 ]; then

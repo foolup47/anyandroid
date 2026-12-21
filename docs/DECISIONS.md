@@ -32455,3 +32455,76 @@ the rest.
 Executable tree: `62f33ba4bcf66adf` over 1070 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 672. The pair loads and stores, and the six divergences that were a parser
+
+**1. Four arms, and where the pair lands.** `ldp`/`stp` in the unsigned-offset shape, 64-bit integer and SIMD `q`: masks
+`0xffc00000` against `0xa9400000` (ldp x), `0xa9000000` (stp x), `0xad400000` (ldp q) and `0xad000000` (stp q). The immediate
+is imm7 at bits 21:15, scaled by 8 for the integer pair and by 16 for the SIMD pair, and the second access is at +8 or +16. The
+encodings are the ones clang produced for `ldp x1, x2, [x9]` `0xa9400921`, `stp x1, x2, [x9, #16]` `0xa9010921`, `ldp q0, q1,
+[x9]` `0xad400520` and `stp q0, q1, [x9, #32]` `0xad010520`. The integer form writes through `st_x`/`ld_x`, so a destination of
+31 discards, and the SIMD form writes `CTX_V + 16*i`; both stores call `log_store` with 16 or 32 bytes, so a guest pair store
+invalidates like any other store.
+
+**2. The case asserts the two directions separately, and swapping them reds it.** `fixtures/arm64/block-b1a/case-pair.s` loads
+`x1, x2` from a source block at 0x1020, loads `q2, q3` from the same block at +16, and stores both pairs at 0x1050 and 0x1070.
+`the_pair_case_loads_and_stores_the_two_directions_separately` requires x1 and x2 to be the first two source words, v2 and v3 to
+be the next four (asserted on the vector file, so an arm that moved x registers where the guest asked for v registers fails), the
+stores to land at dst+0 and dst+32 with zeros between them, and the source block to be unchanged. Swapping the load and store
+selectors in the arm reds it with `the translated ldp x1, x2 did not load the first word`, which is the mutation this case exists
+to survive.
+
+**3. The six "divergences" were the stops row's parser, not the arms, and the parser now checks itself.** With the arms in
+place the stops row first read `244 case(s) measured, 37 stop later than the baseline, 6 regressed`, naming case_29, case_30,
+case_32, case_34, case_36 and case_39 as `now differs where it used to stop at 0x2924`. They did not differ: every one of the six
+is a StackPointer refusal, whose line reads `refused at 0x...: StackPointer { pc: N, word: W, form: "subs_reg", field: "Rm" }`,
+and the parser's regex required the Unsupported shape with a closing brace straight after the word. A line that did not match left
+the previous case's refusal pending, so the next case was recorded with a `-` pc and the row printed "now differs". The parser
+now takes any refusal kind and reads `pc` and `word` out of any body, with `word` optional because PastEnd carries none, and it
+carries a self-check that feeds one line of each kind interleaved - `Unsupported`, `StackPointer`, `PastEnd` - and requires each to
+land on its own case with its own pc and word. The row runs that self-check before it measures anything, and its line is
+`arm64 stops: self-check: Unsupported, StackPointer and PastEnd each landed on its own case with its own pc and word`. This is
+entry 668's defect in a second place: a row whose output depends on a line shape it did not anticipate.
+
+**4. The order-independence check found the oracle, not a fixture.** With the pair forms in the sweep, the row reported
+`oracle's results change with the order the cases run in`, naming case_41 - `ldp_x with Rd = 31` - whose x0 was two `bl` words
+in the forward order (0x9400006d94000057) and the input value 8 in the reverse one. The fixture was not at fault: the oracle
+runs the whole file in one `Uc` instance and reset the registers per case but never the memory, so a case that wrote into the
+arena changed what a later case read, while the interpreter builds a fresh machine per case. `scripts/arm64-oracle.py` now
+rewrites the blob before every case, which is the oracle catching up with the interpreter's isolation rather than a workaround.
+This cut is the first in which the agreements are measured against a per-case reset: the six agreements on 0f9aff6, and every
+number before them, were produced by a harness where a case could read a previous case's writes, so they are not wrong but they
+are not established, and this cut does not re-establish them. The seven here are the first that are.
+
+The row also gained the permutation the entry asked for: the cases are run in a fixed permutation (`random.Random(672)`, a
+fixed seed rather than one that changes between runs) and the per-case results must match the forward run's, so a case that reads
+another case's state reds even when the reverse order happens to agree. Both checks were proved able to fail: with the oracle's
+per-case `mem_write` removed, the row reds with `oracle's results change with the order the cases run in` again.
+
+**5. The numbers, and the six cases.** On this tree the pair reads `16 fixture(s) with a case corpus, 259 case(s) enumerated, 7
+agreed on x0 to x30, sp, v0 to v31 and nzcv, 252 refused a form, 0 differed, floor 4` - seven agreed against six on 0f9aff6.
+The stops row reads `252 case(s) measured, 0 stop later than the baseline, 0 regressed, 0 new` against a baseline rewritten in
+this cut, and before the rewrite it read `43 stop later than the baseline` over 244 cases. That 43 was measured with the parser
+that could not read a StackPointer line; comparing the 671 baseline with this cut's, 44 of the cases both carry now stop later,
+and what they stop on is `mrs` 35, `cmp` 3, `ldr` 2, `stp` 2, `lsr` 1 and `and` 1. Three of the 44 stop on a word the builder's
+table claims - `subs_reg` twice and `subs_imm` once - and each of the three is the stack-pointer refusal on a field the form does
+not declare, which is the guard doing its job rather than an arm missing its own case. So none of the 44 is a covered form that
+the translator failed to reach, and the number is work rather than a defect wearing progress. The corpus grew from 251 cases to 259 because
+the SP sweep's fixture is generated from the form table and the four pair forms added eight cases to it. Seven of 259 agree is
+the number to take from this entry.
+
+**6. What this cut does not do.** It does not cover the pre- and post-index pair forms, the `d` and `s` pair widths, or the
+non-temporal `ldnp`/`stnp`: the four arms are the unsigned-offset 64-bit and 128-bit forms the corpus's stops name. It does not
+touch the interpreter's pair arm, which already covered these. And the order-independence check covers the sweep's fixture, not
+every fixture in the pair's corpus: a case in another fixture that writes into its neighbours' memory would still be found only
+by the comparison that fixture makes.
+
+**What this entry does not establish.** Nothing about the pair forms outside the four listed, and nothing about the cost of the
+pair arms. Nothing about whether the six sp-sweep cases that moved past their StackPointer refusal now reach the form the sweep
+meant to test - they stop later, which is what the row measures, and what they stop on now is in the baseline rather than in this
+sentence. And nothing about the rest of the corpus: seven of 259 cases agree, which is the honest number and the one a reader
+should take from this entry.
+
+Executable tree: `2e9075e23bfda782` over 1072 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
