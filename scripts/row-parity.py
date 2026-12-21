@@ -39,6 +39,7 @@ match:
 
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -162,6 +163,57 @@ def other_workflows(job_path: str) -> dict:
     return found
 
 
+READS_THE_LOG = "bash scripts/row-entry-figures.sh"
+
+
+def figure_order(workflow_path: str) -> int:
+    """A row that reads the log has to come after the rows that write the lines it reads.
+
+    Presence is not the property that broke: the probe-guard job ran every row the figures block needs and still reddened,
+    because scripts/entry-figures.py reads $GATE_LOG now and the figures row sat above the pair row in that job's list, so
+    it read a log the pair had not written to. The gate orders it correctly and only the job's list is maintained by hand,
+    which is why one was green and the other red on the same tree (docs/DECISIONS.md entry 681).
+
+    What it reads is declared by the reader itself, through `entry-figures.py --needs`, so this check cannot drift from the
+    script it is checking. It is an order check and not a generation of the job's list: generating that list from the gate's
+    order is the durable answer, and it is named in the entry as the next step rather than pretended here.
+    """
+    needs = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry-figures.py"),
+                            "--needs"], capture_output=True, text=True, cwd=os.path.dirname(os.path.dirname(
+                                os.path.abspath(__file__))))
+    if needs.returncode != 0 or not needs.stdout.strip():
+        print("row parity: the figures row could not say which rows it reads: " + (needs.stderr or "no output").strip())
+        return 1
+    sources = ["bash scripts/" + name for name in needs.stdout.split()]
+    failures = 0
+    checked = 0
+    absent = []
+    for job, rows in all_jobs(workflow_path).items():
+        if READS_THE_LOG not in rows:
+            continue
+        at = rows.index(READS_THE_LOG)
+        for source in sources:
+            if source not in rows:
+                # Not a failure: a job that does not run that row has no line for it, and the figures row reports the key
+                # as uncompared rather than measuring it again. What must not happen is the reverse - the reader above the
+                # row - because then it reads a log that row is about to write to (docs/DECISIONS.md entry 681).
+                absent.append(source)
+                continue
+            if rows.index(source) > at:
+                print("row parity: the %s job runs %s at position %d, before %s at position %d, so it reads a log that "
+                      "row has not written to yet" % (job, READS_THE_LOG, at, source, rows.index(source)))
+                failures += 1
+                continue
+            checked += 1
+    if failures:
+        return 1
+    print("row parity: the %d row(s) the figures row reads run before it in every job that runs it, and the list comes from "
+          "the reader itself%s" % (checked, '' if not absent else
+                                   '; %d of them are not run in that job, so their keys are uncompared there: %s'
+                                   % (len(absent), ', '.join(sorted(set(absent))))))
+    return 0
+
+
 def main() -> int:
     gate_path = sys.argv[1] if len(sys.argv) > 1 else "scripts/gate.sh"
     workflow_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(WORKFLOWS, "native-loader.yml")
@@ -173,6 +225,7 @@ def main() -> int:
         print("row parity: %s" % rejected)
         print("row parity: GitHub would reject this workflow, so a comparison against it is not about what CI runs")
         return 1
+    order = figure_order(workflow_path)
     gate = gate_rows(gate_path)
     job = job_rows(workflow_path)
     if not gate or not job:
@@ -238,7 +291,9 @@ def main() -> int:
         "only in the gate".format(len(gate_only), workflow_path)
     )
     print("row parity: the same rows in the same order")
-    return 0
+    # The order check's verdict is the last word: it is the one that reads a property nothing else here reads, and a check
+    # whose failure does not reach the exit code is a check that prints a complaint and passes (docs/DECISIONS.md entry 681).
+    return 1 if order else 0
 
 
 if __name__ == "__main__":

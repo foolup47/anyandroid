@@ -127,11 +127,21 @@ def check_closer_against_figures(entry):
 
 def check_stray_paragraph(entry, others):
     failures = []
-    mine = [normalise(p) for p in paragraphs(entry["body"])]
+    # The generated figures block is machine-written and checked by scripts/row-entry-figures.sh against the log, so two
+    # entries whose figures did not move carry the same block. That is the block working, not a paragraph copied by hand,
+    # and it is the only paragraph in an entry whose provenance is not the author's (docs/DECISIONS.md entry 681).
+    def without_figures(text):
+        start = text.find('<!-- entry-figures:')
+        if start < 0:
+            return text
+        end = text.find('<!-- /entry-figures -->', start)
+        return text[:start] + text[end + len('<!-- /entry-figures -->'):] if end >= 0 else text[:start]
+
+    mine = [normalise(p) for p in paragraphs(without_figures(entry["body"]))]
     mine = [p for p in mine if len(p) >= 120]
     index = {}
     for other in others:
-        for candidate in [normalise(p) for p in paragraphs(other["body"])]:
+        for candidate in [normalise(p) for p in paragraphs(without_figures(other["body"]))]:
             index.setdefault(candidate, other["number"])
     for block in mine:
         if block in index:
