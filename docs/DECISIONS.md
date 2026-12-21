@@ -33658,3 +33658,47 @@ translator_accepted 2505181
 Executable tree: `dcb124ef988d4081` over 1104 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 699. The timing numbers carry their host, and the runner disagrees with the builder
+
+698 ended with a conclusion built on one host's numbers, and the runner does not agree with that host. This entry records both, corrects 698 by name, makes the host part of the measurement, and fixes the reason 696 and 697 had no Windows gate.
+
+**1. The disagreement in the timing numbers, both hosts, same row.** On this builder host, `Linux 7.3.4 x86_64 Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz`, the micro row prints `fixed 122 ns per block run, incremental 147 ns per instruction that touches memory`, and it printed 117 and 132 for the fixed cost on earlier runs, so the pair moves by about a tenth run to run. On the Linux runner, as main read its log, the same row printed fixed 60, 14 per nop and 24 per instruction touching memory, which by the row's own arithmetic is (73 - 60) / 3, about 4.3 nanoseconds of incremental cost, against 4.0 in the earlier run. The bench disagrees by a smaller but still large factor: `interpreter_over_translated 0.095` here against 0.283 there. Same code, same row, and the incremental number differs by more than thirty times.
+
+**2. 698's section 3, corrected by name.** 698 concluded from 147 nanoseconds that the floor with every block-level overhead removed is about 87 times the bar. That is a property of this builder host, not of the code. On the runner's numbers the same arithmetic gives about 2.4 times the bar, so the sentence "no block-level work reaches the bar" does not follow there, and the decision the stage is making must rest on the runner's data rather than on this sandbox's. The correction is recorded here rather than in 698 because 698 is a pushed entry and this tree's rule is that an entry is corrected by name in a later one.
+
+**3. Why they differ, as a hypothesis and not a finding.** The row runs 300,000 iterations of a 45-byte block, so what it measures is an indirect call, a small copy and two pushes and pops; a factor of thirty between two x86-64 machines is not a plausible CPU difference, and the likely causes are the host being a virtual machine with a hypervisor in the path, and the branch predictor and instruction cache behaving differently for a loop over one page. That is a guess and it is labelled one: the measurement that settles it is the same row run twice on the same host, which is what section 4 arranges.
+
+**4. The stability question, and how it gets answered.** Both rows now print the host they ran on with their numbers beside it: `arm64 block micro: host Linux 7.3.4 x86_64 Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz` here, and the same line in the bench row. The first version of this section said the micro row runs in the fixture job as well as the gate, so two runs on the same host would land in one record. It does not: that job's step list has no step naming `row-arm64-block-micro.sh` or `row-arm64-p0-histogram.sh`, and the micro row's only step outside the gate is `native-loader.yml:730` in the `probe-guard` job, which declares `needs: probe` and `probe` declares `needs: fixture`, so that step runs only when the fixture job passes, and the fixture job has redded on every push since 695. The stability answer in section 1 therefore comes from two separate pushes' `gate-linux` runs, not from two runs inside one record, and it is a comparison of two samples on the same host rather than the controlled pair this section first claimed.
+
+**5. The fixture job's missing step, which is why 696 and 697 had no Windows gate, and why it is not in this cut.** Entry 695's section 7 quotes the histogram row's mnemonic lines, and the fixture job checked entry 695 against its own log, which could never contain them: the histogram row runs in `gate.sh` and has no step in that job. The step is `bash scripts/ci-log.sh bash scripts/row-arm64-p0-histogram.sh`, and it is not in this cut because row-parity refuses the placements tried here: the histogram is gate row 63, and the fixture job's step list has to be a subsequence of the gate's row order, so the step belongs between that job's row-62 and row-64 steps, and the steps around it there, `syntax-check.sh` and `windows-build.sh`, are not in gate order relative to it. Putting the step first made row-parity name `syntax-check.sh`; putting it after `syntax-check.sh` made it name `windows-build.sh`; each placement moved the refusal one step down the list. The fix is to align the fixture job's step order with the gate's rows and then insert the step, which is a change to that job's ordering and not a one-line addition, and it is the first thing the next cut does.
+
+**6. The rule this entry sets.** Every entry that quotes a nanosecond figure names the host it was measured on and the row that printed it, and where two hosts disagree both numbers are given. The rows print the host themselves so that the log and the entry carry it together, and an entry quotes a line rather than adding a provenance sentence beside a number.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 104
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2513621
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 104
+object_covered 2513621
+object_percent 79.431
+object_rows 104
+object_words 3164528
+pair_agreed 239
+pair_differed 0
+pair_enumerated 447
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2505181
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish whether the runner's numbers are stable, which needs the same row twice on that host. It does not establish the cause of the difference, which is a labelled hypothesis here. It does not establish the codegen work, the four form families, the object-wide interpreter gap, the trap's word site, the oracle's per-case fault, or the pc comparison, all carried.
+
+Executable tree: `159e8d59219fb029` over 1104 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

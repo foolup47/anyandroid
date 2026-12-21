@@ -58,6 +58,12 @@ if [ "$incremental" -le 0 ]; then
   fail "the block that loads, adds and stores costs $mem_per_run ns per run and the one-nop block $one, so the incremental cost per memory-touching instruction came out $incremental"
 fi
 
+# The host is printed beside the numbers, because a nanosecond figure without the machine it came from is a number
+# presented as the code's cost: the runner and this builder host disagree by more than a factor of two on the same row
+# (docs/DECISIONS.md entry 699).
+host=$(uname -srm 2>/dev/null || echo unknown)
+cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo 2>/dev/null | head -1)
+echo "arm64 block micro: host $host ${cpu:-unknown cpu}"
 echo "arm64 block micro: fixed $one ns per block run, incremental $incremental ns per instruction that touches memory"
 echo "arm64 block micro: the fixed cost is the one-nop block's own per-run cost (both nop blocks emit $one_bytes byte(s) and no instruction), and the incremental cost is ($mem_per_run - $one) / 3"
 if [ "$failures" -ne 0 ]; then echo "arm64 block micro: verdict - $failures check(s) failed"; exit 1; fi

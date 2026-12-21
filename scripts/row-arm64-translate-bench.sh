@@ -89,6 +89,8 @@ fi
 avg=$(awk -v t="$translated" -v b="$blocks" 'BEGIN { if (b > 0) printf "%.2f", t / b; else print "0" }')
 ratio=$(awk -v i="$interp_median" -v t="$trans_median" 'BEGIN { if (t > 0) printf "%.3f", i / t; else print "0" }')
 kind=$(awk -v f="$fraction" 'BEGIN { if (f >= 0.90) print "translator"; else if (f >= 0.50) print "mix"; else print "hybrid - the register sync and the refusal path, not the translator" }')
+# The host beside the nanoseconds, for the reason the block micro row gives (docs/DECISIONS.md entry 699).
+echo "arm64 translate bench: host $(uname -srm 2>/dev/null || echo unknown) $(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo 2>/dev/null | head -1)"
 echo "arm64 translate bench: fraction $fraction blocks $blocks avg_block_instructions $avg cache_hits $hits cache_misses $misses interpreter_median_ns $interp_median translated_median_ns $trans_median interpreter_over_translated $ratio ($kind)"
 echo "arm64 translate bench: translated $translated instruction(s), fell back $fell_back, over $iterations iterations of the P0 case at 0x10b5890"
 
