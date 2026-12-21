@@ -1650,6 +1650,145 @@ mod tests {
         }
     }
 
+    /// Every interpreter site that reads or writes a general register through a five-bit field, in its register-31 form,
+    /// one row each, driven through the interpreter (docs/DECISIONS.md entry 671). A mutation that puts any one of them
+    /// back on the raw index panics here and the message names the row, so the class has a guard rather than a memory of
+    /// one. `Discard` rows must leave every register and the stack pointer alone; `SourceIsZero` rows must show the zero
+    /// arriving at the thing the instruction writes, which is the read direction of the same rule.
+    #[test]
+    fn every_register_31_site_discards_or_reads_zero() {
+        enum Effect {
+            Discard,
+            SourceIsZero(&'static str),
+        }
+        // Each row carries the arm's own mask and value, so the word has to belong to the form the name claims: a row
+        // labelled `mrs x31, tpidr_el0` that carried tpidrro_el0's encoding fails here instead of passing as a row that
+        // no mutation can reach. The two tp rows were exactly that mistake in this test's first cut, caught by the
+        // verifier's disassembly (docs/DECISIONS.md entry 671).
+        let rows: [(&str, u32, u32, u32, Effect); 9] = [
+            (
+                "fmov x31, d9 (destination)",
+                0x9e66_013f,
+                0xffff_fc00,
+                0x9e66_0000,
+                Effect::Discard,
+            ),
+            (
+                "fmov s0, w31 (source)",
+                0x1e27_03e0,
+                0xffff_fc00,
+                0x1e27_0000,
+                Effect::SourceIsZero("v0"),
+            ),
+            (
+                "mrs x31, nzcv (destination)",
+                0xd53b_421f,
+                0xffff_ffe0,
+                0xd53b_4200,
+                Effect::Discard,
+            ),
+            (
+                "mrs x31, fpcr (destination)",
+                0xd53b_441f,
+                0xffff_ffe0,
+                0xd53b_4400,
+                Effect::Discard,
+            ),
+            (
+                "mrs x31, fpsr (destination)",
+                0xd53b_443f,
+                0xffff_ffe0,
+                0xd53b_4420,
+                Effect::Discard,
+            ),
+            (
+                "mrs x31, tpidr_el0 (destination)",
+                0xd53b_d05f,
+                0xffff_ffe0,
+                0xd53b_d040,
+                Effect::Discard,
+            ),
+            (
+                "mrs x31, tpidrro_el0 (destination)",
+                0xd53b_d07f,
+                0xffff_ffe0,
+                0xd53b_d060,
+                Effect::Discard,
+            ),
+            (
+                "msr tpidr_el0, x31 (source)",
+                0xd51b_d05f,
+                0xffff_ffe0,
+                0xd51b_d040,
+                Effect::SourceIsZero("tpidr_el0"),
+            ),
+            (
+                "fcvtzs w31, d0 (destination)",
+                0x1e78_001f,
+                0x5f3f_fc00,
+                0x1e38_0000,
+                Effect::Discard,
+            ),
+        ];
+        for (name, word, mask, value, effect) in rows {
+            assert_eq!(
+                word & mask,
+                value,
+                "{name}: the row's word is not the form its name claims, so a mutation of that arm could not reach it"
+            );
+            assert!(
+                word & 0x1f == 31 || (word >> 5) & 0x1f == 31,
+                "{name}: neither register field carries 31, so the row does not exercise the case it names"
+            );
+            let mut bytes = vec![0u8; 64];
+            bytes[..4].copy_from_slice(&word.to_le_bytes());
+            bytes[4..8].copy_from_slice(&RET_WORD.to_le_bytes());
+            let mut mem = vec![0u8; 0x4000];
+            mem[CODE as usize..CODE as usize + bytes.len()].copy_from_slice(&bytes);
+            let mut m = Machine::new(mem);
+            m.pc = CODE;
+            m.sp = DATA;
+            m.x[30] = TEST_STOP;
+            m.x[9] = 0x5555_6666_7777_8888;
+            m.v[0] = 0x1111_2222_3333_4444_5555_6666_7777_8888;
+            m.tpidr_el0 = 0xaaaa_bbbb_cccc_dddd;
+            m.step().unwrap_or_else(|e| {
+                panic!("{name}: the interpreter refused a word it covers: {e:?}")
+            });
+            assert_eq!(
+                m.sp, DATA,
+                "{name}: the write landed in the stack pointer slot"
+            );
+            assert_eq!(
+                m.x[30], TEST_STOP,
+                "{name}: a register the row does not name changed"
+            );
+            assert_eq!(
+                m.x[9], 0x5555_6666_7777_8888,
+                "{name}: a register the row does not name changed"
+            );
+            match effect {
+                Effect::Discard => {
+                    assert_eq!(m.x[0], 0, "{name}: a discarded write changed x0");
+                    assert_eq!(
+                        m.v[0], 0x1111_2222_3333_4444_5555_6666_7777_8888,
+                        "{name}: a discarded write changed a vector register"
+                    );
+                }
+                Effect::SourceIsZero(what) => match what {
+                    "v0" => assert_eq!(m.v[0], 0, "{name}: a source of 31 did not read as zero"),
+                    "tpidr_el0" => assert_eq!(
+                        m.tpidr_el0, 0,
+                        "{name}: a source of 31 did not read as zero"
+                    ),
+                    other => {
+                        panic!("{name}: the row names {other}, which this test does not check")
+                    }
+                },
+            }
+        }
+    }
+
     /// The narrow-destination probe: a conversion whose destination is a 32-bit register must leave the upper 32 bits
     /// of the 64-bit slot zero, because Wd writes zero the top half. The value is -1.0, and a signed conversion produces
     /// the 64-bit pattern 0xFFFF_FFFF_FFFF_FFFF, so a write that forgot the truncation leaves that in the register where

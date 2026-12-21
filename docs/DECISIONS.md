@@ -32399,3 +32399,59 @@ matters in practice.
 Executable tree: `9b714a393fa81d6e` over 1070 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 671. A table for the register-31 class, and the truncation that was dead
+
+**1. Nine rows, one test, and a mutation that names the site.** `every_register_31_site_discards_or_reads_zero` drives one
+word per interpreter site that reads or writes a general register through five bits, each in its register-31 form, and asserts
+the documented result: `fmov x31, d9` (0x9e66013f), `fmov s0, w31` (0x1e2703e0), `mrs x31, nzcv` (0xd53b421f), `mrs x31, fpcr`
+(0xd53b441f), `mrs x31, fpsr` (0xd53b443f), `mrs x31, tpidr_el0` (0xd53bd05f), `mrs x31, tpidrro_el0` (0xd53bd07f),
+`msr tpidr_el0, x31` (0xd51bd05f) and `fcvtzs w31, d0` (0x1e78001f). A `Discard` row requires the stack pointer, x30, x9, x0 and
+v0 to be exactly what they were seeded with; a `SourceIsZero` row requires the zero to arrive where the instruction writes -
+v0 for the `fmov`, tpidr_el0 for the `msr` - which is the read direction of the same rule. Each assertion's message starts with
+the row's own name, so a failure says which member of the class lost its guard.
+
+**2. The table checks its own rows against the arms' masks, because two of them were mislabelled.** The first cut of this table
+carried 0xd53bd07f under the name `mrs x31, tpidr_el0` and 0xd53bd09f under `mrs x31, tpidrro_el0`. The verifier decoded both with
+capstone: the first is `mrs xzr, tpidrro_el0` and the second is `mrs xzr, s3_3_c13_c0_4`, an unnamed system register. So the MRS
+TPIDR_EL0 arm had no row at all, and a mutation of that arm did not red the table while the other eight did - eight ninths guarded
+while the entry said nine. The words are corrected to 0xd53bd05f and 0xd53bd07f, and the fix is not two literals: every row now
+carries the arm's own mask and value, and the test asserts `word & mask == value` before it runs, so a row that names one form and
+carries another's encoding fails on its own. It also requires 31 in one of the two register fields, so a row that exercises
+nothing cannot pass as a row that does. The mask is the arm's, which is why the FCVTZS row carries `0x5f3f_fc00` rather than a
+full-width mask: the `double` bit is outside the arm's mask and a stricter one would not match the encoding the arm accepts.
+
+**3. All nine mutations red.** Reverting each of the nine sites to the raw index, one at a time, and running this test: eight red
+with `index out of bounds: the len is 31 but the index is 31`, and the ninth - the FCVTZS arm - reds the same way once the
+mutation is applied to that arm's own line rather than to the first `self.w(rd as u32, bits);` in the file, which is a different
+arm. That distinction cost a run: the first pass reported eight of nine and the reason was the mutation script, not the table.
+
+**4. The truncation was dead, and the five casts are gone.** The casts were removed, and the entry states which line is the guard. Entry 669 kept `as u32 as u64` at five narrow writes and said it
+might be defensive. It is dead: with all five removed the crate reads `test result: ok. 51 passed; 0 failed`, and both golden
+rows agree with the oracle - `arm64 b1a: assertions - interpreter against the committed golden: RAN and agreed, every case` and
+the same for b4b - so no committed case, and no probe, can tell the difference. The guard is in the value producer, not at the
+write, and it is named so a reader checks it rather than this suite: `fp_to_signed` at lib.rs:1006 and `fp_to_unsigned` at
+lib.rs:1030 clamp to the destination width before returning, and the lane move masks its 4-byte lane with `& 0xffff_ffff` at
+lib.rs:2747, so the value arriving at a narrow destination is already 32-bit-clean. What the evidence establishes is the limit
+of it: removing all five casts leaves 51 tests green and both golden rows agreeing with the oracle, which says no path the suite
+or those two rows exercises needs them - not that no path at all does. The reason the casts went is the producer's clamp, and a
+future reader who wants to know whether a narrow write is safe reads the producer, not this test run. Removing a cast that cannot
+change a result and saying so is the resolution; keeping it because it looks careful is what this cut refuses. The removal left the
+`if wide { } else { }` around those writes with two identical arms - clippy said so - and those branches are collapsed now, which is
+the same fact stated by the compiler rather than by this sentence. The
+narrow-destination probe stays, because it locks the behaviour - a 32-bit destination leaves the upper 32 bits zero - even
+though it cannot tell which line provides it.
+
+**5. What this cut does not do.** It does not add a check that fails when a new arm indexes `x` raw: the table covers the nine
+sites that exist, and a tenth would be caught only by the grep in entry 669 being run again. It does not test the interpreter's
+`v` indexing beyond the one vector row. And it does not revisit the truncation in the emitted code, only in the interpreter: the
+translator's narrow writes were not part of this question and are unchanged.
+
+**What this entry does not establish.** Nothing about whether a future edit could reintroduce the panic through a path the
+nine rows do not name, such as a new instruction class. Nothing about the correctness of the values these instructions produce
+beyond the register-31 behaviour the rows assert. And nothing about the cost of the table, which runs in the same test binary as
+the rest.
+
+Executable tree: `62f33ba4bcf66adf` over 1070 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

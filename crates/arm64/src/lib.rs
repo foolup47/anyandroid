@@ -2364,11 +2364,7 @@ impl Machine {
                 } else if scaled != scaled.trunc() {
                     self.fpsr |= 0x10;
                 }
-                if wide {
-                    self.w(rd as u32, bits);
-                } else {
-                    self.w(rd as u32, bits as u32 as u64);
-                }
+                self.w(rd as u32, bits);
             }
 
             // FCVT between the two widths. The two directions are separate encodings, and the narrow one
@@ -2414,11 +2410,7 @@ impl Machine {
                 } else if value != value.trunc() {
                     self.fpsr |= 0x10;
                 }
-                if wide {
-                    self.w(rd as u32, bits);
-                } else {
-                    self.w(rd as u32, bits as u32 as u64);
-                }
+                self.w(rd as u32, bits);
             }
             _ if insn & 0x5f3f_fc00 == 0x1e39_0000 => {
                 // FCVTZU: to an unsigned integer, rounding toward zero, saturating.
@@ -2444,11 +2436,7 @@ impl Machine {
                 } else if value != value.trunc() {
                     self.fpsr |= 0x10;
                 }
-                if wide {
-                    self.w(rd as u32, bits);
-                } else {
-                    self.w(rd as u32, bits as u32 as u64);
-                }
+                self.w(rd as u32, bits);
             }
             _ if insn & 0x5f3f_fc00 == 0x1e22_0000 => {
                 // SCVTF: a signed integer to a floating point value, rounded the way FPCR.RMode asks.
@@ -2760,13 +2748,10 @@ impl Machine {
                     8 => ((lane >> ((imm5 >> 4) * 64)) as u64, true),
                     _ => return Err(Trap::Unimplemented { pc, word: insn }),
                 };
-                if wide && q {
-                    self.w(rd as u32, value);
-                } else if !wide {
-                    self.w(rd as u32, value as u32 as u64);
-                } else {
+                if wide && !q {
                     return Err(Trap::Unimplemented { pc, word: insn });
                 }
+                self.w(rd as u32, value);
             }
             // MOV a general register into a lane. The rest of the vector keeps what it held.
             _ if insn & 0xbfe0_fc00 == 0x0e00_1c00 => {
