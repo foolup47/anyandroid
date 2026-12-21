@@ -526,6 +526,10 @@ step bash scripts/row-degraded-mode.sh
 step bash scripts/row-entry-structure.sh
 step bash scripts/row-entry-tree-corrections.sh
 step bash scripts/row-python-encoding.sh
+# Is each command the gate passes arguments to the program it means? `timeout` resolves to a different program on Windows,
+# and a gate that believes it has a watchdog and has none reports a hang as a job that never ends (docs/DECISIONS.md
+# entry 679).
+step bash scripts/row-shell-identity.sh
 step bash scripts/row-gate-row-budget.sh
 step bash scripts/row-unsafe-safety-docs.sh
 step bash scripts/row-gate-skip-count.sh

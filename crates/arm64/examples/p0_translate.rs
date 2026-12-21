@@ -131,10 +131,20 @@ fn main() -> ExitCode {
                         x: [0; 32],
                         nzcv: m.nzcv as u64,
                         mem: mem_ptr,
+                        mem_len: mem.len() as u64,
                         ..Ctx::default()
                     };
                     ctx.x[..31].copy_from_slice(&m.x);
-                    let next = block.run(&mut ctx);
+                    let next = match block.run(&mut ctx) {
+                        anyandroid_arm64::block::Ended::Next(pc) => pc,
+                        anyandroid_arm64::block::Ended::Fault => {
+                            eprintln!(
+                                "p0_translate: the translated block faulted at pc=0x{:x} addr=0x{:x} len={}",
+                                ctx.fault_pc, ctx.fault_addr, ctx.fault_len
+                            );
+                            return ExitCode::from(1);
+                        }
+                    };
                     m.x.copy_from_slice(&ctx.x[..31]);
                     m.nzcv = (ctx.nzcv & 0xf) as u8;
                     translated += insns;

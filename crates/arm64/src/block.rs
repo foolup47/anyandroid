@@ -46,6 +46,18 @@ pub struct Ctx {
     /// vector file for the same reason it was appended (docs/DECISIONS.md entry 673). NZCV is not here because the context
     /// already carries it in `nzcv`, which is the field the emitted comparisons pack into.
     pub sysreg: [u64; 4],
+    /// How many bytes of guest memory `mem` points at. Appended after everything else, because every offset the emitted
+    /// code depends on is a contract with blocks already emitted: a field inserted in front of `v` or `sysreg` moves
+    /// theirs silently (docs/DECISIONS.md entries 667 and 673), and the same is true of this one. The access function
+    /// 679 puts in front of every load and store reads it to bound the access it is about to perform.
+    pub mem_len: u64,
+    /// Where a block faulted: the guest pc of the access, the address it computed, and the width it was moving. The block
+    /// returns `FAULT` from the epilogue when a bounds check fails, and the caller reads these three to build the
+    /// interpreter's own `Trap::Fault`, so both engines produce one shape of fault rather than two (docs/DECISIONS.md
+    /// entry 679). Appended for the same reason as every field before them.
+    pub fault_pc: u64,
+    pub fault_addr: u64,
+    pub fault_len: u64,
 }
 
 impl Default for Ctx {
@@ -60,6 +72,10 @@ impl Default for Ctx {
             write_overflow: 0,
             v: [0; 32],
             sysreg: [0; 4],
+            mem_len: 0,
+            fault_pc: 0,
+            fault_addr: 0,
+            fault_len: 0,
         }
     }
 }
@@ -76,6 +92,19 @@ impl Ctx {
 pub const CTX_X: i32 = 0;
 pub const CTX_NZCV: i32 = 32 * 8;
 pub const CTX_MEM: i32 = 33 * 8;
+/// `mem_len`, appended after the system-register file: that file is four words at 928, so the length sits at 960 and no
+/// offset before it moves (docs/DECISIONS.md entry 679). The first value written here was 1440, derived from the vector
+/// file's size in the wrong order; the layout assertion below caught it before any block could read the wrong slot, which
+/// is the reason that assertion compares a literal against `offset_of!` rather than against another literal.
+pub const CTX_MEM_LEN: i32 = 960;
+/// The three fault fields, after the length: 968, 976 and 984. The block writes them before it returns `FAULT`.
+pub const CTX_FAULT_PC: i32 = 968;
+pub const CTX_FAULT_ADDR: i32 = 976;
+pub const CTX_FAULT_LEN: i32 = 984;
+/// What a block returns when a bounds check failed, instead of the next guest pc. The caller treats every other return as
+/// a pc, so this value has to be one no guest pc can be: the guest's own code is at low addresses and `STOP` is already
+/// reserved, and this sits at the top of the range where nothing maps.
+pub const FAULT: u64 = u64::MAX - 1;
 /// How many store instructions a block may log. A block longer than this in stores sets `write_overflow` at build time and
 /// the caller invalidates the whole range the block covers, which is slower and never wrong.
 pub const WRITE_SLOTS: usize = 8;
@@ -499,10 +528,40 @@ pub struct Block {
     pub arm: Option<&'static str>,
 }
 
+/// What a block returned: where control goes next, or that it faulted.
+///
+/// The raw value is a `u64` because that is what the emitted code returns, and `FAULT` is one value of it - which is
+/// exactly why this is an enum: the first version returned the raw `u64` and four tests fed `FAULT` back in as a guest pc
+/// and panicked in `read_word` (docs/DECISIONS.md entry 679). A caller cannot use a fault as an address now without
+/// matching on it first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// The guest pc control goes to next: `STOP` for a `ret` that leaves the run, or the branch's target.
+    Next(u64),
+    /// A bounds check refused an access. The pc, address and width are in `Ctx`'s three fault fields.
+    Fault,
+}
+
+impl Ended {
+    /// The next pc, for a caller that has already established the block did not fault. A fault here is a panic with the
+    /// fields named, not a number a caller could use as an address.
+    pub fn next(self) -> u64 {
+        match self {
+            Ended::Next(pc) => pc,
+            Ended::Fault => {
+                panic!("the block faulted, so it has no next pc; read Ctx's fault fields instead")
+            }
+        }
+    }
+}
+
 impl Block {
-    /// Run the block against a context and return the guest pc control goes to next, or `STOP` for a `ret`.
-    pub fn run(&self, ctx: &mut Ctx) -> u64 {
-        run_bytes(&self.bytes, ctx)
+    /// Run the block against a context and say where control goes next, or that it faulted.
+    pub fn run(&self, ctx: &mut Ctx) -> Ended {
+        match run_bytes(&self.bytes, ctx) {
+            FAULT => Ended::Fault,
+            next => Ended::Next(next),
+        }
     }
 
     /// Bump the generation of every granule this block's stores touched. The caller owns the table and passes a closure
@@ -651,9 +710,7 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
             }
             Flow::Jump(target) => {
                 emit::mov_imm64(&mut a.bytes, Reg::RAX, target);
-                epilogue(&mut a);
-                a.bind_here(0);
-                a.bind();
+                finish(&mut a);
                 return Ok(Block {
                     bytes: a.bytes,
                     start_pc: pc,
@@ -671,9 +728,7 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
                 emit::mov_imm64(&mut a.bytes, Reg::RAX, fall);
                 a.jcc_placeholder(0x4); // E: the predicate was zero, so control goes to the fallthrough
                 emit::mov_imm64(&mut a.bytes, Reg::RAX, taken);
-                a.bind_here(0);
-                a.bind();
-                epilogue(&mut a);
+                finish(&mut a);
                 return Ok(Block {
                     bytes: a.bytes,
                     start_pc: pc,
@@ -685,9 +740,7 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
             Flow::Ret => {
                 // x[30] at the moment the block returns, which is why this cannot be a fixed immediate.
                 emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, 30 * 8);
-                epilogue(&mut a);
-                a.bind_here(0);
-                a.bind();
+                finish(&mut a);
                 return Ok(Block {
                     bytes: a.bytes,
                     start_pc: pc,
@@ -854,6 +907,47 @@ fn arg_reg() -> Reg {
     } else {
         Reg::RDI
     }
+}
+
+/// The one place a guest access is computed, bounds-checked, and turned into a host address.
+///
+/// `RAX` holds the guest address the arm computed. The check is written so it cannot overflow: `len < size` is refused
+/// first, and only then is `len - size` compared with the address, because `addr + size <= len` wraps when the address is
+/// near the top of the range and would admit an access it should refuse. A guest address below the base is not a special
+/// case: it is a huge unsigned offset and the same comparison refuses it (docs/DECISIONS.md entry 679).
+///
+/// The fault stub is shared by every check in the block, so what a fault names - the pc and the width - is written here at
+/// the site, where both are known at build time, and only the address is written by the stub, from `RAX`.
+fn guest_address(a: &mut Asm, pc: u64, size: u64) {
+    emit::mov_imm64(&mut a.bytes, Reg::RCX, pc);
+    emit::store(&mut a.bytes, Reg::RSI, CTX_FAULT_PC, Reg::RCX);
+    emit::mov_imm64(&mut a.bytes, Reg::RCX, size);
+    emit::store(&mut a.bytes, Reg::RSI, CTX_FAULT_LEN, Reg::RCX);
+    emit::load(&mut a.bytes, Reg::RDX, Reg::RSI, CTX_MEM_LEN);
+    emit::cmp_reg(&mut a.bytes, Reg::RDX, Reg::RCX); // len against size
+    a.fault_placeholder(0x2); // jb (0x80 | 2): len < size, refused before any subtraction can wrap
+    emit::sub_reg(&mut a.bytes, Reg::RDX, Reg::RCX); // len - size
+    emit::cmp_reg(&mut a.bytes, Reg::RDX, Reg::RAX); // (len - size) against the address
+    a.fault_placeholder(0x2); // jb: the access would end past the region
+    emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // the only place the guest base is added
+}
+
+/// End a block: the normal return, then the fault stub, which the normal path never reaches because the epilogue above it
+/// returned. The stub writes the faulting address from `RAX` and returns `FAULT` instead of a pc; the caller turns that into
+/// the interpreter's own `Trap::Fault` from the three fields the site and the stub wrote (docs/DECISIONS.md entry 679).
+fn finish(a: &mut Asm) {
+    // The branch's label binds at the *start* of the epilogue, which is what a `jcc` that skips the taken target has to
+    // land on. Binding it after the epilogue put its target on the fault stub's first byte, and a conditional block then
+    // ran the stub with whatever happened to be in `RAX` - which is how four tests reported a fault at an address that was
+    // inside the region (docs/DECISIONS.md entry 679).
+    a.bind_here(0);
+    a.bind();
+    epilogue(a);
+    a.bind_fault_here();
+    emit::store(&mut a.bytes, Reg::RSI, CTX_FAULT_ADDR, Reg::RAX);
+    emit::mov_imm64(&mut a.bytes, Reg::RAX, FAULT);
+    epilogue(a);
+    a.bind_fault();
 }
 
 /// Leave a block: restore the two saved registers in the reverse order they were pushed, then return. The value in rax is
@@ -1156,7 +1250,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         if disp != 0 {
             emit::add_imm32(&mut a.bytes, Reg::RAX, disp);
         }
-        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        guest_address(a, pc, scale as u64);
         if load {
             if size == 2 {
                 emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
@@ -1233,7 +1327,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             emit::shl_imm(&mut a.bytes, Reg::RCX, scale);
         }
         emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
-        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        guest_address(a, pc, if scaled { scale as u64 } else { 1 });
         if load {
             if scale == 2 {
                 emit::load32(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
@@ -1402,7 +1496,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         if imm != 0 {
             emit::add_imm32(&mut a.bytes, Reg::RAX, imm);
         }
-        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        guest_address(a, pc, bytes as u64);
         if vector {
             let slot = CTX_V + (rt as i32) * 16;
             // The access is `bytes` wide and the slot is 16, so the `s` width moves four bytes and leaves the rest of
@@ -1490,7 +1584,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             emit::mov_imm64(&mut a.bytes, Reg::RCX, imm as u64);
             emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
         }
-        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        guest_address(a, pc, if wide { 16 } else { 8 });
         emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
         emit::store(&mut a.bytes, Reg::RSI, CTX_V + (rt as i32) * 16, Reg::RCX);
         if wide {
@@ -1523,7 +1617,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             emit::mov_imm64(&mut a.bytes, Reg::RCX, imm as u64);
             emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
         }
-        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        guest_address(a, pc, if wide { 16 } else { 8 });
         emit::load(&mut a.bytes, Reg::RCX, Reg::RSI, CTX_V + (rt as i32) * 16);
         emit::store(&mut a.bytes, Reg::RAX, 0, Reg::RCX);
         if wide {
@@ -1591,7 +1685,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             emit::mov_imm64(&mut a.bytes, Reg::RCX, imm as u64);
             emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
         }
-        emit::add_reg(&mut a.bytes, Reg::RAX, Reg::RBX); // guest address -> host address
+        guest_address(a, pc, if simd { 16 } else { 8 });
         if load {
             emit::load(&mut a.bytes, Reg::RCX, Reg::RAX, 0);
             emit::load(&mut a.bytes, Reg::RDX, Reg::RAX, 8);
@@ -1845,6 +1939,17 @@ struct Asm {
     bytes: Vec<u8>,
     fixups: Vec<usize>,
     label: Option<usize>,
+    /// The second forward-jump target. Every bounds check in a block jumps to one fault stub, so many placeholders bind
+    /// to one label - but they must not bind to the *branch's* label, which is what a single slot would do: `bind()` drains
+    /// every fixup it holds into whichever target bound last, so a `cbz` and a bounds check in the same block would both
+    /// land on the same address (docs/DECISIONS.md entry 679).
+    fault_fixups: Vec<usize>,
+    fault_target: Option<usize>,
+    /// Every target a label has been bound to, with the name of the thing that bound it. Two labels bound to one byte is
+    /// never intended: 679's first version bound the branch's label after the epilogue and the fault stub started on that
+    /// same byte, so a conditional block jumped onto the stub and returned a fault at an address that was inside the
+    /// region. The check is here because this is the only place that knows both targets.
+    bound: Vec<(usize, &'static str)>,
     /// How many store instructions this block has emitted: the slot the next one logs to, and the index that makes the
     /// log a prefix rather than a set.
     stores: usize,
@@ -1860,6 +1965,9 @@ impl Asm {
             bytes: Vec::new(),
             fixups: Vec::new(),
             label: None,
+            fault_fixups: Vec::new(),
+            fault_target: None,
+            bound: Vec::new(),
             stores: 0,
             arm: None,
         }
@@ -1873,7 +1981,16 @@ impl Asm {
         }
     }
     fn bind_here(&mut self, _label: usize) {
+        self.bind_target("the branch");
         self.label = Some(self.bytes.len());
+    }
+    /// Record a label's target, refusing a byte another label already claimed and naming both.
+    fn bind_target(&mut self, who: &'static str) {
+        let at = self.bytes.len();
+        if let Some((_, other)) = self.bound.iter().find(|(offset, _)| *offset == at) {
+            panic!("two labels bound to one byte at {at}: {other} and {who}");
+        }
+        self.bound.push((at, who));
     }
     /// Emit a `jcc rel32` whose displacement is filled in when the label is bound. The recorded offset is the first
     /// byte of the displacement, not the opcode: a six-byte `0F 8x` and a five-byte `E9` both compute their relative
@@ -1883,6 +2000,28 @@ impl Asm {
         let field = self.bytes.len() + 2;
         emit::jcc_raw(&mut self.bytes, cc, 0);
         self.fixups.push(field);
+    }
+    /// A `jcc rel32` that lands on the block's fault stub, recorded separately from the branch's placeholder for the reason
+    /// the field carries.
+    fn fault_placeholder(&mut self, cc: u8) {
+        let field = self.bytes.len() + 2;
+        emit::jcc_raw(&mut self.bytes, cc, 0);
+        self.fault_fixups.push(field);
+    }
+    /// Bind the fault stub's target: the address every bounds check jumps to.
+    fn bind_fault_here(&mut self) {
+        self.bind_target("the fault stub");
+        self.fault_target = Some(self.bytes.len());
+    }
+    /// Fill in every fault placeholder once the stub's address is known.
+    fn bind_fault(&mut self) {
+        if let Some(target) = self.fault_target {
+            for field in self.fault_fixups.drain(..) {
+                let rel = target as i64 - (field as i64 + 4);
+                self.bytes[field..field + 4].copy_from_slice(&(rel as i32).to_le_bytes());
+            }
+        }
+        self.fault_target = None;
     }
     fn bind(&mut self) {
         if let Some(target) = self.label {
@@ -2101,11 +2240,18 @@ mod tests {
             ..Ctx::default()
         };
         ctx.mem = mem.as_mut_ptr();
+        ctx.mem_len = mem.len() as u64;
         let mut pc = CODE;
         let mut blocks = 0;
         loop {
             let block = build(&mem, pc, 16).expect("every word of the case is a covered form");
-            let next = block.run(&mut ctx);
+            let next = match block.run(&mut ctx) {
+                Ended::Next(next) => next,
+                Ended::Fault => panic!(
+                    "the translated case faulted at pc=0x{:x} addr=0x{:x} len={} with mem_len={}",
+                    ctx.fault_pc, ctx.fault_addr, ctx.fault_len, ctx.mem_len
+                ),
+            };
             blocks += 1;
             assert!(blocks < 16, "the translated case did not stop");
             if next == STOP || next == TEST_STOP {
@@ -2542,6 +2688,7 @@ mod tests {
         ctx.v[1] = s1;
         ctx.v[2] = s2;
         ctx.mem = mem.as_mut_ptr();
+        ctx.mem_len = mem.len() as u64;
         match build(&mem, CODE, 16) {
             Err(BuildError::Unsupported { .. }) => {
                 // The honest outcome today: the translator will not execute a float operation whose result depends on a
@@ -3023,6 +3170,7 @@ mod tests {
             ..Ctx::default()
         };
         ctx.mem = mem.as_mut_ptr();
+        ctx.mem_len = mem.len() as u64;
         let block = build(&mem, CODE, 16).expect("the word is a covered form");
         block.run(&mut ctx);
         let at_sp = u32::from_le_bytes(
@@ -3065,8 +3213,9 @@ mod tests {
         };
         ctx.v[9] = 0x1111_2222_3333_4444_5555_6666_7777_8888;
         ctx.mem = mem.as_mut_ptr();
+        ctx.mem_len = mem.len() as u64;
         let block = build(&mem, CODE, 16).expect("the word is a covered form");
-        let next = block.run(&mut ctx);
+        let next = block.run(&mut ctx).next();
         assert_eq!(
             ctx.x[31], DATA,
             "the translated `fmov x31, d9` wrote the stack pointer slot"
@@ -3294,7 +3443,7 @@ mod tests {
                 .block_at(mem, at, |g| gens[(g / crate::GRANULE) as usize])
                 .expect("every word of the case is a covered form");
             let insns = block.insns as u64;
-            let next = block.run(ctx);
+            let next = block.run(ctx).next();
             if next == STOP || next == TEST_STOP {
                 return;
             }
@@ -3333,6 +3482,7 @@ mod tests {
             ..Ctx::default()
         };
         ctx.mem = mem.as_mut_ptr();
+        ctx.mem_len = mem.len() as u64;
         ctx.x[0] = 0xd280_00e2; // `mov x2, #7`, the word the guest stores over the add
         ctx.x[1] = CODE + 8;
 
@@ -3354,7 +3504,7 @@ mod tests {
             let block = t
                 .block_at(&mem, at, |a| g.borrow()[(a / crate::GRANULE) as usize])
                 .expect("the case is covered");
-            let next = block.run(&mut ctx);
+            let next = block.run(&mut ctx).next();
             block.bump_writes(&ctx, |a| {
                 let mut table = g.borrow_mut();
                 table[(a / crate::GRANULE) as usize] += 1;
@@ -3416,6 +3566,7 @@ mod tests {
             ..Ctx::default()
         };
         ctx.mem = mem.as_mut_ptr();
+        ctx.mem_len = mem.len() as u64;
         ctx.x[0] = 0xd280_00e2; // `mov x2, #7`
         ctx.x[1] = target; // the code the ninth store writes over
         ctx.x[2] = DATA; // the scratch page
@@ -3434,7 +3585,7 @@ mod tests {
             let block = t
                 .block_at(&mem, at, |a| g.borrow()[(a / crate::GRANULE) as usize])
                 .expect("the case is covered");
-            let next = block.run(&mut ctx);
+            let next = block.run(&mut ctx).next();
             block.bump_writes(&ctx, |a| {
                 let mut table = g.borrow_mut();
                 table[(a / crate::GRANULE) as usize] += 1;
@@ -3504,6 +3655,7 @@ mod tests {
             ..Ctx::default()
         };
         ctx.mem = mem.as_mut_ptr();
+        ctx.mem_len = mem.len() as u64;
         let stale_before = t.counts().stale;
         let hits_before = t.counts().hits;
         {
@@ -3615,6 +3767,7 @@ mod tests {
                         };
                         let mut mem = mem;
                         ctx.mem = mem.as_mut_ptr();
+                        ctx.mem_len = mem.len() as u64;
                         block.run(&mut ctx);
                         ran += 1;
                     }
@@ -3668,6 +3821,7 @@ mod tests {
         };
         let mut mem2 = mem;
         ctx.mem = mem2.as_mut_ptr();
+        ctx.mem_len = mem2.len() as u64;
         block.run(&mut ctx);
         assert_eq!(
             ctx.x[2], 199,
@@ -3701,6 +3855,31 @@ mod tests {
         );
         // The offset is checked against the struct's own layout as well as the literal: a field inserted in front of
         // `sysreg` moves the offset and reds here, which is the failure a literal cannot see (docs/DECISIONS.md entry 673).
+        assert_eq!(CTX_MEM_LEN, 960, "the guest length is appended at 960");
+        assert_eq!(CTX_FAULT_PC, 968, "the faulting pc is at 968");
+        assert_eq!(CTX_FAULT_ADDR, 976, "the faulting address is at 976");
+        assert_eq!(CTX_FAULT_LEN, 984, "the faulting width is at 984");
+        assert_eq!(
+            std::mem::offset_of!(Ctx, fault_pc),
+            CTX_FAULT_PC as usize,
+            "fault_pc's offset"
+        );
+        assert_eq!(
+            std::mem::offset_of!(Ctx, fault_addr),
+            CTX_FAULT_ADDR as usize,
+            "fault_addr's offset"
+        );
+        assert_eq!(
+            std::mem::offset_of!(Ctx, fault_len),
+            CTX_FAULT_LEN as usize,
+            "fault_len's offset"
+        );
+        assert_eq!(
+            std::mem::offset_of!(Ctx, mem_len),
+            CTX_MEM_LEN as usize,
+            "the guest length's constant and its real offset have to be the same number, which is the check a literal\
+             cannot make on its own"
+        );
         assert_eq!(
             std::mem::offset_of!(Ctx, sysreg),
             CTX_SYSREG as usize,
@@ -3711,10 +3890,15 @@ mod tests {
             CTX_V as usize,
             "the vector file's offset in the struct is not CTX_V"
         );
+        // The vector file is `[u128; 32]`, so the struct's alignment is 16 and its size is rounded up to a multiple of it:
+        // the length ends at 968 and the struct is 976, eight bytes of tail padding that no block reads. Writing the
+        // assertion as "the length plus eight" was the first attempt and it redded on that padding, which is the useful
+        // half of keeping the literal and the layout in one comparison.
         assert_eq!(
             std::mem::size_of::<Ctx>(),
-            CTX_SYSREG as usize + 4 * 8,
-            "the context is its offsets plus the vector and system-register files, with no padding a block would have to know about"
+            (CTX_FAULT_LEN as usize + 8 + 15) & !15,
+            "the context is its offsets plus the vector and system-register files and the guest length, rounded to the \
+             16-byte alignment the vector file forces, with no interior padding a block would have to know about"
         );
     }
 
@@ -3770,6 +3954,7 @@ mod tests {
             ..Ctx::default()
         };
         ctx.mem = mem.as_mut_ptr();
+        ctx.mem_len = mem.len() as u64;
 
         run_translated(&mut t, &mem, &mut ctx, &gens, CODE);
         assert_eq!(ctx.x[7], ctx.x[4] + 2, "the taken case must add two");

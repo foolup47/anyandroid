@@ -71,6 +71,18 @@ setup_failed() {
   echo "==== FAILED (setup): $1" | tee -a "${GATE_LOG:-/dev/stdout}"
 }
 
+# Whether the `timeout` on this host is the GNU one. Windows' `timeout.exe` answers `--version` with an error, so the
+# probe is the version banner rather than the command's presence: a gate that believes a different program is its watchdog
+# has no watchdog.
+gate_has_gnu_timeout() {
+  command -v timeout >/dev/null 2>&1 || return 1
+  # Read the banner into a variable and match it in the shell: a pipe into `grep -q` lets the reader exit first and the
+  # writer die of SIGPIPE, which scripts/row-pipe-closure.sh reds (docs/DECISIONS.md entry 679).
+  local banner
+  banner=$(timeout --version 2>/dev/null || true)
+  case "$banner" in *"GNU coreutils"*) return 0;; *) return 1;; esac
+}
+
 step() {
   if ! next_row; then
     deferred=$((deferred + 1))
@@ -94,25 +106,53 @@ step() {
   # and recorded as failed, which turns the next hang into one red line (docs/DECISIONS.md entry 441). `timeout` is not
   # on every host the gate runs on, so the budget applies where the command exists and the row runs unbounded elsewhere
   # rather than the gate refusing to start.
-  local budget=${GATE_ROW_BUDGET:-1800}
+  # The budget is not one number, because the cost is not one thing. On this host the slowest row in a full pass is
+  # `row-entry-figures.sh` at 50 s, then the object-coverage row at 42 s and the java row at 40 s; every other row is
+  # under 15 s. A row that compiles is a different animal on a host whose cargo cache is cold, which is the Windows runner:
+  # 676's whole Windows job was 7m50s and one cold `cargo` build of the arm64 crate dominates it. So a row whose command
+  # line names cargo keeps the half-hour budget every row had before, and a row that does not compile gets ten minutes -
+  # fifteen times the slowest one this host has ever printed, and still short enough that a hang names itself in the same
+  # coffee break (docs/DECISIONS.md entry 679). GATE_ROW_BUDGET overrides both.
+  local budget=${GATE_ROW_BUDGET:-600}
+  case "$*" in *cargo*) budget=${GATE_ROW_BUDGET:-1800};; esac
   # The row's own elapsed time, printed by the gate rather than inferred from timestamps: a reader quoting a row's
   # duration should be reading a number the run produced, which is the same rule the entries apply to the lines they
   # quote (docs/DECISIONS.md entry 615).
   local started ended
   started=$(date +%s)
-  if command -v timeout >/dev/null 2>&1; then
+  if gate_has_gnu_timeout; then
     timeout --kill-after=10 "$budget" "$@" 2>&1 | tee -a "$GATE_LOG" | tee "$out"
+    rc=${PIPESTATUS[0]}
   else
-    "$@" 2>&1 | tee -a "$GATE_LOG" | tee "$out"
+    # No GNU `timeout` here - and Windows ships a `timeout.exe` that is a different program taking different arguments,
+    # which is worse than no timeout at all because it looks like one. The budget is enforced in bash instead: the row
+    # runs in the background and is killed when it passes it, so the guarantee does not depend on which host runs it.
+    # The flag file is how the fallback knows the budget expired rather than the row failing: a killed process's wait
+    # status is a signal number, and reading that as an ordinary failure prints "FAILED (exit 1)" for a row that was
+    # stopped for running too long, which names the wrong thing.
+    local expired watchdog row_pid
+    expired=$(mktemp)
+    "$@" > >(tee -a "$GATE_LOG" | tee "$out") 2>&1 &
+    row_pid=$!
+    ( sleep "$budget"; echo expired > "$expired"; kill -TERM "$row_pid" 2>/dev/null; sleep 5; kill -KILL "$row_pid" 2>/dev/null ) &
+    watchdog=$!
+    rc=0
+    wait "$row_pid" || rc=$?
+    kill "$watchdog" 2>/dev/null || true
+    if [ -s "$expired" ]; then rc=124; fi
+    rm -f "$expired"
   fi
-  rc=${PIPESTATUS[0]}
   ended=$(date +%s)
-  echo "row elapsed $((ended - started)) s" | tee -a "$GATE_LOG"
+  local elapsed=$((ended - started))
+  echo "row elapsed ${elapsed} s" | tee -a "$GATE_LOG"
   set -e
   if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
-    echo "==== FAILED (row budget ${budget}s): $*" | tee -a "$GATE_LOG"
+    # One line with the row's name, its budget and how long it actually ran: a timeout in the log has to be
+    # distinguishable from a timeout someone remembers, and the same line comes from either watchdog
+    # (docs/DECISIONS.md entry 679).
+    echo "==== FAILED (row budget ${budget}s, elapsed ${elapsed}s): $*" | tee -a "$GATE_LOG"
     failed=$((failed + 1))
-    failed_names="${failed_names:+$failed_names; }$* (over ${budget}s)"
+    failed_names="${failed_names:+$failed_names; }$* (over ${budget}s, ran ${elapsed}s)"
   elif [ "$rc" != 0 ]; then
     echo "==== FAILED (exit $rc): $*" | tee -a "$GATE_LOG"
     tail -20 "$out" | tee -a "$GATE_LOG"

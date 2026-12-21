@@ -48,9 +48,16 @@ def accepts(name, w):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--census', default='/tmp/tc677.txt')
+    # No default. A default path is a machine-local file that a host may carry an old copy of, and the failure that
+    # matters is not the red one: with a stale copy in place the row would pass while certifying figures from an earlier
+    # tree, which is the defect the entries' generated figures exist to stop (docs/DECISIONS.md entry 679). A run that is
+    # not told which census to read reports that it measured nothing, and the caller that has one says so.
+    ap.add_argument('--census', default=None)
     ap.add_argument('--top', type=int, default=8)
     args = ap.parse_args()
+    if not args.census:
+        print('object drift: skipped: no --census was given, so nothing was measured')
+        return 0
     if not os.path.exists(args.census):
         print('object drift: skipped: %s is not on this host, so nothing was measured' % args.census)
         return 0

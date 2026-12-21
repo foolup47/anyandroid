@@ -32,7 +32,7 @@ done < <(ls -d fixtures/arm64/*/prebuilt 2>/dev/null | sort)
 listed=${#dirs[@]}
 echo "arm64 pair: $listed fixture director(ies) listed from fixtures/arm64/*/prebuilt"
 
-cases_total=0; agreed_total=0; refused_total=0; differed_total=0; paired=0; unpaired=0
+cases_total=0; agreed_total=0; refused_total=0; differed_total=0; faulted_total=0; paired=0; unpaired=0
 for d in "${dirs[@]}"; do
   blob="$d/cases.text"; syms="$d/cases.syms"
   if [ ! -f "$blob" ] || [ ! -f "$syms" ]; then
@@ -59,16 +59,20 @@ for d in "${dirs[@]}"; do
   n=$(printf '%s' "$line" | sed -n 's/^pair: \([0-9]*\) case(s) enumerated.*/\1/p')
   a=$(printf '%s' "$line" | sed -n 's/.*, \([0-9]*\) agreed,.*/\1/p')
   r=$(printf '%s' "$line" | sed -n 's/.*, \([0-9]*\) refused a form,.*/\1/p')
+  f=$(printf '%s' "$line" | sed -n 's/.*, \([0-9]*\) both faulted,.*/\1/p')
   x=$(printf '%s' "$line" | sed -n 's/.*, \([0-9]*\) differed$/\1/p')
   lanes=$(printf '%s\n' "$out" | grep -m1 'lane(s) compared' || true)
-  echo "arm64 pair: $rung $(sha256sum "$blob" | cut -d' ' -f1) $(sha256sum "$syms" | cut -d' ' -f1) cases=$n agreed=$a refused=$r differed=$x"
+  echo "arm64 pair: $rung $(sha256sum "$blob" | cut -d' ' -f1) $(sha256sum "$syms" | cut -d' ' -f1) cases=$n agreed=$a refused=$r faulted=$f differed=$x"
   echo "arm64 pair: $rung $lanes"
-  if [ -z "$n" ] || [ -z "$a" ] || [ -z "$r" ] || [ -z "$x" ]; then
-    fail "$rung's summary line could not be read as four counts: $line"
+  # Five counts since 679: a case that faults in both engines is neither agreed nor refused, and the accounting is
+  # agreed + refused + both faulted + differed. The assertion names the case when it fails, because a totals mismatch after
+  # a fifth counter is exactly where a case goes missing quietly.
+  if [ -z "$n" ] || [ -z "$a" ] || [ -z "$r" ] || [ -z "$f" ] || [ -z "$x" ]; then
+    fail "$rung's summary line could not be read as five counts: $line"
     continue
   fi
-  if [ $((a + r + x)) -ne "$n" ]; then
-    fail "$rung enumerated $n case(s) and accounted for $((a + r + x)): agreed $a, refused $r, differed $x"
+  if [ $((a + r + f + x)) -ne "$n" ]; then
+    fail "$rung enumerated $n case(s) and accounted for $((a + r + f + x)): agreed $a, refused $r, both faulted $f, differed $x"
   fi
   # A case the pair never enumerates is worse than no case, because the fixture reads as coverage: `case_stur_s` and
   # `case_ldur_s` existed for a cut and were counted "refused a form" rather than compared, because a word inside them
@@ -105,7 +109,7 @@ for d in "${dirs[@]}"; do
   if ! printf '%s\n' "$out" | python3 scripts/arm64-case-refusal-form.py; then
     fail "$rung has a case refused on a form other than the one its name claims (above)"
   fi
-  cases_total=$((cases_total + n)); agreed_total=$((agreed_total + a))
+  cases_total=$((cases_total + n)); agreed_total=$((agreed_total + a)); faulted_total=$((faulted_total + f))
   refused_total=$((refused_total + r)); differed_total=$((differed_total + x))
 done
 
@@ -118,7 +122,7 @@ if [ -z "$floor" ]; then
   fail "$floor_file carries no floor, so a coverage drop could not be seen"
   floor=0
 fi
-echo "arm64 pair: $paired fixture(s) with a case corpus, $cases_total case(s) enumerated, $agreed_total agreed on x0 to x30, sp, v0 to v31 and nzcv, $refused_total refused a form, $differed_total differed, floor $floor"
+echo "arm64 pair: $paired fixture(s) with a case corpus, $cases_total case(s) enumerated, $agreed_total agreed on x0 to x30, sp, v0 to v31 and nzcv, $refused_total refused a form, $faulted_total both faulted, $differed_total differed, floor $floor"
 if [ "$agreed_total" -lt "$floor" ]; then
   fail "$agreed_total case(s) agreed and the recorded floor is $floor: a form that stopped agreeing has lowered coverage"
 fi
@@ -149,4 +153,4 @@ if [ "$failures" -ne 0 ]; then
   echo "arm64 pair: $failures failure(s)"
   exit 1
 fi
-echo "arm64 pair: every enumerated case is accounted for as agreed, refused or differed, and the probe can see a difference"
+echo "arm64 pair: every enumerated case is accounted for as agreed, refused, both faulted or differed, and the probe can see a difference"

@@ -54,9 +54,13 @@ def measure(out, pattern, keys, what, text):
 
 def figures():
     out = {}
+    census = os.environ.get('LUANTI_CENSUS', '/tmp/tc677.txt')
     pair = run('bash scripts/row-arm64-pair.sh')
-    measure(out, r'(\d+) case\(s\) enumerated, (\d+) agreed.*?(\d+) refused a form, (\d+) differed, floor (\d+)',
-            ('pair_enumerated', 'pair_agreed', 'pair_refused', 'pair_differed', 'pair_floor'), 'the pair row', pair)
+    # The pair's fifth outcome is in this line since 679: a case that faults in both engines is neither agreed nor
+    # refused, and the accounting is agreed + refused + both faulted + differed.
+    measure(out, r'(\d+) case\(s\) enumerated, (\d+) agreed.*?(\d+) refused a form, (\d+) both faulted, (\d+) differed, floor (\d+)',
+            ('pair_enumerated', 'pair_agreed', 'pair_refused', 'pair_faulted', 'pair_differed', 'pair_floor'),
+            'the pair row', pair)
     m = re.search(r'sp-sweep \S+ \S+ cases=(\d+) agreed=(\d+) refused=(\d+) differed=(\d+)', pair)
     if m:
         out.update(zip(('sp_sweep_cases', 'sp_sweep_agreed', 'sp_sweep_refused', 'sp_sweep_differed'), m.groups()))
@@ -71,7 +75,11 @@ def figures():
     measure(out, r'(\d+) word\(s\) covered by the table, (\d+) accepted by the translator, (\d+) over-claimed, '
                  r'(\d+) under-claimed, net ([+-]\d+)',
             ('drift_covered', 'translator_accepted', 'drift_over', 'drift_under', 'drift_net'), 'the drift row',
-            run('python3 scripts/arm64-object-drift.py'))
+            # The census path is named here rather than defaulted inside the drift row, so this script is the one place
+            # that decides which file it read, and a host without it asks the row for nothing and reports the keys as
+            # uncompared (docs/DECISIONS.md entry 679).
+            run('python3 scripts/arm64-object-drift.py'
+                + (' --census ' + census if os.path.exists(census) else '')))
     measure(out, r'test result: ok\. (\d+) passed', ('crate_tests',), 'the crate tests',
             run('cargo test -q -p anyandroid-arm64 2>&1'))
     return out

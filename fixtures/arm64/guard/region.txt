@@ -1,0 +1,8 @@
+# The region the four guard cases are written against, stated rather than implied.
+#
+# The guest's address space in this rung is the image itself: base 0 and a length equal to the bytes of cases.text. Stating
+# it here is what lets the pair check that both engines were given the same region - the interpreter's memory is the blob
+# it was handed, the translator's is the blob plus `mem_len`, and a fixture that invented a length would be testing its own
+# arithmetic rather than the translator's check (docs/DECISIONS.md entry 679).
+base 0x0
+length cases.text

@@ -18,7 +18,7 @@
 //! Three counts, kept apart: cases enumerated, cases agreed, cases where the translator refused a form. A refusal is not a
 //! pass and is not folded into one.
 use anyandroid_arm64::block::{build, Ctx, STOP};
-use anyandroid_arm64::Machine;
+use anyandroid_arm64::{Machine, Trap};
 use std::process::ExitCode;
 
 /// The stack pointer both engines start a case at: the value `examples/run.rs` gives the interpreter, above every mapping
@@ -53,7 +53,7 @@ fn seed(inputs: &[u64; 8]) -> [u64; 32] {
     x
 }
 
-fn interpret(blob: &[u8], at: u64, x: &[u64; 32]) -> Option<([u64; 32], u8, [u128; 32])> {
+fn interpret(blob: &[u8], at: u64, x: &[u64; 32]) -> Option<Side> {
     let mut m = Machine::new(blob.to_vec());
     m.pc = at;
     m.x.copy_from_slice(&x[..31]);
@@ -64,7 +64,20 @@ fn interpret(blob: &[u8], at: u64, x: &[u64; 32]) -> Option<([u64; 32], u8, [u12
             let mut out = [0u64; 32];
             out[..31].copy_from_slice(&m.x);
             out[31] = m.sp;
-            Some((out, m.nzcv, m.v))
+            Some(Side::Ran((out, m.nzcv, m.v)))
+        }
+        // The interpreter's own fault is the reference shape: the translated side constructs the same three fields, so
+        // the comparison is between two faults of one form rather than between two different ideas of failing.
+        Err(Trap::Fault { pc, addr, len }) => {
+            let mut out = [0u64; 32];
+            out[..31].copy_from_slice(&m.x);
+            out[31] = m.sp;
+            Some(Side::Faulted {
+                pc,
+                addr,
+                len,
+                state: (out, m.nzcv, m.v),
+            })
         }
         Err(_) => None,
     }
@@ -73,12 +86,33 @@ fn interpret(blob: &[u8], at: u64, x: &[u64; 32]) -> Option<([u64; 32], u8, [u12
 /// What a translated case ends with: the register file, the flags, and the vector file.
 type Ended = ([u64; 32], u8, [u128; 32]);
 
+/// How one engine ended a case: with a state, or with a fault naming where it happened.
+///
+/// A fault is a third outcome beside "agreed" and "refused", and the pair had no room for it: a case that faulted in both
+/// engines either read as a difference or was never compared, and a case that is never compared is the defect the
+/// enumeration assertions exist for (docs/DECISIONS.md entries 677 and 679). Two faults agree only when the pc, the
+/// address and the width all match - the same pc with a different address is the most likely way a wrong effective
+/// address will show, so it is a difference and not an agreement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Side {
+    Ran(Ended),
+    /// A fault carries the state at the moment it happened as well as where it happened: the registers the case set
+    /// before the faulting instruction are what a handler in 680 will read, so two engines that fault at the same place
+    /// with different state have not agreed on anything (docs/DECISIONS.md entry 679).
+    Faulted {
+        pc: u64,
+        addr: u64,
+        len: usize,
+        state: Ended,
+    },
+}
+
 /// A refusal, carrying the pc it happened at and the word it refused, so a case that is dropped from comparison names the
 /// instruction that dropped it.
 type Refusal = (u64, u32);
 
 /// `Err` when the builder refuses a form in the case: a refusal, counted apart from a difference.
-fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<Ended, Refusal> {
+fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<Side, Refusal> {
     let mut mem = blob.to_vec();
     let mut ctx = Ctx {
         x: *x,
@@ -87,6 +121,7 @@ fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<Ended, Refusal> {
         ..Ctx::default()
     };
     ctx.mem = mem.as_mut_ptr();
+    ctx.mem_len = mem.len() as u64;
     let mut pc = at;
     let mut blocks = 0;
     loop {
@@ -124,12 +159,25 @@ fn translated(blob: &[u8], at: u64, x: &[u64; 32]) -> Result<Ended, Refusal> {
         // A `ret` now returns x[30] rather than the block's own stop, so the stop word in x[30] is how a run ends: the
         // earlier rule that ignored x[30] was right only while `ret` was a static stop (entry 651, and the continuation
         // entry that replaced it).
+        let next = match next {
+            anyandroid_arm64::block::Ended::Next(pc) => pc,
+            anyandroid_arm64::block::Ended::Fault => {
+                // The block faulted: its own three fields are what the pair compares against the interpreter's, so this
+                // is an outcome rather than an error (docs/DECISIONS.md entry 679).
+                return Ok(Side::Faulted {
+                    pc: ctx.fault_pc,
+                    addr: ctx.fault_addr,
+                    len: ctx.fault_len as usize,
+                    state: (ctx.x, ctx.nzcv as u8, ctx.v),
+                });
+            }
+        };
         if next == STOP || next == STOP_WORD {
             break;
         }
         pc = next;
     }
-    Ok((ctx.x, ctx.nzcv as u8, ctx.v))
+    Ok(Side::Ran((ctx.x, ctx.nzcv as u8, ctx.v)))
 }
 
 /// Every difference between the two states, named.
@@ -250,6 +298,43 @@ fn main() -> ExitCode {
     }
     let base_state = seed(&inputs);
 
+    // The region a fixture states, if it states one: the length has to be the blob's own, because the two engines are only
+    // comparable while they are looking at the same memory. A fixture that named a different length would be comparing two
+    // different worlds at every case that touches the end (docs/DECISIONS.md entry 679).
+    let region = std::path::Path::new(&args[1])
+        .with_file_name("..")
+        .join("region.txt");
+    if region.exists() {
+        let text = std::fs::read_to_string(&region).unwrap_or_default();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if let Some(value) = line.strip_prefix("base ") {
+                let stated = u64::from_str_radix(value.trim().trim_start_matches("0x"), 16)
+                    .unwrap_or(u64::MAX);
+                if stated != 0 {
+                    eprintln!("pair: FAILED: the fixture states base {value}, and this pair runs images at base 0");
+                    return ExitCode::from(1);
+                }
+            } else if let Some(value) = line.strip_prefix("length ") {
+                if value.trim() != "cases.text" {
+                    eprintln!(
+                        "pair: FAILED: the fixture states length {value}, and the only length the two engines can share is the image's own"
+                    );
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        // On stderr: the row reads this program's stdout for the one summary line per fixture, and a second line that
+        // looks like a statement about the run pushed the counts out of its parser (docs/DECISIONS.md entry 679).
+        eprintln!(
+            "pair region: base 0, length the image's own ({} bytes)",
+            blob.len()
+        );
+    }
+
     if self_check {
         // The harness must be able to see a difference before it reports that it sees none: two probes, one on the
         // comparator (a register bit and a flag), and one on the engines themselves (the same case, one engine's input
@@ -276,30 +361,76 @@ fn main() -> ExitCode {
         );
     }
 
-    let (mut enumerated, mut agreed, mut refused, mut differed) = (0, 0, 0, 0);
+    let (mut enumerated, mut agreed, mut refused, mut differed, mut both_faulted) = (0, 0, 0, 0, 0);
     let (mut lanes_compared, mut lanes_seen) = (0usize, 0usize);
     let mut proves_nothing: Vec<String> = Vec::new();
     for (name, addr) in symbols.iter().filter(|(n, _)| n.starts_with("case_")) {
         enumerated += 1;
-        let Some((want, want_nzcv, want_v)) = interpret(&blob, *addr, &base_state) else {
-            println!("pair {name}: the interpreter did not reach its stop");
-            differed += 1;
-            continue;
+        let want = match interpret(&blob, *addr, &base_state) {
+            Some(side) => side,
+            None => {
+                println!("pair {name}: the interpreter did not reach its stop");
+                differed += 1;
+                continue;
+            }
         };
-        match translated(&blob, *addr, &base_state) {
+        let got = match translated(&blob, *addr, &base_state) {
+            Ok(side) => side,
             Err((pc, word)) => {
                 println!(
                     "pair {name}: refused a form at 0x{pc:x} on 0x{word:08x}, so there is nothing to compare"
                 );
                 refused += 1;
+                continue;
             }
-            Ok((got, got_nzcv, got_v)) => {
-                let named = differences(&(want, want_nzcv, want_v), &(got, got_nzcv, got_v));
-                let lanes = lanes_exercised(
-                    &base_state,
-                    &(want, want_nzcv, want_v),
-                    &(got, got_nzcv, got_v),
+        };
+        match (&want, &got) {
+            (
+                Side::Faulted {
+                    pc: wpc,
+                    addr: waddr,
+                    len: wlen,
+                    state: wstate,
+                },
+                Side::Faulted {
+                    pc: gpc,
+                    addr: gaddr,
+                    len: glen,
+                    state: gstate,
+                },
+            ) => {
+                let named = differences(wstate, gstate);
+                if wpc == gpc && waddr == gaddr && wlen == glen && named.is_empty() {
+                    both_faulted += 1;
+                    println!("pair {name}: both faulted at pc=0x{wpc:x} addr=0x{waddr:x} len={wlen}, and the state at the fault agrees");
+                } else if wpc == gpc && waddr == gaddr && wlen == glen {
+                    differed += 1;
+                    println!(
+                        "pair {name}: DIFFERED: the engines faulted at the same place (pc=0x{wpc:x} addr=0x{waddr:x} len={wlen}) with different state: {}",
+                        named.join("; ")
+                    );
+                } else {
+                    differed += 1;
+                    println!(
+                        "pair {name}: DIFFERED: the engines faulted differently: interpreter pc=0x{wpc:x} addr=0x{waddr:x} len={wlen}, translated pc=0x{gpc:x} addr=0x{gaddr:x} len={glen}"
+                    );
+                }
+            }
+            (Side::Ran(_), Side::Faulted { pc, addr, len, .. }) => {
+                differed += 1;
+                println!(
+                    "pair {name}: DIFFERED: the translated case faulted at pc=0x{pc:x} addr=0x{addr:x} len={len} and the interpreter did not"
                 );
+            }
+            (Side::Faulted { pc, addr, len, .. }, Side::Ran(_)) => {
+                differed += 1;
+                println!(
+                    "pair {name}: DIFFERED: the interpreter faulted at pc=0x{pc:x} addr=0x{addr:x} len={len} and the translated case did not"
+                );
+            }
+            (Side::Ran(want), Side::Ran(got)) => {
+                let named = differences(want, got);
+                let lanes = lanes_exercised(&base_state, want, got);
                 lanes_compared += 36 + 32;
                 lanes_seen += lanes.len();
                 if lanes.is_empty() {
@@ -315,7 +446,7 @@ fn main() -> ExitCode {
         }
     }
     println!(
-        "pair: {enumerated} case(s) enumerated from {} (the symbols table's case_* names), {agreed} agreed, {refused} refused a form, {differed} differed",
+        "pair: {enumerated} case(s) enumerated from {} (the symbols table's case_* names), {agreed} agreed, {refused} refused a form, {both_faulted} both faulted, {differed} differed",
         args[3]
     );
     println!(

@@ -706,6 +706,7 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-entry-structure.sh
           bash scripts/ci-log.sh bash scripts/row-entry-tree-corrections.sh
           bash scripts/ci-log.sh bash scripts/row-python-encoding.sh
+          bash scripts/ci-log.sh bash scripts/row-shell-identity.sh
           bash scripts/ci-log.sh bash scripts/row-arm64-stops.sh
           bash scripts/ci-log.sh bash scripts/row-arm64-pair.sh
           bash scripts/ci-log.sh bash scripts/row-arm64-pair-histogram.sh

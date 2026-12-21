@@ -31,7 +31,7 @@ restore() {
     if [ -e "$p.degraded-mode" ]; then mv "$p.degraded-mode" "$p"; fi
   done
 }
-trap restore EXIT
+trap restore EXIT INT TERM HUP
 hide() {
   local p=$1
   if [ -e "$p" ]; then
@@ -71,13 +71,19 @@ check() {
   fi
 }
 
+# The three rows whose *behaviour* depends on the absent files, and only those. `entry-figures.py` was in this list and is
+# out: its numbers cannot change when the object and the census are absent - it reports those keys as uncompared - and the
+# path that reports them is exercised by every CI run, because no CI host carries either file. What running it here added
+# was a second full measurement pass (the pair, the b5c fixture, the crate tests and the coverage rows again) inside a row
+# that is itself inside the gate, which is how 678's Windows job came to spend twenty-one minutes in one gate step
+# (docs/DECISIONS.md entry 679). A row that re-runs the gate's own work to prove a skip line is a cost with no assertion
+# behind it.
 check "object coverage" bash scripts/row-arm64-object-coverage.sh
 check "arm row" bash scripts/row-arm64-arm-row-reconciliation.sh
 check "object drift" python3 scripts/arm64-object-drift.py
-check "entry figures" python3 scripts/entry-figures.py --check
 
 if [ "$failures" -ne 0 ]; then
   echo "degraded mode: $failures row(s) do not degrade - they fail or pass silently where CI runs them"
   exit 1
 fi
-echo "degraded mode: 4 row(s) run with every optional dependency moved aside, each exits 0 and prints the line that says what it did not measure"
+echo "degraded mode: 3 row(s) run with every optional dependency moved aside, each exits 0 and prints the line that says what it did not measure"

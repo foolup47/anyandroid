@@ -1,0 +1,11 @@
+case_guard_end_ok 0000000000000004
+case_guard_past_end 000000000000001c
+case_guard_crosses_end 000000000000002c
+case_guard_below_base 0000000000000044
+case_guard_state_before_fault 000000000000005c
+__aa_data_begin_guard_in 0000000000000070
+in 0000000000000070
+__aa_data_end_guard_in 00000000000000b0
+__aa_data_begin_guard_words 00000000000000b0
+guard_data 00000000000000b0
+_start 0000000000000000

@@ -18,7 +18,7 @@ PAIR = os.path.join(ROOT, "target", "debug", "examples", "pair")
 REFUSED = re.compile(r"pair: refused at 0x[0-9a-f]+: (\w+)(?: \{ (.*) \})?")
 PC_WORD = re.compile(r"pc: (\d+)(?:, word: (\d+))?")
 ENUMERATED = re.compile(
-    r"pair: (\d+) case\(s\) enumerated .*?, (\d+) agreed, (\d+) refused a form, (\d+) differed"
+    r"pair: (\d+) case\(s\) enumerated .*?, (\d+) agreed, (\d+) refused a form, (\d+) both faulted, (\d+) differed"
 )
 CASE_REFUSED = re.compile(r"pair (case_\S+): refused a form")
 CASE_DIFFERED = re.compile(r"pair (case_\S+): DIFFERED")
@@ -57,7 +57,9 @@ def parse(text: str, rung: str) -> tuple:
             continue
         m = ENUMERATED.search(line)
         if m:
-            expected += int(m.group(3)) + int(m.group(4))
+            # refused + differed: a case that faults in both engines has a stop of its own and is not a refusal this
+            # row can attribute to a form, so it is neither expected here nor counted (docs/DECISIONS.md entry 679).
+            expected += int(m.group(3)) + int(m.group(5))
     return rows, expected
 
 
@@ -67,7 +69,7 @@ pair: refused at 0x20: StackPointer { pc: 32, word: 77, form: "subs_reg", field:
 pair case_b: refused a form, so there is nothing to compare
 pair: refused at 0x30: PastEnd { pc: 48 }
 pair case_c: refused a form, so there is nothing to compare
-pair: 3 case(s) enumerated from x (the symbols table's case_* names), 0 agreed, 3 refused a form, 0 differed
+pair: 3 case(s) enumerated from x (the symbols table's case_* names), 0 agreed, 3 refused a form, 0 both faulted, 0 differed
 """
 
 

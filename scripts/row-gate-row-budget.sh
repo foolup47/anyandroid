@@ -22,7 +22,9 @@ fail() { echo "gate row budget: FAILED: $1"; failures=$((failures + 1)); }
   printf 'names=%s\n' "$failed_names" >> "$log.counts"
 )
 counts=$(cat "$log.counts" 2>/dev/null || echo "nothing")
-if ! grep -q '==== FAILED (row budget 1s): bash -c sleep 5' "$log"; then
+# The line carries the row's name, its budget and how long it actually ran, since 679: a timeout in the log has to be
+# distinguishable from a timeout someone remembers (docs/DECISIONS.md entry 679).
+if ! grep -qE '==== FAILED \(row budget 1s, elapsed [0-9]+s\): bash -c sleep 5' "$log"; then
   fail "the budget did not print its own failure line; the log holds: $(tail -3 "$log" | paste -sd' | ' -)"
 fi
 case "$counts" in
@@ -36,4 +38,4 @@ esac
 if [ "$failures" -ne 0 ]; then
   exit 1
 fi
-echo "gate row budget: a row that ran past its one-second budget was killed, printed '==== FAILED (row budget 1s)', counted as failed and named in the summary"
+echo "gate row budget: a row that ran past its one-second budget was killed, printed '==== FAILED (row budget 1s, elapsed Ns)', counted as failed and named in the summary"

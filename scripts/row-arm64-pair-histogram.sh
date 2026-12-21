@@ -32,7 +32,7 @@ done < <(ls -d fixtures/arm64/*/prebuilt 2>/dev/null | sort)
 echo "arm64 pair histogram: ${#dirs[@]} fixture director(ies) listed from fixtures/arm64/*/prebuilt"
 
 # The pair's own counts, so the histogram can be held against them.
-pair_cases=0; pair_agreed=0; pair_refused=0; pair_differed=0; paired=0
+pair_cases=0; pair_agreed=0; pair_refused=0; pair_differed=0; pair_faulted=0; paired=0
 for d in "${dirs[@]}"; do
   [ -f "$d/cases.text" ] && [ -f "$d/cases.syms" ] || continue
   out=$("$pair" "$d/cases.text" 0x0 "$d/cases.syms" 2>&1) || true
@@ -44,13 +44,14 @@ for d in "${dirs[@]}"; do
   n=$(printf '%s' "$line" | sed -n 's/^pair: \([0-9]*\) case(s) enumerated.*/\1/p')
   a=$(printf '%s' "$line" | sed -n 's/.*, \([0-9]*\) agreed,.*/\1/p')
   r=$(printf '%s' "$line" | sed -n 's/.* \([0-9]*\) refused a form,.*/\1/p')
+  f=$(printf '%s' "$line" | sed -n 's/.* \([0-9]*\) both faulted,.*/\1/p')
   x=$(printf '%s' "$line" | sed -n 's/.* \([0-9]*\) differed$/\1/p')
   [ -n "$n" ] && [ -n "$a" ] && [ -n "$r" ] && [ -n "$x" ] || { fail "$d printed a pair line this row cannot read: $line"; continue; }
   paired=$((paired + 1))
   pair_cases=$((pair_cases + n)); pair_agreed=$((pair_agreed + a))
-  pair_refused=$((pair_refused + r)); pair_differed=$((pair_differed + x))
+  pair_refused=$((pair_refused + r)); pair_differed=$((pair_differed + x)); pair_faulted=$((pair_faulted + ${f:-0}))
 done
-echo "arm64 pair histogram: the pair counted $pair_cases case(s) over $paired fixture(s): $pair_agreed agreed, $pair_refused refused a form, $pair_differed differed"
+echo "arm64 pair histogram: the pair counted $pair_cases case(s) over $paired fixture(s): $pair_agreed agreed, $pair_refused refused a form, $pair_faulted both faulted, $pair_differed differed"
 
 # The histogram, over the same directories the pair counted: a directory without a cases pair is not a corpus, and the
 # histogram is given the list rather than left to discover it, so the two instruments cannot disagree about the set.
@@ -78,10 +79,12 @@ if [ "${h_refused:-x}" = "$pair_refused" ]; then
 else
   fail "the histogram found ${h_refused:-nothing} case(s) with a first refusal and the pair refused $pair_refused"
 fi
-if [ "${h_clean:-x}" = "$pair_agreed" ]; then
-  echo "arm64 pair histogram: $h_clean case(s) carry no refusal, the pair's agreed count: ok"
+# A case that faults in both engines carries no refusal either, so the no-refusal count is the agreed cases plus the faulted
+# ones since 679 (docs/DECISIONS.md entry 679).
+if [ "${h_clean:-x}" = "$((pair_agreed + pair_faulted))" ]; then
+  echo "arm64 pair histogram: $h_clean case(s) carry no refusal, the pair's agreed and both-faulted counts: ok"
 else
-  fail "the histogram found ${h_clean:-nothing} case(s) with no refusal and the pair agreed on $pair_agreed"
+  fail "the histogram found ${h_clean:-nothing} case(s) with no refusal and the pair agreed on $pair_agreed plus $pair_faulted both faulted"
 fi
 if [ "${sum_first:-x}" = "${h_refused:-y}" ]; then
   echo "arm64 pair histogram: the first-refusal counts sum to $sum_first, one per case that has one: ok"
