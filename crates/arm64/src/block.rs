@@ -1983,11 +1983,14 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         let link = word & 0xffff_fc1f == 0xd63f_0000;
         a.name(if link { "blr_reg" } else { "br_reg" });
         let rn = (word >> 5) & 0x1f;
-        if link {
-            emit::mov_imm64(&mut a.bytes, Reg::RAX, pc + 4);
-            st_x(a, 30, Reg::RAX);
-        }
+        // The target is read into rax before x30 is written, because ARM's BLR takes X[n] first and writes PC+4 into
+        // X30 afterwards: `blr x30` must jump to the OLD x30. Writing first made it jump to pc+4, and the interpreter
+        // did the same, so the pair called it agreement (docs/DECISIONS.md entry 693).
         ld_x(a, Reg::RAX, rn);
+        if link {
+            emit::mov_imm64(&mut a.bytes, Reg::RCX, pc + 4);
+            st_x(a, 30, Reg::RCX);
+        }
         return Ok(Flow::JumpReg);
     }
 

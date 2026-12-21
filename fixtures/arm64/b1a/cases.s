@@ -126,6 +126,27 @@ ind_call:
     mov x3, #0x33
     ret
 
+// BLR reads its target before it writes the link register: with x30 holding the target's address, `blr x30` must jump
+// to the OLD x30 and leave PC+4 behind. The case states the expectation rather than leaving it to the pair, because the
+// pair compares two engines and both engines had this wrong: x2 is x30 minus the address of the instruction after the
+// blr, which is 0 only when the link register holds PC+4, and x1 is 0x21 only when control arrived at the old x30.
+// compare: x1 x2
+case_branch_blr_x30:
+    mov x11, x30
+    adr x9, blr_x30_target
+    mov x30, x9
+    adr x10, blr_x30_after
+    blr x30
+blr_x30_after:
+    mov x1, #0xbad
+    mov x30, x11
+    ret
+blr_x30_target:
+    mov x1, #0x21
+    sub x2, x30, x10
+    mov x30, x11
+    ret
+
 // Data processing, immediate: logical with ands, over masks that exercise the bitmask decoder at
 // several element sizes, and a 32-bit form.
 // compare: x1 x2 x3 x4 x5

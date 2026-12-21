@@ -1959,7 +1959,7 @@ impl Machine {
                 let rt = insn & 0x1f;
                 let offset = imm << size;
                 let addr = self.base(rn).wrapping_add(offset);
-                self.load_store(size, opc, addr, rt, pc)?;
+                self.load_store(size, opc, addr, rt, pc, insn)?;
             }
 
             // Load/store, unscaled, pre-index and post-index: size 111 V=0 00 opc 0 imm9 kind Rn Rt
@@ -1976,7 +1976,7 @@ impl Machine {
                     0b11 => base.wrapping_add(imm9 as u64), // pre-index
                     _ => base.wrapping_add(imm9 as u64),    // unscaled
                 };
-                self.load_store(size, opc, addr, rt, pc)?;
+                self.load_store(size, opc, addr, rt, pc, insn)?;
                 if kind == 0b01 || kind == 0b11 {
                     self.set_base(rn, base.wrapping_add(imm9 as u64));
                 }
@@ -2000,7 +2000,7 @@ impl Machine {
                 };
                 let shift = if scaled { size } else { 0 };
                 let addr = self.base(rn).wrapping_add(index.wrapping_shl(shift));
-                self.load_store(size, opc, addr, rt, pc)?;
+                self.load_store(size, opc, addr, rt, pc, insn)?;
             }
 
             // Load/store pair: opc 101 V=0 mode L imm7 Rt2 Rn Rt. The mask carries V, bit 26: without it the
@@ -2158,9 +2158,14 @@ impl Machine {
                 set_pc = Some(self.r(rn));
             }
             _ if insn & 0xffff_fc1f == 0xd63f_0000 => {
+                // The target is read before x30 is written: ARM's pseudocode for BLR takes X[n] first and writes PC+4
+                // into X30 afterwards, so `blr x30` jumps to the OLD x30 and leaves PC+4 behind. Writing first made
+                // that instruction jump to pc+4 in both engines, which the pair called agreement because they agreed
+                // (docs/DECISIONS.md entry 693).
                 let rn = (insn >> 5) & 0x1f;
+                let target = self.r(rn);
                 self.x[30] = next;
-                set_pc = Some(self.r(rn));
+                set_pc = Some(target);
             }
             _ if insn & 0xffff_fc1f == 0xd65f_0000 => {
                 let rn = (insn >> 5) & 0x1f;
@@ -3457,7 +3462,19 @@ impl Machine {
 
     /// One load or store in the `opc` encoding: 00 store, 01 zero-extending load, 10 sign-extending load to 64,
     /// 11 sign-extending load to 32.
-    fn load_store(&mut self, size: u32, opc: u32, addr: u64, rt: u32, pc: u64) -> Result<(), Trap> {
+    // `insn` is the instruction word, carried so a refusal here names the word it refused: the two size-3 arms below
+    // used to fill `word` with 0, so a trap reported "word=0x00000000" at an address holding a real encoding - a report
+    // that names a word it never fetched, which is the mechanism 679 relies on to describe a guest fault
+    // (docs/DECISIONS.md entry 693).
+    fn load_store(
+        &mut self,
+        size: u32,
+        opc: u32,
+        addr: u64,
+        rt: u32,
+        pc: u64,
+        insn: u32,
+    ) -> Result<(), Trap> {
         let len = 1usize << size;
         match opc {
             0b00 => {
@@ -3471,7 +3488,7 @@ impl Machine {
             }
             0b10 => {
                 if size == 3 {
-                    return Err(Trap::Unimplemented { pc, word: 0 });
+                    return Err(Trap::Unimplemented { pc, word: insn });
                 }
                 let v = self.load(addr, len, pc)?;
                 self.w(rt, Self::sx(v, (len * 8) as u32) as u64);
@@ -3479,7 +3496,7 @@ impl Machine {
             }
             _ => {
                 if size == 3 {
-                    return Err(Trap::Unimplemented { pc, word: 0 });
+                    return Err(Trap::Unimplemented { pc, word: insn });
                 }
                 let v = self.load(addr, len, pc)?;
                 let ext = Self::sx(v, (len * 8) as u32) as u64 & 0xffff_ffff;
