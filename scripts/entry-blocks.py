@@ -662,6 +662,10 @@ def main() -> int:
             missing += miss
             skipped += skip
         else:
+            # How many blocks of this kind the entry actually carries, so the list's scope can be reported and a list
+            # that names entries with no block of this kind cannot pass as a check that found nothing to object to
+            # (docs/DECISIONS.md entry 700).
+            checked += sum(1 for _line, info, _body in blocks_in(entry, int(number)) if kind_of(info) == kind)
             miss, excused = check_log(
                 entry, int(number), kind, log_lines, excepted.get(int(number)), superseded.get(int(number))
             )
@@ -673,6 +677,16 @@ def main() -> int:
                 checked, missing, skipped
             )
         )
+    if checked == 0:
+        print(
+            "entry-blocks: this list is scoped to nothing: none of the {} entr(ies) it names carries a {} block, so this "
+            "step would pass while checking nothing. That is a configuration error in the step's entry list, not a clean "
+            "run, and it is the shape that left three cuts with no Windows gate (docs/DECISIONS.md entry 700)".format(
+                len(wanted), kind
+            )
+        )
+        return 1
+    print("entry blocks checked: {} block(s) of kind {}".format(checked, kind))
     print(
         "entry block exceptions: {} declared in {}, {} applied by the entries this run checked, {} not reached by "
         "them, {} for another kind, {} refused, ceiling {}".format(

@@ -598,7 +598,7 @@ step bash scripts/row-gate-merge-end.sh
 step bash scripts/row-guest-surface.sh
 step python3 scripts/entry-tree-hash.py
 step python3 scripts/entry-fence-coverage.py --strict
-step_linux "checks entry blocks against a log the Linux rows produced" bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind log --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300
+step_linux "checks entry blocks against a log the Linux rows produced" bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind record --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300
 # Entries 282, 283 and 285 quote rows that run here and in the probe-guard job, not in the fixture job: their fences
 # are tagged for that log and checked by it (docs/DECISIONS.md entry 311).
 step_linux "checks the probe-guard rows' blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind probe-guard --entry 282 --entry 283 --entry 285
@@ -606,6 +606,8 @@ step_linux "checks the probe-guard rows' blocks against a log the Linux rows pro
 # entries 102 and 103 quote were renamed and recounted by entry 473, and a log line is not a permanent interface
 # (docs/DECISIONS.md entry 474). The row below reads scripts/entry-block-exceptions.txt by default.
 step bash scripts/row-block-exceptions.sh
+# The block guard's own failure path, exercised on every run (docs/DECISIONS.md entry 700)
+step bash scripts/row-entry-blocks-guard.sh
 step_linux "checks entry blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344 --entry 345 --entry 346 --entry 347 --entry 348 --entry 349 --entry 350 --entry 351 --entry 352 --entry 353 --entry 354 --entry 355 --entry 356 --entry 357 --entry 358 --entry 359 --entry 360 --entry 361 --entry 362 --entry 363 --entry 364 --entry 365 --entry 366 --entry 367 --entry 368 --entry 369 --entry 370 --entry 371 --entry 372 --entry 373 --entry 374 --entry 375 --entry 376 --entry 377 --entry 378 --entry 379 --entry 380 --entry 381 --entry 382 --entry 383 --entry 384 --entry 385 --entry 387 --entry 388 --entry 389 --entry 390 --entry 391 --entry 392 --entry 393 --entry 394 --entry 395 --entry 396 --entry 397 --entry 399 --entry 400 --entry 404 --entry 474 --entry 497 --entry 502 --entry 503 --entry 504 --entry 505 --entry 506 --entry 507 --entry 508 --entry 509 --entry 510 --entry 695
 # The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
