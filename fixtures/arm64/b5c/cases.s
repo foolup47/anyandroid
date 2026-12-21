@@ -584,6 +584,54 @@ in:
     .quad 0x3fd5555555555555
     AA_DATA_END b5c_8
 
+// The five words no committed case reached until 677's reconciliation row ran without the object on the host: the four
+// HINT-space no-ops the translator has an arm for and no corpus exercised, and a 64-bit `cbnz`. They are one word each
+// besides the setup, because what is being proved is that the arm is reached and that both engines treat the word the same
+// way, not that the instruction does something visible (docs/DECISIONS.md entry 677).
+// compare: x0 x1
+case_autiasp:
+    mov x0, #0x11
+    mov x1, #0x22
+    autiasp
+    ret
+
+// compare: x0 x1
+case_paciasp:
+    mov x0, #0x11
+    mov x1, #0x22
+    paciasp
+    ret
+
+// compare: x0 x1
+case_bti:
+    mov x0, #0x11
+    mov x1, #0x22
+    bti c
+    ret
+
+// compare: x0 x1
+case_yield:
+    mov x0, #0x11
+    mov x1, #0x22
+    yield
+    ret
+
+// compare: x0 x1
+case_cbnz_w:
+    mov w0, #1
+    mov x1, #0x22
+    cbnz w0, 1f
+    mov x1, #0x33
+1:  ret
+
+// compare: x0 x1
+case_cbnz_x:
+    mov x0, #1
+    mov x1, #0x22
+    cbnz x0, 1f
+    mov x1, #0x33
+1:  ret
+
 vec:
     AA_DATA b5c_9
     .space 96

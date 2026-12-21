@@ -59,9 +59,16 @@ def main():
     by_row = collections.Counter()
     for line in open(args.census, encoding='utf-8'):
         fields = line.split()
-        if len(fields) < 3:
+        if len(fields) < 3 or fields[0] not in ('accepted', 'refused'):
+            # The census example prints its own summary line on the same stream ("arm_census: 101 arm(s) observed, 0 ..."),
+            # and a parser that reads the first three fields of every line tries to parse "arm(s)" as a word and dies. A
+            # summary line is not data, and the fix is to say so here rather than to trust the producer's format
+            # (docs/DECISIONS.md entry 678).
             continue
-        kind, count, word = fields[0], int(fields[1]), int(fields[2], 16)
+        try:
+            kind, count, word = fields[0], int(fields[1]), int(fields[2], 16)
+        except ValueError:
+            continue
         hit = None
         for n, mask, val in table:
             if word & mask == val & mask and accepts(n, word):

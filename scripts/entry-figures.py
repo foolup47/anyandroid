@@ -35,40 +35,45 @@ def run(cmd):
     return subprocess.run(cmd, cwd=ROOT, shell=True, capture_output=True, text=True, env=env).stdout
 
 
-def need(pattern, text, what):
+def measure(out, pattern, keys, what, text):
+    """Record the keys a row printed, and record nothing when the row said it skipped.
+
+    A row with an optional dependency prints a skip line where its numbers would be, and on a host without the dependency
+    that is the correct answer rather than a failure: the keys it would have measured are then reported as uncompared by
+    --check, which is the difference between "this figure was checked and matched" and "this figure was not checked here"
+    (docs/DECISIONS.md entry 678). What is a failure is a row that prints neither, and the message says exactly that instead
+    of naming the row in a sentence that expected a number.
+    """
     m = re.search(pattern, text, re.S)
-    if not m:
-        raise SystemExit('entry-figures: %s printed no %s, so the figure is not generated here' % (what, what))
-    return m.groups()
+    if m:
+        out.update(zip(keys, m.groups()))
+    elif 'skipped:' not in text:
+        raise SystemExit('entry-figures: %s printed neither a count nor a skip line, so nothing says whether it measured'
+                         % what)
 
 
 def figures():
     out = {}
     pair = run('bash scripts/row-arm64-pair.sh')
-    (out['pair_enumerated'], out['pair_agreed'], out['pair_refused'],
-     out['pair_differed'], out['pair_floor']) = need(
-        r'(\d+) case\(s\) enumerated, (\d+) agreed.*?(\d+) refused a form, (\d+) differed, floor (\d+)',
-        pair, 'the pair row')
+    measure(out, r'(\d+) case\(s\) enumerated, (\d+) agreed.*?(\d+) refused a form, (\d+) differed, floor (\d+)',
+            ('pair_enumerated', 'pair_agreed', 'pair_refused', 'pair_differed', 'pair_floor'), 'the pair row', pair)
     m = re.search(r'sp-sweep \S+ \S+ cases=(\d+) agreed=(\d+) refused=(\d+) differed=(\d+)', pair)
     if m:
-        out['sp_sweep_cases'], out['sp_sweep_agreed'], out['sp_sweep_refused'], out['sp_sweep_differed'] = m.groups()
-    b5c = run('bash scripts/row-arm64-b5c.sh')
-    (out['b5c_cases'],) = need(r'case columns: (\d+) cases', b5c, 'the b5c row')
-    (out['form_forms'],) = need(r'(\d+) covered form\(s\), every one exercised',
-                                run('bash scripts/row-arm64-form-coverage.sh'), 'the form-coverage row')
-    (out['arm_arms'],) = need(r'arm-row: (\d+) arm\(s\) observed',
-                              run('bash scripts/row-arm64-arm-row-reconciliation.sh'), 'the arm-row row')
-    (out['object_covered'], out['object_words'], out['object_percent'], out['object_rows']) = need(
-        r'object coverage: (\d+) word\(s\) of (\d+) covered, ([\d.]+)%, counted .*?(\d+) row\(s\)',
-        run('bash scripts/row-arm64-object-coverage.sh'), 'the object-coverage row')
-    drift = run('python3 scripts/arm64-object-drift.py')
-    m = re.search(r'(\d+) word\(s\) covered by the table, (\d+) accepted by the translator, (\d+) over-claimed, '
-                  r'(\d+) under-claimed, net ([+-]\d+)', drift)
-    if m:
-        (out['drift_covered'], out['translator_accepted'], out['drift_over'],
-         out['drift_under'], out['drift_net']) = m.groups()
-    tests = run('cargo test -q -p anyandroid-arm64 2>&1')
-    (out['crate_tests'],) = need(r'test result: ok\. (\d+) passed', tests, 'the crate tests')
+        out.update(zip(('sp_sweep_cases', 'sp_sweep_agreed', 'sp_sweep_refused', 'sp_sweep_differed'), m.groups()))
+    measure(out, r'case columns: (\d+) cases', ('b5c_cases',), 'the b5c row', run('bash scripts/row-arm64-b5c.sh'))
+    measure(out, r'(\d+) covered form\(s\), every one exercised', ('form_forms',), 'the form-coverage row',
+            run('bash scripts/row-arm64-form-coverage.sh'))
+    measure(out, r'arm-row: (\d+) arm\(s\) observed', ('arm_arms',), 'the arm-row row',
+            run('bash scripts/row-arm64-arm-row-reconciliation.sh'))
+    measure(out, r'object coverage: (\d+) word\(s\) of (\d+) covered, ([\d.]+)%, counted .*?(\d+) row\(s\)',
+            ('object_covered', 'object_words', 'object_percent', 'object_rows'), 'the object-coverage row',
+            run('bash scripts/row-arm64-object-coverage.sh'))
+    measure(out, r'(\d+) word\(s\) covered by the table, (\d+) accepted by the translator, (\d+) over-claimed, '
+                 r'(\d+) under-claimed, net ([+-]\d+)',
+            ('drift_covered', 'translator_accepted', 'drift_over', 'drift_under', 'drift_net'), 'the drift row',
+            run('python3 scripts/arm64-object-drift.py'))
+    measure(out, r'test result: ok\. (\d+) passed', ('crate_tests',), 'the crate tests',
+            run('cargo test -q -p anyandroid-arm64 2>&1'))
     return out
 
 
@@ -119,7 +124,7 @@ def main():
     print('entry-figures: entry %s states the %d figure(s) the rows print now%s'
           % (number, len(fresh),
              '' if not skipped else
-             '; %d could not be compared on this host because the object is not here: %s'
+             '; %d figure(s) not compared on this host because the object is not here: %s'
              % (len(skipped), ', '.join(skipped))))
     return 0
 

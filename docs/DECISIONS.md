@@ -32756,3 +32756,48 @@ translator_accepted 2391690
 Executable tree: `e1cb6cf9ddc653a5` over 1087 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 678. The probe ran only where the object was
+
+**1. What this cut does.** 677's reconciliation row went red on the first CI run of the pushed tree, and it was right to. The committed corpora alone reach 96 of the 101 declared arms, and five were reached by the object and by no committed case: `autiasp`, `bti`, `cbnz_x`, `paciasp` and `yield`. The row had been green on every host that carried the object, which is the host all the work was done on, so the mode the row was proved in was the mode that hid the defect. Five cases now reach those five arms from the corpora: 101 of 101 with the object moved aside, and 101 of 101 with it in place.
+
+**2. The five cases.** Each is one word besides the setup that makes the case a case, because what is being proved is that the arm is reached and that both engines treat the word the same way, not that the instruction does something visible. They are `autiasp` 0xd50323bf, `paciasp` 0xd503233f, `bti c` 0xd503245f, `yield` 0xd503203f, all four HINT-space words the translator has an arm for, and `cbnz x0` 0xb5000040, a 64-bit compare-and-branch over one skipped instruction - the width the corpus never carried, since the case added in 677 was the 32-bit `cbz` - and a 32-bit `cbnz w0` 0x35000040 beside it, because the two widths are two arms, `cbnz_x` and `cbnz_w`, and only the 64-bit one was missing. The census says so rather than a guess: over the two words, `arm cbnz_w 1` and `arm cbnz_x 1`. They went into the b5c fixture because that fixture's row already asserts the three things a new case needs: the assembled bytes equal the committed bytes, the live oracle equals the committed golden, and the interpreter agrees with that golden case by case. All three ran: "assembled .text against the committed bytes: RAN and equal, 1596 bytes", "live oracle against the committed golden: RAN and equal", "interpreter against the committed golden: RAN and agreed, every case", and the fixture is 61 cases in 21 groups.
+
+**3. Two modes, and what each one covers.** The row's probe is every distinct word in every committed corpus, and the object's words are added when the object is on the host. With it: "the object adds its own words, 519301 distinct in all". Without it: "`/nonexistent` is not on this host, so the probe is the committed corpora alone", over 2601 distinct words. The second is the mode every commit runs in, because no CI host carries a 19 MB Luanti object, so the second is the mode that has to be able to fail - and until this cut it could, and did, and nothing had ever run it. The object-coverage row and the drift row have the same optional dependency and print the same kind of line when it is absent: "object coverage: skipped: /nonexistent is not on this host, so nothing was measured" and "object drift: skipped: ...". Both were run that way for this cut, and the figures block below was generated with the object in place and is the only place in this entry where a number needs it.
+
+**4. What the red proved.** A check that only fails where it is not run is a check nobody has run. This row's own docstring says the corpora are the committed probe and the object is what runs, and the row was still arranged so that the object could rescue an arm the corpora never reached - not by a skip branch but by the probe being a union, which is the same defect wearing better clothes. The rule from here is procedural as well as structural: before a cut ships, every row with an optional dependency is run with that dependency moved aside, and the mode line it prints goes in the report, because the mode line is the evidence and a green line from the other mode is not.
+
+**5. Numbers on this tree.** The pair moved because the fixture did: 435 cases enumerated, 230 agreed, 205 refused a form, 0 differed, floor 4, where 677's entry stated 429, 224, 205 and 0 on a fixture of 55 cases. b5c is 61 cases, 21 of 21 groups the fixture declares, 51 agreed and 10 refused a form. The table's coverage did not move: 2,400,130 of 3,130,128 words (76.678%) over 101 rows, the translator at 2,391,690, the drift 19,023 over-claimed and 10,583 under-claimed across the same eight rows, because none of the five words is a word the object carries - they are words the corpora were missing, not words the table claimed. The block below is generated by `scripts/entry-figures.py` and checked by `scripts/row-entry-figures.sh`.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 101
+b5c_cases 61
+crate_tests 60
+drift_covered 2400130
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 101
+object_covered 2400130
+object_percent 76.678
+object_rows 101
+object_words 3130128
+pair_agreed 230
+pair_differed 0
+pair_enumerated 435
+pair_floor 4
+pair_refused 205
+sp_sweep_agreed 171
+sp_sweep_cases 174
+sp_sweep_differed 0
+sp_sweep_refused 3
+translator_accepted 2391690
+<!-- /entry-figures -->
+
+**6. Three failures in one cut, and the rule that stops the fourth.** The reconciliation row was the first. The second was `entry-figures.py`: on a host without the object its own docstring says the object-derived keys are not compared, and the code instead raised, with a message built from a template that substituted a row's name where a number belonged ("printed no the object-coverage row"). A row that fails where it should report a weaker answer reds CI for a reason that is not a defect, and a message that names a row where it means a figure sends the next reader looking in the wrong file. It now records no key for a row that printed a skip line, reports those keys as uncompared in its accept line, and says "printed neither a count nor a skip line" when a row says nothing at all. The third was `arm64-object-drift.py`, whose census loop read the first three fields of every line and died on the census example's own summary line, `arm_census: 101 arm(s) observed, ...`, by parsing `arm(s)` as a word. It now skips any line that is not `accepted` or `refused` followed by two integers. Three instances of one shape in one cut is not three mistakes but one rule that was remembered instead of enforced, so `scripts/row-degraded-mode.sh` enforces it: it moves every optional file dependency the tree knows about out of the way, runs each row that reads one, and asserts both halves - exit 0, and a printed line saying what was not measured. A row that fails there is a row that fails on the machine every commit runs in; a row that passes silently there is worse, because it certifies a figure it never measured. The inventory it covers is two optional dependencies: the object, read by `row-arm64-object-coverage.sh`, `row-arm64-arm-row-reconciliation.sh` and `entry-figures.py`, and the translator's per-word census, read by `arm64-object-drift.py` and `entry-figures.py`. The toolchain - cargo, clang, llvm-mc and the oracle wheel - is required rather than optional, because a row without it produces no answer rather than a weaker one, and it is listed in the script so the two classes stay apart. What the inventory does not yet cover is the rest of the outside reads: several rows read build logs and fixtures under `/tmp` that their own earlier steps write, and no sweep has yet separated "written by this row" from "expected to be there". That list is the next cut's.
+
+**What this entry does not establish.** It does not establish that the corpora now cover every arm's fields, only that every arm is reached by some case. It does not establish that a future arm cannot be added with a case that exercises it without exercising anything it does: reaching an arm and testing what the arm does are different claims, and only the first is asserted here. It does not establish that the other rows with an optional dependency were run in their dependency-absent mode anywhere but this host. And it does not establish that the five cases would fail if their arm stopped accepting the word: they assert that both engines agree on the word, which the row's own accounting would catch as a missing case only if the arm stopped accepting it entirely.
+
+Executable tree: `3d20f96aa52017b9` over 1088 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

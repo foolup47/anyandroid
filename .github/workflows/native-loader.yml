@@ -702,6 +702,7 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-pdata-evidence.sh
           bash scripts/ci-log.sh bash scripts/row-entry-numbers.sh
           bash scripts/ci-log.sh bash scripts/row-entry-figures.sh
+          bash scripts/ci-log.sh bash scripts/row-degraded-mode.sh
           bash scripts/ci-log.sh bash scripts/row-entry-structure.sh
           bash scripts/ci-log.sh bash scripts/row-entry-tree-corrections.sh
           bash scripts/ci-log.sh bash scripts/row-python-encoding.sh
