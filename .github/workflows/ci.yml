@@ -28,8 +28,11 @@ env:
 # Two pushes cannot race this workflow, and a second push to the same ref cancels the run the first one started
 # (docs/DECISIONS.md entry 136). A re-run is a new attempt of the same run, which is why nothing here resolves an
 # artifact by a name that does not carry the attempt.
+# Keyed on the sha, not the ref: a push to main cancelled the run that was already gating the previous sha, so 694's
+# Linux gate was cancelled two minutes in by 695's push and the record had no gate for 694 at all. A cancelled run is not
+# a pass, and a group keyed on the ref makes every push cancel its predecessor (docs/DECISIONS.md entry 697).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:

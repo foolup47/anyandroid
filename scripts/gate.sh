@@ -336,6 +336,8 @@ step bash scripts/row-arm64-pair-histogram.sh
 # What P0 actually executes, form by form, and what the reference does with the word the pair's trap named
 # (docs/DECISIONS.md entry 694). The object histogram ranked bytes; this one ranks the instructions a run executes.
 step bash scripts/row-arm64-p0-histogram.sh
+# What a block run costs before it runs anything, split from what a guest instruction costs (docs/DECISIONS.md entry 697)
+step bash scripts/row-arm64-block-micro.sh
 # The two figures that were measured inside entry-figures.py rather than by a row (docs/DECISIONS.md entry 680): the crate
 # test count and the object drift. Both print a line the figures block is read from, and both say by name when they cannot
 # measure here, so a host without the census or without cargo reports the keys as uncompared instead of a red.

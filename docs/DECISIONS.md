@@ -33572,3 +33572,49 @@ translator_accepted 2505181
 Executable tree: `15500e900164088d` over 1102 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 697. A block run costs 132 nanoseconds before it runs anything
+
+696 ended with 677 nanoseconds per block for 2.86 guest instructions, which is 237 per guest instruction against the interpreter's 16.5, and with the reading that the block's fixed overhead was the thing to remove. This entry splits that number before anything is changed, and the split says the overhead is not only fixed: a block run costs 132 nanoseconds before it executes a single guest instruction, and a guest instruction that touches memory costs 189 more.
+
+**1. The split, measured on a block that does nothing.** `examples/block_micro.rs` builds one block and runs it in a loop, so the call, the copy into the executable page, the prologue and the epilogue are measured with no guest work in them. `arm64 block micro: fixed 132 ns per block run, 33 ns per nop instruction, 189 ns per instruction that touches memory`, from these lines: `block_micro: 1 nop(s), 45 bytes of emitted code, 300000 run(s), 132 ns per run, 132 ns per instruction`, the same 132 for four nops (`132 ns per run, 33 ns per instruction`), and `block_micro: 3 instruction(s) touching memory (ldr, add, str), 261 bytes of emitted code, 300000 run(s), 567 ns per run, 189 ns per instruction`. A nop costs nothing to execute, so its per-run cost is the fixed cost; the four-nop block costs the same per run, so the fixed cost does not grow with the block; and the block that loads, adds and stores costs 567 for the same three-instruction shape, which is 435 nanoseconds of guest work on top of the same 132.
+
+**2. What that says about the P0 number.** 501 nanoseconds per block for 2.86 instructions is 132 fixed plus about 129 per instruction, which is the same split the micro blocks show. The harness around the run is small by comparison: the dispatch breakdown from 696 gives 149 nanoseconds per lookup and 28 for building the context. So the liveness the last cut proposed, syncing only the registers a block reads and writes instead of copying the whole context, can recover at most the 28 nanoseconds the context copy costs, which is 4% of a block run; the emitted code's per-instruction cost is the rest.
+
+**3. The arithmetic against the bar, which is why this is a decision and not a cut.** The interpreter charges 68,330 nanoseconds for 4,130 instructions, 16.5 each. Ten times faster than the interpreter is 1.65 nanoseconds per guest instruction. The emitted code charges 33 nanoseconds for a nop and 189 for an instruction that touches memory, and 132 per block before it starts. Remove the block's fixed cost entirely and chain every block directly to the next, and the floor is the per-instruction cost: 20 times the bar for a nop and 115 times for a load or a store. No amount of block-level work reaches 1.65 nanoseconds per instruction from there, and the four form families do not touch it either: they change which instructions run translated and not what a translated instruction costs.
+
+**4. What chaining would buy, measured rather than assumed.** The dispatcher's share of a block run is the lookup at 149 nanoseconds plus the context at 28; chaining a block that ends in a jump to a compiled pc removes the return to the dispatcher and the lookup, and leaves the 132 fixed cost and the per-instruction work. On 2.86 instructions per block that is about 309 of the 677 nanoseconds, so the hybrid would go from 10.5 times slower than the interpreter to roughly 7, which is not the bar and is not close to it.
+
+**5. Why the answer to tonight's question is the per-instruction code.** The design is overhead-bound per instruction rather than per block: each guest instruction loads its operands out of the context, stores its result back, and, for a load or a store, goes through a bounds-checked access function, which is 87 bytes of emitted code per instruction in the memory block. Making the ratio real needs the guest registers kept in host registers across a block and the access function inlined, which is a change to how the translator emits code rather than another row, and it is the kind of change the stage should be judged on deliberately.
+
+**6. The row, and the two checks that can fail.** `scripts/row-arm64-block-micro.sh` asserts that the fixed cost does not grow with the instruction count, one nop against four, and that the block that touches memory costs more per instruction than the nop block. The first catches a "fixed cost" that is not fixed, and the second catches a measurement in which the memory traffic the entry blames is not visible.
+
+**7. The gate's concurrency group, keyed on the sha.** `ci.yml` keyed its group on `ci-${{ github.ref }}` with `cancel-in-progress: true`, so every push to main cancelled the run that was gating the sha before it: 695's push cancelled 694's Linux gate two minutes in, and the record has no Linux gate for 694. A cancelled run is not a pass, and a group keyed on the ref makes every push cancel its predecessor, which is the same shape as a gate that skips rather than fails. The group is now `ci-${{ github.sha }}`, so a push cancels only a re-run of its own sha, and `native-loader.yml`'s group already carries the event and the sha for the same reason (entry 366).
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 104
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2513621
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 104
+object_covered 2513621
+object_percent 79.431
+object_rows 104
+object_words 3164528
+pair_agreed 239
+pair_differed 0
+pair_enumerated 447
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2505181
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish how much of the 189 nanoseconds per memory instruction is the bounds check and how much is the context traffic, which is the first thing the code change would need. It does not establish what keeping guest registers in host registers would cost in emitted code size or in the fault path. It does not establish the four form families, the object-wide interpreter gap, the trap's word site, the oracle's per-case fault, or the pc comparison, all carried.
+
+Executable tree: `7d25acff5c9b12c0` over 1104 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
