@@ -722,6 +722,7 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-arm64-stops.sh
           bash scripts/ci-log.sh bash scripts/row-arm64-pair.sh
           bash scripts/ci-log.sh bash scripts/row-arm64-pair-histogram.sh
+          bash scripts/ci-log.sh bash scripts/row-arm64-p0-histogram.sh
           bash scripts/ci-log.sh bash scripts/row-crate-tests.sh
           bash scripts/ci-log.sh bash scripts/row-arm64-object-drift.sh
           bash scripts/ci-log.sh bash scripts/row-entry-figures.sh

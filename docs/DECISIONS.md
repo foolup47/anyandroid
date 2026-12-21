@@ -33417,3 +33417,45 @@ translator_accepted 2505181
 Executable tree: `ea8e1d900264ea42` over 1100 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 694. What P0 executes, and the form that costs the whole block
+
+693 measured what the object histogram is worth: 79.431% of the object by word frequency is 9.30% of the instructions the P0 benchmark runs. That makes the object ranking a claim about bytes, and the numbers that decide the next cuts are about the run. This entry measures the run. A new row, `scripts/row-arm64-p0-histogram.sh`, steps the interpreter over one iteration of the P0 case, records every address it executes, and asks the translator about the word at each of those addresses one instruction at a time, so what follows is the executed instruction stream and not a scan of anything.
+
+**1. The numbers, on one line.** The row prints: `arm64 p0 histogram: instructions 4130 translated 3165 refused 965 blocks_run 203 distinct_blocks 670 forms_executed 15 of 104 top10 4072 (98.596%)`. One iteration of `mbedtls_des3_crypt_ecb` at 0x10b5890 executes 4,130 instructions. 3,165 of them, 76.6%, are words the translator takes; 965, 23.4%, are words no form in the table admits. Fifteen of the table's 104 forms appear in the run at all, and the ten largest cover 4,072 of the 4,130, which is 98.596% of P0's instruction count.
+
+**2. The block builder turns one refusal into a whole run, and that is where the 9.30% comes from.** `build` returns `Err` for the block when any instruction inside it refuses, so a block that spans a refused word is discarded whole and only its first instruction runs in the interpreter. The next address then starts a block that meets the same refusal ahead of it and falls back again, until some address starts a block that reaches a branch with no refusal between. That is why the bench prints 384 translated instructions per iteration (7,680 over 20) while 3,165 of the 4,130 are words the translator takes one at a time: 2,781 instructions are individually translatable and still execute as fallbacks because of a refusal somewhere else in the block they would have been part of. The translated path executes the same 4,130 instructions the interpreter does, which the row asserts, so the two engines are on the same path and the gap is the builder's granularity rather than a divergence.
+
+**3. The refusals are ten words and four families.** 938 of the 965 refused instructions, 97.2%, are ten encodings: `eor w8, w8, w9` 392 times, `and w10, w9, #0x3f` 288, `and w9, w8, #0x3f` 96, `eor w9, w8, w9` 96, `orr w9, w9, w10, lsl #28` 48, `eor w8, w8, w10` 6, `and w8, w8, w9, lsl #2` 4, `rev w8, w8` 4, `and w8, w8, #0xffff` 2, `and w8, w8, #0xff00ff` 2. Mnemonics from `llvm-mc-14 --disassemble --triple=aarch64` over those ten words. Not one of them is a load, a store or a branch: they are the logical shifted-register family, the logical immediate family and `rev`. That is the size of the short list the 10x bar needs, and it is short: a form that costs 392 instructions out of 4,130 is one the object and the run both use constantly.
+
+**4. The reference's authority, asked rather than inferred.** The withdrawn case's trap named an instruction at a target the oracle executed, and the reading offered for it was that the interpreter refuses a form the oracle runs. Asked directly, with operands that cannot fault, the interpreter's own decode of 0xa9031d86 prints `interpreter executed`, the translator prints `translates`, and the table names the form `stp_x`. So the interpreter is not refusing that instruction, and the reading does not hold: the zero `word` in the trap report is the report's defect, still open since 693, not a decode gap. The row asserts the interpreter executes it and the table names it `stp_x`, so a change that drops the form reds here. Which oracle is authoritative: the b1a row, which compares the interpreter against Unicorn's golden, is the strong reference for a form both engines run, and Unicorn's golden is the only reference for a form the interpreter refuses. Nothing in this cut shows the interpreter narrower than the translator on any word P0 executes, because it executes all 4,130 of them.
+
+**5. The checks, and the proof that they can fail.** The row asserts that the two buckets sum to the instruction count, that both engines execute the same number of instructions, that the form buckets cover the stream exactly, that the printed top ten is the sum of the ten largest buckets, that its percentage is recomputable from the two numbers beside it, that no more blocks ran than distinct start addresses were asked for, and that the word probe says what it says. Forced failure: with the expected `interpreter executed` line rewritten to `0xdeadbeef`, the row prints `FAILED: the interpreter does not execute 0xa9031d86, the word the pair's trap named` and `verdict - 1 check(s) failed`.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 104
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2513621
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 104
+object_covered 2513621
+object_percent 79.431
+object_rows 104
+object_words 3164528
+pair_agreed 239
+pair_differed 0
+pair_enumerated 447
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2505181
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish the trap's word site, the oracle's per-case fault, or the pc comparison in the pair, all three unchanged from the entry before this one. It does not establish the interpreter's coverage gap across the object: it measures P0's executed stream, where the interpreter executes every instruction, so the gap that would make the pair's authority decline as the table grows is left to the next ranking after this one. It does not establish what the short list costs: the share of P0's executed instructions that no form admits is the size of the work and not its price, and the instructions the builder discards along with their blocks are a prediction this entry does not test by adding a form.
+
+Executable tree: `72ada1e7f7775a18` over 1102 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
