@@ -15,8 +15,13 @@ if [ ! -f "$OUT" ]; then
   # scripts/fetch.sh prints the downloader's own exit status and stderr per attempt, and tells a downloader error apart
   # from no bytes and from the wrong bytes (docs/DECISIONS.md entry 335).
   . scripts/fetch.sh
-  if ! fetch_pinned "editor-apk" "$URL" "$OUT" "$SHA"; then
-    echo "editor-apk: could not fetch the pinned APK from F-Droid; the attempts' own words are above" >&2
+  rc=0
+  fetch_pinned "editor-apk" "$URL" "$OUT" "$SHA" || rc=$?
+  if [ "$rc" -eq 3 ]; then
+    echo "editor-apk: could not fetch the pinned APK from F-Droid, which is an environment; the attempts' own words are above" >&2
+    exit 3
+  elif [ "$rc" -ne 0 ]; then
+    echo "editor-apk: FAILED: the bytes came back and are not the pinned APK (exit $rc), so the pinned input changed under us; the attempts' own words are above" >&2
     exit 1
   fi
 fi

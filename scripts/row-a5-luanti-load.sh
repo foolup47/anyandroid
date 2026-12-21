@@ -44,8 +44,18 @@ apk=$cache/net.minetest.minetest_5180001.apk
 skip() { echo "a5 luanti load: skipped, $1 - the object was not loaded in this run"; exit 0; }
 
 if [ ! -f "$apk" ]; then
-  fetch_pinned "a5 luanti load apk" "$url" "$apk" "$apk_sha" ||
-    { echo "a5 luanti load apk: FAILED: the pinned APK could not be fetched from $url, and this row needs those bytes"; exit 1; }
+  # Three outcomes, not two: 3 is "the bytes never came", an environment, and skips; anything else is "the bytes came and
+  # are not the pinned APK", a defect, and reds naming the code. This row red on both before, so a runner without a
+  # network and a changed pin produced the same line (docs/DECISIONS.md entries 688, 690 and 691).
+  fetch_rc=0
+  fetch_pinned "a5 luanti load apk" "$url" "$apk" "$apk_sha" || fetch_rc=$?
+  if [ "$fetch_rc" -eq 3 ]; then
+    echo "a5 luanti load apk: skipped: the pinned APK could not be fetched, which is an environment; the fetch's own reason is above"
+    exit 0
+  elif [ "$fetch_rc" -ne 0 ]; then
+    echo "a5 luanti load apk: FAILED: the pinned APK came back as other bytes (exit $fetch_rc), so the pinned input changed under us; the fetch's own reason is above"
+    exit 1
+  fi
 fi
 [ "$(sha256sum "$apk" | cut -d' ' -f1)" = "$apk_sha" ] ||
   { echo "a5 luanti load: the APK at $apk is not the pinned one, so the wrong bytes would have been loaded"; exit 1; }

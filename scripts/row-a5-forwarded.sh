@@ -28,8 +28,18 @@ apk=$cache/de.blinkt.openvpn_225.apk
 skip() { echo "a5 forwarded: skipped, $1 - the forwarded names are not exercised in this run"; exit 0; }
 
 if [ ! -f "$apk" ]; then
-  fetch_pinned "a5 forwarded apk" "$url" "$apk" "$apk_sha" ||
-    { echo "a5 forwarded apk: FAILED: the pinned APK could not be fetched from $url, and this row needs those bytes"; exit 1; }
+  # Three outcomes, not two: 3 is "the bytes never came", an environment, and skips; anything else is "the bytes came and
+  # are not the pinned APK", a defect, and reds naming the code. This row red on both before, so a runner without a
+  # network and a changed pin produced the same line (docs/DECISIONS.md entries 688, 690 and 691).
+  fetch_rc=0
+  fetch_pinned "a5 forwarded apk" "$url" "$apk" "$apk_sha" || fetch_rc=$?
+  if [ "$fetch_rc" -eq 3 ]; then
+    echo "a5 forwarded apk: skipped: the pinned APK could not be fetched, which is an environment; the fetch's own reason is above"
+    exit 0
+  elif [ "$fetch_rc" -ne 0 ]; then
+    echo "a5 forwarded apk: FAILED: the pinned APK came back as other bytes (exit $fetch_rc), so the pinned input changed under us; the fetch's own reason is above"
+    exit 1
+  fi
 fi
 [ "$(stat -c%s "$apk")" = "$apk_size" ] || { echo "a5 forwarded: the APK is $(stat -c%s "$apk") bytes, the pin says $apk_size"; exit 1; }
 [ "$(sha256sum "$apk" | awk '{print $1}')" = "$apk_sha" ] || { echo "a5 forwarded: the APK does not match its pin"; exit 1; }

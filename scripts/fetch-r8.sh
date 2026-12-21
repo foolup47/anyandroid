@@ -17,10 +17,15 @@ if [ ! -f "$R8_JAR" ]; then
   # scripts/fetch.sh prints the downloader's own exit status and stderr per attempt, and tells a downloader error apart
   # from no bytes and from the wrong bytes (docs/DECISIONS.md entry 335).
   . scripts/fetch.sh
-  if ! fetch_pinned "fetch-r8" \
+  rc=0
+  fetch_pinned "fetch-r8" \
       "https://dl.google.com/android/maven2/com/android/tools/r8/$R8_VERSION/r8-$R8_VERSION.jar" \
-      "$R8_JAR" "$R8_SHA256"; then
-    echo "fetch-r8: could not fetch r8-$R8_VERSION.jar; every row that runs D8 measures nothing without it" >&2
+      "$R8_JAR" "$R8_SHA256" || rc=$?
+  if [ "$rc" -eq 3 ]; then
+    echo "fetch-r8: could not fetch r8-$R8_VERSION.jar, which is an environment; every row that runs D8 measures nothing without it" >&2
+    exit 3
+  elif [ "$rc" -ne 0 ]; then
+    echo "fetch-r8: FAILED: the bytes came back and are not the pinned r8-$R8_VERSION.jar (exit $rc), so the pinned input changed under us" >&2
     exit 1
   fi
 fi

@@ -34,15 +34,26 @@ else
   # downloader error apart from no bytes and from the wrong bytes (docs/DECISIONS.md entry 335).
   . scripts/fetch.sh
   fetched=""
+  wrong=0
   for url in "https://f-droid.org/repo/$APK" "https://f-droid.org/archive/$APK"; do
-    if fetch_pinned "android-object" "$url" "$DIR/$APK" "$APK_SHA256"; then
+    rc=0
+    fetch_pinned "android-object" "$url" "$DIR/$APK" "$APK_SHA256" || rc=$?
+    if [ "$rc" -eq 0 ]; then
       fetched=$url
       break
     fi
+    # One location answering with the wrong bytes is a defect even if the other has no bytes at all: the pinned input
+    # changed under us somewhere, and a caller that turned that into "no network" would hide it (docs/DECISIONS.md
+    # entries 688 and 691).
+    [ "$rc" -ne 3 ] && wrong=1
   done
   if [ -z "$fetched" ]; then
-    echo "android-object: could not fetch the pinned apk from either location; this row measures nothing" >&2
-    exit 1
+    if [ "$wrong" -eq 1 ]; then
+      echo "android-object: FAILED: the bytes came back and are not the pinned apk, so the pinned input changed under us; this is a defect, not an environment" >&2
+      exit 1
+    fi
+    echo "android-object: could not fetch the pinned apk from either location, which is an environment; this row measures nothing" >&2
+    exit 3
   fi
 fi
 
