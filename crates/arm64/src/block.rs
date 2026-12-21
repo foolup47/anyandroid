@@ -703,7 +703,22 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
     let mut insns = 0usize;
     loop {
         if insns >= max_insns {
-            return Err(BuildError::PastEnd { pc });
+            // The instruction limit ends the block where it stands instead of discarding it. A block is a run of words the
+            // translator can take, and a run that reaches the limit is still a run: refusing it here sent the whole window
+            // to the interpreter one instruction at a time, which is the same all-or-nothing failure a refused word caused
+            // (docs/DECISIONS.md entry 695).
+            if insns == 0 {
+                return Err(BuildError::PastEnd { pc });
+            }
+            emit::mov_imm64(&mut a.bytes, Reg::RAX, at);
+            finish(&mut a);
+            return Ok(Block {
+                bytes: a.bytes,
+                start_pc: pc,
+                end_pc: at,
+                insns,
+                arm: a.arm,
+            });
         }
         let word = read_word(mem, at).ok_or(BuildError::Unsupported { pc: at, word: 0 })?;
         // The arm's name belongs to the first instruction and only to it: a later word in the same block would otherwise
@@ -715,7 +730,29 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
         if insns > 0 {
             a.arm = named_so_far;
         }
-        match translated? {
+        // A word the builder cannot translate ends the block at its own address instead of discarding the instructions
+        // already emitted. Those instructions are ones the translator can run, and the dispatcher's refusal path already
+        // runs one instruction in the interpreter and asks again at the next pc, so the block ends by handing control to
+        // the refusing address: a refusal costs one instruction rather than the whole run of translatable words around it
+        // (docs/DECISIONS.md entry 695). With nothing emitted yet there is no prefix, so the refusal is still the error.
+        let translated = match translated {
+            Ok(flow) => flow,
+            Err(e) => {
+                if insns == 0 {
+                    return Err(e);
+                }
+                emit::mov_imm64(&mut a.bytes, Reg::RAX, at);
+                finish(&mut a);
+                return Ok(Block {
+                    bytes: a.bytes,
+                    start_pc: pc,
+                    end_pc: at,
+                    insns,
+                    arm: a.arm,
+                });
+            }
+        };
+        match translated {
             Flow::Next => {
                 at += 4;
                 insns += 1;
@@ -2760,6 +2797,26 @@ mod tests {
                 // mode it does not honour.
             }
             Err(other) => panic!("the builder failed for a reason other than a refusal: {other:?}"),
+            Ok(block) if block.insns < words.len() => {
+                // A prefix block, which is the shape entry 695 introduced: the block covers the words before the first
+                // refusal and ends at it. The property this test exists for still holds and holds differently - the
+                // rounding-sensitive word is not in the block, the block hands over exactly at that word, and the
+                // builder refuses the word it hands over to, so the mode cannot be silently ignored by the translator
+                // either. Before 695 this arm did not exist because the block was all or nothing.
+                assert_eq!(
+                    block.end_pc,
+                    CODE + 4 * block.insns as u64,
+                    "a prefix block must hand over at the word after its last translated one"
+                );
+                assert!(
+                    matches!(
+                        build(&mem, block.end_pc, 1),
+                        Err(BuildError::Unsupported { .. }) | Err(BuildError::StackPointer { .. })
+                    ),
+                    "the address a prefix block hands over to must be one the builder refuses, or the block stopped early for another reason"
+                );
+                block.run(&mut ctx);
+            }
             Ok(block) => {
                 block.run(&mut ctx);
                 assert_eq!(

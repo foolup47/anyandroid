@@ -33459,3 +33459,64 @@ translator_accepted 2505181
 Executable tree: `72ada1e7f7775a18` over 1102 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 695. A block that meets a refusal keeps the instructions before it
+
+694 measured the cost of block granularity: 3,165 of P0's 4,130 executed instructions are words the translator takes one at a time, and only 384 of them ran translated, because `build` returned `Err` for the whole block when any instruction inside it refused and the dispatcher then fell back one instruction at a time until some address started a block that reached a branch with no refusal between. 2,781 instructions per iteration were translatable and executed in the interpreter anyway. This entry changes that, and it changes nothing else: no new form, no new mask, no new row in the table.
+
+**1. The change, in `build`.** A word the builder meets that it cannot translate now ends the block at its own address instead of discarding the block, and the instructions before it stay: they are ones the translator can run, so the block finishes by setting the next pc to the refusing address, and the dispatcher's existing refusal path runs that one instruction in the interpreter and asks again at the next pc. With nothing emitted yet there is no prefix and the refusal is still the error. The instruction limit takes the same shape: reaching `max_insns` used to return `PastEnd` and throw the window away, which was the same all-or-nothing failure by another route, and it now ends the block where it stands.
+
+**2. What it recovered, measured by the same two rows.** The histogram: `arm64 p0 histogram: instructions 4130 translated 3165 refused 965 blocks_run 1108 distinct_blocks 348 forms_executed 15 of 104 top10 4072 (98.596%)` and `the translated path runs 3165 instruction(s) inside a block and 965 as fallback(s)`. Against 694's 384 translated per iteration, the translated path now runs 3,165 of the 4,130 inside blocks: the 2,781 instructions 694 named are recovered exactly, and the fallbacks left are the 965 words no form admits. The bench prints `fraction 0.7663 blocks 22160 avg_block_instructions 2.86 cache_hits 21979 cache_misses 19481 interpreter_median_ns 68602 translated_median_ns 3257537 interpreter_over_translated 0.021 (mix)` with `translated 63300 instruction(s), fell back 19300, over 20 iterations`. The fraction moved from 0.0930 to 0.7663.
+
+**3. The ratio got worse, and the line says why.** `interpreter_over_translated` went from 0.075 to 0.021: the hybrid is now 47 times slower than the interpreter instead of 13.3. The same line carries the reason: `blocks 22160` against 203, and `cache_misses 19481` over 20 iterations against 348 distinct start addresses, so a block is being rebuilt on nearly every visit. Building 1,108 blocks per iteration and emitting code for each costs more than the interpreter saves, and that is the next measurement, not a claim about the translator's speed. This entry does not report the change as a speed improvement; it reports the fraction, which is what the change was for, and the build cost it exposed.
+
+**4. The stack pointer the harness never carried, which the change exposed.** The first run after the change faulted: `p0_histogram: the translated block faulted at pc=0x10b5894 addr=0xffffffffffffffb8 len=8`, the second instruction of the function, at address -0x48. The cause is in the harness and not in the translator: `Ctx` keeps the stack pointer in `x[31]` (`CTX_SP` is `CTX_X + 31 * 8`), the interpreter keeps its own in `Machine::sp`, and both P0 examples copied `x[0..31]` into the context and left the slot at zero, so every SP-relative access in a translated block computed from address 0. That was invisible while a block containing an SP-relative instruction was refused wholesale, and it stopped being invisible the moment a prefix block ran one. Both examples now carry `m.sp` in and out through `ctx.x[31]`, and the fault went away. A block that runs SP-relative code with a zero stack pointer is a defect the pair could not see either, because the pair's own harness sets `x[31]` (entry 692's shape) and the P0 harness did not.
+
+**5. Self-modifying code, in a world where a block is shorter than the run around it.** The cache keys a block on its start pc together with the generation of every granule in the build window (`max_insns * 4` bytes from the start), which is at least the bytes the block covers, so a write anywhere inside the prefix invalidates the block and it is rebuilt. The refusing word at the block's end is never part of a block: it is read from the image by the interpreter at the next dispatch, and the refusal cache already keys on the word as well as the address (entry 640), so a word rewritten under a refusal is re-decided rather than served from the cache. What a shorter block does change is the unit of invalidation: a write after a block's end no longer invalidates it, which is correct because the block does not run those bytes, and a write inside it still does.
+
+**6. The row's own check changed with the change.** `row-arm64-p0-histogram.sh` used to assert that no more blocks ran than distinct start addresses were asked for. That relation is false now for the reason section 3 gives: a start whose block ends at a refusal can be rebuilt, so one address can run more than one block. The row asserts the split instead, that the translated path's block instructions plus its fallbacks are the whole executed stream and that the block half is not zero, and it still asserts that both engines execute the same count.
+
+**7. 694's section 3, corrected by name, and the row prints what an entry quotes.** 694's section 3 gave one of the ten refused words as `and w8, w8, w9, lsl #2` for 0x0a090108. That word is plain `and w8, w8, w9`: the transcription was of a different word, and a line in an entry that the tree's own output does not produce is the class entry 691 named. The row now disassembles the words it printed, with `llvm-mc-14`, and prints the mnemonic beside the count and the encoding, so an entry quotes a line rather than assembling one:
+
+```
+arm64 p0 histogram: refusal 392 0x4a090108 unsupported eor	w8, w8, w9
+arm64 p0 histogram: refusal 288 0x1200152a unsupported and	w10, w9, #0x3f
+arm64 p0 histogram: refusal 96 0x12001509 unsupported and	w9, w8, #0x3f
+arm64 p0 histogram: refusal 96 0x4a090109 unsupported eor	w9, w8, w9
+arm64 p0 histogram: refusal 48 0x2a0a7129 unsupported orr	w9, w9, w10, lsl #28
+arm64 p0 histogram: refusal 6 0x4a0a0108 unsupported eor	w8, w8, w10
+arm64 p0 histogram: refusal 4 0x0a090108 unsupported and	w8, w8, w9
+arm64 p0 histogram: refusal 4 0x5ac00908 unsupported rev	w8, w8
+arm64 p0 histogram: refusal 2 0x12003d08 unsupported and	w8, w8, #0xffff
+arm64 p0 histogram: refusal 2 0x12009d08 unsupported and	w8, w8, #0xff00ff
+```
+
+The counts are 694's and they are unchanged; the mnemonics beside them are the row's output, and the row refuses to print any mnemonic at all if `llvm-mc-14` returns a different number of lines than it was given words, rather than printing a misaligned one.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 104
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2513621
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 104
+object_covered 2513621
+object_percent 79.431
+object_rows 104
+object_words 3164528
+pair_agreed 239
+pair_differed 0
+pair_enumerated 447
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2505181
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish the translator's speed: the ratio moved the wrong way and the build cost per block is now the thing to measure. It does not establish where that cost is, whether in emission, in allocation, or in the cache deciding to rebuild, and it does not establish that the cache's misses are avoidable. It does not establish the four form families 694 ranked, the object-wide interpreter gap, the trap's word site, the oracle's per-case fault, or the pc comparison, all carried.
+
+Executable tree: `ce725663094de675` over 1102 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

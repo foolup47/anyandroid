@@ -135,6 +135,11 @@ fn main() -> ExitCode {
                         ..Ctx::default()
                     };
                     ctx.x[..31].copy_from_slice(&m.x);
+                    // x[31] is the stack pointer's slot in the context (CTX_SP = CTX_X + 31 * 8), and the interpreter keeps its
+                    // stack pointer in a field of its own: a translated path that copies x0..x30 and leaves the slot zero runs every
+                    // SP-relative access at address 0. That was invisible while a block that touched SP was refused, and a prefix block
+                    // that ends at the refusal runs it (docs/DECISIONS.md entry 695).
+                    ctx.x[31] = m.sp;
                     let next = match block.run(&mut ctx) {
                         anyandroid_arm64::block::Ended::Next(pc) => pc,
                         anyandroid_arm64::block::Ended::Fault => {
@@ -146,6 +151,7 @@ fn main() -> ExitCode {
                         }
                     };
                     m.x.copy_from_slice(&ctx.x[..31]);
+                    m.sp = ctx.x[31];
                     m.nzcv = (ctx.nzcv & 0xf) as u8;
                     translated += insns;
                     blocks += 1;

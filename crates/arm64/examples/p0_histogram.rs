@@ -181,6 +181,8 @@ fn main() -> ExitCode {
     let mut starts: std::collections::BTreeSet<u64> = Default::default();
     let mut block_executions: u64 = 0;
     let mut path_instructions: u64 = 0;
+    let mut path_translated: u64 = 0;
+    let mut path_fell_back: u64 = 0;
     m.pc = entry;
     m.sp = sp;
     m.x = [0; 31];
@@ -211,6 +213,11 @@ fn main() -> ExitCode {
                     ..anyandroid_arm64::block::Ctx::default()
                 };
                 ctx.x[..31].copy_from_slice(&m.x);
+                // x[31] is the stack pointer's slot in the context (CTX_SP = CTX_X + 31 * 8), and the interpreter keeps its
+                // stack pointer in a field of its own: a translated path that copies x0..x30 and leaves the slot zero runs every
+                // SP-relative access at address 0. That was invisible while a block that touched SP was refused, and a prefix block
+                // that ends at the refusal runs it (docs/DECISIONS.md entry 695).
+                ctx.x[31] = m.sp;
                 let next = match block.run(&mut ctx) {
                     anyandroid_arm64::block::Ended::Next(pc) => pc,
                     anyandroid_arm64::block::Ended::Fault => {
@@ -222,8 +229,10 @@ fn main() -> ExitCode {
                     }
                 };
                 m.x.copy_from_slice(&ctx.x[..31]);
+                m.sp = ctx.x[31];
                 m.nzcv = (ctx.nzcv & 0xf) as u8;
                 path_instructions += insns;
+                path_translated += insns;
                 block_executions += 1;
                 m.pc = if next == anyandroid_arm64::block::STOP {
                     m.x[30]
@@ -237,6 +246,7 @@ fn main() -> ExitCode {
                     return ExitCode::from(1);
                 }
                 path_instructions += 1;
+                path_fell_back += 1;
             }
         }
     }
@@ -245,6 +255,8 @@ fn main() -> ExitCode {
     println!("p0h translated {translated}");
     println!("p0h refused {refused}");
     println!("p0h translated_path_instructions {path_instructions}");
+    println!("p0h path_translated {path_translated}");
+    println!("p0h path_fell_back {path_fell_back}");
     println!("p0h block_executions {block_executions}");
     println!("p0h distinct_blocks {}", starts.len());
     println!("p0h forms_table {}", COVERED.len());
