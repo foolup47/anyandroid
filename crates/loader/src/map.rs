@@ -213,6 +213,30 @@ pub fn load(
         })?;
         let at = bias(base, segment.vaddr)?;
         memory.write(at, bytes)?;
+        // The copy, printed when a probe asks for it. The Windows run that reddened on a byte could say that the mapped
+        // contents differed and nothing about which copy wrote them, so the numbers a reader needs are printed here rather
+        // than inferred from the symptom: the file range, the destination, the page it falls in inside the reservation, how
+        // far into that page it starts, and the two congruences the plan's A1 is about - the ELF's 4 KB page and Windows'
+        // 64 KB granule (docs/DECISIONS.md entry 683). A destination one page off is what "the byte the previous page
+        // holds" looks like, and these numbers say whether that is what happened.
+        if std::env::var_os("ANYANDROID_TRACE_COPY").is_some() {
+            eprintln!(
+                "loader copy: segment vaddr {:#x} file[0x{:x}..0x{:x}] {} byte(s) -> {:#x} = base {:#x} + {:#x}, page {} of the reservation, {} byte(s) into that page, offset mod 4096 {} vaddr mod 4096 {}, offset mod 65536 {} vaddr mod 65536 {}",
+                segment.vaddr,
+                from,
+                to,
+                segment.filesz,
+                at,
+                base,
+                segment.vaddr,
+                at.saturating_sub(base) / 4096,
+                at.saturating_sub(base) % 4096,
+                segment.offset % 4096,
+                segment.vaddr % 4096,
+                segment.offset % 65536,
+                segment.vaddr % 65536
+            );
+        }
         let outcome = protections.want(at, segment.memsz, segment.protect())?;
         for change in outcome.changes {
             changes.push((change.page, change.protect));

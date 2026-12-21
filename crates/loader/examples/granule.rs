@@ -49,12 +49,19 @@ fn main() {
         let last = first + segment.memsz - 1;
         let intended_first = loaded.protections.intended(first);
         let intended_last = loaded.protections.intended(last);
+        // The segment's two congruences are printed beside its sizes: the ELF requires p_offset and p_vaddr to agree modulo
+        // the page, and the plan's A1 says Windows' allocation granule is 64 KB against the ELF's 4 KB pages, so a segment
+        // that agrees at 4 KB but not at 64 KB is the case the loader has to emulate rather than map (docs/DECISIONS.md
+        // entry 683).
         println!(
-            "granule: segment {i}: vaddr {:#x} memsz {:#x} filesz {:#x} wants {:?}",
+            "granule: segment {i}: vaddr {:#x} memsz {:#x} filesz {:#x} offset {:#x} wants {:?}, offset and vaddr agree mod 4096: {}, mod 65536: {}",
             segment.vaddr,
             segment.memsz,
             segment.filesz,
-            segment.protect()
+            segment.offset,
+            segment.protect(),
+            segment.offset % 4096 == segment.vaddr % 4096,
+            segment.offset % 65536 == segment.vaddr % 65536
         );
         println!(
             "granule: segment {i}: first page {:#x} intended {:?} hardware {}",

@@ -36,7 +36,10 @@ fi
 
 out=$(mktemp); trap 'rm -f "$out"' EXIT
 rc=0
-cargo run -q -p anyandroid-loader --example granule -- "$obj" > "$out" 2>&1 || rc=$?
+# The copy trace is asked for here rather than in the library's default path: the Windows run that reddened on a byte could
+# say the contents differed and nothing about which copy wrote them, so the four numbers - file range, destination, page of
+# the reservation, and the 4 KB and 64 KB congruences - are printed into this row's log (docs/DECISIONS.md entry 683).
+ANYANDROID_TRACE_COPY=1 cargo run -q -p anyandroid-loader --example granule -- "$obj" > "$out" 2>&1 || rc=$?
 if [ "$rc" != 0 ]; then
   # The example does two things and this row used to blame the first for a failure of the second: it printed "the loader did
   # not map the fixture" for any non-zero exit, while the Windows log shows the mapping succeeded - base and size on the
@@ -56,7 +59,10 @@ fi
 
 # The lines this row reads, printed by the probe and echoed here, so the log shows what was measured rather than a
 # verdict about it.
-grep -E '^granule: (base|page|pages|segment [0-9]+: (first|last) page|segment [0-9]+: byte at)' "$out"
+grep -E '^granule: (base|page|pages|segment [0-9]+: vaddr|segment [0-9]+: (first|last) page|segment [0-9]+: byte at)' "$out"
+# The copy calls, printed by the loader when this row asks for them: the Windows log that reddened on a byte could not say
+# which copy wrote it, and these lines carry the four numbers that answer it (docs/DECISIONS.md entry 683).
+grep -E '^loader copy:' "$out"
 
 grep -qE '^granule: base 0x[0-9a-f]+, on the 64 KB granule, size 0x[0-9a-f]+, is a whole number of granules$' "$out" || {
   echo "a1 granule: the reservation is not on the granule, or its size is not a whole number of granules"; head -3 "$out"; exit 1; }
