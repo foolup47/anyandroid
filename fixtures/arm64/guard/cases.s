@@ -14,8 +14,8 @@ _start:
 
 // The last eight bytes of the region: in bounds, and it must run.
 // compare: x0 x1
-// `sub x10, x10, #8` is a form this translator has no arm for - `sub_imm` does not exist in the table, which these cases
-// found on their first run - so the offset goes through a register, which is `sub_reg` and is covered.
+// The offset goes through a register here, which is `sub_reg`; `case_guard_below_base_imm` below takes the same edge with
+// `sub_imm` now that the table carries it (docs/DECISIONS.md entries 687 and 689).
 case_guard_end_ok:
     adr x10, guard_end
     mov x11, #8
@@ -51,6 +51,17 @@ case_guard_below_base:
     sub x10, x10, x11
     ldr x0, [x10]
     mov x1, #4
+    ret
+
+// Below the base, with the immediate form: `sub x10, x10, #0x400` from `guard_end`, which is the instruction every function
+// prologue uses and which the table refused until entry 687. The region is shorter than 0x400, so the address is below base
+// and the load must fault in both engines rather than wrap.
+// compare: x0 x1
+case_guard_below_base_imm:
+    adr x10, guard_end
+    sub x10, x10, #0x400
+    ldr x0, [x10]
+    mov x1, #5
     ret
 
 // The faulting instruction is the one that would have written x5, and x5 is set before it: the pair compares the state at

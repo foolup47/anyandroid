@@ -1135,7 +1135,7 @@ case_34:
     mov x13, #8960
     add x13, x11, x13
     mov sp, x13
-    .inst 0x710003ff
+    .inst 0x710003e0
     mov x13, #8960
     add x13, x11, x13
     mov sp, x13

@@ -295,7 +295,7 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     // refused; the row is the same mask with the op bit flipped, which is what makes the two tile the encoding rather than
     // overlap it (docs/DECISIONS.md entry 687). The Luanti object carries none of these words, so this buys correctness for
     // the first APK that does rather than coverage here.
-    ("sub_imm", 0x7fc0_0000, 0x5100_0000, RD | RN | SP_SUPPORTED),
+    ("sub_imm", 0x7f80_0000, 0x5100_0000, RD | RN | SP_SUPPORTED),
     ("add_reg", 0xff20_0000, 0x8b00_0000, RD | RN | RM | ZR_OK),
     ("sub_reg", 0xff20_0000, 0xcb00_0000, RD | RN | RM | ZR_OK),
     ("and_reg", 0xff20_0000, 0x8a00_0000, RD | RN | RM | ZR_OK),
@@ -306,7 +306,7 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("ldr_w", 0xffc0_0000, 0xb940_0000, RN | SP_SUPPORTED),
     ("str_w", 0xffc0_0000, 0xb900_0000, RN | SP_SUPPORTED),
     ("subs_reg", 0xff20_001f, 0xeb00_001f, RN), // the compare: Rd is XZR, which is 31, so Rd is not an SP field
-    ("subs_imm", 0x7f80_001f, 0x7100_001f, RN), // the compare against a constant: Rd is XZR
+    ("subs_imm", 0x7f80_0000, 0x7100_0000, RN), // the compare against a constant, and the subtracting form that stores; Rd is XZR at 31, so it is not a declared refusal
     // The move-wide immediate group, enumerated: three opcodes (MOVN, MOVZ, MOVK) times the widths and the 16-bit shifts
     // each width allows - four shifts for 64-bit, two for 32-bit, because hw 2 and 3 are unallocated there and the arm
     // refuses them. The mask pins sf, opc and hw and leaves imm16 and Rd free, so each row is one encoding of the family
@@ -1157,7 +1157,7 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     // subtract immediate, 64-bit, S = 0: the same encoding as add_imm with bit 30 set, and add_imm's mask includes that
     // bit, so this arm has to exist and has to be asked first. Register 31 is the stack pointer here too, and
     // `stack_pointer_refusal` has already refused a word that names it (docs/DECISIONS.md entry 687).
-    if word & 0x7f80_0000 == 0x5100_0000 && (word >> 22) & 0x1 == 0 {
+    if word & 0x7f80_0000 == 0x5100_0000 {
         a.name("sub_imm");
         let imm12 = ((word >> 10) & 0xfff) as i64;
         let sh = (word >> 22) & 0x1;
@@ -1379,8 +1379,10 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
-    // subs immediate, Rd = XZR: the compare against a constant
-    if word & 0x7f80_0000 == 0x7100_0000 && rd == 31 {
+    // subs immediate: the compare against a constant when Rd is XZR, and the subtracting form that stores its result when
+    // it is not. The result is stored before the flags are packed, because packing clobbers RAX and RCX
+    // (docs/DECISIONS.md entry 689).
+    if word & 0x7f80_0000 == 0x7100_0000 {
         a.name("subs_imm");
         refuse_sp(word, pc, "subs_imm", "Rn", rn)?;
         let imm12 = ((word >> 10) & 0xfff) as i32;
@@ -1389,6 +1391,9 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         load_base(a, rn);
         emit::mov_imm64(&mut a.bytes, Reg::RCX, imm as u64);
         emit::sub_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        if rd != 31 {
+            store_base(a, rd, Reg::RAX);
+        }
         pack_flags(a, true);
         return Ok(Flow::Next);
     }

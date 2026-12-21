@@ -305,6 +305,7 @@ step_linux "reads /proc/<pid>/maps" python3 scripts/bionic-maps-retry-test.py
 # tree now, so what says which bytes they are has to be a row.
 step bash scripts/row-arm64-fixture-pins.sh
 step bash scripts/row-arm64-b1a.sh
+step bash scripts/row-arm64-guard.sh
 step bash scripts/row-arm64-block.sh
 # The reconciliation between the arms and the table: every arm that accepts a word has a `COVERED` row, every declared
 # arm is exercised by the committed corpora, and no arm accepts anonymously. It is the row the guard removal depends on,

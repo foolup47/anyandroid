@@ -178,6 +178,10 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-arm64-fixture-pins.sh
       - name: The ARM64 rung B1 groups, against the oracle
         run: bash scripts/ci-log.sh bash scripts/row-arm64-b1a.sh
+      # The guard fixture's own regeneration path: its source against its committed bytes, its source's digest against the
+      # pin beside them, and the golden where the fixture has one (docs/DECISIONS.md entry 689).
+      - name: The guard fixture, against its source
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-guard.sh
       # The translated block against the interpreter on the committed cases, and the adrp targets classified by section
       # (docs/DECISIONS.md entry 621). Both read committed bytes and the pinned object; neither needs an assembler.
       - name: The translated block, against the interpreter

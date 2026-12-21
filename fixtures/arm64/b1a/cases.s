@@ -94,6 +94,19 @@ case_dpimm_subimm:
     sub w5, w4, #0x100
     ret
 
+// Data processing, immediate: the two sub-immediate forms entry 689 added - the shifted immediate (sh = 1, imm12 << 12)
+// and `subs` with a general Rd, which stores the result and sets the flags where the compare form sets them and stores
+// nothing.
+// compare: x1 x2 x3 x4 x5
+case_dpimm_subimm_shifts:
+    mov x1, #0x3000
+    sub x2, x1, #0x1, lsl #12
+    subs x3, x2, #0x1000
+    subs x4, x1, #0x1, lsl #12
+    mov x5, #0x3000
+    subs x5, x5, #0x2000
+    ret
+
 // Data processing, immediate: logical with ands, over masks that exercise the bitmask decoder at
 // several element sizes, and a 32-bit form.
 // compare: x1 x2 x3 x4 x5
