@@ -74,14 +74,6 @@ setup_failed() {
 # Whether the `timeout` on this host is the GNU one. Windows' `timeout.exe` answers `--version` with an error, so the
 # probe is the version banner rather than the command's presence: a gate that believes a different program is its watchdog
 # has no watchdog.
-gate_has_gnu_timeout() {
-  command -v timeout >/dev/null 2>&1 || return 1
-  # Read the banner into a variable and match it in the shell: a pipe into `grep -q` lets the reader exit first and the
-  # writer die of SIGPIPE, which scripts/row-pipe-closure.sh reds (docs/DECISIONS.md entry 679).
-  local banner
-  banner=$(timeout --version 2>/dev/null || true)
-  case "$banner" in *"GNU coreutils"*) return 0;; *) return 1;; esac
-}
 
 step() {
   if ! next_row; then
@@ -120,28 +112,30 @@ step() {
   # quote (docs/DECISIONS.md entry 615).
   local started ended
   started=$(date +%s)
-  if gate_has_gnu_timeout; then
-    timeout --kill-after=10 "$budget" "$@" 2>&1 | tee -a "$GATE_LOG" | tee "$out"
-    rc=${PIPESTATUS[0]}
-  else
-    # No GNU `timeout` here - and Windows ships a `timeout.exe` that is a different program taking different arguments,
-    # which is worse than no timeout at all because it looks like one. The budget is enforced in bash instead: the row
-    # runs in the background and is killed when it passes it, so the guarantee does not depend on which host runs it.
-    # The flag file is how the fallback knows the budget expired rather than the row failing: a killed process's wait
-    # status is a signal number, and reading that as an ordinary failure prints "FAILED (exit 1)" for a row that was
-    # stopped for running too long, which names the wrong thing.
-    local expired watchdog row_pid
-    expired=$(mktemp)
-    "$@" > >(tee -a "$GATE_LOG" | tee "$out") 2>&1 &
-    row_pid=$!
-    ( sleep "$budget"; echo expired > "$expired"; kill -TERM "$row_pid" 2>/dev/null; sleep 5; kill -KILL "$row_pid" 2>/dev/null ) &
-    watchdog=$!
-    rc=0
-    wait "$row_pid" || rc=$?
-    kill "$watchdog" 2>/dev/null || true
-    if [ -s "$expired" ]; then rc=124; fi
-    rm -f "$expired"
-  fi
+  # One path on every host. The first version asked `timeout --version` whether it was GNU coreutils and used `timeout`
+  # where it was and a bash watchdog where it was not, and CI reddened twice over: the banner test rejected a `/usr/bin/timeout`
+  # that works, and the fallback it chose piped the row through process substitutions into two `tee`s, so a row that
+  # starts long-lived children held the pipe open and the gate sat in it until the budget killed it - 20 of a 25-minute run
+  # (docs/DECISIONS.md entry 680). So there is no branch: the row writes to a file, a bash watchdog enforces the budget,
+  # and the file is copied to the log and the console afterwards. A file cannot be held open by a grandchild, and nothing
+  # here asks which program `timeout` is.
+  local expired watchdog row_pid
+  expired=$(mktemp)
+  "$@" > "$out" 2>&1 &
+  row_pid=$!
+  # The watchdog's own fds go to /dev/null. A watchdog that inherits the gate's stdout keeps that pipe open for the whole
+  # budget after the gate has finished, so anything reading the gate's output - a `tail`, a CI step, a chunk log being
+  # collected - waits out a sleep it has no interest in. That is the shape that made two rows look like 600-second hangs
+  # (docs/DECISIONS.md entry 680).
+  ( sleep "$budget"; echo expired > "$expired"; kill -TERM "$row_pid" 2>/dev/null; sleep 5; kill -KILL "$row_pid" 2>/dev/null ) >/dev/null 2>&1 &
+  watchdog=$!
+  rc=0
+  wait "$row_pid" || rc=$?
+  kill "$watchdog" 2>/dev/null || true
+  if [ -s "$expired" ]; then rc=124; fi
+  rm -f "$expired"
+  tee -a "$GATE_LOG" < "$out" > /dev/null
+  cat "$out"
   ended=$(date +%s)
   local elapsed=$((ended - started))
   echo "row elapsed ${elapsed} s" | tee -a "$GATE_LOG"
@@ -159,7 +153,10 @@ step() {
     failed=$((failed + 1))
     failed_names="${failed_names:+$failed_names; }$*"
   fi
-  names=$(sed -n 's/^\([a-z0-9][a-z0-9 _-]*\): skipped,.*/\1/p' "$out" | sort -u | paste -sd', ' -)
+  # A skip line is written `<name>: skipped, <reason>` and that comma is the convention, but a row that writes
+  # `<name>: skipped: <reason>` is saying the same thing and the summary must count it either way (docs/DECISIONS.md
+  # entry 680).
+  names=$(sed -n 's/^\([a-z0-9][a-z0-9 _-]*\): skipped[,:].*/\1/p' "$out" | sort -u | paste -sd', ' -)
   if [ -n "$names" ]; then
     skipped=$((skipped + 1))
     skipped_names="${skipped_names:+$skipped_names, }$names"

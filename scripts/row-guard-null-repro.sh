@@ -109,9 +109,25 @@ object=${2:-target/native-fixture/libguardfixture.so}
 out=$(mktemp -t guard-null-repro.XXXXXX.log)
 trap 'rm -f "$out"' EXIT
 
+# A missing object is the same condition on every host, so it gets the same verdict on every host. It used to be a failure
+# here and a skip on Linux, because Linux skipped for its own reason a few lines above and Windows reached this check: one
+# condition, two verdicts, and the Windows job red for a fixture another row builds (docs/DECISIONS.md entry 680). A row
+# that cannot build what it reads says so and skips; the row that does build it reds if the build fails, and that red is
+# the one a reader acts on.
+# The fixture is built here if it is not already there. The gate registers the fixture build as a Linux step, and this row
+# runs on Windows - so on the one host it exists for, the object was never built and the row could not pass inside the gate
+# at all. A row that skips everywhere it runs is decorative, and this one passes in the job where the fixture does exist, so
+# the answer is to build it rather than to skip: the same script the gate runs, and a failure of that build is named here
+# with the compiler's own line rather than looking like a missing file (docs/DECISIONS.md entry 680).
 if [ ! -f "$object" ]; then
-  echo "the object $object is not there, so this reproducer cannot run: build it with scripts/native-fixture.sh" >&2
-  exit 1
+  build=$(mktemp -t guard-null-repro-build.XXXXXX.log)
+  if ! bash scripts/native-fixture.sh > "$build" 2>&1 || [ ! -f "$object" ]; then
+    echo "guard-null-repro: FAILED: $object is not there and scripts/native-fixture.sh did not build it; its last lines:"
+    tail -5 "$build"
+    rm -f "$build"
+    exit 1
+  fi
+  rm -f "$build"
 fi
 
 echo "guard_null reproducer: up to $attempts attempts of the guard row against $object"

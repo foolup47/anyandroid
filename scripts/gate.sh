@@ -332,6 +332,11 @@ step bash scripts/row-arm64-sp-sweep.sh
 step bash scripts/row-arm64-stops.sh
 step bash scripts/row-arm64-pair.sh
 step bash scripts/row-arm64-pair-histogram.sh
+# The two figures that were measured inside entry-figures.py rather than by a row (docs/DECISIONS.md entry 680): the crate
+# test count and the object drift. Both print a line the figures block is read from, and both say by name when they cannot
+# measure here, so a host without the census or without cargo reports the keys as uncompared instead of a red.
+step bash scripts/row-crate-tests.sh
+step bash scripts/row-arm64-object-drift.sh
 step bash scripts/row-arm64-negcache.sh
 step bash scripts/row-arm64-adrp-sections.sh
 # Rung B2 of the same layer (docs/DECISIONS.md entry 167): the load and store exclusives with their monitor,

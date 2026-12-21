@@ -21,9 +21,14 @@ export PATH="$HOME/.cargo/bin:${PATH:-}"
 
 # The optional dependencies, and the rows that read each one:
 #   /tmp/libluanti-arm64.so   row-arm64-object-coverage.sh, row-arm64-arm-row-reconciliation.sh, entry-figures.py
-#   /tmp/tc677.txt            arm64-object-drift.py (the translator's per-word census over that object)
+#   the census at $LUANTI_CENSUS   row-arm64-object-drift.sh (the translator's per-word census over that object)
+#
+# The census has no default path here. It used to default to /tmp/tc677.txt, which is 677's file: on a host that still had
+# it, this row hid an earlier tree's census and then certified the rows that read it, and the path stayed alive in the tree
+# after entry-figures stopped using it (docs/DECISIONS.md entry 680). Unset means the drift row is already in the mode CI
+# runs, and this row says so rather than hiding a file it invented.
 object=${LUANTI_OBJECT:-/tmp/libluanti-arm64.so}
-census=${LUANTI_CENSUS:-/tmp/tc677.txt}
+census=${LUANTI_CENSUS:-}
 hidden=()
 restore() {
   local p
@@ -43,7 +48,11 @@ hide() {
   fi
 }
 hide "$object"
-hide "$census"
+if [ -n "$census" ]; then
+  hide "$census"
+else
+  echo "degraded mode: no census is configured, so the drift row is already in the mode CI runs"
+fi
 
 failures=0
 check() {
@@ -62,7 +71,7 @@ check() {
   # through a here-string and a single sed, not a pipe into `grep -q`: a reader that exits early leaves the writer to die of
   # SIGPIPE, which is the defect scripts/row-pipe-closure.sh exists for and it caught this row on its first gate run.
   local mode_line
-  mode_line=$(sed -n '/skipped:\|not compared\|NOT RUN\|is not on this host\|probe is the committed corpora/{p;q;}' <<< "$out")
+  mode_line=$(sed -n '/skipped[,:]\|not compared\|NOT RUN\|is not on this host\|probe is the committed corpora/{p;q;}' <<< "$out")
   if [ -n "$mode_line" ]; then
     echo "degraded mode: $what exits 0 and names what it did not measure: $mode_line"
   else
@@ -80,7 +89,7 @@ check() {
 # behind it.
 check "object coverage" bash scripts/row-arm64-object-coverage.sh
 check "arm row" bash scripts/row-arm64-arm-row-reconciliation.sh
-check "object drift" python3 scripts/arm64-object-drift.py
+check "object drift" bash scripts/row-arm64-object-drift.sh
 
 if [ "$failures" -ne 0 ]; then
   echo "degraded mode: $failures row(s) do not degrade - they fail or pass silently where CI runs them"

@@ -35,8 +35,24 @@ if [ "$(head -c 4 "$obj" | od -An -c | tr -d ' \n')" != '177ELF' ]; then
 fi
 
 out=$(mktemp); trap 'rm -f "$out"' EXIT
-cargo run -q -p anyandroid-loader --example granule -- "$obj" > "$out" 2>&1 || {
-  echo "a1 granule: the loader did not map the fixture"; head -5 "$out"; exit 1; }
+rc=0
+cargo run -q -p anyandroid-loader --example granule -- "$obj" > "$out" 2>&1 || rc=$?
+if [ "$rc" != 0 ]; then
+  # The example does two things and this row used to blame the first for a failure of the second: it printed "the loader did
+  # not map the fixture" for any non-zero exit, while the Windows log shows the mapping succeeded - base and size on the
+  # 64 KB granule, four segments, every segment's first and last page - before the run stopped in the protection loop
+  # (docs/DECISIONS.md entry 680). The verdict is read from the example's own output now: a granule base line means the
+  # fixture was mapped, and what failed is the protection comparison after it. The numbers platform.rs prints for that
+  # comparison, the VirtualQuery byte count and the raw Protect word, are in the lines below.
+  if grep -qE '^granule: base ' "$out"; then
+    echo "a1 granule: the mapping succeeded and the protection check failed, not the mapping"
+    grep 'VirtualQuery' "$out" || true
+  else
+    echo "a1 granule: the loader did not map the fixture"
+  fi
+  head -5 "$out"
+  exit 1
+fi
 
 # The lines this row reads, printed by the probe and echoed here, so the log shows what was measured rather than a
 # verdict about it.

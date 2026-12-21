@@ -159,11 +159,21 @@ impl Pages {
         let mut buffer = [0u8; 48];
         let written =
             unsafe { sys::VirtualQuery(at as *const u8, buffer.as_mut_ptr(), buffer.len()) };
-        if written != buffer.len() {
-            return None;
-        }
-        let protect = u32::from_le_bytes([buffer[36], buffer[37], buffer[38], buffer[39]]);
-        if protect == 0 {
+        let protect = if buffer.len() >= 40 {
+            u32::from_le_bytes([buffer[36], buffer[37], buffer[38], buffer[39]])
+        } else {
+            0
+        };
+        if written != buffer.len() || protect == 0 {
+            // None says only that the platform did not answer, and a caller reading it learns nothing about why - which is
+            // where the Windows run of the granule probe stopped: the mapping had succeeded, every segment's pages were
+            // there, and the protection comparison had nothing to compare against (docs/DECISIONS.md entry 680). The two
+            // numbers are printed instead, so the next run says whether VirtualQuery wrote a short buffer or a zero
+            // Protect word, and what it wrote.
+            eprintln!(
+                "granule: VirtualQuery at {at:#x} wrote {written} of {} byte(s), Protect word {protect:#x}",
+                buffer.len()
+            );
             return None;
         }
         Some(sys::name(protect))
