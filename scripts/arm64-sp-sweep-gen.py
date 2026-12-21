@@ -44,6 +44,18 @@ SKIP |= {"ldr_q", "ldr_d", "str_q", "str_d"}
 # Where the field is not a register at all. `adrp` has no register in bits 20:16 or 4:0 (its immediate is split across
 # both), and the load and store immediates carry their offset at 20:16.
 NOT_A_REGISTER = {
+    # The system-register transfers (docs/DECISIONS.md entry 673) name their register in bits 4:0 only: bits 9:5 are the
+    # system register's own encoding (op0/op1/CRn/CRm/op2), so a case that set them to 31 would build a different system
+    # register rather than move a register. Rt is the field these forms have, and the sweep still pokes that.
+    "mrs_nzcv": {RN, RM},
+    "mrs_fpcr": {RN, RM},
+    "mrs_fpsr": {RN, RM},
+    "mrs_tpidr_el0": {RN, RM},
+    "mrs_tpidrro_el0": {RN, RM},
+    "msr_nzcv": {RN, RM},
+    "msr_fpcr": {RN, RM},
+    "msr_fpsr": {RN, RM},
+    "msr_tpidr_el0": {RN, RM},
     # The pair loads and stores carry their offset at 20:16, exactly like the single load and store immediates above: a
     # case that set those bits to 31 reads 248 bytes past its own table, and the two engines then disagree because the
     # bytes past the table are not the same image on both sides. The sweep caught that as `case_43` reading instruction
@@ -94,6 +106,11 @@ def main(argv):
         if name in SKIP:
             continue
         for bit, shift in SHIFT.items():
+            # A field that is not a register is skipped before the mask is tested: poking it builds a different
+            # instruction (a different system register, a different offset), and requiring the mask to still match was
+            # asking the encoding to tolerate a change that is by definition not the same form (docs/DECISIONS.md entry 673).
+            if bit in NOT_A_REGISTER.get(name, ()):
+                continue
             word = (value & ~(0x1F << shift)) | (31 << shift)
             if word & mask != value & mask:
                 print("sp-sweep: %s with %s = 31 is no longer that form (0x%08x)" % (name, LABEL[bit], word), file=sys.stderr)
@@ -121,7 +138,8 @@ def main(argv):
         "_start:",
         "    adr x12, out",
         "    adr x11, scratch",
-        "    add sp, x11, #4096",
+        "    mov x13, #4096",
+        "    add sp, x11, x13",
     ]
     for k in range(len(cases)):
         out.append("    bl case_%d" % k)
@@ -156,7 +174,11 @@ def main(argv):
             "    adr x9, in",
             "    adr x11, scratch",
             "    adr x12, out",
-            "    add x12, x12, #%d" % (72 * k),
+            # A case's slot in `out` is 72 bytes, and past 56 cases 72 * k no longer fits an ADD immediate: the offset goes
+        # through a register so the generator does not have to cap the corpus at a size that happens to assemble
+        # (docs/DECISIONS.md entry 673).
+        "    mov x13, #%d" % (72 * k),
+        "    add x12, x12, x13",
             # Every register the word could name as a base has to hold a mapped address, or a case faults instead of
             # comparing: the input table carries offsets and each one is turned into an address inside the arena.
             "    ldp x0, x1, [x9, #0]",

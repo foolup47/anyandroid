@@ -2268,6 +2268,11 @@ impl Machine {
                 // MRS Xt, FPSR
                 self.w(insn & 0x1f, self.fpsr as u64);
             }
+            _ if insn & 0xffff_ffe0 == 0xd51b_4200 => {
+                // MSR NZCV, Xt: the four flags at bits 31-28. A source of 31 reads zero, so the flags clear.
+                let bits = self.r(insn & 0x1f);
+                self.nzcv = ((bits >> 28) & 0xf) as u8;
+            }
             _ if insn & 0xffff_ffe0 == 0xd51b_4400 => {
                 // MSR FPCR, Xt. The source may be xzr, which the register reader answers as zero.
                 self.fpcr = self.r(insn & 0x1f) as u32;

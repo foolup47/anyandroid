@@ -32528,3 +32528,66 @@ should take from this entry.
 Executable tree: `2e9075e23bfda782` over 1072 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 673. The system-register family, both directions
+
+**1. What the corpus stops on, and what the object executes.** The translator had no system-register arm at all, which is where 35
+of entry 672's 44 moved-later cases now stop: `mrs` is the largest single family left in the stop set. The object's own census puts
+`mrs` at 5562 words of 3164519, and `msr` at zero - the game never executes a system-register write. The corpus still stops on
+`msr` 30 times, and those stops come from this tree's own SP sweep writing SP and TPIDR rather than from real code, so the two
+halves are not equal evidence: `mrs` is the half the game executes and `msr` is the half the corpus exercises, and a reader should
+not take 30 corpus stops for 30 game instructions.
+
+**2. Nine arms, and where the values live.** `mrs` and `msr` for NZCV, FPCR, FPSR, TPIDR_EL0 and TPIDRRO_EL0 (nine forms: `msr`
+has no TPIDRRO_EL0). NZCV stays in the context's own `nzcv` word, which the comparisons already pack into, so `mrs xT, nzcv` reads
+it shifted to bits 31-28 and `msr nzcv, xT` writes the top nibble back. The other four live in a new `sysreg: [u64; 4]` file
+appended after the vector file at `CTX_SYSREG = CTX_V + 512`, so nothing before it moves: `CTX_X` 0, `CTX_SP` 248, `CTX_NZCV` 256,
+`CTX_MEM` 264, `CTX_WRITES` 272, `CTX_V` 416, `CTX_SYSREG` 928, and the context is 960 bytes. A destination of 31 discards and a
+source of 31 reads zero through `st_x`/`ld_x`, like every other general-register position.
+
+**3. The offsets are checked against the struct, not only against literals.** `the_context_offsets_are_the_ones_the_entry_states`
+now asserts `std::mem::offset_of!(Ctx, sysreg) == CTX_SYSREG` and the same for `v`, so a field inserted in front of either file
+reds the test even though the literal is unchanged. Proved by doing it: with `pub probe: u64` inserted between `v` and `sysreg`,
+the test fails with `the sysreg file's offset in the struct is not CTX_SYSREG, so a field moved in front of it`. The literals stay
+because they are what the emitted code addresses; the layout check is what makes them a claim about the struct rather than a
+number typed once.
+
+**4. The case round-trips each transfer, both directions.** `fixtures/arm64/block-b1a/case-sysreg.s` writes TPIDR_EL0, FPCR and
+FPSR from two distinct values and reads each back into a different general register (`msr tpidr_el0, x1` then `mrs x3, tpidr_el0`;
+`msr fpcr, x2` then `mrs x4, fpcr`; `msr fpsr, x2` then `mrs x7, fpsr`), and writes NZCV with 0x30000000 and reads it back into
+x6, and reads TPIDRRO_EL0 into x8 expecting zero because nothing writes a read-only register. `the_system_register_case_round_trips_each_transfer` requires x3 == x1, x4 == x2, x7 == x2, x6 == 0x30000000, x8 == 0 and the context's
+flags word 0x3, on both engines, so an `msr` that wrote nothing and an `mrs` that read nothing both fail: a round trip is the only
+shape in which a system register can be seen in the lanes the pair compares.
+
+**5. FPCR and FPSR are stored and read, and this cut does not honour them.** Nothing here rounds differently because a case wrote
+FPCR: the two registers are carried in the context and read back, and the interpreter's rounding still comes from its own `fpcr`
+field rather than from the context's. So "FPCR implemented" in this entry means "the value survives a write and a read", not
+"rounding modes are honoured", and a case that set a rounding mode and expected a different result would fail. Making the emitted
+code honour FPCR is a separate cut, and this entry says so rather than leaving it to be inferred from the word "implemented".
+
+**6. The numbers.** The pair reads `16 fixture(s) with a case corpus, 268 case(s) enumerated, 59 agreed on x0 to x30, sp, v0 to
+v31 and nzcv, 209 refused a form, 0 differed, floor 4` - 59 against 7 on the 672 tree, because the 35 `mrs` stops and the `msr`
+stops the sweep generated now run to the end. The stops row reads `209 case(s) measured, 0 stop later than the baseline, 0
+regressed, 0 new` against a baseline rewritten in this cut from 252 lines to 209; before the rewrite the moved-later count was 30.
+The crate reads `test result: ok. 53 passed; 0 failed; 0 ignored`. Entry 672 said 52 and the verifier measured 53 on the pushed
+tree; this checkout prints 53 on the 673 tree with this cut's sysreg test included, so the two counts differ by one test I cannot
+account for from the tree, and this entry states the number the tree prints rather than adopting one it cannot reproduce.
+
+**7. Two clauses this cut adds to 672's record, as asked.** 672's section 6 lists the pair forms it does not do - pre- and
+post-index, the `d` and `s` widths, `ldnp`/`stnp` - and it should also have listed the 32-bit integer pair: `stp w4, w5, [x9,
+#0x10]` is not covered by the four arms, and one of 672's 44 moved-later cases stops on exactly that. And the SP sweep's
+generator now skips a non-register field before it tests the mask, because poking bits 9:5 of `mrs` builds a different system
+register rather than the same form with a register moved; that reordering is what let these nine forms into the sweep at all.
+
+**8. What this cut does not do.** It does not make FPCR or FPSR affect any emitted float operation, as section 5 says. It does not
+cover the system registers outside these five - `cntvct_el0`, `tpidr_el1`, the cache and TLB maintenance registers, and the
+`dc`/`ic` forms stay refused - and it does not cover `msr tpidrro_el0`, which the architecture does not have. And it does not
+touch the interpreter's own FPCR use: the interpreter keeps its `fpcr` field and this cut added only its `msr nzcv` arm.
+
+**What this entry does not establish.** Nothing about the performance of the nine arms. Nothing about the rest of the corpus: 59 of
+268 cases agree, which is the number to take from this entry. And nothing about whether the object's 5562 `mrs` words are all
+forms this cut covers: the census counts the mnemonic, and the forms behind it were not broken down.
+
+Executable tree: `c7f92b6696d1cf98` over 1074 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

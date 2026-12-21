@@ -42,6 +42,10 @@ pub struct Ctx {
     /// `CTX_WRITES` 272; a field inserted in front of them would break every block silently, which is why a test reads the
     /// constants and compares them with those numbers rather than trusting this comment.
     pub v: [u128; 32],
+    /// The system registers the corpus transfers: FPCR, FPSR, TPIDR_EL0 and TPIDRRO_EL0, in that order, appended after the
+    /// vector file for the same reason it was appended (docs/DECISIONS.md entry 673). NZCV is not here because the context
+    /// already carries it in `nzcv`, which is the field the emitted comparisons pack into.
+    pub sysreg: [u64; 4],
 }
 
 impl Default for Ctx {
@@ -55,6 +59,7 @@ impl Default for Ctx {
             write_count: 0,
             write_overflow: 0,
             v: [0; 32],
+            sysreg: [0; 4],
         }
     }
 }
@@ -80,6 +85,13 @@ pub const CTX_WRITE_COUNT: i32 = CTX_WRITE_LEN + (WRITE_SLOTS as i32) * 8;
 pub const CTX_WRITE_OVERFLOW: i32 = CTX_WRITE_COUNT + 8;
 /// The vector file's offset: after every field that existed before it, so the emitted code's offsets do not move.
 pub const CTX_V: i32 = CTX_WRITE_OVERFLOW + 8;
+/// The system-register file: FPCR, FPSR, TPIDR_EL0, TPIDRRO_EL0. Appended after the vector file so nothing before it moves.
+pub const CTX_SYSREG: i32 = CTX_V + 32 * 16;
+/// Where each of those four sits inside `sysreg`.
+pub const SYSREG_FPCR: i32 = 0;
+pub const SYSREG_FPSR: i32 = 8;
+pub const SYSREG_TPIDR_EL0: i32 = 16;
+pub const SYSREG_TPIDRRO_EL0: i32 = 24;
 
 /// The stack pointer's slot in the context: register 31 as a base, which is not a general register.
 pub const CTX_SP: i32 = CTX_X + 31 * 8;
@@ -184,6 +196,17 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("stp_x", 0xffc0_0000, 0xa900_0000, RD | RN | ZR_OK),
     ("ldp_q", 0xffc0_0000, 0xad40_0000, RD | RN | ZR_OK),
     ("stp_q", 0xffc0_0000, 0xad00_0000, RD | RN | ZR_OK),
+    // The system-register family (docs/DECISIONS.md entry 673): `mrs` and `msr` for NZCV, FPCR, FPSR, TPIDR_EL0 and
+    // TPIDRRO_EL0. Rt is a general register in every one, and 31 is legal there, so each declares RD | ZR_OK.
+    ("mrs_nzcv", 0xffff_ffe0, 0xd53b_4200, RD | ZR_OK),
+    ("mrs_fpcr", 0xffff_ffe0, 0xd53b_4400, RD | ZR_OK),
+    ("mrs_fpsr", 0xffff_ffe0, 0xd53b_4420, RD | ZR_OK),
+    ("mrs_tpidr_el0", 0xffff_ffe0, 0xd53b_d040, RD | ZR_OK),
+    ("mrs_tpidrro_el0", 0xffff_ffe0, 0xd53b_d060, RD | ZR_OK),
+    ("msr_nzcv", 0xffff_ffe0, 0xd51b_4200, RD | ZR_OK),
+    ("msr_fpcr", 0xffff_ffe0, 0xd51b_4400, RD | ZR_OK),
+    ("msr_fpsr", 0xffff_ffe0, 0xd51b_4420, RD | ZR_OK),
+    ("msr_tpidr_el0", 0xffff_ffe0, 0xd51b_d040, RD | ZR_OK),
     // The branch family, built to the object's own list (docs/DECISIONS.md entry 657): each is its own form with its own
     // mask, value and case, and the HINT space is deliberately not folded into one arm, because 225 of its 230 words in the
     // object are BTI and pointer authentication.
@@ -1099,6 +1122,68 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
         return Ok(Flow::Next);
     }
 
+    // The system-register transfers the corpus stops on (docs/DECISIONS.md entry 673): `mrs` and `msr` for NZCV, FPCR, FPSR,
+    // TPIDR_EL0 and TPIDRRO_EL0. NZCV lives in the context's own `nzcv` word, which the comparisons already pack into, and
+    // the other four live in `sysreg`, appended after the vector file. A destination of 31 discards and a source of 31 reads
+    // zero, through st_x and ld_x like every other general-register position.
+    if word & 0xffff_ffe0 == 0xd53b_4200 {
+        // MRS Xt, NZCV: the four flags at bits 31-28.
+        let rt = word & 0x1f;
+        emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_NZCV);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, 0xf);
+        emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        emit::shl_imm(&mut a.bytes, Reg::RAX, 28);
+        st_x(a, rt, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+    if word & 0xffff_ffe0 == 0xd53b_4400
+        || word & 0xffff_ffe0 == 0xd53b_4420
+        || word & 0xffff_ffe0 == 0xd53b_d040
+        || word & 0xffff_ffe0 == 0xd53b_d060
+    {
+        // MRS Xt, FPCR / FPSR / TPIDR_EL0 / TPIDRRO_EL0.
+        let rt = word & 0x1f;
+        let off = if word & 0xffff_ffe0 == 0xd53b_4400 {
+            SYSREG_FPCR
+        } else if word & 0xffff_ffe0 == 0xd53b_4420 {
+            SYSREG_FPSR
+        } else if word & 0xffff_ffe0 == 0xd53b_d040 {
+            SYSREG_TPIDR_EL0
+        } else {
+            SYSREG_TPIDRRO_EL0
+        };
+        emit::load(&mut a.bytes, Reg::RAX, Reg::RSI, CTX_SYSREG + off);
+        st_x(a, rt, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+    if word & 0xffff_ffe0 == 0xd51b_4200 {
+        // MSR NZCV, Xt: the flags out of bits 31-28.
+        let rt = word & 0x1f;
+        ld_x(a, Reg::RAX, rt);
+        emit::shr_imm(&mut a.bytes, Reg::RAX, 28);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, 0xf);
+        emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        emit::store(&mut a.bytes, Reg::RSI, CTX_NZCV, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+    if word & 0xffff_ffe0 == 0xd51b_4400
+        || word & 0xffff_ffe0 == 0xd51b_4420
+        || word & 0xffff_ffe0 == 0xd51b_d040
+    {
+        // MSR FPCR / FPSR / TPIDR_EL0, Xt.
+        let rt = word & 0x1f;
+        let off = if word & 0xffff_ffe0 == 0xd51b_4400 {
+            SYSREG_FPCR
+        } else if word & 0xffff_ffe0 == 0xd51b_4420 {
+            SYSREG_FPSR
+        } else {
+            SYSREG_TPIDR_EL0
+        };
+        ld_x(a, Reg::RAX, rt);
+        emit::store(&mut a.bytes, Reg::RSI, CTX_SYSREG + off, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
     // The HINT space's no-ops: `nop`, `yield`, the four `bti` landing pads, and the two pointer-authentication words this
     // tree treats as no-ops because the host has no PAuth (docs/DECISIONS.md entries 661 and 665). They emit nothing and
     // fall through, which is what the architecture says they do on a machine without branch protection.
@@ -1286,6 +1371,8 @@ mod tests {
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-branch-zero.bin");
     const CASE_BRANCH_NONZERO: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-branch-nonzero.bin");
+    const CASE_SYSREG: &[u8] =
+        include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-sysreg.bin");
     const CASE_PAIR: &[u8] =
         include_bytes!("../../../fixtures/arm64/block-b1a/prebuilt/case-pair.bin");
     const CASE_VECTOR: &[u8] =
@@ -1730,6 +1817,67 @@ mod tests {
                 "the {name} run's eight-byte store wrote past its eight bytes"
             );
         }
+    }
+
+    /// The system-register case asserts each round trip on its own terms (docs/DECISIONS.md entry 673): `msr tpidr_el0, x1`
+    /// then `mrs x3, tpidr_el0` must leave x3 equal to x1, and the same for FPCR into x4 and FPSR into x7, with the flags
+    /// written by `msr nzcv, x5` read back into x6 as 0x30000000. A `msr` that wrote nothing fails the round trip, and an
+    /// `mrs` that read nothing fails it too, so the two directions cannot cover for each other. Both engines must agree with
+    /// the expected values, not only with each other.
+    #[test]
+    fn the_system_register_case_round_trips_each_transfer() {
+        let (interp_mem, interp_x, _nzcv, _v, _steps) = interpret_with_vectors(CASE_SYSREG);
+        let (trans_mem, ctx, _blocks) = translate_all(CASE_SYSREG);
+        assert_eq!(
+            ctx.x[1], 0x0123_4567_89ab_cdef,
+            "the case's first value was not loaded"
+        );
+        assert_eq!(
+            ctx.x[3], ctx.x[1],
+            "the translated msr/mrs tpidr_el0 round trip lost the value"
+        );
+        assert_eq!(
+            ctx.x[4], ctx.x[2],
+            "the translated msr/mrs fpcr round trip lost the value"
+        );
+        assert_eq!(
+            ctx.x[7], ctx.x[2],
+            "the translated msr/mrs fpsr round trip lost the value"
+        );
+        assert_eq!(
+            ctx.x[6], 0x3000_0000,
+            "the translated msr nzcv did not set the flags the case wrote"
+        );
+        assert_eq!(
+            ctx.nzcv, 0x3,
+            "the translated flags word is not N=0,Z=0,C=1,V=1"
+        );
+        assert_eq!(
+            interp_x[3], interp_x[1],
+            "the interpreter's msr/mrs tpidr_el0 round trip lost the value"
+        );
+        assert_eq!(
+            interp_x[4], interp_x[2],
+            "the interpreter's msr/mrs fpcr round trip lost the value"
+        );
+        assert_eq!(
+            interp_x[7], interp_x[2],
+            "the interpreter's msr/mrs fpsr round trip lost the value"
+        );
+        assert_eq!(
+            interp_x[6], 0x3000_0000,
+            "the interpreter's msr nzcv did not set the flags the case wrote"
+        );
+        assert_eq!(
+            ctx.x[..31],
+            interp_x[..],
+            "the two engines disagree on the integer registers"
+        );
+        assert_eq!(
+            trans_mem[0x1000..0x1000 + CASE_SYSREG.len()],
+            interp_mem[0x1000..0x1000 + CASE_SYSREG.len()],
+            "the two engines disagree on the case's own bytes"
+        );
     }
 
     /// The pair case asserts the two directions separately (docs/DECISIONS.md entry 672). `ldp x1, x2` reads 0x1111... and
@@ -2714,9 +2862,25 @@ mod tests {
             "the vector file is appended at 416, after every field that existed before it"
         );
         assert_eq!(
+            CTX_SYSREG, 928,
+            "the system-register file is appended at 928, after the vector file"
+        );
+        // The offset is checked against the struct's own layout as well as the literal: a field inserted in front of
+        // `sysreg` moves the offset and reds here, which is the failure a literal cannot see (docs/DECISIONS.md entry 673).
+        assert_eq!(
+            std::mem::offset_of!(Ctx, sysreg),
+            CTX_SYSREG as usize,
+            "the sysreg file's offset in the struct is not CTX_SYSREG, so a field moved in front of it"
+        );
+        assert_eq!(
+            std::mem::offset_of!(Ctx, v),
+            CTX_V as usize,
+            "the vector file's offset in the struct is not CTX_V"
+        );
+        assert_eq!(
             std::mem::size_of::<Ctx>(),
-            CTX_V as usize + 32 * 16,
-            "the context is its offsets plus the vector file, with no padding a block would have to know about"
+            CTX_SYSREG as usize + 4 * 8,
+            "the context is its offsets plus the vector and system-register files, with no padding a block would have to know about"
         );
     }
 
