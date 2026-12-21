@@ -32591,3 +32591,61 @@ forms this cut covers: the census counts the mnemonic, and the forms behind it w
 Executable tree: `c7f92b6696d1cf98` over 1074 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 674. The rounding-mode trap, committed as a test
+
+**1. The hazard, stated as the code has it.** The interpreter honours FPCR: `self.fpcr >> 22 & 3` is read as the rounding mode
+in `fp_mul_f64`, `fp_div_f64` and the conversion helpers, and FPSR accumulates the flags those paths set. The translator stores
+FPCR and FPSR in the `sysreg` file entry 673 added and reads them back, and no emitted float operation consults either. Today
+that is safe only because the translator refuses every float operation whose result depends on a mode - the refusal is what
+keeps a wrong answer from being produced. The moment an arm lands for one of them, the refusal disappears and the wrong answer
+arrives silently: a guest that set round-toward-zero would get round-to-nearest and nothing in the tree would say so.
+
+**2. The test, and the three assertions that make it mean something.** `a_guest_that_sets_a_rounding_mode_is_honoured_or_refused`
+builds `msr fpcr, x0`, `fdiv s0, s1, s2` on 1.0 / 3.0, then `mrs x1, fpsr`. The first assertion is not about the translator at
+all: it runs the interpreter twice, under round-to-nearest and under round-toward-zero, and requires the two results to differ,
+because a case whose inputs cannot tell the modes apart would compare a value that cannot differ and pass whatever the translator
+did. The first cut of this test failed exactly that way - it used `1 << 22` for "toward zero", which is round toward
+plus-infinity, and 1.0 / 3.0 rounds the same way to nearest and to plus-infinity, so its assertion was vacuous. The second
+assertion requires a builder that executes the division to reproduce the toward-zero result; the third requires it to leave the
+flags a guest reads from FPSR. A refusal passes, because refusing is the honest outcome for an operation whose result depends on a
+mode the emitted code does not honour.
+
+**3. Each assertion was proved able to fail on its own.** An arm that executes the division in default mode and leaves FPSR alone
+reds the second assertion: `the translator executed a rounding-sensitive operation and ignored FPCR's mode`, left 0x3f800000
+against right 0x3eaaaaaa. An arm that writes the right quotient and leaves FPSR alone reds the third:
+`the translator executed a float operation without leaving the flags a guest reads from FPSR`. And the discrimination assertion
+reds when the constant is put back to `1 << 22`: `the case cannot distinguish the rounding modes: 1.0 / 3.0 rounds the same way to
+nearest and toward zero, so the assertions below would compare a value that cannot differ`. All three arms were removed after their
+runs.
+
+**4. FPSR is reachable, and this is the sentence that says so.** A guest can read FPSR back with `mrs` - entry 673 made that a
+covered form - so a float operation the translator executes without updating FPSR's cumulative flags is a difference a guest can
+observe, not an internal detail. The same trap covers it, because the test reads FPSR after the operation and compares. What is
+not covered is any float operation whose result does not depend on the mode: an arm for `fadd` or `fmul` with default modes would
+pass this test while still not accumulating the flags, and that is a hole this cut names rather than closes.
+
+**5. The APK cache in CI, because a cancelled gate proves nothing.** 672's gate-linux was cancelled by 673's supersession,
+the second time in one night, and the arithmetic says why: the pinned openvpn APK is 39458110 bytes and f-droid served it at
+about 55 KB/s, so the fetch alone is roughly twelve minutes of a gate-linux run that takes fifteen to twenty, while cuts are
+coming every eight to ten minutes. A check that is cancelled is not a check, so both workflows now restore
+`~/.cache/anyandroid-fetch` with `actions/cache@v4` under a key made of the three pinned digests -
+6d2d6dc8... for openvpn, 6244e68e... for the Luanti APK and 343d17e1... for the editor APK - and set `ANYANDROID_FETCH_CACHE`
+to that directory. The key is the digests and not the URLs: a URL key would serve the old bytes the day a pin moves, while a
+digest key cannot, and `fetch_pinned`'s own digest check stays authoritative, so a cache hit that does not hash to the pin is
+still a refusal rather than a fallback. What this does not yet have is the measurement the entry asked for: the cold and warm
+gate-linux wall times come from the next runs on the pushed sha, and this entry says so rather than claiming a number it has not
+seen.
+
+**6. What this cut does not do.** It does not add an arm, an encoding or a covered form: the tree's behaviour is unchanged and
+only the test count moves, from 53 to 54. It does not make FPCR or FPSR affect anything. And it does not cover the default-mode
+float operations section 4 names.
+
+**What this entry does not establish.** Nothing about which float operations the corpus will need first, and nothing about
+whether the interpreter's own FPCR handling is correct - the test takes the interpreter's result as the expected value, so a wrong
+interpreter makes a matching translator wrong in the same way. That limit is real and it is why the test's message names the mode
+rather than only the numbers.
+
+Executable tree: `d35d1bd5b6d90430` over 1074 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

@@ -1819,6 +1819,97 @@ mod tests {
         }
     }
 
+    /// The rounding-mode trap, committed as a test rather than as an intention (docs/DECISIONS.md entry 674). The
+    /// interpreter honours FPCR's rounding mode and the translator does not, so a guest that writes FPCR and then executes a
+    /// rounding-sensitive float operation is safe today only because the translator refuses that operation. The moment an
+    /// arm lands for it, the refusal disappears and a wrong answer arrives silently.
+    ///
+    /// Three things are asserted, and the first is what makes the other two mean anything: the case's own inputs must give
+    /// different results under the two rounding modes, so a constant or an operand pair that cannot discriminate reds as a
+    /// broken test rather than passing as a working one. The first cut of this test used `1 << 22`, which is round toward
+    /// plus-infinity, and 1.0 / 3.0 rounds the same way to nearest and to plus-infinity, so its assertion compared a value
+    /// that could not differ.
+    #[test]
+    fn a_guest_that_sets_a_rounding_mode_is_honoured_or_refused() {
+        // msr fpcr, x0 ; fdiv s0, s1, s2 ; mrs x1, fpsr
+        let words: [u32; 3] = [0xd51b_4400, 0x1e22_1820, 0xd53b_4421];
+        let s1 = 1.0f32.to_bits() as u128;
+        let s2 = 3.0f32.to_bits() as u128;
+        let run_interpreter = |fpcr: u64| -> (u128, u64) {
+            let mut mem = vec![0u8; 0x4000];
+            let mut bytes = Vec::new();
+            for w in words {
+                bytes.extend_from_slice(&w.to_le_bytes());
+            }
+            bytes.extend_from_slice(&RET_WORD.to_le_bytes());
+            mem[CODE as usize..CODE as usize + bytes.len()].copy_from_slice(&bytes);
+            let mut m = Machine::new(mem);
+            m.pc = CODE;
+            m.sp = DATA;
+            m.x[30] = TEST_STOP;
+            m.x[0] = fpcr;
+            m.v[1] = s1;
+            m.v[2] = s2;
+            let mut steps = 0;
+            while read_word(&m.mem.borrow(), m.pc) != Some(RET_WORD) {
+                m.step()
+                    .expect("the interpreter covers msr fpcr and the division");
+                steps += 1;
+                assert!(steps < 8, "the interpreter did not reach the ret");
+            }
+            (m.v[0], m.x[1])
+        };
+        // FPCR.RMode is bits 23:22: 00 nearest, 01 plus-infinity, 10 minus-infinity, 11 toward zero.
+        let nearest = run_interpreter(0);
+        let toward_zero = run_interpreter(3 << 22);
+        assert_ne!(
+            nearest.0, toward_zero.0,
+            "the case cannot distinguish the rounding modes: 1.0 / 3.0 rounds the same way to nearest and toward zero, so \
+             the assertions below would compare a value that cannot differ"
+        );
+        // A block that builds must reproduce the toward-zero result and the flags; a refusal is the honest outcome.
+        let mut mem = vec![0u8; 0x4000];
+        let mut bytes = Vec::new();
+        for w in words {
+            bytes.extend_from_slice(&w.to_le_bytes());
+        }
+        bytes.extend_from_slice(&RET_WORD.to_le_bytes());
+        mem[CODE as usize..CODE as usize + bytes.len()].copy_from_slice(&bytes);
+        let mut ctx = Ctx {
+            x: {
+                let mut x = [0u64; 32];
+                x[30] = TEST_STOP;
+                x[31] = DATA;
+                x[0] = 3 << 22;
+                x
+            },
+            nzcv: 0,
+            mem: std::ptr::null_mut(),
+            ..Ctx::default()
+        };
+        ctx.v[1] = s1;
+        ctx.v[2] = s2;
+        ctx.mem = mem.as_mut_ptr();
+        match build(&mem, CODE, 16) {
+            Err(BuildError::Unsupported { .. }) => {
+                // The honest outcome today: the translator will not execute a float operation whose result depends on a
+                // mode it does not honour.
+            }
+            Err(other) => panic!("the builder failed for a reason other than a refusal: {other:?}"),
+            Ok(block) => {
+                block.run(&mut ctx);
+                assert_eq!(
+                    ctx.v[0], toward_zero.0,
+                    "the translator executed a rounding-sensitive operation and ignored FPCR's mode"
+                );
+                assert_eq!(
+                    ctx.x[1], toward_zero.1,
+                    "the translator executed a float operation without leaving the flags a guest reads from FPSR"
+                );
+            }
+        }
+    }
+
     /// The system-register case asserts each round trip on its own terms (docs/DECISIONS.md entry 673): `msr tpidr_el0, x1`
     /// then `mrs x3, tpidr_el0` must leave x3 equal to x1, and the same for FPCR into x4 and FPSR into x7, with the flags
     /// written by `msr nzcv, x5` read back into x6 as 0x30000000. A `msr` that wrote nothing fails the round trip, and an

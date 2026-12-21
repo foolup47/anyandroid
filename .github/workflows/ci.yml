@@ -665,8 +665,20 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libfreetype-dev llvm
       - name: Fonts
         run: bash scripts/fetch-fonts.sh
+      # The pinned APKs, kept between runs and keyed on their digests rather than their URLs: a URL key would serve the
+      # old bytes the day a pin moves, while a digest key cannot (docs/DECISIONS.md entry 674). The fetch's own digest check
+      # stays authoritative: a cache hit that does not hash to the pin is a refusal, not a fallback. This is what makes the
+      # linux gate able to finish: the openvpn APK is 39.4 MB and f-droid served it at about 55 KB/s, which is roughly
+      # twelve minutes of a run that takes fifteen to twenty.
+      - name: Restore the pinned APK cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/anyandroid-fetch
+          key: pinned-apks-6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698-6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac-343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9
       - name: The gate, in chunks, merged
         run: bash scripts/gate-ci.sh
+        env:
+          ANYANDROID_FETCH_CACHE: ~/.cache/anyandroid-fetch
       - name: Keep the gate log
         if: always()
         uses: actions/upload-artifact@v4

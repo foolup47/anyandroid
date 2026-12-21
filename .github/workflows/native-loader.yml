@@ -58,6 +58,8 @@ jobs:
       # Every row in this job appends to this file, and the last step checks the newest entry of
       # docs/DECISIONS.md against it (docs/DECISIONS.md entry 98).
       GATE_LOG: ${{ github.workspace }}/native-loader-fixture.log
+      # The pinned APKs come from the cache this job restores below, keyed on their digests (docs/DECISIONS.md entry 674).
+      ANYANDROID_FETCH_CACHE: ~/.cache/anyandroid-fetch
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,6 +68,12 @@ jobs:
           # than a skip (docs/DECISIONS.md entry 140).
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
+      # The pinned APKs, kept between runs and keyed on their digests rather than their URLs (docs/DECISIONS.md entry 674).
+      - name: Restore the pinned APK cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/anyandroid-fetch
+          key: pinned-apks-6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698-6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac-343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9
       # The crate is compiled for Windows here as well, so a Windows-only build error fails this job rather
       # than waiting for the Windows job (docs/DECISIONS.md entry 98: entry 97 shipped exactly that error).
       # Not through ci-log.sh, so a ci-log.sh that does not parse cannot kill this row, but tee'd into the same
