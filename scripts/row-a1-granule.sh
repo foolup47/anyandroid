@@ -56,7 +56,7 @@ fi
 
 # The lines this row reads, printed by the probe and echoed here, so the log shows what was measured rather than a
 # verdict about it.
-grep -E '^granule: (base|page|pages|segment [0-9]+: (first|last) page)' "$out"
+grep -E '^granule: (base|page|pages|segment [0-9]+: (first|last) page|segment [0-9]+: byte at)' "$out"
 
 grep -qE '^granule: base 0x[0-9a-f]+, on the 64 KB granule, size 0x[0-9a-f]+, is a whole number of granules$' "$out" || {
   echo "a1 granule: the reservation is not on the granule, or its size is not a whole number of granules"; head -3 "$out"; exit 1; }
@@ -76,7 +76,12 @@ if seen == 0:
     print("a1 granule: no segment's bytes were reported")
     sys.exit(1)
 if bad:
-    print("a1 granule: the mapped bytes differ from the file: " + "; ".join(bad))
+    # The comparison is not the suspect: the address printed for each segment is base + p_vaddr and the file byte it is
+    # compared with is at p_offset, and those are the same byte by the ELF's definition of a segment. A difference is the
+    # mapped contents on this host, which is the loader, and the row says that instead of implying the arithmetic
+    # (docs/DECISIONS.md entry 682).
+    print("a1 granule: the mapped bytes differ from the file, and the addresses in the lines above are base + p_vaddr "
+          "against file[p_offset], so this is the mapped contents and not the comparison: " + "; ".join(bad))
     sys.exit(1)
 PY
 

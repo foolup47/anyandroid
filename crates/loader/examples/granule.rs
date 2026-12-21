@@ -79,6 +79,18 @@ fn main() {
             unsafe { std::slice::from_raw_parts(first as *const u8, segment.memsz as usize) };
         let file_first = data[segment.offset as usize];
         let file_last = data[(segment.offset + segment.filesz - 1) as usize];
+        // The arithmetic, printed beside the bytes so a red run says which byte was compared with which: the address is
+        // base + p_vaddr and the file byte is at p_offset, which is the same byte by the ELF's own definition (a segment's
+        // first byte at its virtual address is the file's byte at its offset). So a difference here is the mapped contents,
+        // not the comparison - the row that reads this line says so, and the Windows run that reddened on it printed
+        // first byte 0x60 against file 0x00 (docs/DECISIONS.md entry 682).
+        println!(
+            "granule: segment {i}: byte at {:#x} is file[0x{:x}], because the address is base + p_vaddr {:#x} and the file byte is p_offset 0x{:x}",
+            first,
+            segment.offset,
+            segment.vaddr,
+            segment.offset
+        );
         println!(
             "granule: segment {i}: first byte {:#04x} (file {:#04x}), last byte {:#04x} (file {:#04x}), zero-filled tail {}",
             bytes[0],

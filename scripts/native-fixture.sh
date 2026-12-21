@@ -35,11 +35,37 @@ COMPILER="$(command -v "$CC") $("$CC" --version | head -1)"
 echo "native-fixture: compiler $COMPILER"
 printf '%s\n' "$COMPILER" > "$DIR/compiler.txt"
 
+# The link flags the fixtures are built with, each probed against this host's linker before it is used.
+#
+# Why: the row that reads the guard fixture now builds it on the Windows runner, where the compiler is MinGW and its ld.exe
+# answers "unrecognized option" to --hash-style, so the whole build failed and the row reddened for a script that had never
+# been ported (docs/DECISIONS.md entry 682). None of these flags is something a row reads: what the rows read is symbols,
+# sections, bytes and relocations, and DT_HASH versus DT_GNU_HASH is none of them. So the probe decides, and the decision is
+# printed, because a build that silently links differently on one host is the class this tree keeps paying for.
+probe=$(mktemp -d)
+printf 'int hashprobe(void) { return 0; }\n' > "$probe/probe.c"
+accepts() {
+  "$CC" -shared -fPIC -nostdlib "$@" "$probe/probe.c" -o "$probe/probe.so" >/dev/null 2>&1
+}
+link_flags=()
+for flag in "-Wl,-z,notext" "-Wl,--build-id=none"; do
+  if accepts "$flag"; then link_flags+=("$flag"); else echo "native-fixture: this linker does not take $flag, so the fixtures are linked without it"; fi
+done
+hash_style=0
+if accepts "-Wl,--hash-style=sysv"; then
+  hash_style=1
+else
+  echo "native-fixture: this linker does not take -Wl,--hash-style (MinGW ld does not), so the fixtures are linked without it"
+fi
+rm -rf "$probe"
+
 build() {
   local src=$1 out=$2 hash=$3
   shift 3
+  local hs=()
+  if [ "$hash_style" = 1 ]; then hs=(-Wl,--hash-style="$hash"); fi
   "$CC" -shared -fPIC -nostdlib -O2 \
-    -Wl,--hash-style="$hash" -Wl,-z,notext -Wl,--build-id=none \
+    ${hs[@]+"${hs[@]}"} ${link_flags[@]+"${link_flags[@]}"} \
     "$src" "$@" -o "$out"
   echo "native-fixture: $out $(wc -c <"$out") bytes sha256 $(sha256sum "$out" | cut -d' ' -f1)"
 }

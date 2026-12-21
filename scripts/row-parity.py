@@ -192,11 +192,12 @@ def figure_order(workflow_path: str) -> int:
         if READS_THE_LOG not in rows:
             continue
         at = rows.index(READS_THE_LOG)
+        here = 0
         for source in sources:
             if source not in rows:
-                # Not a failure: a job that does not run that row has no line for it, and the figures row reports the key
-                # as uncompared rather than measuring it again. What must not happen is the reverse - the reader above the
-                # row - because then it reads a log that row is about to write to (docs/DECISIONS.md entry 681).
+                # Not a failure on its own: a job that does not run that row has no line for it, and the figures row reports
+                # the key as uncompared rather than measuring it again. What must not happen is the reverse - the reader
+                # above the row - because then it reads a log that row is about to write to (docs/DECISIONS.md entry 681).
                 absent.append(source)
                 continue
             if rows.index(source) > at:
@@ -204,13 +205,28 @@ def figure_order(workflow_path: str) -> int:
                       "row has not written to yet" % (job, READS_THE_LOG, at, source, rows.index(source)))
                 failures += 1
                 continue
+            here += 1
             checked += 1
+        if here == 0:
+            # A job whose only figure row reads a log that carries none of the rows it reads is a job where the check passes
+            # on nothing: the verifier built one and this returned success with "the 0 row(s) ... run before it"
+            # (docs/DECISIONS.md entry 682). A check that passes on zero is the defect class of the day.
+            print("row parity: the %s job runs %s and none of the %d row(s) whose lines it reads, so its log cannot carry "
+                  "the figures at all: %s" % (job, READS_THE_LOG, len(sources), ", ".join(sources)))
+            failures += 1
     if failures:
+        return 1
+    if checked == 0:
+        # Nothing was compared, which is not the same as everything being in order: the verifier's one-job workflow ran the
+        # figures row, this function found no source to compare, and it printed "the 0 row(s) ... run before it" and
+        # passed. A check that passes on zero is the defect class of the day (docs/DECISIONS.md entry 682).
+        print("row parity: no job's rows could be read against the figures row, so the order was never checked: %d row(s) "
+              "compared out of %d" % (checked, len(sources)))
         return 1
     print("row parity: the %d row(s) the figures row reads run before it in every job that runs it, and the list comes from "
           "the reader itself%s" % (checked, '' if not absent else
                                    '; %d of them are not run in that job, so their keys are uncompared there: %s'
-                                   % (len(absent), ', '.join(sorted(set(absent))))))
+                                   % (len(set(absent)), ', '.join(sorted(set(absent))))))
     return 0
 
 
