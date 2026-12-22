@@ -34284,3 +34284,125 @@ translator_accepted 2505181
 Executable tree: `b1943bb1085f1417` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+## 714. What each stage's evidence shows, and the plan now says it once
+
+This cut replaces a set of closure sentences that were written to a shape rather than to evidence. The sentences it replaces
+were cut an hour ago, and they called A3 closed on entry 365 with 234 behind it and A4 closed on 480. Read against the entries
+themselves, 365 is a refusal surface, 234 says of its own fixture that it "is written and assembles, and it does not run yet",
+and 480 measures the guest's own walker crossing a thunk rather than the argument-shape list A4's pass sentence names. A
+closure sentence is what a reader trusts instead of reading the entries, so a wrong one is worse than the silence it was
+written to fix. The sentences now say what the evidence shows, and the plan's own prose says the same thing in three places,
+which is the second half of this cut.
+
+**1. The method, applied to all five stages.** Quote the stage's pass sentence from the plan; name every entry whose boundary
+bears on it and quote the boundary; mark each clause of the pass sentence as established or as having nothing behind it; and
+write the sentence from that. An entry whose own boundary says its fixture does not run cannot be evidence for a closure, and
+an entry that measures a neighbouring property cannot be cited for a clause it does not touch.
+
+**2. A1 is closed on 88 for all four clauses, on Linux.** The pass sentence asks that a `.so` we build ourselves with a
+known data layout loads, that its constructors run in order, that a function in it returns a value only that function could
+produce, and that a RELRO page reports the protection intended. Entry 88 builds `crates/native/tests/fixture/init_fixture.c`
+itself, with `init_order` "a sequence every start-up function appends its own number to" and `ctor_slot` "written by one
+constructor and by nothing else, so a call that returns it proves the constructor ran before the first call", and its probe
+prints the fourth clause: `relro: [0x7f54771a0000..0x7f54771a1000) made read-only` and `check: the platform reports the relro
+page as readable, not writable, not executable: ok`. This cut's own gate log prints the same reading from the loader's row,
+`a1 relro: the hardware holds what the loader intended`. Entries 337 and 340 carry relocation of a released object on Linux
+and on Windows, 49929 slots and 0 mismatched on both. The gap is the platform, not the clause: the fixture row is a
+`step_linux`, so the loads, the constructor order, the `ctor_slot` value and the relro reading are measured on Linux only, and
+the row that runs on Windows relocates a released object and prints no relro lines.
+
+**3. A2 is closed on 361, unchanged.** Entry 361 is titled "The GL group is declared, and that closes A2", and it is the one
+closure the document already had before this cut.
+
+**4. A3 is not closed.** The pass sentence asks for a guest `.so` that calls back into Java from a native thread it created,
+with a local reference that is freed correctly, an exception raised natively that Java catches, and a global reference that
+survives its thread. The nearest evidence is 396, a guest of our own calling back through our tables with its arguments
+decoding, and 396's boundary says of itself that "a fixture is not a released application" and that "the sentence for the
+closeout has to name which of the two it is resting on". Entry 234, cited in the sentences this cut replaces, says of its own
+fixture that it "is written and assembles, and it does not run yet". Entry 233 records that the reference delete path "is
+written and unexercised" and that `PushLocalFrame` and `PopLocalFrame` "are not served". Nothing is behind the native thread,
+the freed local reference, the caught exception or the surviving global reference, and the sentence names each of them.
+
+**5. A4 is not closed.** The pass sentence asks for a hand-written `.so` with one function per argument shape - six integers,
+nine integers with the stack spill, floats and doubles mixed with integers, a 16-byte struct, a struct by pointer, a vararg
+call and a callback the shim invokes - each returning a value computed inside the guest. Entry 418 records the stage's date as
+3 January 2027 and says "the stage's first real measurement of its own subject has not started". Entry 480 is real and is the
+unwind half, and no entry reports the argument-shape list.
+
+**6. A5 is closed on 597, for the value and not for the process.** Entry 597 reports `row-luanti-value-host.sh` passing on the
+cold Windows run of 2026-12-19 "with its five pin lines and the reproducible count of 1", and calls it the first cold run to
+show A5's Windows tuple green. That is the pass sentence's own subject - a released APK's value reaching Java, printed, with
+its sha256 pinned. It does not establish that the process finishes, which was 544's condition, and the five pin lines are
+quoted here as 597's summary rather than whole, so a reader who needs them reads 597.
+
+**7. Why two stages are open, in the terms the record supports.** 6b's B1 started at 621, before A3 and A4 closed, under the
+standing instruction to start each stage without waiting for the one before it. So what filled December was B1, which the
+December date never named, and the two open stages are a sequencing consequence rather than a stop in the work. That is what
+the plan says beside the date, and it does not soften the outcome: the date named A1 to A5, three of the five have closure
+evidence, and two do not.
+
+**8. The plan now states each stage once, in three places, and a row makes it stay that way.** The status paragraph, the
+schedule section and the closure sentences say the same thing in the same terms, and `scripts/row-plan-closure.py` reads the
+closure bullets, takes each stage's state and the entry it rests on, and compares that with the plan's own prose. Four checks:
+the bullets are not empty, every entry a bullet names is defined in this record, every stage the prose mentions is in the
+state the bullets give it - in the singular and in the plural, because the plan now says "A1, A2 and A5 are closed" and "A3
+and A4 are not closed" - and the counts the prose states add up to the bullets. Each check is proved able to fail on its own:
+the row builds four mutations and runs every one of them twice, once with all four checks where it must be refused and once
+with the check that owns it disabled where it must be accepted. The mutations are a bullet flipped each way so the counts
+still add up (only the stage comparison can refuse that one), a plural prose statement flipped, a count that does not add up,
+and the bullets removed. A check that has stopped working therefore cannot hide behind another one, which is the failure the
+first version of this row had: its mutations were all refused by the count arithmetic and never reached the stage comparison,
+and the stage comparison survived being deleted.
+
+**9. The diff, as files and line counts.** `git diff --numstat` against b5f09441: `.github/workflows/ci.yml` 4 added, 0 deleted; `docs/DECISIONS.md` 122 added, 0 deleted; `docs/PLAN-M6.md` 38 added, 7 deleted; `scripts/gate.sh` 3 added, 0 deleted; `scripts/row-plan-closure.py` 147 added, 0 deleted. That is every file the cut touches, this entry included.
+this entry included.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 104
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2513621
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 104
+object_covered 2513621
+object_percent 79.431
+object_rows 104
+object_words 3164528
+pair_agreed 239
+pair_differed 0
+pair_enumerated 447
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2505181
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands
+this entry, and this cut changes no code that runs a guest.
+
+Executable tree: `0a8ec98329c6b0e7` over 1108 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+**What this entry does not establish.** It does not establish that no printed reading of A1's fourth clause exists anywhere - only that none is
+behind the sentence I could find and quote. It does not establish the five pin
+lines of A5's row, which are 597's to quote. It does not establish that the other stages' pass sentences have no evidence
+outside the entries named here, only that the entries named are the ones whose boundaries bear on them. And it does not
+establish that the row it adds covers every way the plan could disagree with itself: it covers the stage-state phrases and the
+counts that appear in this file today, and a fourth phrasing would need a fourth shape.
