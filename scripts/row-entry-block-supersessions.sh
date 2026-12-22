@@ -73,18 +73,40 @@ new_line="  | imports: 348, the shim provides 326, this row binds 18 to a trap e
 # `====` header, so the row is present and did not skip, and the correction, so the supersession can be judged. That the
 # real file passes against the real log is measured by the gate's own log pass over entry 147, not here.
 logic=$work/logic.log
-{
-  echo "==== cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so"
-  printf '%s\n' "$new_line"
-} > "$logic"
+# Written here by hand, line for line, and deliberately not built from scripts/entry-block-supersessions.txt: a logic log
+# generated from the file under test makes "the new line is in the log" true by construction, so the half of this row that
+# exists to catch a declaration with no reproduction cannot fail for the reason it exists. That is the defect 713's first
+# version carried and the verifier found - a guard built from the file it checks (docs/DECISIONS.md entry 713). The lines
+# below are the corrections those two declarations moved to, copied once and fixed, so a declaration added to the file
+# without its line here reds case 1 and a line removed from here reds case 1b.
+cat > "$logic" <<'LOGIC'
+==== cargo run -p anyandroid-native --example jni -- target/android-object/libmain.so
+  | imports: 348, the shim provides 326, this row binds 18 to a trap each, 4 weak left at zero
+==== bash scripts/row-arm64-block-micro.sh
+arm64 block micro: every sample above is the pre-706 row's own quantity - the same example, the same 300000 iterations, and the same (memory block per run - one-nop block per run) divided by the instruction count, which is now 32 and is printed beside every sample - so a sample here is comparable to the single number that row printed, and a difference between two of them is the host rather than the method
+LOGIC
 
 # 1. The real file, on a log that can hold the correction: the superseded line is excused, the correction is found, and
 # the pass says it applied it rather than deriving a count it cannot show.
+# The expected count is the file's own, not the 1 this row was written with: a second supersession added to the file made
+# the hard-coded count red for a file that was doing exactly what it should (docs/DECISIONS.md entry 713).
+declared=$(grep -cv '^#\|^$' scripts/entry-block-supersessions.txt)
 out=$(run scripts/entry-block-supersessions.txt "$logic" 147) || true
-if grep -q "1 declared, 1 applied in this pass, 0 not judged" <<<"$out" && grep -q "0 refused" <<<"$out"; then
+if grep -q "$declared declared, $declared applied in this pass, 0 not judged" <<<"$out" && grep -q "0 refused" <<<"$out"; then
   echo "entry block supersessions: the superseded line is excused and the correction is applied, counted as applied"
 else
   fail "the real supersession file was not applied against a log that holds the correction: $out"
+fi
+
+# 1b. The half that has to be able to fail: with a declaration's new line taken out of the hand-written log, case 1's
+# property - the correction is reproduced - reds. If this passes, the log is derived from the file again and case 1 is
+# proving nothing about a missing reproduction (docs/DECISIONS.md entry 713).
+grep -v "which is now 32" "$logic" > "$work/logic-thin.log"
+out=$(run scripts/entry-block-supersessions.txt "$work/logic-thin.log" 147) || true
+if grep -q "is not in the log" <<<"$out" && ! grep -q "0 refused" <<<"$out"; then
+  echo "entry block supersessions: with a declaration's correction removed from the log, the pass refuses it"
+else
+  fail "a declaration whose correction is absent from the log was not refused, so the synthetic half cannot fail: $out"
 fi
 
 # 2. A successor that does not quote the correction.
@@ -178,7 +200,10 @@ winlog=$work/gate-windows.log
 ) >/dev/null 2>&1 || true
 if grep -q "^$row_name: skipped," "$winlog" 2>/dev/null; then
   echo "entry block supersessions: the gate's own step function, told the host is Windows, printed: $(grep "^$row_name: skipped," "$winlog" | head -1)"
-  out=$(run scripts/entry-block-supersessions.txt "$winlog" 147) || true
+  # Only the declaration whose row this case is about: the checker judges every declaration it is given against the log,
+  # and the other one's row does not appear in a Windows log at all (docs/DECISIONS.md entry 713).
+  grep -v '^#\|^$' scripts/entry-block-supersessions.txt | head -1 > "$work/one.txt"
+  out=$(run "$work/one.txt" "$winlog" 147) || true
   if grep -q "not judged because the row that reproduces the correction ($row_name) skipped in this log" <<<"$out" \
     && grep -q "0 refused" <<<"$out"; then
     echo "entry block supersessions: a log whose producing row skipped does not judge the supersession, and refuses nothing"

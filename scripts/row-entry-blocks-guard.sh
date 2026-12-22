@@ -42,6 +42,9 @@ rc2=0
 # Entry 497 is in the log as well as the two entries the check names: its block carries the line a supersession for
 # entry 147 is checked against, and without it that supersession cannot be judged here and two declared exceptions are
 # refused - a check about the guard turning into a check about which entries happen to be in the log (entry 704).
+# Only entry 147's declaration is judged here: this row builds a log from three entries' blocks to test the guard, and the
+# correction that makes 147's exception legal is in that log while any later declaration's is not. The real file is judged
+# against the gate's own log, which is the pass that can hold every correction (docs/DECISIONS.md entry 713).
 python3 scripts/entry-blocks-synthetic-log.py docs/DECISIONS.md --kind log --entry 93 --entry 510 --entry 497 \
   > "$synthetic" 2> "$work/synthetic.err" || rc2=$?
 if [ "$rc2" -ne 0 ]; then
@@ -55,7 +58,8 @@ elif ! grep -q 'entry 93 contributed [1-9][0-9]* line(s)' "$work/synthetic.err" 
   fail "one of the two entries contributed no line to the built log, so it does not contain what it claims: $(cat "$work/synthetic.err")"
 fi
 rc2=0
-python3 scripts/entry-blocks.py docs/DECISIONS.md "$synthetic" --kind log --entry 93 --entry 510 > "$work/blocks.txt" 2>&1 || rc2=$?
+grep -v '^#\|^$' scripts/entry-block-supersessions.txt | awk -F'\t' '$1 == 147' > "$work/sup147.txt"
+python3 scripts/entry-blocks.py docs/DECISIONS.md "$synthetic" --kind log --supersessions "$work/sup147.txt" --entry 93 --entry 510 > "$work/blocks.txt" 2>&1 || rc2=$?
 if [ "$rc2" -ne 0 ]; then
   fail "a list of entries that carry log blocks was refused, so the guard refuses more than a list scoped to nothing: $(tail -2 "$work/blocks.txt" | tr '\n' ' ')"
 elif ! grep -q 'entry blocks checked: [1-9][0-9]* block(s) of kind log' "$work/blocks.txt"; then

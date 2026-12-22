@@ -36,6 +36,10 @@ fail() { echo "arm64 block micro: FAILED: $1"; failures=$((failures + 1)); }
 SPREAD_BOUND=5
 
 cargo build -q --release -p anyandroid-arm64 --example block_micro
+# The differential block's instruction count, stated once and read by every line that divides by it. Three was below this
+# measurement's resolution on EPYC 7763 Windows: 3 ns per instruction against a 90 ns fixed cost is a 9 to 15 ns signal in a
+# scatter of the same size, and one sample in three came out negative (docs/DECISIONS.md entry 713).
+mem_insns=32
 samples=${MICRO_SAMPLES:-3}
 case "$samples" in ''|*[!0-9]*) echo "arm64 block micro: FAILED: MICRO_SAMPLES is not a number: $samples"; exit 1;; esac
 if [ "$samples" -lt 2 ]; then
@@ -51,7 +55,7 @@ fi
 
 per_run() { sed -n "s/^block_micro: $2 nop(s).* \([0-9]*\) ns per run, .*/\1/p" "$1" | head -1; }
 emitted() { sed -n "s/^block_micro: $2 nop(s), \([0-9]*\) bytes of emitted code.*/\1/p" "$1" | head -1; }
-mem_of() { sed -n 's/^block_micro: 3 instruction(s) touching memory.* \([0-9]*\) ns per run, .*/\1/p' "$1" | head -1; }
+mem_of() { sed -n "s/^block_micro: ${mem_insns} instruction(s) touching memory.* \([0-9]*\) ns per run, .*/\1/p" "$1" | head -1; }
 
 fixed_list=""
 inc_list=""
@@ -77,12 +81,15 @@ while [ "$i" -lt "$samples" ]; do
   if [ "$s_one" -ne "$s_four" ] && { [ "$s_one" -gt $((s_four * 2)) ] || [ "$s_four" -gt $((s_one * 2)) ]; }; then
     fail "in sample $i one nop costs $s_one ns per run and four nops cost $s_four ns per run, so what this row calls the fixed cost grows with the instruction count"
   fi
-  s_inc=$(( (s_mem - s_one) / 3 ))
-  if [ "$s_inc" -le 0 ]; then
-    fail "in sample $i the memory block costs $s_mem ns per run and the one-nop block $s_one, so the incremental cost came out $s_inc"
+  # The per-instruction figure is a division of two nanosecond counts by a 32-instruction block, so it is a fraction on a
+  # fast host: integer arithmetic truncated it to 0 on EPYC 9755 and the guard below read that as a negative signal. The
+  # quantity is unchanged and the guard now tests the differential it is derived from (docs/DECISIONS.md entry 713).
+  s_inc=$(awk -v m="$s_mem" -v o="$s_one" -v n="$mem_insns" 'BEGIN { printf "%.2f", (m - o) / n }')
+  if ! awk -v m="$s_mem" -v o="$s_one" 'BEGIN { exit !(m > o) }'; then
+    fail "in sample $i the memory block costs $s_mem ns per run and the one-nop block $s_one, so the differential is not positive and the incremental cost is not a measurement"
     continue
   fi
-  echo "arm64 block micro: sample $i of $samples on $host ${cpu:-unknown cpu}: fixed $s_one ns per block run, incremental $s_inc ns per instruction that touches memory, nop blocks emit $s_bytes byte(s) each"
+  echo "arm64 block micro: sample $i of $samples on $host ${cpu:-unknown cpu}: fixed $s_one ns per block run, incremental $s_inc ns per instruction that touches memory over $mem_insns instruction(s), nop blocks emit $s_bytes byte(s) each"
   fixed_list="$fixed_list $s_one"
   inc_list="$inc_list $s_inc"
   taken=$((taken + 1))
@@ -104,7 +111,7 @@ echo "arm64 block micro: the spread across $taken sample(s) on this host is $lo 
 # exiting 1 is a check that reds for a reason it does not name, which is the defect this tree has spent a night removing.
 # 5x is where the number stops being quotable on this host, not where the code is wrong, and the correctness checks above
 # are the ones that can red.
-if [ "$hi" -gt $((lo * SPREAD_BOUND)) ]; then
+if awk -v hi="$hi" -v lo="$lo" -v b="$SPREAD_BOUND" 'BEGIN { exit !(hi > lo * b) }'; then
   echo "arm64 block micro: the samples span more than ${SPREAD_BOUND}x on this host, so the median above should be read with caution: this is a load indicator and the row does not refuse on it"
 fi
 
@@ -115,6 +122,6 @@ incremental=$median
 echo "arm64 block micro: host $host ${cpu:-unknown cpu}"
 echo "arm64 block micro: fixed $one ns per block run, incremental $incremental ns per instruction that touches memory"
 echo "arm64 block micro: both numbers are the median of $taken sample(s) on this host, not a mean, and the per-sample figures are the lines above"
-echo "arm64 block micro: every sample above is the pre-706 row's own quantity - the same example, the same 300000 iterations, and the same (memory block per run - one-nop block per run) / 3 - so a sample here is directly comparable to the single number that row printed, and a difference between two of them is the host rather than the method"
-echo "arm64 block micro: the fixed cost is the one-nop block's own per-run cost (both nop blocks emit $(emitted "$work/micro-1.log" 1) byte(s) and no instruction), and the incremental cost is (memory block per run - one-nop block per run) / 3"
+echo "arm64 block micro: every sample above is the pre-706 row's own quantity - the same example, the same 300000 iterations, and the same (memory block per run - one-nop block per run) divided by the instruction count, which is now ${mem_insns} and is printed beside every sample - so a sample here is comparable to the single number that row printed, and a difference between two of them is the host rather than the method"
+echo "arm64 block micro: the fixed cost is the one-nop block's own per-run cost (both nop blocks emit $(emitted "$work/micro-1.log" 1) byte(s) and no instruction), and the incremental cost is (memory block per run - one-nop block per run) / ${mem_insns}, and the differential block holds ${mem_insns} instruction(s)"
 if [ "$failures" -ne 0 ]; then echo "arm64 block micro: verdict - $failures check(s) failed"; exit 1; fi

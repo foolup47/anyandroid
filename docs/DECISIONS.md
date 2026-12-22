@@ -34232,3 +34232,55 @@ translator_accepted 2505181
 Executable tree: `d0716dca38b4b986` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 713. The micro row's differential block carries 32 instructions
+
+On EPYC 7763 Windows the micro row's differential was the same size as its own scatter: fixed cost 88 to 96 ns per block run, incremental 3 to 5 ns per instruction, so a three-instruction memory block added 9 to 15 ns to a 90 ns baseline - ten to seventeen percent, inside the noise, and one sample in three came out negative. This cut puts enough instructions in the differential block that the difference is large against the baseline, and prints the count beside every number that divides by it.
+
+**1. The reading that forced it, and the arithmetic.** EPYC 7763 Windows, three samples: fixed 88 to 96 ns per block run and incremental 3 to 5 ns per instruction that touches memory. A three-instruction block therefore carries 9 to 15 ns of signal against a 90 ns baseline, which is a scatter of the same size, and the row's own guards fired on it - the negative guard and the missing-sample guard, both written in 706, both behaving as designed. The resolution the row needs is set by that measured cost: at 3 ns per instruction and a 90 ns fixed cost the differential matches the baseline at about 30 instructions, so the block is 32.
+
+**2. What changed, and what did not.** `crates/arm64/examples/block_micro.rs` builds the same three-word pattern - `ldr x0,[x1]`, `add x0,x0,#1`, `str x0,[x1]` - repeated to 32 instructions, and the row prints `over 32 instruction(s)` on every sample and on both summary lines. Everything else is identical: the same one- and four-nop blocks for the fixed cost, the same 300000 iterations, the same three samples, the same median-not-mean rule, the same spread as a load indicator that refuses nothing, and the same guards.
+
+**3. The one place the fix had to go further, and why.** The row divided in integer arithmetic, and on this host the division truncates: the differential is 24 ns over 32 instructions, 0.75 ns per instruction, which integer division turns into 0, so the guard that tests for a non-positive incremental cost fired on a perfectly good sample. The per-instruction figure is now printed to two decimals by `awk` and the guard tests the differential it is derived from (`m > o`), which is what it was always meant to test. Without that the row would red on a fast host for a reason that is not the signal, which is the defect this cut is here to remove rather than to move.
+
+**4. The row's resolution is now a measured cost rather than a chosen threshold.** Nothing was loosened: the spread still refuses nothing and still prints, the guards still red on a non-positive differential and on a sample that did not print, and no tolerance was introduced. What changed is the amount of signal the differential carries, and the number that decides it - 32 - comes from the measured 3 ns per instruction against the measured 90 ns baseline rather than from a round number.
+
+**5. This host's run, as the row printed it.** Three samples on Linux 7.3.4 x86_64 AMD EPYC 9755: fixed 63 ns per block run, incremental 1.62 to 1.81 ns per instruction over 32 instruction(s), median 1.78, nop blocks emitting 45 bytes each. The differential is 57 to 60 ns on a 63 ns baseline, which is the property the fix is for: the signal is now the same size as the baseline rather than inside the noise.
+
+**6. The line that moved, and the entry it supersedes.** The row still prints one sentence saying what its samples are comparable to, and that sentence named the old divisor. It now names the count, and entry 706's block quotes the older sentence, so the pair is declared in `scripts/entry-block-supersessions.txt` rather than left as a missing line:
+
+```log
+arm64 block micro: every sample above is the pre-706 row's own quantity - the same example, the same 300000 iterations, and the same (memory block per run - one-nop block per run) divided by the instruction count, which is now 32 and is printed beside every sample - so a sample here is comparable to the single number that row printed, and a difference between two of them is the host rather than the method
+```
+
+**7. The diff, as files and line counts.** `git diff --numstat` against ef49d2f7: `.github/workflows/ci.yml` 1 added, 1 deleted; `crates/arm64/examples/block_micro.rs` 14 added, 3 deleted; `docs/DECISIONS.md` 52 added, 0 deleted; `scripts/entry-block-supersessions.txt` 1 added, 0 deleted; `scripts/gate.sh` 1 added, 1 deleted; `scripts/row-arm64-block-micro.sh` 15 added, 8 deleted; `scripts/row-entry-block-supersessions.sh` 31 added, 6 deleted; `scripts/row-entry-blocks-guard.sh` 5 added, 1 deleted. That is every file the cut touches, this entry included.
+
+**8. The half of the guard that had to be put back.** The supersessions row's synthetic self-test built its logic log at run time from `scripts/entry-block-supersessions.txt` - the file it is checking - so "the new line is in the log" was true by construction there, and the half that exists to catch a declaration with no reproduction could not fail for the reason it exists. That is the guard built from the thing it guards, the defect the worktree-guard pass caught this morning. The logic log is hand-written again, line for line, with both declarations' corrections fixed in the script, and case 1b removes one of them and requires the pass to refuse it; it prints `entry block supersessions: with a declaration's correction removed from the log, the pass refuses it`. What each half proves now: the real pass judges every declaration in the file against the gate's own log, with its expected count taken from the file, so a declaration added without a reproduction reds there; the synthetic pass proves the checker reds on a wrong line and on a missing reproduction, from a log not derived from the file, and covers entry 147's declaration only. The named gap: a future declaration whose row skips on Windows has no synthetic case, and is judged by the real pass alone - this cut does not close that gap and does not describe it as covered.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 104
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2513621
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 104
+object_covered 2513621
+object_percent 79.431
+object_rows 104
+object_words 3164528
+pair_agreed 239
+pair_differed 0
+pair_enumerated 447
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2505181
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish that 32 instructions is enough on a host slower or noisier than the ones measured here: the count is set from the measured 3 ns and 90 ns, and a host that changes either moves the number it needs. It does not establish the Windows figure after the fix: this host's run is Linux, and the EPYC 7763 reading that forced the cut is the one that will show whether the differential now resolves there. It does not establish that the per-instruction cost is a property of the translator rather than of this example: the block is the same three words repeated, and a longer block also exercises the emitter's own per-instruction work more than the three-word block did.
+
+Executable tree: `b1943bb1085f1417` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

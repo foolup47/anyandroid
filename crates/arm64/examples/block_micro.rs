@@ -53,10 +53,21 @@ fn main() -> ExitCode {
     // The same measurement for a block that touches memory, because the P0 instruction stream is mostly loads and stores
     // and the bounds-checked access function in front of each one is where a per-instruction cost would hide: ldr x0,[x1],
     // add x0,x0,#1, str x0,[x1], with x1 pointing inside the image.
-    let words: [u32; 3] = [0xf940_0020, 0x9100_0400, 0xf900_0020];
+    //
+    // Thirty-two instructions rather than three, because three is below this measurement's resolution on a host with a
+    // coarse clock: at 3 ns per instruction and a 90 ns fixed cost a three-instruction differential adds 9 to 15 ns to the
+    // baseline, which is inside the scatter and produced a negative sample on EPYC 7763 Windows (docs/DECISIONS.md entry
+    // 713). The pattern is the same three words repeated, so the quantity is still per-instruction cost and the count is
+    // printed beside it.
+    const MEM_INSNS: usize = 32;
+    let pattern: [u32; 3] = [0xf940_0020, 0x9100_0400, 0xf900_0020];
+    let mut words = Vec::with_capacity(MEM_INSNS);
+    for i in 0..MEM_INSNS {
+        words.push(pattern[i % 3]);
+    }
     let mut image = mem.clone();
     let mut code = Vec::new();
-    for w in words {
+    for w in &words {
         code.extend_from_slice(&w.to_le_bytes());
     }
     image[0x100..0x100 + code.len()].copy_from_slice(&code);
@@ -66,7 +77,7 @@ fn main() -> ExitCode {
         ..Ctx::default()
     };
     ctx.x[1] = 0x200;
-    let block = match build(&image, 0x100, 3) {
+    let block = match build(&image, 0x100, MEM_INSNS) {
         Ok(b) => b,
         Err(e) => {
             eprintln!("block_micro: the builder refused the load/store block: {e:?}");
