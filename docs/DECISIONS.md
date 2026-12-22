@@ -34143,7 +34143,7 @@ translator_accepted 2505181
 
 **What this entry does not establish.** It does not establish that the entries it names are the whole of 6b's work so far: they are the ones this paragraph can cite, and a reader checking the claim should follow them rather than trust the list. It does not establish when A5 will close, or whether the December date can still be met: it records that A5 is not closed and that the date names it, and the arithmetic of nine days is a calendar fact rather than a plan. It does not establish the estimate for B1 to B7, which it says is held outside the tree. And it does not make the plan a schedule: one date set is recorded, and nothing in the rungs was reordered.
 
-Executable tree: `0b0d83a7122a3bd7` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+Executable tree: `3df3524407f42d56` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`. The two cuts landed as one commit because the tree was red and the record could not wait for it to clear, so this value is that commit's tree; the value this line first carried named the cut before 711 joined it, and git history holds it because the corrections row refuses a second tree line naming it (docs/DECISIONS.md entry 712).
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
 
@@ -34186,5 +34186,49 @@ translator_accepted 2505181
 **What this entry does not establish.** It does not establish that the list is complete for jobs added later: it covers the paths the two workflow files create today, and a new job that writes at the root of the checkout will trip the check until it is ignored. It does not establish that an untracked file is harmless when it is ignored: `target/` is ignored and a stale build inside it is still read by rows, which is why 709's boundary says the check does not cover ignored paths. And it does not make the nested gate safe: the refusal runs at the start of every chunk and every nested run, and a nested `gate.sh --rows 1:1` inside `row-gate-log-shared.sh` works only because its log is inside `target/`; a future row that passes a `GATE_LOG` at the root will make the nested run refuse, and the outer row will red for a reason that looks like a dirty tree and is not.
 
 Executable tree: `3df3524407f42d56` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 712. The record carries the squash, and says which tree it names
+
+710 and 711 were cut as two commits and landed as one, because main was red and the record could not wait for it to clear. This cut states the consequence in the entry rather than leaving a tree line that names a commit nobody can check out.
+
+**1. What the squash did to the record.** 710 was stamped on the tree of the plan-only cut, `0b0d83a7122a3bd7`, and 711 added `.gitignore` and was stamped on `3df3524407f42d56`. The push squashed the two into one commit, whose tree is 711's, so 710's line named a tree that is no commit's tree: correct when it was written, unreadable after the squash. That is the record consequence of a decision about speed, not a number this cut got wrong, and the entry says so rather than presenting it as a correction.
+
+**2. The line, and what it now says.** Entry 710's line now reads `3df3524407f42d56`, which is the tree of the commit the two cuts landed in, and one sentence beside it says why. The line it replaced was: Executable tree: `0b0d83a7122a3bd7` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+That value is in git history and deliberately not in the document: `scripts/row-entry-tree-corrections.sh` fails when a recorded correction's old value still appears as a tree line, so the old value may be quoted in prose and must not stand as a line of its own. The pair is recorded in `scripts/entry-tree-corrections.txt` as `0b0d83a7122a3bd7->3df3524407f42d56@04cd000c`, which is the form that row reads.
+
+**3. Why the other two routes were not taken.** A force-push of a public repository would restore two commits and rewrite what the verifier and CI have already read, which is worse than the line it fixes. A 710 commit sitting on top of a squash of itself would leave two entries claiming the same cut. And recording this as a correction in the corrections sense - "the entry stated a hash and here is what the tree really was" - would say the builder got it wrong, when the value was right for the commit it was stamped on.
+
+**4. The proof, from the rows rather than from this paragraph.** `bash scripts/row-entry-tree-corrections.sh` passes on this tree, which is what proves both halves at once: the old value no longer appears as a tree line and the new value does, and the recorded pair is the one that says so. `python3 scripts/row-entry-history.py` passes as well, because this entry quotes the line it replaces inside a paragraph rather than adding a second tree line for it.
+
+**5. The diff, as files and line counts.** `git diff --numstat` against 0a6ad6c: `docs/DECISIONS.md` 45 added, 1 deleted, which is the tree line and this entry; `scripts/entry-tree-corrections.txt` 1 added, 0 deleted. The entry you are reading is the same file as the first of those.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 104
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2513621
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 104
+object_covered 2513621
+object_percent 79.431
+object_rows 104
+object_words 3164528
+pair_agreed 239
+pair_differed 0
+pair_enumerated 447
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2505181
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish that the squashed commit on the remote is `04cd000c`: this tree cannot read that commit, and the value recorded is the tree 711's commit carried, which a squash of the two preserves rather than recomputes. It does not establish that one commit was the right history shape for these two cuts, only that the record now names the tree that commit has. And it does not prevent the next squash from doing the same thing: the row reads a recorded pair, so the pair has to be written when the squash is made, by whoever makes it.
+
+Executable tree: `d0716dca38b4b986` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
