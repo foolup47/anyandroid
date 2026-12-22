@@ -34012,3 +34012,51 @@ translator_accepted 2505181
 Executable tree: `557ecf9e750c3fbb` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 708. The bench builds the shim its platform builds, and reds when it cannot
+
+707 made the native arm mandatory and taught the row one way to get a shim, the Linux one. The Windows gate redded on that within the hour, and this cut gives the bench row the other platform's path, so the ratio against native is measured on Windows too instead of being declared unavailable there.
+
+**1. What 707 broke.** The gate-windows job on the pushed 707 red with "gate: 205 rows, 79 skipped, 1 failed: bash scripts/row-arm64-translate-bench.sh". On Windows the row left ANYANDROID_SHIM empty, because its shim block ran only when the platform was Linux, so the object's unlinkat@LIBC, fstat@LIBC and three pthread_rwlock names had no provider and the native arm could not load the object at all. The regression is this cut's and not a condition that was already there: 706 carried no native arm to load, so the same row passed on Windows before it.
+
+**2. The shim already builds on Windows, so nothing here is a skip.** `scripts/build-shim-dll.sh` builds the same crate as a PE DLL with a per-invocation `--crate-type cdylib` (docs/DECISIONS.md entry 510), dropping bionic's `LIBC` version node because a PE image has no version nodes and no PLT and binding the forwarded names against host modules instead, and it finds `cl.exe` through `vswhere` and then the Visual Studio roots (entries 522 and 523). `row-luanti-value-host.sh` has been taking that path on Windows in this gate, so the build is neither new work nor a guess about what Windows can do: it is a script this tree already runs on the platform that redded. That answer is why the fix is not a declared skip. A skip would also have been the A5 shape - a step that reports it did not measure and counts as green - and the Windows reading is the one 6b is aimed at, so a skip there would have taken the number that matters out of the gate on the platform that matters.
+
+**3. What the bench row does now.** It takes the ceiling row's two paths, which is the row it already had to agree with: on Linux it links the shared object with `scripts/build-shim.sh`, and on every other platform it builds the PE DLL with `scripts/build-shim-dll.sh`. A build that fails on either path prints the platform it failed on and the build's own last lines, then "verdict - the shim this platform builds is missing", and exits 1. There is no list of platforms that build no shim and no declaration that switches the native arm off, because both platforms the gate runs on build one, so the only way this row can lose its shim is a build that failed and that is a red. The row also prints which shim it got, so a log says at a glance whether the native arm had one: one line that is the same on every host, and one naming the platform, the shim path, the script that built it and zlib.
+
+**4. The failure path, exercised rather than asserted.** Unmutated on Linux the row prints "arm64 translate bench: platform Linux, the native arm loads target/arm64-translate/libluanti-x86_64.so with shim target/debug/libanyandroid_shim.so (scripts/build-shim.sh, the shared object this platform links) and zlib libz.so.1" and then the three arms and the ratios against native. `ANYANDROID_PLATFORM=MINGW64_NT` on the same Linux host, which is the override `scripts/platform.sh` exists for, takes the other branch and prints "arm64 translate bench: the PE shim could not be built on MINGW64_NT, so the native arm cannot load the object, and this row does not skip for it", the build's own last lines from `target/arm64-translate/shim-dll.txt`, and "arm64 translate bench: verdict - the shim this platform builds is missing", and exits 1. So the branch that could have become a silent pass is the branch that was run.
+
+**5. The line in the log.** It is printed on every host before the object is loaded, so a log with no shim cannot look like a log with one:
+
+```log
+arm64 translate bench: the native arm's shim is this platform's own build, and the row reds rather than skipping when this platform cannot build one
+```
+
+**6. The diff, as files and line counts.** `git diff --numstat` against c8a075c: `scripts/row-arm64-translate-bench.sh` 32 added, 3 deleted; `scripts/gate.sh` 1 added, 1 deleted and `.github/workflows/ci.yml` 1 added, 1 deleted, which are the `--entry 708` argument on the log-fence block list in each, because a fence the gate does not check is a fence nobody reads. The entry you are reading is a fourth file and is not in those counts.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 104
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2513621
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 104
+object_covered 2513621
+object_percent 79.431
+object_rows 104
+object_words 3164528
+pair_agreed 239
+pair_differed 0
+pair_enumerated 447
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2505181
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish that the PE DLL loads for this example on a Windows host: the branch is exercised here as a failure, and the Windows run is the one that proves the success path. It does not establish the Windows ratio against native, which is that run's to print. It does not establish that the DLL and the Linux shared object answer the same names, which is the value row's and the census rows' subject rather than this one's.
+
+Executable tree: `1e5a1e1cc78973c6` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.

@@ -69,11 +69,39 @@ native_object="$work/libluanti-x86_64.so"
 if [ ! -s "$native_object" ]; then
   fail "the x86_64 object was not taken out of the pinned APK, so the native arm has nothing to call and the ratios below would be against the interpreter only"
 fi
+# The shim, taken the way the ceiling row takes it on both platforms: Linux links the shared object out of the static library
+# (scripts/build-shim.sh), and every other platform builds the PE DLL (scripts/build-shim-dll.sh), which is the path the value
+# row has been taking on Windows since entry 510. 707 knew only the Linux path and left ANYANDROID_SHIM empty here, so the
+# Windows gate had no provider for unlinkat@LIBC, fstat@LIBC and the three pthread_rwlock names and the row redded for a
+# missing shim rather than for anything the bench measures (docs/DECISIONS.md entry 708). There is no skip on this path and no
+# list of platforms that build none: both platforms the gate runs on build one, so a build that fails reds the row, which is
+# the shape that stays fail-closed.
 shim=${ANYANDROID_SHIM:-}
-if [ -z "$shim" ] && [ "$platform" = "Linux" ]; then
-  shim=target/debug/libanyandroid_shim.so
-  [ -f "$shim" ] || bash scripts/build-shim.sh > "$work/shim-build.txt" 2>&1 || { echo "arm64 translate bench: the shim could not be built, so the native arm cannot run:"; tail -3 "$work/shim-build.txt"; exit 1; }
+shim_origin="ANYANDROID_SHIM, set by the caller"
+if [ -z "$shim" ]; then
+  if [ "$platform" = "Linux" ]; then
+    shim=target/debug/libanyandroid_shim.so
+    shim_origin="scripts/build-shim.sh, the shared object this platform links"
+    [ -f "$shim" ] || bash scripts/build-shim.sh > "$work/shim-build.txt" 2>&1 || {
+      echo "arm64 translate bench: the shim could not be built on $platform, so the native arm cannot load the object, and this row does not skip for it:"
+      tail -3 "$work/shim-build.txt"
+      echo "arm64 translate bench: verdict - the shim this platform builds is missing"
+      exit 1; }
+  else
+    dll_rc=0
+    dll_out=$(bash scripts/build-shim-dll.sh 2>&1) || dll_rc=$?
+    printf '%s\n' "$dll_out" > "$work/shim-dll.txt"
+    shim=$(printf '%s\n' "$dll_out" | tail -1)
+    if [ "$dll_rc" -ne 0 ] || [ ! -f "$shim" ]; then
+      echo "arm64 translate bench: the PE shim could not be built on $platform, so the native arm cannot load the object, and this row does not skip for it; the build's own last lines from $work/shim-dll.txt:"
+      tail -3 "$work/shim-dll.txt"
+      echo "arm64 translate bench: verdict - the shim this platform builds is missing"
+      exit 1
+    fi
+    shim_origin="scripts/build-shim-dll.sh, the PE DLL this platform builds"
+  fi
 fi
+echo "arm64 translate bench: the native arm's shim is this platform's own build, and the row reds rather than skipping when this platform cannot build one"
 . "$(dirname "$0")/find-zlib.sh"
 zlib=${ANYANDROID_ZLIB:-}
 if [ -z "$zlib" ] && find_zlib "arm64 translate bench" >/dev/null 2>&1; then zlib=$ZLIB; fi
@@ -119,6 +147,7 @@ ratio=$(awk -v i="$interp_median" -v t="$trans_median" 'BEGIN { if (t > 0) print
 kind=$(awk -v f="$fraction" 'BEGIN { if (f >= 0.90) print "translator"; else if (f >= 0.50) print "mix"; else print "hybrid - the register sync and the refusal path, not the translator" }')
 # The host beside the nanoseconds, for the reason the block micro row gives (docs/DECISIONS.md entry 699).
 echo "arm64 translate bench: host $(uname -srm 2>/dev/null || echo unknown) $(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo 2>/dev/null | head -1)"
+echo "arm64 translate bench: platform $platform, the native arm loads $native_object with shim $shim ($shim_origin) and zlib ${zlib:-none}"
 echo "arm64 translate bench: fraction $fraction blocks $blocks avg_block_instructions $avg cache_hits $hits cache_misses $misses interpreter_median_ns $interp_median translated_median_ns $trans_median interpreter_over_translated $ratio ($kind)"
 echo "arm64 translate bench: translated $translated instruction(s), fell back $fell_back, over $iterations iterations of the P0 case at 0x10b5890"
 
