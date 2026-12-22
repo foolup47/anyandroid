@@ -2,3 +2,6 @@ target/
 assets/fonts/*.ttf
 __pycache__/
 *.pyc
+.apk-cache/
+native-loader-*.log
+probe-log/

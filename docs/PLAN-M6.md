@@ -2,17 +2,42 @@
 
 Status: approved by Ayman on 2026-12-08, in his word "ابدا", after the TLS gate closed green. A0 is closed,
 and its record is docs/DECISIONS.md entries 114 to 117 with the spike itself, `spike/fsgate`, as the evidence;
-A1 is the open stage; 6b is not started. The body below is the plan as it was written for that decision,
+the tree is in 6b's B1 rather than in 6a's A1 - entries 621, 622 and 623 are B1's first three slices, 691 to 694
+the refusal census and the pair, and 706 to 709 the bench against native and the gate's worktree refusal - and A5 is
+not closed, which entry 544 states in its own boundary and no later entry contradicts (docs/DECISIONS.md entry 710).
+That sentence read "A1 is the open stage; 6b is not started" while all of that was true, and it is corrected here.
+The body below is the plan as it was written for that decision,
 unchanged except where it stated this document's own status, which read "proposal for Ayman to decide. No M6
 code exists. M6 is not approved." and is now this paragraph.
 
-This is a decision document, not a schedule. It contains no dates and no effort promises. Each stage
+This is a decision document, not a schedule. It carries one date set, in the section above, and no effort promises for the
+rungs. Each stage
 below says what it would deliver, what evidence would prove it passed, what evidence would prove it
 did not, and what the alternatives cost. Numbers appear only where something measured them, and each
 one names where.
 
 Base: the tree at commit `16797d4` (bundle O2, 353 files), read directly. The O3 bundle is not in
 what I read: it adds a print-only font probe and changes no source this plan depends on.
+
+## The schedule, and what this document can say about it
+
+This document said it carried no dates. One date set is not this document's and has to be recorded in it, because it is the
+one the work is measured against, and a reader who cannot find it here has to ask somebody who remembers a conversation.
+
+On 2026-12-13 at 11:30:59 EET Ayman wrote that he is busy, that when he cannot be spoken to the project has to hold to the
+schedule, that he wants to see it end on the deadline, and that there are no excuses. The schedule was stated back to him a
+minute later: A1 first, then A2's bionic surface, then A3's JNI, then A4's thunks, and A5's Luanti acceptance last; the
+target is the end of December 2026, mid-January 2027 is the outside limit, and a slip is reported the day it happens with
+its reason rather than at the end.
+
+What this document can say beside that date, without inventing one: the date names 6a's A1 to A5 and nothing in 6b. A5 is
+not closed - entry 544's boundary says so and no later entry records the acceptance run - and the cuts landing now are in
+6b's B1, which the date does not name. So a reader comparing the date with the work has two facts to hold together: the
+stage the date names is unfinished with nine days left in December, and the stage being cut is one the date does not name.
+Whether that is a slip, and what it costs, is Ayman's call and is not settled in this document.
+
+For 6b's B1 to B7 there is no date here and none is invented: the estimate is not in the tree, it was given to Ayman in the
+same conversation, and the project holds it rather than this file.
 
 ## 0. What M5 has proven, and what it has not
 
