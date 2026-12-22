@@ -64,6 +64,21 @@ fi
 # from leaving a core file here, and it does not decide whether the kernel sets the core-dumped bit in a wait
 # status, because a host whose core_pattern is a pipe dumps regardless (docs/DECISIONS.md entries 107 and 108).
 ulimit -c 0 2>/dev/null || true
+# The gate certifies a commit, so the tree it reads has to be that commit's (docs/DECISIONS.md entry 709). Without this a run
+# can pass while the file it read differs from the one at HEAD: on 708's first pass the pair row's commit line and the entry's
+# stamp agreed with each other and with nothing else, because the stamp had been written and not committed, so the run
+# certified a commit whose entry was not the entry it read. scripts/bundle.sh refuses the same state, but it runs after the
+# gate, which is how that pass was caught - by the cut refusing rather than by the gate. The check sits before the log is
+# truncated, so a refused run leaves the previous log as it was instead of emptying it, and a count-only run skips it because
+# it measures nothing and writes nothing.
+if [ "$count_only" = 0 ]; then
+  dirty=$(git status --porcelain 2>/dev/null || true)
+  if [ -n "$dirty" ]; then
+    echo "gate: refusing: the worktree is not clean, so the commit this run would certify is not the tree it reads; the files that differ are:"
+    printf '%s\n' "$dirty" | head -10 | sed 's/^/  /'
+    exit 2
+  fi
+fi
 # The log this run produces, which the last row reads. Every fenced block in the newest entry of
 # docs/DECISIONS.md has to appear in it (docs/DECISIONS.md entry 97): four entries quoted a block that was
 # shorter than the number beside it, and a reading did not catch any of them.
