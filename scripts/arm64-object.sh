@@ -11,6 +11,10 @@
 #
 # The object is cached under $A5_CACHE (default $HOME/.cache/a5) beside the APK, keyed by the digest in its name, so a
 # second row in the same run reuses it and a host with no network still works once the APK is there.
+#
+# The fetch is attempted twice, and only when the failure is an environment (docs/DECISIONS.md entry 715). A failure that
+# says the pinned input changed is not retried: retrying that would hide the one failure which means the figures describe
+# other bytes than the ones on disk.
 set -Eeuo pipefail
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
@@ -23,31 +27,61 @@ if [ -f "$out" ] && [ "$(sha256sum "$out" | cut -d' ' -f1)" = "$want" ]; then
   exit 0
 fi
 mkdir -p "$cache"
-apk_rc=0
-apk=$(bash scripts/a5-apk.sh 2>&1 >/dev/null) || apk_rc=$?
+# The seam: the row that proves the retry drives this without a network. Nothing in the tree sets it.
+apk_cmd=${A5_APK_CMD:-bash scripts/a5-apk.sh}
 apk_file=$cache/net.minetest.minetest_5180001.apk
-# Exit 1 from the APK fetch means bytes came back that are not the pinned APK: the pinned input changed under us, and this
-# script passes that on as its own exit 1 so the row that called it reds. Anything else is an environment - no network, no
-# mirror - and stays exit 3, which the rows turn into a skip with that reason (docs/DECISIONS.md entry 688).
-if [ "$apk_rc" -eq 1 ]; then
-  echo "arm64 object: the pinned APK came back as other bytes; scripts/a5-apk.sh said: $(printf '%s' "$apk" | tail -2 | tr '\n' ' ')" >&2
-  exit 1
-fi
-if [ ! -f "$apk_file" ]; then
-  echo "arm64 object: the pinned APK is not at $apk_file, so the object could not be fetched, which is an environment; scripts/a5-apk.sh said: $(printf '%s' "$apk" | tail -2 | tr '\n' ' ')" >&2
-  exit 3
-fi
-python3 - "$apk_file" "$out" <<'PY'
+reason=""
+
+fetch_once() {  # 0 fetched, 1 the pinned input changed, 3 an environment
+  local apk_rc=0 apk got
+  apk=$($apk_cmd 2>&1 >/dev/null) || apk_rc=$?
+  # Exit 1 from the APK fetch means bytes came back that are not the pinned APK: the pinned input changed under us, and this
+  # script passes that on as its own exit 1 so the row that called it reds. Anything else is an environment - no network, no
+  # mirror - and stays exit 3, which the rows turn into a skip with that reason (docs/DECISIONS.md entry 688).
+  if [ "$apk_rc" -eq 1 ]; then
+    reason="the pinned APK came back as other bytes; scripts/a5-apk.sh said: $(printf '%s' "$apk" | tail -2 | tr '\n' ' ')"
+    return 1
+  fi
+  if [ ! -f "$apk_file" ]; then
+    reason="the pinned APK is not at $apk_file, so the object could not be fetched, which is an environment; scripts/a5-apk.sh said: $(printf '%s' "$apk" | tail -2 | tr '\n' ' ')"
+    return 3
+  fi
+  python3 - "$apk_file" "$out" <<'PYEXTRACT'
 import sys, zipfile
 apk, out = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(apk) as z:
     data = z.read('lib/arm64-v8a/libluanti.so')
 open(out, 'wb').write(data)
-PY
-got=$(sha256sum "$out" | cut -d' ' -f1)
-if [ "$got" != "$want" ]; then
-  echo "arm64 object: the APK's lib/arm64-v8a/libluanti.so is sha256 $got, and the figures in the entries are counted over $want, so nothing is measured over these bytes" >&2
+PYEXTRACT
+  got=$(sha256sum "$out" | cut -d' ' -f1)
+  if [ "$got" != "$want" ]; then
+    reason="the APK's lib/arm64-v8a/libluanti.so is sha256 $got, and the figures in the entries are counted over $want, so nothing is measured over these bytes"
+    return 1
+  fi
+  reason="$out sha256 $want, $(( $(wc -c < "$out") )) bytes out of $apk_file"
+  return 0
+}
+
+rc=0
+fetch_once || rc=$?
+if [ "$rc" -eq 0 ]; then
+  echo "arm64 object: attempt 1 of 1 succeeded: $reason" >&2
+elif [ "$rc" -eq 1 ]; then
+  echo "arm64 object: attempt 1 of 1 failed and is not retried: $reason" >&2
   exit 1
+else
+  echo "arm64 object: attempt 1 of 2 failed: $reason" >&2
+  rc=0
+  fetch_once || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    echo "arm64 object: attempt 2 of 2 succeeded: $reason" >&2
+  elif [ "$rc" -eq 1 ]; then
+    echo "arm64 object: attempt 2 of 2 failed and this is not an environment after all: $reason" >&2
+    exit 1
+  else
+    echo "arm64 object: attempt 2 of 2 failed: $reason" >&2
+    echo "arm64 object: both attempts failed and this is an environment, so the row that asked for the object skips rather than measuring something else" >&2
+    exit 3
+  fi
 fi
-echo "arm64 object: $out sha256 $want, $(( $(wc -c < "$out") )) bytes out of $apk_file" >&2
 echo "$out"

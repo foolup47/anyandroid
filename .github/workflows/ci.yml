@@ -718,6 +718,9 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-entry-block-supersessions.sh
       # The plan's closure sentences and its own prose about each stage, made to agree: one file said two things about
       # A5 on 2026-12-22 and a set of closure sentences called two open stages closed (docs/DECISIONS.md entry 714).
+      # The object fetch's one retry, both directions, with no network (docs/DECISIONS.md entry 715).
+      - name: The object fetch retries once for an environment and never for a changed pinned input
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-object-retry.sh
       - name: The plan's closure sentences and its prose about each stage
         run: bash scripts/ci-log.sh python3 scripts/row-plan-closure.py
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once

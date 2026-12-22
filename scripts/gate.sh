@@ -358,6 +358,9 @@ step bash scripts/row-arm64-block-micro.sh
 # measure here, so a host without the census or without cargo reports the keys as uncompared instead of a red.
 step bash scripts/row-crate-tests.sh
 step bash scripts/row-arm64-object-drift.sh
+# The fetch retries once for an environment and never for a changed pinned input, and this row proves both directions
+# (docs/DECISIONS.md entry 715).
+step bash scripts/row-arm64-object-retry.sh
 step bash scripts/row-arm64-negcache.sh
 step bash scripts/row-arm64-adrp-sections.sh
 # Rung B2 of the same layer (docs/DECISIONS.md entry 167): the load and store exclusives with their monitor,
