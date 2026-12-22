@@ -61,6 +61,100 @@ JOB_ONLY = {
     "sudo apt-get install -y llvm": "a setup step: it installs the LLVM tools the setup row reads symbols with",
 }
 
+def job_block_text(path: str, job: str = JOB) -> str:
+    """The job's own lines, from its name to the next job: the text a reader of the workflow sees."""
+    lines = open(path, encoding="utf-8").read().splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if line.rstrip() == "  " + job + ":":
+            start = index
+            break
+    if start is None:
+        return ""
+    block = []
+    for line in lines[start + 1 :]:
+        if re.match(r"^  [A-Za-z0-9_-]+:\s*$", line):
+            break
+        block.append(line)
+    return "\n".join(block)
+
+
+# The fixture job builds fixtures and exercises the objects it built; anything that asserts about the record or the
+# tree runs in the gate jobs (docs/DECISIONS.md entry 701). What may run there is declared in a file beside the workflow.
+# The excluded entries are keyed on the COMMAND a step runs, not on the step's name: a list of names was the third
+# attempt and a renamed step walked through it. The gate rows are enforced by this script's own one-for-one, in-order
+# comparison below, not by the declaration, so the declaration does not pretend to check them.
+FIXTURE_STEPS = ".github/workflows/native-loader-fixture-steps.txt"
+
+
+def fixture_declaration(path: str) -> tuple:
+    builds, excluded = {}, {}
+    for line in open(path, encoding="utf-8"):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        kind, subject, reason = [part.strip() for part in line.split("|", 2)]
+        if kind == "build":
+            builds[subject] = reason
+        elif kind == "excluded":
+            excluded[normalise(subject)] = reason
+    return builds, excluded
+
+
+def fixture_checks_no_entries(workflow_path: str, declaration_path: str = FIXTURE_STEPS) -> int:
+    builds, excluded = fixture_declaration(declaration_path)
+    steps = fixture_steps(workflow_path)
+    problems = []
+    for name, command in steps:
+        if command is None:
+            continue
+        reason = excluded.get(normalise(command))
+        if reason is not None:
+            problems.append(
+                "the {} job runs a step named {}, whose command is {}: {}. It belongs in the gate jobs".format(
+                    JOB, name, normalise(command), reason
+                )
+            )
+    present = {name for name, _ in steps}
+    for name in builds:
+        if name not in present:
+            problems.append(
+                "the declaration names the build step {} and the {} job does not run it, so the declaration is stale".format(
+                    name, JOB
+                )
+            )
+    if problems:
+        for problem in problems:
+            print("row parity: " + problem)
+        return 1
+    print(
+        "row parity: the {} job runs no excluded command and every declared build is in it: {} build(s) and {} excluded "
+        "command(s) declared, and the job's other rows are compared to the gate's one for one".format(
+            JOB, len(builds), len(excluded)
+        )
+    )
+    return 0
+
+
+def fixture_steps(path: str) -> list:
+    """Each step of the job as its own name and its own run command, or None when the step has no single-line run."""
+    block = job_block_text(path).splitlines()
+    steps = []
+    name = None
+    index = 0
+    while index < len(block):
+        line = block[index]
+        stripped = line.strip()
+        if stripped.startswith("- name: "):
+            name = stripped[len("- name: ") :].strip()
+        elif stripped == "run:" or stripped.startswith("run: |") or stripped.startswith("run: >"):
+            steps.append((name, None))
+        elif stripped.startswith("run: "):
+            steps.append((name, stripped[len("run: ") :]))
+        index += 1
+    return steps
+
+
 TEE = re.compile(r'\s*2>&1\s*\|\s*tee -a "\$GATE_LOG"$')
 
 
@@ -309,6 +403,10 @@ def main() -> int:
     print("row parity: the same rows in the same order")
     # The order check's verdict is the last word: it is the one that reads a property nothing else here reads, and a check
     # whose failure does not reach the exit code is a check that prints a complaint and passes (docs/DECISIONS.md entry 681).
+    # The job's own responsibility, checked rather than stated: a step that checks the record in the job that builds
+    # fixtures skips a Windows gate when it reds, which is not a reason the gate's `needs:` names.
+    if fixture_checks_no_entries(workflow_path):
+        return 1
     return 1 if order else 0
 
 

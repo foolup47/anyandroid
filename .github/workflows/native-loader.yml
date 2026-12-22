@@ -360,9 +360,6 @@ jobs:
       # The four ZSTD trace hooks: reached, answering 0, counted (entry 360).
       - name: The ZSTD trace hooks are the shim's own and counted
         run: bash scripts/ci-log.sh bash scripts/row-shim-zstd-trace.sh
-      # Every entry from 397 on names its cold pass or says it is owed (entry 398).
-      - name: Every entry says where its cold pass is
-        run: bash scripts/ci-log.sh python3 scripts/entry-cold-gate.py
       - name: JNI table against the pinned header
         run: bash scripts/ci-log.sh bash scripts/row-jni-table.sh
       - name: The native's view of a local reference frame
@@ -485,40 +482,10 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-shim-traps-generated.sh
       - name: A name this slice implements is never answered by a lower rung
         run: bash scripts/ci-log.sh bash scripts/row-shim-table-precedence.sh
-      - name: A superseded quote is checked rather than trusted
-        run: bash scripts/ci-log.sh bash scripts/row-entry-block-supersessions.sh
       - name: A row that reads the gate's log takes the path the gate wrote
         run: bash scripts/ci-log.sh bash scripts/row-gate-log-readers.sh
       - name: A chunk set ends at the row count
         run: bash scripts/ci-log.sh bash scripts/row-gate-merge-end.sh
-      # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once
-      # and will be wrong again (docs/DECISIONS.md entry 425).
-      - name: The tree the newest entry names, recomputed
-        run: bash scripts/ci-log.sh python3 scripts/entry-tree-hash.py
-      - name: Every entry that carries a fence is named by a guard list of that kind
-        run: bash scripts/ci-log.sh python3 scripts/entry-fence-coverage.py --strict
-      # Every fenced block in the newest entry of docs/DECISIONS.md has to appear in this job's own log. Four
-      # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
-      # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
-      - name: The A5 entries' quoted blocks, against this job's log
-        run: bash scripts/ci-log.sh bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind record --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300
-      # The block guard's declared exceptions, on a three-entry tree and mutated once per rule it states: the two lines
-      # entries 102 and 103 quote were renamed and recounted by entry 473, and a log line is not a permanent interface
-      # (docs/DECISIONS.md entry 474).
-      - name: The block guard's declared exceptions, and a mutation per rule it states
-        run: bash scripts/ci-log.sh bash scripts/row-block-exceptions.sh
-      # The block guard's own failure path, exercised on every run rather than described (docs/DECISIONS.md entry 700).
-      - name: The block guard's failure path, exercised
-        run: bash scripts/ci-log.sh bash scripts/row-entry-blocks-guard.sh
-      - name: The quoted blocks of every entry the gate's log row names, against this job's log
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344 --entry 345 --entry 346 --entry 347 --entry 348 --entry 349 --entry 350 --entry 351 --entry 352 --entry 353 --entry 354 --entry 355 --entry 356 --entry 357 --entry 358 --entry 359 --entry 360 --entry 361 --entry 362 --entry 363 --entry 364 --entry 365 --entry 366 --entry 367 --entry 368 --entry 369 --entry 370 --entry 371 --entry 372 --entry 373 --entry 374 --entry 375 --entry 376 --entry 377 --entry 378 --entry 379 --entry 380 --entry 381 --entry 382 --entry 383 --entry 384 --entry 385 --entry 387 --entry 388 --entry 389 --entry 390 --entry 391 --entry 392 --entry 393 --entry 394 --entry 395 --entry 396 --entry 397 --entry 399 --entry 400 --entry 404 --entry 474 --entry 497 --entry 502 --entry 503 --entry 504 --entry 505 --entry 506 --entry 507 --entry 508 --entry 509 --entry 510 --entry 695
-      # The record quotes, against this repository's history rather than against a log: the old text a correction
-      # records, and the lines a row printed at a commit whose log has expired (docs/DECISIONS.md entry 140). A sha
-      # that does not resolve fails this step, so a shallow clone cannot turn the check into a skip.
-      - name: The record quotes of every entry the gate's record row names, against this repository's history
-        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284 --entry 286 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300 --entry 265 --entry 266 --entry 267 --entry 279 --entry 280 --entry 399 --entry 400 --entry 404 --entry 497
-      - name: No printed line is quoted inline where the block guard cannot read it
-        run: bash scripts/ci-log.sh python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
       # Every script that reads a fetched input fetches and verifies it itself (docs/DECISIONS.md entry 307).
       - name: Every row that reads a fetched input fetches it itself
         run: bash scripts/ci-log.sh bash scripts/row-fetch-inputs.sh
@@ -889,6 +856,50 @@ jobs:
   # What it skips is the gate's own business: rows that need Linux print a skip line with their reason and the
   # gate's last line counts them (docs/DECISIONS.md entry 292), so this job's claim is as wide as that line says.
       # The log the rows wrote, kept so a reader can hand it to the guards (docs/DECISIONS.md entry 486).
+      # The gate's own block list, run where the P0 histogram row runs: entry 695's block comes from that row, and
+      # until this step existed no job ran this list, so the fixture job was made to check an entry it could never
+      # produce and three cuts' Windows gates skipped rather than passed (docs/DECISIONS.md entry 701).
+# The A5 entries' blocks, against this job's log, where the A5 row's skip line can be read: the check is tied to
+# that row rather than to the job's ability to produce a log (docs/DECISIONS.md entry 283), and it belongs in a gate
+# job rather than in the fixture job that builds fixtures (docs/DECISIONS.md entry 701).
+      # entries quoted a block that was shorter than the number beside it (entries 84, 86, 93 and 97), and a
+      # reading caught none of them; the guard was in the local gate only, which CI does not run (entry 98).
+      - name: The A5 entries' quoted blocks, against this job's log
+        run: bash scripts/ci-log.sh bash scripts/entry-blocks-a5.sh "$GATE_LOG" --kind record --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300
+# The block guard's declared exceptions, on a three-entry tree and mutated once per rule it states: the two lines
+# entries 102 and 103 quote were renamed and recounted by entry 473, and a log line is not a permanent interface
+# (docs/DECISIONS.md entry 474). It runs in a gate job for the reason entry 701 gives.
+      # entries 102 and 103 quote were renamed and recounted by entry 473, and a log line is not a permanent interface
+      # (docs/DECISIONS.md entry 474).
+      - name: The block guard's declared exceptions, and a mutation per rule it states
+        run: bash scripts/ci-log.sh bash scripts/row-block-exceptions.sh
+# The block guard's own failure path, exercised on every run rather than described (docs/DECISIONS.md entry 700).
+# It is a gate row and runs in a gate job: a check that reds the fixture job skips the Windows gate, which is not a
+# reason `needs: fixture` names (docs/DECISIONS.md entry 701).
+      - name: The block guard's failure path, exercised
+        run: bash scripts/ci-log.sh bash scripts/row-entry-blocks-guard.sh
+# The record quotes, against this repository's history rather than against a log: the old text a correction records,
+# and the lines a row printed at a commit whose log has expired (docs/DECISIONS.md entry 140). A sha that does not
+# resolve fails this step, so a shallow clone cannot turn the check into a skip. It runs in a gate job (entry 701).
+      # records, and the lines a row printed at a commit whose log has expired (docs/DECISIONS.md entry 140). A sha
+      # that does not resolve fails this step, so a shallow clone cannot turn the check into a skip.
+      - name: The record quotes of every entry the gate's record row names, against this repository's history
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind record --entry 93 --entry 94 --entry 95 --entry 96 --entry 97 --entry 136 --entry 140 --entry 274 --entry 276 --entry 279 --entry 280 --entry 281 --entry 282 --entry 284 --entry 286 --entry 287 --entry 288 --entry 289 --entry 290 --entry 291 --entry 292 --entry 294 --entry 296 --entry 298 --entry 299 --entry 300 --entry 265 --entry 266 --entry 267 --entry 279 --entry 280 --entry 399 --entry 400 --entry 404 --entry 497
+      # Every entry from 397 on names its cold pass or says it is owed (entry 398).
+      - name: Every entry says where its cold pass is
+        run: bash scripts/ci-log.sh python3 scripts/entry-cold-gate.py
+      - name: A superseded quote is checked rather than trusted
+        run: bash scripts/ci-log.sh bash scripts/row-entry-block-supersessions.sh
+      # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once
+      # and will be wrong again (docs/DECISIONS.md entry 425).
+      - name: The tree the newest entry names, recomputed
+        run: bash scripts/ci-log.sh python3 scripts/entry-tree-hash.py
+      - name: Every entry that carries a fence is named by a guard list of that kind
+        run: bash scripts/ci-log.sh python3 scripts/entry-fence-coverage.py --strict
+      - name: No printed line is quoted inline where the block guard cannot read it
+        run: bash scripts/ci-log.sh python3 scripts/inline-quote-lint.py docs/DECISIONS.md "$GATE_LOG" --strict
+      - name: The gate's block list, against this job's log
+        run: bash scripts/ci-log.sh python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344 --entry 345 --entry 346 --entry 347 --entry 348 --entry 349 --entry 350 --entry 351 --entry 352 --entry 353 --entry 354 --entry 355 --entry 356 --entry 357 --entry 358 --entry 359 --entry 360 --entry 361 --entry 362 --entry 363 --entry 364 --entry 365 --entry 366 --entry 367 --entry 368 --entry 369 --entry 370 --entry 371 --entry 372 --entry 373 --entry 374 --entry 375 --entry 376 --entry 377 --entry 378 --entry 379 --entry 380 --entry 381 --entry 382 --entry 383 --entry 384 --entry 385 --entry 387 --entry 388 --entry 389 --entry 390 --entry 391 --entry 392 --entry 393 --entry 394 --entry 395 --entry 396 --entry 397 --entry 399 --entry 400 --entry 404 --entry 474 --entry 497 --entry 502 --entry 503 --entry 504 --entry 505 --entry 506 --entry 507 --entry 508 --entry 509 --entry 510 --entry 695
       - name: Keep the job's log
         if: always()
         uses: actions/upload-artifact@v4

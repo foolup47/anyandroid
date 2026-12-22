@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse a change to a pushed entry that the new entries do not quote verbatim (docs/DECISIONS.md entry 550).
+"""Refuse a change to an entry above the newest block that the new entries do not quote verbatim (docs/DECISIONS.md entry 550).
 
 Entry 550 records the defect this row exists for: a stamping step that replaced on a value instead of a position wrote a
 tree hash into an older entry's prose, so a sentence about entry 548's defect came to carry a hash that did not exist
@@ -60,8 +60,10 @@ def main():
     unquoted = [(n, text) for n, text in removed
                 if n < exempt_from and not any(text.strip() and text.strip() in line for line in added)]
     if unquoted:
+        # What this row compares is `git show HEAD~1:docs/DECISIONS.md` against the working file, so it cannot know
+        # whether an entry was pushed: the sentence says what was checked (docs/DECISIONS.md entry 703).
         print("entry history: FAILED: %d line(s) above the newest entry block changed and the new entries do not quote "
-              "them, so a pushed entry was edited without saying so" % len(unquoted))
+              "them, so an entry above the newest block was edited without saying so" % len(unquoted))
         for n, text in unquoted[:10]:
             print("entry history:   line %d was: %s" % (n, text[:140]))
         return 1
