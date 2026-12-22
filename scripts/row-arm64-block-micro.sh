@@ -10,6 +10,13 @@
 #
 # What the row asserts is that the measurement discriminates: the fixed cost is the same for one nop and four nops, the
 # per-instruction cost of the memory block is larger than the nop block's, and every line the entry quotes is printed here.
+#
+# Several samples, each one printed with the host it came from (docs/DECISIONS.md entry 706): one run of this row on a
+# platform it had never run on read 49 ns per memory-touching instruction against 4.5 on the other platform, and a single
+# number cannot say whether that is the platform or the row. Each sample is a separate process, so no sample inherits the
+# previous one's warmed page or branch predictor. The row refuses to pass if it printed fewer samples than it says it
+# took; the spread across them is reported and never refuses, because it is a load indicator and a row that reds for
+# load is a check that reds for a reason it does not name.
 set -Eeuo pipefail
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 . "$(dirname "$0")/platform.sh"
@@ -20,50 +27,94 @@ mkdir -p "$work"
 failures=0
 fail() { echo "arm64 block micro: FAILED: $1"; failures=$((failures + 1)); }
 
+# The bound the spread is held to, stated once: the widest sample may be at most five times the narrowest. This is a
+# load indicator, not a correctness check, and the line that prints it says so: a shared runner under load can spread
+# by more than 2x on identical code (an idle host measured 19 to 27 ns, 1.42x), and a row that reds for load is a check
+# that reds for a reason it does not name - which is how the A5 step stayed vacuous for ten days (docs/DECISIONS.md
+# entry 706). What decides correctness here is the median and the fixed-against-incremental relationship, neither of
+# which depends on load.
+SPREAD_BOUND=5
+
 cargo build -q --release -p anyandroid-arm64 --example block_micro
-./target/release/examples/block_micro 300000 > "$work/micro.log" 2>&1 || {
-  cat "$work/micro.log"; echo "arm64 block micro: verdict - the measurement did not run"; exit 1; }
-cat "$work/micro.log"
-
-per_run() { sed -n "s/^block_micro: $1 nop(s).* \([0-9]*\) ns per run, .*/\1/p" "$work/micro.log" | head -1; }
-emitted() { sed -n "s/^block_micro: $1 nop(s), \([0-9]*\) bytes of emitted code.*/\1/p" "$work/micro.log" | head -1; }
-one=$(per_run 1)
-four=$(per_run 4)
-one_bytes=$(emitted 1)
-four_bytes=$(emitted 4)
-mem_per_run=$(sed -n 's/^block_micro: 3 instruction(s) touching memory.* \([0-9]*\) ns per run, .*/\1/p' "$work/micro.log" | head -1)
-
-for v in one four one_bytes four_bytes mem_per_run; do
-  if [ -z "${!v:-}" ]; then fail "the measurement did not print $v, so the line below is not a measurement"; fi
-done
-if [ "$failures" -ne 0 ]; then echo "arm64 block micro: verdict - $failures check(s) failed"; exit 1; fi
-
-# 1. The premise the subtraction rests on: a nop emits nothing. The one-nop and four-nop blocks emit the same bytes,
-#    which are the prologue and the epilogue, so their per-run cost is what a block run costs before any guest
-#    instruction. If a nop ever starts emitting code, the fixed cost stops being fixed and the incremental number below
-#    is computed from a premise that no longer holds - which is why this is asserted rather than assumed.
-if [ "$one_bytes" -ne "$four_bytes" ]; then
-  fail "the one-nop block emits $one_bytes bytes and the four-nop block $four_bytes, so a nop emits code and the fixed cost is not fixed: the incremental cost below would be wrong"
-fi
-# 2. And the fixed cost does not grow with the number of instructions.
-if [ "$one" -ne "$four" ] && { [ "$one" -gt $((four * 2)) ] || [ "$four" -gt $((one * 2)) ]; }; then
-  fail "one nop costs $one ns per run and four nops cost $four ns per run, so what this row calls the fixed cost grows with the instruction count"
-fi
-# 3. The two numbers the entry quotes, both measured rather than averaged: the fixed cost of a run, and what one
-#    memory-touching instruction adds to it. The second is the difference between the three-instruction block and the
-#    one-nop block, divided by three, and there is deliberately no per-nop figure: a nop's marginal cost is not something
-#    this data can measure, because the nop blocks emit no instructions at all (docs/DECISIONS.md entry 698).
-incremental=$(( (mem_per_run - one) / 3 ))
-if [ "$incremental" -le 0 ]; then
-  fail "the block that loads, adds and stores costs $mem_per_run ns per run and the one-nop block $one, so the incremental cost per memory-touching instruction came out $incremental"
+samples=${MICRO_SAMPLES:-3}
+case "$samples" in ''|*[!0-9]*) echo "arm64 block micro: FAILED: MICRO_SAMPLES is not a number: $samples"; exit 1;; esac
+if [ "$samples" -lt 2 ]; then
+  echo "arm64 block micro: FAILED: $samples sample(s) asked for, and a spread needs at least two"
+  exit 1
 fi
 
-# The host is printed beside the numbers, because a nanosecond figure without the machine it came from is a number
-# presented as the code's cost: the runner and this builder host disagree by more than a factor of two on the same row
-# (docs/DECISIONS.md entry 699).
 host=$(uname -srm 2>/dev/null || echo unknown)
 cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo 2>/dev/null | head -1)
+if [ -z "${cpu:-}" ] && command -v sysctl >/dev/null 2>&1; then
+  cpu=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || true)
+fi
+
+per_run() { sed -n "s/^block_micro: $2 nop(s).* \([0-9]*\) ns per run, .*/\1/p" "$1" | head -1; }
+emitted() { sed -n "s/^block_micro: $2 nop(s), \([0-9]*\) bytes of emitted code.*/\1/p" "$1" | head -1; }
+mem_of() { sed -n 's/^block_micro: 3 instruction(s) touching memory.* \([0-9]*\) ns per run, .*/\1/p' "$1" | head -1; }
+
+fixed_list=""
+inc_list=""
+taken=0
+i=0
+while [ "$i" -lt "$samples" ]; do
+  i=$((i + 1))
+  log="$work/micro-$i.log"
+  ./target/release/examples/block_micro 300000 > "$log" 2>&1 || {
+    cat "$log"; echo "arm64 block micro: verdict - sample $i of $samples did not run"; exit 1; }
+  s_one=$(per_run "$log" 1)
+  s_four=$(per_run "$log" 4)
+  s_bytes=$(emitted "$log" 1)
+  s_four_bytes=$(emitted "$log" 4)
+  s_mem=$(mem_of "$log")
+  if [ -z "$s_one" ] || [ -z "$s_four" ] || [ -z "$s_bytes" ] || [ -z "$s_four_bytes" ] || [ -z "$s_mem" ]; then
+    fail "sample $i of $samples did not print every number, so it is not a sample and the spread below would be over fewer samples than it claims"
+    continue
+  fi
+  if [ "$s_bytes" -ne "$s_four_bytes" ]; then
+    fail "in sample $i the one-nop block emits $s_bytes bytes and the four-nop block $s_four_bytes, so a nop emits code and the fixed cost is not fixed"
+  fi
+  if [ "$s_one" -ne "$s_four" ] && { [ "$s_one" -gt $((s_four * 2)) ] || [ "$s_four" -gt $((s_one * 2)) ]; }; then
+    fail "in sample $i one nop costs $s_one ns per run and four nops cost $s_four ns per run, so what this row calls the fixed cost grows with the instruction count"
+  fi
+  s_inc=$(( (s_mem - s_one) / 3 ))
+  if [ "$s_inc" -le 0 ]; then
+    fail "in sample $i the memory block costs $s_mem ns per run and the one-nop block $s_one, so the incremental cost came out $s_inc"
+    continue
+  fi
+  echo "arm64 block micro: sample $i of $samples on $host ${cpu:-unknown cpu}: fixed $s_one ns per block run, incremental $s_inc ns per instruction that touches memory, nop blocks emit $s_bytes byte(s) each"
+  fixed_list="$fixed_list $s_one"
+  inc_list="$inc_list $s_inc"
+  taken=$((taken + 1))
+done
+
+if [ "$taken" -ne "$samples" ]; then
+  fail "the row asked for $samples sample(s) and printed $taken, so the spread below is not over the samples it claims"
+fi
+if [ "$taken" -lt 1 ]; then
+  echo "arm64 block micro: verdict - no sample was taken"; exit 1
+fi
+
+lo=$(echo $inc_list | tr ' ' '\n' | sort -n | head -1)
+hi=$(echo $inc_list | tr ' ' '\n' | sort -n | tail -1)
+median=$(echo $inc_list | tr ' ' '\n' | sort -n | awk '{a[NR]=$1} END {print a[int((NR+1)/2)]}')
+median_fixed=$(echo $fixed_list | tr ' ' '\n' | sort -n | awk '{a[NR]=$1} END {print a[int((NR+1)/2)]}')
+echo "arm64 block micro: the spread across $taken sample(s) on this host is $lo to $hi ns per memory-touching instruction, which is a load indicator and not a correctness check; the row does not refuse on it, and the median and the fixed-against-incremental relationship are what it checks for correctness"
+# The spread reports and does not refuse (docs/DECISIONS.md entry 706): a line that calls itself a load indicator while
+# exiting 1 is a check that reds for a reason it does not name, which is the defect this tree has spent a night removing.
+# 5x is where the number stops being quotable on this host, not where the code is wrong, and the correctness checks above
+# are the ones that can red.
+if [ "$hi" -gt $((lo * SPREAD_BOUND)) ]; then
+  echo "arm64 block micro: the samples span more than ${SPREAD_BOUND}x on this host, so the median above should be read with caution: this is a load indicator and the row does not refuse on it"
+fi
+
+# The numbers the entries quote: the median sample, not a mean, and the line says so. A mean over a spread is a number
+# nobody measured (docs/DECISIONS.md entry 706).
+one=$median_fixed
+incremental=$median
 echo "arm64 block micro: host $host ${cpu:-unknown cpu}"
 echo "arm64 block micro: fixed $one ns per block run, incremental $incremental ns per instruction that touches memory"
-echo "arm64 block micro: the fixed cost is the one-nop block's own per-run cost (both nop blocks emit $one_bytes byte(s) and no instruction), and the incremental cost is ($mem_per_run - $one) / 3"
+echo "arm64 block micro: both numbers are the median of $taken sample(s) on this host, not a mean, and the per-sample figures are the lines above"
+echo "arm64 block micro: every sample above is the pre-706 row's own quantity - the same example, the same 300000 iterations, and the same (memory block per run - one-nop block per run) / 3 - so a sample here is directly comparable to the single number that row printed, and a difference between two of them is the host rather than the method"
+echo "arm64 block micro: the fixed cost is the one-nop block's own per-run cost (both nop blocks emit $(emitted "$work/micro-1.log" 1) byte(s) and no instruction), and the incremental cost is (memory block per run - one-nop block per run) / 3"
 if [ "$failures" -ne 0 ]; then echo "arm64 block micro: verdict - $failures check(s) failed"; exit 1; fi

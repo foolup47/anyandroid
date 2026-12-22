@@ -33916,3 +33916,55 @@ translator_accepted 2505181
 Executable tree: `804d96cb080304ff` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 706. The micro row takes several samples, and says what they cannot tell apart
+
+One Windows run read 49 ns per memory-touching instruction where the Linux runners read 4.0 to 5.0. That number is now the thing the platform decision turns on, and it is one sample from a row that had never run on that platform before. This cut makes the row take several samples per run, print every one with its host, and report the spread between them rather than refusing on it.
+
+**1. What one sample could not say.** The row measures two things and subtracts: the per-run cost of a one-nop block, which is the fixed cost of a call into the executable page, and the per-run cost of a three-instruction block that loads, adds and stores, whose difference divided by three is the cost of a memory-touching instruction. One run of that on a platform the row had never executed on gives a number that cannot be told apart from a first-run artifact: a cold page, a cold branch predictor, a machine busy with the job that started it. The decision that number feeds - whether to chain blocks or to change what the emitter produces - is not one to take on an artifact.
+
+**2. What the row does now.** It takes three samples by default, each a separate process so that no sample inherits the previous one's warmed state, and prints every one with the host, the CPU and its two numbers on one line. The per-sample lines carry the host and the figures, so they are not quoted here; the line quoted below is the one the row prints identically on every host, and it is what makes a sample comparable to what the row printed before this cut:
+
+```
+arm64 block micro: every sample above is the pre-706 row's own quantity - the same example, the same 300000 iterations, and the same (memory block per run - one-nop block per run) / 3 - so a sample here is directly comparable to the single number that row printed, and a difference between two of them is the host rather than the method
+```
+
+It refuses to pass if it printed fewer samples than it says it took, if any sample is missing a number, if a nop block starts emitting code, or if the fixed cost grows with the instruction count. The spread does not refuse: it is printed, and above 5x the row adds a sentence saying the median should be read with caution on this host. A line that calls itself a load indicator while exiting 1 is a check that reds for a reason it does not name, which is the defect this tree spent the night removing; 5x is where the number stops being quotable on that host, not where the code is wrong. The bound is a load indicator and the line that prints it says so: an idle host measured 19 to 27 ns, a ratio of 1.42 between its widest and narrowest sample, and a shared runner under load can spread further than that on identical code, so a tighter bound would red for load - a check that reds for a reason it does not name, which is how the A5 step stayed vacuous for ten days. Correctness here is the median and the fixed-against-incremental relationship, neither of which depends on load. The two numbers the entries quote are the median sample and the line says so, because a mean over a spread is a number nobody measured.
+
+**3. What the repeats can and cannot tell apart.** They can separate a stable platform difference from a first-run artifact: if three Windows samples land near 49, the number is the platform's, and if they scatter, the row was the story. They cannot say which of the three things inside that number is responsible. Both platform arms of `run_bytes` in `crates/arm64/src/block.rs` map one executable page per thread, copy the same emitted bytes into it, transmute the pointer and call it, so the candidates are the host, the call into the page, and what the emitted memory block's bounds check costs there - and all three are inside the one figure. Separating those needs a measurement that varies one of them, which this cut does not add.
+
+**4. Where it runs, and where it does not.** `scripts/gate.sh` carries the row as a plain `step`, so both gate jobs already run it, and `probe-guard` has its own copy; no step was added, because a step that duplicates a gate row is the mistake entry 705 removed. What this cut changes is what one run of that row produces, on every platform it runs on.
+
+**5. 702, dropped rather than shipped.** It was written on the lineage where the fixture job's block check was narrowed to a list, and its second half proved that narrowed list passes. Entry 701 removed every entry-block check from that job instead, so the list 702 proved things about does not exist. Its first half - the gate's list failing when the histogram's lines are absent - is what the live gate row does on every push. So it was dropped, and this sentence is why the record has no 702.
+
+**6. What changed, and what the numbers are a fact about.** Nothing in the measurement changed: the same example, the same 300000 iterations, and the same subtraction of the one-nop block's per-run cost from the memory block's, divided by three. What changed is that the row now takes three samples in one invocation, prints every one with its host, and reports the median rather than a single reading. The old row on this builder's host reads 19 ns per memory-touching instruction and the new one reads 21 to 25 in the same minute, so the two agree on one machine; an earlier sandbox reading of 121 to 147 was a different machine, not a different quantity. The larger fact, which the three samples on the pushed tree establish and this cut cannot argue away: the same row on the same code reads 122 and 125 ns on an Intel Xeon 6975P Linux runner, 49 ns on an EPYC 9V45 Windows runner, and 4.0 to 5.0 ns on an earlier Linux runner. That is a span of 4 to 125 ns across machines, and the operating system does not order them - the fastest host is Linux and the slowest is Linux. So the absolute number is a fact about the fleet rather than about the translator, and a reading on one host cannot be compared with a reading on another to say which platform the work should target. What this cut is for is the within-host spread and the fixed-against-incremental split on a named machine; what it cannot do is decide between chaining and the emitter, because the spread across hosts is larger than the difference between those two hypotheses.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against 70b2964: `scripts/row-arm64-block-micro.sh` 86 added, 35 deleted; `scripts/gate.sh` 1 added, 1 deleted; `.github/workflows/ci.yml` 1 added, 1 deleted. The last two are the gate's block list gaining `--entry 706`, because this entry quotes a line the row prints in a `log` fence and `entry-fence-coverage.py --strict` refuses a log fence that no guard list names. The entry you are reading is a fourth file and is not in those counts.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 104
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2513621
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 104
+object_covered 2513621
+object_percent 79.431
+object_rows 104
+object_words 3164528
+pair_agreed 239
+pair_differed 0
+pair_enumerated 447
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2505181
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish what the Windows number is: it establishes that the next Windows run prints several samples with their host and reports a spread wider than 5x rather than refusing on it, and the samples themselves are the CI run's to report. It does not establish which of the host, the call or the bounds check carries the difference, and section 3 says so rather than guessing. It does not decide between chaining and the emitter, and section 6 says why: the cross-host spread this row now measures is wider than the difference between those two hypotheses, so a decision needs a ratio taken inside one run on one machine, not a figure compared across machines. It does not establish the four form families, the object-wide interpreter gap, the trap's word site, the oracle's per-case fault, or the pc comparison, all carried.
+
+Executable tree: `c63216c0bac2efcc` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
