@@ -237,6 +237,29 @@ fn main() -> ExitCode {
         );
     }
 
+    // The native arm: the same function, out of the same object, compiled for this host, called in this same process
+    // (docs/DECISIONS.md entry 707). Without it the ratio is against the interpreter, which is itself a number whose
+    // scale moves with the host; with it the ratio that decides anything is measured against the same work done
+    // natively on the machine that just ran both other arms. The object is the x86_64 build of the function the guest
+    // code implements, so the three arms differ in the engine and in nothing else.
+    let mut native_totals: Vec<u128> = Vec::new();
+    let mut native_per_call: f64 = 0.0;
+    if let (Ok(object), Ok(symbol)) = (
+        std::env::var("ANYANDROID_P0_OBJECT"),
+        std::env::var("ANYANDROID_P0_SYMBOL"),
+    ) {
+        match native_arm(&object, &symbol, iterations, 200) {
+            Ok((totals, per_call)) => {
+                native_totals = totals;
+                native_per_call = per_call;
+            }
+            Err(e) => {
+                eprintln!("p0_translate: the native arm did not run: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+
     for (i, n) in interp_nanos.iter().enumerate() {
         println!("p0t interpreter raw iteration {i} nanos {n}");
     }
@@ -278,5 +301,113 @@ fn main() -> ExitCode {
             ia as f64 / tb as f64
         );
     }
+    if !native_totals.is_empty() {
+        for (i, n) in native_totals.iter().enumerate() {
+            println!("p0t native raw iteration {i} nanos {n}");
+        }
+        let mut c = native_totals.clone();
+        c.sort_unstable();
+        let nc = c[c.len() / 2];
+        println!("p0t native_calls_per_iteration 200");
+        println!("p0t native_median_nanos {nc}");
+        println!("p0t native_median_nanos_per_call {native_per_call:.3}");
+        // The guest arms run one call per iteration and the native arm runs `batch` calls per iteration, so the ratio
+        // is against the native per-call figure. Dividing two per-iteration numbers would understate the gap by the
+        // batch size, which is the kind of unit slip that reads as a plausible number (docs/DECISIONS.md entry 707).
+        if native_per_call > 0.0 {
+            println!(
+                "p0t interpreter_over_native_per_call {:.3}",
+                ia as f64 / native_per_call
+            );
+            println!(
+                "p0t translated_over_native_per_call {:.3}",
+                tb as f64 / native_per_call
+            );
+        }
+    } else {
+        println!(
+            "p0t native_arm absent: ANYANDROID_P0_OBJECT and ANYANDROID_P0_SYMBOL are unset, so the ratios above are against the interpreter only"
+        );
+    }
     ExitCode::SUCCESS
+}
+
+/// Load the host-compiled object with this tree's own loader and time the same function in batches, the way the ceiling
+/// row does, so a single call is not measured against the timer's own granularity.
+fn native_arm(
+    object: &str,
+    symbol: &str,
+    iterations: usize,
+    batch: usize,
+) -> Result<(Vec<u128>, f64), String> {
+    use anyandroid_native::{
+        alias_module, inspect, load_host_image, register_host_library, register_host_module, shim,
+        Image,
+    };
+    const BIONIC_SONAMES: [&str; 8] = [
+        "libc.so",
+        "libm.so",
+        "libdl.so",
+        "liblog.so",
+        "libandroid.so",
+        "libGLESv2.so",
+        "libGLESv1_CM.so",
+        "libOpenSLES.so",
+    ];
+    let data = std::fs::read(object).map_err(|e| format!("{object} could not be read: {e}"))?;
+    let facts = inspect(&data)
+        .map_err(|e| format!("{object} is not an ELF object this loader reads: {e}"))?;
+    for name in &facts.needed {
+        register_host_module(name);
+    }
+    for name in [
+        "libc.so.6",
+        "libm.so.6",
+        "libdl.so.2",
+        "libpthread.so.0",
+        "librt.so.1",
+        "libgcc_s.so.1",
+        "ld-linux-x86-64.so.2",
+        "libstdc++.so.6",
+    ] {
+        register_host_module(name);
+    }
+    if let Ok(shim_path) = std::env::var("ANYANDROID_SHIM") {
+        let module = load_host_image(&shim_path)
+            .map_err(|e| format!("the shim module {shim_path} did not load: {e}"))?;
+        for name in BIONIC_SONAMES {
+            alias_module(&module, name);
+        }
+    }
+    if let Ok(zlib_path) = std::env::var("ANYANDROID_ZLIB") {
+        if !zlib_path.trim().is_empty() {
+            register_host_library("libz.so", &zlib_path)
+                .map_err(|e| format!("libz.so could not be registered from {zlib_path}: {e}"))?;
+        }
+    }
+    let mut table = shim::table();
+    table.with_guest_fallthrough();
+    let image = Image::load_with(object, data, &table)
+        .map_err(|e| format!("the object did not load: {e}"))?;
+    let (address, _kind) = image
+        .symbol(symbol)
+        .map_err(|e| format!("{symbol} is not a symbol this load can call: {e}"))?;
+    let call: unsafe extern "sysv64" fn(*mut u8, *const u8, *mut u8) -> i32 =
+        unsafe { std::mem::transmute(address) };
+    // The same three zeroed scratch buffers the interpreter is given, zeroed once and reused.
+    let mut context = vec![0u8; 4096];
+    let input = vec![0u8; 4096];
+    let mut output = vec![0u8; 4096];
+    let mut totals: Vec<u128> = Vec::with_capacity(iterations);
+    for _ in 0..iterations {
+        let before = Instant::now();
+        for _ in 0..batch {
+            let _ = unsafe { call(context.as_mut_ptr(), input.as_ptr(), output.as_mut_ptr()) };
+        }
+        totals.push(before.elapsed().as_nanos());
+    }
+    let mut sorted = totals.clone();
+    sorted.sort_unstable();
+    let per_call = sorted[sorted.len() / 2] as f64 / batch as f64;
+    Ok((totals, per_call))
 }

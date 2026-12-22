@@ -54,6 +54,34 @@ PY
     echo "arm64 translate bench: the image could not be built:"; tail -3 "$work/image.txt"; exit 1; }
 fi
 
+# The native arm's inputs, taken the way the ceiling row takes them: the x86_64 object out of the same pinned APK, the C++
+# runtime beside it, this tree's shim, and the host's zlib. All three arms then run in one process on one host, so the
+# ratios are within a run rather than across machines (docs/DECISIONS.md entry 707).
+apk=${A5_CACHE:-$HOME/.cache/a5}/net.minetest.minetest_5180001.apk
+python3 - "$apk" "$work" <<'PY3'
+import sys, zipfile
+apk, work = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(apk) as z:
+    open(work + '/libluanti-x86_64.so', 'wb').write(z.read('lib/x86_64/libluanti.so'))
+    open(work + '/libc++_shared.so', 'wb').write(z.read('lib/x86_64/libc++_shared.so'))
+PY3
+native_object="$work/libluanti-x86_64.so"
+if [ ! -s "$native_object" ]; then
+  fail "the x86_64 object was not taken out of the pinned APK, so the native arm has nothing to call and the ratios below would be against the interpreter only"
+fi
+shim=${ANYANDROID_SHIM:-}
+if [ -z "$shim" ] && [ "$platform" = "Linux" ]; then
+  shim=target/debug/libanyandroid_shim.so
+  [ -f "$shim" ] || bash scripts/build-shim.sh > "$work/shim-build.txt" 2>&1 || { echo "arm64 translate bench: the shim could not be built, so the native arm cannot run:"; tail -3 "$work/shim-build.txt"; exit 1; }
+fi
+. "$(dirname "$0")/find-zlib.sh"
+zlib=${ANYANDROID_ZLIB:-}
+if [ -z "$zlib" ] && find_zlib "arm64 translate bench" >/dev/null 2>&1; then zlib=$ZLIB; fi
+export ANYANDROID_P0_OBJECT="$native_object"
+export ANYANDROID_P0_SYMBOL=mbedtls_des3_crypt_ecb
+[ -n "$shim" ] && export ANYANDROID_SHIM="$shim"
+[ -n "$zlib" ] && export ANYANDROID_ZLIB="$zlib"
+
 log="$work/run.log"
 if ! cargo run -q --release -p anyandroid-arm64 --example p0_translate -- \
     "$work/image.bin" 0x10b5890 0x10 20 0x1380000 0x1381000 0x1382000 > "$log" 2>&1; then
@@ -98,8 +126,35 @@ if [ -z "${fraction:-}" ] || [ -z "${interp_median:-}" ] || [ -z "${trans_median
   fail "the run did not print a fraction or a median, so the line above is not a measurement"
 fi
 
+native_raw=$(grep -c '^p0t native raw iteration ' "$log" || true)
+native_median=$(field native_median_nanos)
+if [ -z "$native_median" ]; then
+  fail "the native arm printed no median, so the ratios against it would be against nothing: $(grep -m1 'native_arm absent' "$log" || true)"
+else
+  if [ "$native_raw" -ne "$iterations" ]; then
+    fail "the native arm printed $native_raw raw lines where $iterations are owed, so its median is not over the run it claims"
+  fi
+  echo "arm64 translate bench: native median $native_median ns per iteration of the same call, from $native_raw raw lines, in the same process as the other two arms"
+fi
+echo "arm64 translate bench: both engines ran in one process over the same image, the medians are recomputable from the raw lines, and the ratio is labelled by the fraction it was measured at"
+if [ -n "$native_median" ] && [ "$native_median" -gt 0 ] 2>/dev/null; then
+  per_call=$(field native_median_nanos_per_call)
+  batch=$(field native_calls_per_iteration)
+  interp_native=$(field interpreter_over_native_per_call)
+  trans_native=$(field translated_over_native_per_call)
+  # The ratios are printed by the example only when it had a per-call figure to divide by, so the row refuses when they
+  # are absent rather than printing empty fields and passing - the same shape as a guard that cannot fail, one level down
+  # (docs/DECISIONS.md entry 707).
+  if [ -z "$per_call" ] || [ -z "$batch" ] || [ -z "$interp_native" ] || [ -z "$trans_native" ]; then
+    fail "the native arm printed a median but not the per-call figure or the ratios against it, so the line below would carry empty fields"
+  else
+    echo "arm64 translate bench: the three arms in one process - interpreter $interp_median ns per guest call, translated $trans_median ns per guest call, native $per_call ns per native call over $batch calls an iteration - and the ratios that matter are against native: interpreter_over_native $interp_native, translated_over_native $trans_native"
+  fi
+fi
+
+# The verdict is the last thing the row does, after every check that can fail: a check whose failure is printed above an
+# earlier exit is a check that cannot red the row (docs/DECISIONS.md entry 707).
 if [ "$failures" -ne 0 ]; then
   echo "arm64 translate bench: verdict - $failures check(s) failed"
   exit 1
 fi
-echo "arm64 translate bench: both engines ran in one process over the same image, the medians are recomputable from the raw lines, and the ratio is labelled by the fraction it was measured at"

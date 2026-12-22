@@ -6,6 +6,12 @@ license.workspace = true
 
 # No dependencies on purpose, like the native crate: this is a decoder and an interpreter, and the
 # oracle it is measured against is a program, not a library (docs/PLAN-M6.md section 4, rung B1).
+# The dev-dependency below is for one example and never reaches the library: `p0_translate` measures
+# the native arm of the P0 case in the same process as the interpreter and the translator, so the
+# three medians come from one process on one host (docs/DECISIONS.md entry 707).
+
+[dev-dependencies]
+anyandroid-native = { path = "../native" }
 
 [[example]]
 name = "run"

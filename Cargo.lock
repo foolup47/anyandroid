@@ -29,6 +29,9 @@ dependencies = [
 [[package]]
 name = "anyandroid-arm64"
 version = "0.1.0"
+dependencies = [
+ "anyandroid-native",
+]
 
 [[package]]
 name = "anyandroid-cli"

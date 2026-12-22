@@ -33968,3 +33968,47 @@ translator_accepted 2505181
 Executable tree: `c63216c0bac2efcc` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+## 707. The bench measures against native, in the same process
+
+The ratio the translator is judged by was against the interpreter, and the interpreter's own scale moves with the host as much as the translator's does. This cut puts the third arm in the same process, so all three medians come from one host in one run and the ratio that decides anything is measured against the work done natively there.
+
+**1. Why the old ratio was not portable.** The readings the bench has recorded are all at fraction 0.7663, and they span a factor of two across hosts: 0.100 on a Xeon 6975P Linux runner, 0.177 on an EPYC 7763 Windows runner, 0.192 and 0.212 on an EPYC 9755, 0.200 and 0.204 on another EPYC 9755, 0.205 on an EPYC 9V45 Linux runner, 0.191 and 0.204 on the host this cut was gated on. Every one of those is at fraction 0.7663, and a ratio taken at a different fraction is not comparable to them: the fraction is printed beside every ratio for that reason. Between two runs of the same code the translated median moved 2.7 times while the interpreter median moved 33 percent, so the two sides of that ratio do not scale together. A ratio whose halves move differently with the machine is not a property of the translator, and the micro row's 4 to 125 ns across hosts is the same fact seen from the other end.
+
+**2. What this cut does.** `p0_translate` gains a native arm: it loads the x86_64 build of `mbedtls_des3_crypt_ecb` out of the same pinned APK with this tree's own loader, calls it in batches of 200 the way the ceiling row does so one call is not measured against the timer's granularity, and times it in the same process that has just run the interpreter and the translator over the same image. The three arms print their own raw per-iteration lines, and the row recomputes each median from those lines rather than trusting the printed figure. The object, the symbol, the shim and the library path arrive as `ANYANDROID_P0_OBJECT`, `ANYANDROID_P0_SYMBOL`, `ANYANDROID_SHIM` and `ANYANDROID_ZLIB`, taken the way `row-p0-ceiling.sh` takes them; when the object cannot be had, the row fails rather than printing a ratio against the interpreter and calling it a ratio against native. The row's verdict is the last thing it does, after every check that can fail: the first version put the native guards below an earlier `exit 1`, so a missing native median printed FAILED and then ran to the end with the status of its last echo - a row that prints a failure and counts as a pass. Moving the verdict to the end makes those guards able to red, and a mutation that empties the native median now exits 1 with "1 check(s) failed".
+
+**3. The unit trap, which the first run of this cut fell into.** The guest arms run one call per iteration and the native arm runs 200, so dividing the two medians directly understates the gap by the batch size. The first version printed the translator at 5.26 times native, which is the batch's worth of error and looks like a measurement. The row now divides the native median by the per-call figure the example printed, on its `interpreter_over_native_per_call` and `translated_over_native_per_call` lines, and prints the batch it divided by, so the ratio comes from the native per-call median and the line names the batch it came from. The ratios are timings, so this entry states the mechanism and not a figure: the same row on the next host prints its own, which is the reason the three arms are measured in one process (section 1). The ratios are printed per run and move by roughly ten percent between runs on the same host, which is why this entry states none of them as the translator's: each run's log carries the ones it printed, and a reader comparing two cuts should compare the mechanism, not the numbers.
+
+**4. The ceiling row's native arm is a different number, and both are printed.** `row-p0-ceiling.sh` measures the same function through the same loader and prints `slowdown_of_medians` and `slowdown_of_mins` for the interpreter against it. That arm is a second program on the same host, and it reports the interpreter alone; this arm is in-process and reports all three. They are not expected to agree exactly - a batch of 200 calls and a separate process are different harnesses - and the record states the difference rather than picking one. Where they disagree by more than a factor of two, that is a fact about one of the harnesses and it belongs in an entry, not in a silent preference for the better-looking figure. On this host they agree, and how much is a size rather than a pair of figures: run by run on one EPYC 9755 the ceiling row's native median lands within a few percent of this arm's - two harnesses, one process each, the same function at the same batch of 200 - and its interpreter figure within about six percent of the ratio this arm prints. The pairs move with the run like every other timing here and each run's log carries its own, so the entry states the size of the agreement and not a pair: the in-process ratio against native is worth believing because the two harnesses land on the same native figure to within a few percent, not because it is merely different from the other row's.
+
+**5. What the number is called.** The translated arm is a hybrid: at fraction 0.7663 the run refused 20098 blocks and the fallback path is inside the number, so no entry calls that reading the translator's. The row labels the ratio by the fraction it was measured at, as it did before this cut.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against 33fd5b3: `Cargo.lock` 3 added, 0 deleted; `crates/arm64/Cargo.toml` 6 added, 0 deleted; `crates/arm64/examples/p0_translate.rs` 131 added, 0 deleted; `scripts/row-arm64-translate-bench.sh` 56 added, 1 deleted. The manifest change is a dev-dependency, which no library build sees: the crate still ships with no dependencies. The entry you are reading is a fifth file and is not in those counts.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 104
+b5c_cases 61
+crate_tests_linux 60
+drift_covered 2513621
+drift_net +8440
+drift_over 19023
+drift_under 10583
+form_forms 104
+object_covered 2513621
+object_percent 79.431
+object_rows 104
+object_words 3164528
+pair_agreed 239
+pair_differed 0
+pair_enumerated 447
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2505181
+<!-- /entry-figures -->
+
+**What this entry does not establish.** It does not establish what the translator costs against native on any other host: it establishes that the next run prints all three medians from one process and the ratios against native, and the figures themselves are the CI run's to report. It does not establish that the in-process native arm and the ceiling row's arm agree, and section 4 says why they need not. It does not establish the four form families, the object-wide interpreter gap, the trap's word site, the oracle's per-case fault, or the pc comparison, all carried.
+
+Executable tree: `557ecf9e750c3fbb` over 1107 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
