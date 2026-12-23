@@ -331,6 +331,9 @@ step bash scripts/row-arm64-arm-row-reconciliation.sh
 # the object is not on the host, so it is safe in the gate, and it is the row that produced the coverage numbers in entries
 # 676 and 677 (docs/DECISIONS.md entry 676).
 step bash scripts/row-arm64-object-coverage.sh
+# The families behind the object's refused words, counted in that same pass and reconciled against its own coverage figure:
+# 574,271 refused words in 23 families, and a word forced into a neighbouring family is caught (docs/DECISIONS.md entry 718).
+step bash scripts/row-arm64-object-families.sh
 # The rows that existed outside the gate until 677's audit found them: a row outside the gate is indistinguishable from a
 # row that was deleted, and each of these passes on a host with no network because the fetch rows run a server they own and
 # the guard-null pair reports its own skip (docs/DECISIONS.md entry 677).

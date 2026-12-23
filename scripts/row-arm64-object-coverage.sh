@@ -43,7 +43,7 @@ if [ ! -f "$obj" ]; then
   exit 0
 fi
 python3 - "$obj" <<'PY'
-import re, struct, sys
+import os, re, struct, sys
 obj = sys.argv[1]
 # Every executable section, not a range somebody passed in: the figure used to cover `.text` and nothing else, and this
 # object's `.plt` is 34,400 executable words the loader maps - which is where every sub-immediate in the object lives, so
@@ -89,6 +89,13 @@ for name, blob in sections:
     words.extend(struct.unpack_from('<%dI' % (len(blob) // 4), blob))
 covered = 0
 per_row = [0] * len(rows)
+# The refused words, bucketed by the top-level opcode field `arm64-object-ranks.py` already uses, in the same pass that
+# decides coverage: a histogram taken from a second measurement is a second figure, and the two would be free to disagree
+# (docs/DECISIONS.md entry 718).
+family_words = {}
+family_forms = {}
+family_top = {}
+refused_forms = set()
 for w in words:
     hit = False
     for k, (n, mask, val) in enumerate(rows):
@@ -97,12 +104,61 @@ for w in words:
             hit = True
     if hit:
         covered += 1
+    else:
+        key = "op1=%d op0=%s" % ((w >> 31) & 1, format((w >> 25) & 0xF, "04b"))
+        # The mutation the families row drives: one word forced into a neighbouring family, so the row can show that the
+        # derivation is checked against the object's bits rather than only added up (docs/DECISIONS.md entry 718).
+        forced = os.environ.get("FAMILY_MUTATION", "")
+        if forced and w == int(forced, 16):
+            key = "op1=%d op0=%s" % ((w >> 31) & 1, format(((w >> 25) + 1) & 0xF, "04b"))
+        family_words[key] = family_words.get(key, 0) + 1
+        family_forms.setdefault(key, set()).add(w)
+        family_top.setdefault(key, {})
+        family_top[key][w] = family_top[key].get(w, 0) + 1
+        refused_forms.add(w)
 total = len(words)
 print("object coverage: %d word(s) of %d covered, %.3f%%, counted with each row's own arm predicates (%d row(s)) over the executable sections %s"
       % (covered, total, 100.0 * covered / total, len(rows),
          ", ".join("%s %d" % (name, len(blob) // 4) for name, blob in sections)))
 zero = [n for (n, _, _), c in zip(rows, per_row) if c == 0]
 print("object coverage: %d row(s) admit no word in this object: %s" % (len(zero), ", ".join(zero)))
+
+# The families behind the refused words, and the two sums that make them add up. Every refused word is in exactly one
+# family, so the family counts must sum to `total - covered` and the per-family distinct forms to the distinct refused
+# words; a histogram whose own parts do not reconcile with the coverage figure is the kind of printout this tree keeps
+# refusing (docs/DECISIONS.md entry 718).
+refused = total - covered
+family_sum = sum(family_words.values())
+form_sum = sum(len(v) for v in family_forms.values())
+print("object families: %d refused word(s) in %d famil(ies), %d distinct form(s)"
+      % (refused, len(family_words), len(refused_forms)))
+for key in sorted(family_words, key=lambda k: (-family_words[k], k)):
+    top = max(sorted(family_top[key]), key=lambda w: family_top[key][w])
+    print("object families: %s %d word(s), %d distinct form(s), %.3f%% of the refused words, most frequent 0x%08x (%d)"
+          % (key, family_words[key], len(family_forms[key]), 100.0 * family_words[key] / refused,
+             top, family_top[key][top]))
+# The curve, so the entry does not have to choose a set for the reader: words per form is the ordering, but a threshold on
+# the ratio alone puts `op1=0 op0=0000` (17 words in one form) third, so the floor is a named one and the cumulative coverage
+# is printed for each (docs/DECISIONS.md entry 718).
+per_form = sorted(family_words, key=lambda k: (-(family_words[k] / len(family_forms[k])), k))
+floor5 = [k for k in per_form if family_words[k] / len(family_forms[k]) >= 5]
+big = [k for k in per_form if 100.0 * family_words[k] / refused >= 1.0]
+def coverage_after(keys):
+    return 100.0 * (covered + sum(family_words[k] for k in keys)) / total
+print("object families: %d famil(ies) at or above 5 words per form hold %d word(s) in %d form(s) and take coverage from "
+      "%.3f%% to %.3f%%; the %d at or above 1%% of the refusals take it to %.3f%%; all %d take it to %.3f%%"
+      % (len(floor5), sum(family_words[k] for k in floor5), sum(len(family_forms[k]) for k in floor5),
+         100.0 * covered / total, coverage_after(floor5), len(big), coverage_after(big), len(family_words),
+         coverage_after(family_words)))
+bad_sum = 0
+if family_sum != refused:
+    print("object coverage: FAILED: the families hold %d word(s) and the coverage figure leaves %d refused, so the "
+          "histogram is not a partition of the same population" % (family_sum, refused))
+    bad_sum += 1
+if form_sum != len(refused_forms):
+    print("object coverage: FAILED: the families hold %d distinct form(s) and the refused words are %d distinct, so a "
+          "form was counted in two families or one was lost" % (form_sum, len(refused_forms)))
+    bad_sum += 1
 
 # The count has to be able to be wrong in both directions, so both are shown on words this script builds itself: a word
 # that matches `movi`'s mask and is the FP immediate the arm refuses must be refused, and a real `movi` must be accepted.
@@ -120,7 +176,7 @@ if not (matched(loose, row) and not accepts('movi', loose)):
 if not (matched(real, row) and accepts('movi', real)):
     print("object coverage: FAILED: the lsr_imm predicate refuses a real lsr word")
     bad += 1
-if bad:
+if bad or bad_sum:
     sys.exit(1)
 print("object coverage: the predicate discriminates: it refuses 0x%08x (the cmode-1111 immediate) and accepts 0x%08x (a movi)" % (loose, real))
 PY

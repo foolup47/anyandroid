@@ -34689,3 +34689,92 @@ they produce one failure each on the real row, which is what the first case was 
 deletion run for each is the next step rather than something this entry claims. And it does not establish that a source edited
 in place is caught on a host with no pins for it: the digest check applies to rungs whose pins carry a source line, and the
 rest still take the rebuild path.
+
+## 718. What the object's refused words are made of, family by family
+
+**1. The figure B1 was waiting on.** The coverage row says how much of the pinned arm64 object the translator takes - 2,590,257 of 3,164,528 words, 81.853% - and says nothing about what the rest is made of, so "how much work is left" had no figure behind it. It has one now: the 574,271 refused words fall into **23 families** and **134,780 distinct forms**, and the row prints every family with its words, its forms, its share and its most frequent word. The shape is not a long tail of oddities. Six families carry 373,149 words, 64.978% of the refusals, and fourteen families at or above one percent carry 557,760 words, 97.125%. The four smallest families together carry 1,691 words, 0.294%, and are not worth a cut.
+
+**2. Why 574,271 and not 582,927.** A reader who measures the object another way gets another total, and both are right about what they measure. `pair_histogram --words` run over the pinned object's `.text` prints `3130128 word(s), 582927 refused (133674 distinct encoding(s))`: 8,656 more refused words than this histogram, because it counts `.text` alone - `.plt`'s 34,400 words are outside it - and because its accept set is the coverage table's masks without the arms' predicates, so a word a mask admits and its own arm refuses is counted as taken by one tool and refused by the other. The population this entry states is the coverage row's: every executable section, with each row's own arm predicates, `3,164,528 - 2,590,257 = 574,271`. The histogram is not a second measurement that happens to agree; it is the same pass, which is why it cannot drift from the coverage figure.
+
+**3. The families.** The top-level opcode field `arm64-object-ranks.py` already buckets by, so the two rankings count the same way. Word counts, distinct forms behind them, share of the refused words, and the family's most frequent word:
+
+| family | words | distinct forms | share | most frequent |
+| --- | --- | --- | --- | --- |
+| op1=0 op0=1100 | 138893 | 29312 | 24.186% | `0x39400108` (2823) |
+| op1=1 op0=1001 | 51618 | 7605 | 8.988% | `0x927ff901` (13813) |
+| op1=1 op0=1101 | 51139 | 11807 | 8.905% | `0x9a8a0162` (1427) |
+| op1=0 op0=0101 | 50916 | 8514 | 8.866% | `0x6b090108` (7615) |
+| op1=0 op0=1111 | 41185 | 10721 | 7.172% | `0x1e212000` (870) |
+| op1=0 op0=1011 | 39398 | 8521 | 6.861% | `0x360000a8` (7743) |
+| op1=0 op0=0111 | 36709 | 16729 | 6.392% | `0x4ead1da0` (98) |
+| op1=0 op0=1101 | 29992 | 8176 | 5.223% | `0x1a9f07e8` (713) |
+| op1=1 op0=0101 | 28757 | 7342 | 5.008% | `0xeb090108` (5457) |
+| op1=0 op0=1001 | 26257 | 4790 | 4.572% | `0x7200011f` (6562) |
+| op1=1 op0=1100 | 21641 | 3980 | 3.768% | `0xf84207fe` (1272) |
+| op1=1 op0=0100 | 17518 | 256 | 3.050% | `0xa8c27bfd` (2459) |
+| op1=1 op0=1110 | 15893 | 7447 | 2.768% | `0xbd402261` (283) |
+| op1=0 op0=0110 | 7844 | 3692 | 1.366% | `0x6d4323e9` (78) |
+| op1=0 op0=0100 | 5130 | 3026 | 0.893% | `0x08dffd08` (122) |
+| op1=1 op0=1000 | 3494 | 323 | 0.608% | `0xb100241f` (702) |
+| op1=0 op0=1000 | 2485 | 407 | 0.433% | `0x3100051f` (410) |
+| op1=0 op0=1110 | 2075 | 992 | 0.361% | `0x3cc20580` (62) |
+| op1=1 op0=1011 | 1303 | 815 | 0.227% | `0xb6f800e8` (80) |
+| op1=1 op0=1111 | 1136 | 155 | 0.198% | `0x9e230100` (329) |
+| op1=1 op0=1010 | 635 | 17 | 0.111% | `0xd4200020` (602) |
+| op1=1 op0=0110 | 236 | 152 | 0.041% | `0xac8105c0` (6) |
+| op1=0 op0=0000 | 17 | 1 | 0.003% | `0x00000000` (17) |
+
+**4. Which families are worth a cut of their own, and the floor that decides it.** Words per form is the ordering, and it
+disagrees with words alone, which is the useful part - the ratios below are arithmetic on the two counts the row prints for
+each family: `op1=1 op0=0100` is 68.43 words per form (17,518 words in 256 forms) and
+`op1=1 op0=1010` is 37.35 (635 in 17), while the family with the most words, `op1=0 op0=1100`, is 4.74 (138,893 in 29,312).
+A ratio alone is not a floor either, because it puts `op1=0 op0=0000` third - 17 words in one form, the all-zero word - which
+is worth taking only for completeness. So the floor is named and the curve is printed rather than a set being chosen for the
+reader: the ten families at or above five words per form hold 175,717 words in 26,048 forms and take coverage from 81.853% to
+87.406%; the fourteen at or above one percent of the refusals take it to 99.478%; all 23 take it to 100.000%. The row prints
+those three steps in one line, so the cost of stopping anywhere is visible, and the three percentages are recomputed in the
+families row from the family lines rather than trusted.
+
+**5. What the row asserts, and what it does not.** The histogram is a partition or it is nothing, so the row checks that the
+refused total equals `total - covered` from the coverage row's own line, that the family word counts sum to that total, that
+the per-family distinct forms sum to the distinct refused words, and that the curve line's counts and percentages are the ones
+the family lines give. The derivation is checked too, but weakly, and the weakness is the point of stating it: the row derives
+the op1 and op0 of each family's most frequent word, which is **23 words out of 574,271, one per family**. It would not catch a
+family whose most frequent word is right and whose other words are not - a wrong bucketing that keeps one word per family
+correct would pass it. What the sums catch is a partition failure; what the derivation catches is a family named by the wrong
+bits, and the mutation shows that it does: the largest family's most frequent word forced one op0 step away is caught as
+`op1=0/op0=1101 prints 0x39400108, whose bits say op1=0/op0=1100`, and the sums still reconcile under it. Per-word correctness
+across the whole population is not measured by this row, and the partition's own definition is what a full check would have to
+re-derive.
+
+**6. The population is the pinned arm64 object, not the instrument.** These figures are about `libluanti-arm64-468a51d7…`, the object B1 is about, fetched and pinned by the same row that has always counted coverage. The x86_64 object used for the `main` measurement is an instrument for this host and no figure here comes from it.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against bf18e3e: `docs/DECISIONS.md` 89 added, 0 deleted; `scripts/row-arm64-object-coverage.sh` 58 added, 2 deleted; `scripts/row-arm64-object-families.sh` 147 added, 0 deleted; `scripts/gate.sh` 3 added, 0 deleted; `.github/workflows/native-loader.yml` 2 added, 0 deleted. That is all 5 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish what any family costs to implement: a family is an opcode bucket, not a row, and the words per form figures above are a shape, not an estimate - the estimate per rung is the one already given to Ayman and this entry does not revise it. It does not establish that the refused words are reachable code: the histogram counts the object's bytes, so a form that only ever appears in data-in-text is in it. And it does not establish that each family's bucket is correct word by word: the row derives 23 words, one per family, as section 5 says. And it does not establish the coverage figure itself, which is entry 715's row and unchanged here.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
+
+Executable tree: `27b29d276eaafffb` over 1112 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# The families behind the object's refused words, counted in the same pass that decides coverage (docs/DECISIONS.md
+# entry 718).
+#
+# Why this row exists: the coverage figure says how much of the pinned arm64 object the translator takes and says nothing
+# about what the rest is made of, so "how much work is left" had no figure behind it. The histogram that answers it must be
+# a partition of the same population the coverage figure counts - `total - covered` - or the two numbers are free to
+# disagree and a reader who runs a second tool gets a third answer. So this row does not measure the object again: it runs
+# `row-arm64-object-coverage.sh`, which buckets every refused word by the top-level opcode field in its own pass, and checks
+# that the parts add up to the whole it printed.
+#
+# What it asserts is the arithmetic and the derivation, not the numbers: the refused total equals `total - covered` from the
+# coverage line; the family word counts sum to that total; the per-family distinct forms sum to the distinct refused words;
+# and each family's most frequent word really carries the bits its family name claims, derived here rather than trusted.
+# The mutation forces the largest family's most frequent word into a neighbouring family: the sums still reconcile, so only
+# the derivation check can catch it, which is the point of checking it.
+set -Eeuo pipefail
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+. "$(dirname "$0")/platform.sh"
+cd "$(dirname "$0")/.."
+failures=0
+fail() { echo "object families: FAILED: $1"; failures=$((failures + 1)); }
+
+clean=$(bash scripts/row-arm64-object-coverage.sh 2>&1) || fail "the coverage row exited non-zero, so the pass this row checks did not complete"
+
+coverage_line=$(printf '%s\n' "$clean" | grep -m1 '^object coverage: [0-9]* word(s) of [0-9]* covered,' || true)
+[ -n "$coverage_line" ] || fail "the coverage row printed no coverage line, so there is no population to partition"
+covered=$(sed -n 's/^object coverage: \([0-9]*\) word(s) of [0-9]* covered.*/\1/p' <<<"$coverage_line")
+total=$(sed -n 's/^object coverage: [0-9]* word(s) of \([0-9]*\) covered.*/\1/p' <<<"$coverage_line")
+
+total_line=$(printf '%s\n' "$clean" | grep -m1 '^object families: [0-9]* refused word(s) in' || true)
+[ -n "$total_line" ] || fail "the pass printed no families total, so nothing was bucketed"
+refused=$(sed -n 's/^object families: \([0-9]*\) refused word(s) in.*/\1/p' <<<"$total_line")
+families=$(sed -n 's/^object families: [0-9]* refused word(s) in \([0-9]*\) famil.*/\1/p' <<<"$total_line")
+distinct=$(sed -n 's/.*famil(ies), \([0-9]*\) distinct form(s)$/\1/p' <<<"$total_line")
+
+if [ -n "$covered" ] && [ -n "$total" ] && [ -n "$refused" ]; then
+  if [ "$refused" -ne $((total - covered)) ]; then
+    fail "the refused total $refused is not total - covered ($total - $covered = $((total - covered))), so the histogram is not a partition of the coverage row's population"
+  else
+    echo "object families: $refused refused word(s) = $total - $covered, the coverage row's own population"
+  fi
+fi
+
+# The family lines, added up here rather than trusted: every line is `<key> <n> word(s), <d> distinct form(s), <p>% ...`.
+printf '%s\n' "$clean" | grep '^object families: op1=' > /tmp/object-families-lines.$$
+sum_words=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "word(s),") { total += $(i-1); break } } END { print total + 0 }' /tmp/object-families-lines.$$)
+sum_forms=$(awk '{ for (i = 1; i <= NF; i++) if ($i == "distinct") { total += $(i-1); break } } END { print total + 0 }' /tmp/object-families-lines.$$)
+lines=$(wc -l < /tmp/object-families-lines.$$)
+if [ "$lines" -ne "${families:-0}" ]; then
+  fail "the total line says $families famil(ies) and $lines family line(s) were printed"
+fi
+if [ -n "$refused" ] && [ "$sum_words" -ne "$refused" ]; then
+  fail "the family lines hold $sum_words word(s) and the total line says $refused, so the families are not a partition of the refused words"
+else
+  echo "object families: the $lines family line(s) hold $sum_words word(s), which is the refused total"
+fi
+if [ -n "$distinct" ] && [ "$sum_forms" -ne "$distinct" ]; then
+  fail "the family lines hold $sum_forms distinct form(s) and the total line says $distinct, so a form is in two families or was lost"
+else
+  echo "object families: the family lines hold $sum_forms distinct form(s), which is the distinct total"
+fi
+
+# The derivation, checked against the object's own bits: the most frequent word a family prints must carry that family's
+# op1 and op0. This is what a wrong bucketing cannot survive, and the sums above cannot see it.
+bad_keys=$(python3 - /tmp/object-families-lines.$$ <<'PY'
+import sys
+bad = []
+for line in open(sys.argv[1], encoding="utf-8"):
+    fields = line.split()
+    key = (fields[2], fields[3])
+    word = int(fields[fields.index("frequent") + 1], 16)
+    derived = ("op1=%d" % ((word >> 31) & 1), "op0=%s" % format((word >> 25) & 0xF, "04b"))
+    if derived != key:
+        bad.append("%s/%s prints 0x%08x, whose bits say %s/%s" % (key[0], key[1], word, derived[0], derived[1]))
+print("; ".join(bad))
+PY
+)
+if [ -n "$bad_keys" ]; then
+  fail "a family's most frequent word does not carry that family's bits: $bad_keys"
+else
+  echo "object families: every family's most frequent word carries the op1 and op0 its family name claims"
+fi
+
+# The curve: the counts and percentages printed for the three thresholds are recomputed here from the family lines and the
+# coverage line, so a reader is not asked to trust a summary of a table the row already holds.
+curve_line=$(printf '%s\n' "$clean" | grep -m1 '^object families: [0-9]* famil(ies) at or above 5 words per form' || true)
+[ -n "$curve_line" ] || fail "the pass printed no curve line, so the cumulative coverage was not stated"
+curve_bad=$(python3 - /tmp/object-families-lines.$$ "$curve_line" "$covered" "$total" <<'CURVEPY'
+import re, sys
+path, line, covered, total = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+families = []
+for text in open(path, encoding="utf-8"):
+    m = re.match(r"object families: (op1=\d op0=\d{4}) (\d+) word\(s\), (\d+) distinct form\(s\), ([\d.]+)%", text)
+    if m:
+        families.append((m.group(1), int(m.group(2)), int(m.group(3)), float(m.group(4))))
+def coverage(keys):
+    return 100.0 * (covered + sum(w for k, w, _, _ in families if k in keys)) / total
+floor5 = {k for k, w, f, _ in families if w / f >= 5}
+big = {k for k, w, f, p in families if p >= 1.0}
+words5 = sum(w for k, w, _, _ in families if k in floor5)
+forms5 = sum(f for k, _, f, _ in families if k in floor5)
+want = ("%d famil(ies) at or above 5 words per form hold %d word(s) in %d form(s) and take coverage from %.3f%% to %.3f%%; "
+        "the %d at or above 1%% of the refusals take it to %.3f%%; all %d take it to %.3f%%"
+        % (len(floor5), words5, forms5, 100.0 * covered / total, coverage(floor5), len(big), coverage(big),
+           len(families), coverage({k for k, _, _, _ in families})))
+got = line.split("object families: ", 1)[1].strip()
+print("" if got == want else "the curve line says %r and the family lines give %r" % (got, want))
+CURVEPY
+)
+if [ -n "$curve_bad" ]; then
+  fail "the curve is not recomputable from the family lines: $curve_bad"
+else
+  echo "object families: the curve line's counts and percentages are the ones the family lines give"
+fi
+
+# The mutation: the largest family's most frequent word forced one op0 step away. The sums still reconcile, so the derivation
+# check is the only one that can catch it - if it does not, the check above is decoration.
+forced=$(head -1 /tmp/object-families-lines.$$ | awk '{ for (i = 1; i <= NF; i++) if ($i == "frequent") { print $(i+1); break } }')
+rm -f /tmp/object-families-lines.$$
+doctored=$(FAMILY_MUTATION="$forced" bash scripts/row-arm64-object-coverage.sh 2>&1) || true
+printf '%s\n' "$doctored" | grep '^object families: op1=' > /tmp/object-families-doctored.$$
+bad_doctored=$(python3 - /tmp/object-families-doctored.$$ <<'PY'
+import sys
+bad = []
+for line in open(sys.argv[1], encoding="utf-8"):
+    fields = line.split()
+    key = (fields[2], fields[3])
+    word = int(fields[fields.index("frequent") + 1], 16)
+    derived = ("op1=%d" % ((word >> 31) & 1), "op0=%s" % format((word >> 25) & 0xF, "04b"))
+    if derived != key:
+        bad.append("%s/%s prints 0x%08x, whose bits say %s/%s" % (key[0], key[1], word, derived[0], derived[1]))
+print("; ".join(bad))
+PY
+)
+rm -f /tmp/object-families-doctored.$$
+if [ -z "$bad_doctored" ]; then
+  fail "the mutation ($forced forced one op0 step away) was not caught, so the derivation check cannot fail for the reason it names"
+else
+  echo "object families: the mutation $forced forced into a neighbouring family is caught: $bad_doctored"
+fi
+
+if [ "$failures" -ne 0 ]; then
+  echo "object families: verdict - $failures check(s) failed"
+  exit 1
+fi
+echo "object families: verdict - the refused words are one partition of the coverage row's population, the families add up to it, and a word forced into the wrong family is caught"

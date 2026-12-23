@@ -193,6 +193,8 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-arm64-arm-row-reconciliation.sh
       - name: The object census, counted the way the arms decide
         run: bash scripts/ci-log.sh bash scripts/row-arm64-object-coverage.sh
+      - name: The families behind the object's refused words, reconciled against that census
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-object-families.sh
       - name: The page protections the loader asked for
         run: bash scripts/ci-log.sh bash scripts/row-a1-granule.sh
       - name: The fetch cache path, asserted from both sides
