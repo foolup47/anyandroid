@@ -12,7 +12,7 @@
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 /// What `ensure` did, in the words a row can print.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tcb {
     /// This host's C library owns `%fs`, so there is no block to build and none was written.
     NotThisHost,
@@ -22,6 +22,10 @@ pub enum Tcb {
     Already(usize),
     /// A block was built and `%fs` written to it.
     Built(usize),
+    /// This host needs a block and one could not be built. Its own words, never the hook's: an allocation that fails and a
+    /// step that was deliberately withheld are two different things and must not read the same
+    /// (docs/DECISIONS.md entry 723).
+    Failed(String),
 }
 
 impl Tcb {
@@ -31,6 +35,7 @@ impl Tcb {
             Tcb::Withheld => "withheld by ANYANDROID_NO_GUEST_TCB".to_string(),
             Tcb::Already(at) => format!("already established at {at:#x}"),
             Tcb::Built(at) => format!("built at {at:#x}"),
+            Tcb::Failed(why) => format!("the block could not be built: {why}"),
         }
     }
 }
@@ -39,6 +44,7 @@ const NOTHING: u8 = 0;
 const NOT_THIS_HOST: u8 = 1;
 const WITHHELD: u8 = 2;
 const ESTABLISHED: u8 = 3;
+const FAILED: u8 = 4;
 
 static LAST: AtomicU8 = AtomicU8::new(NOTHING);
 static AT: AtomicUsize = AtomicUsize::new(0);
@@ -54,6 +60,7 @@ pub fn ensure() -> Tcb {
         Tcb::Withheld => (WITHHELD, 0),
         Tcb::Already(at) => (ESTABLISHED, at),
         Tcb::Built(at) => (ESTABLISHED, at),
+        Tcb::Failed(_) => (FAILED, 0),
     };
     LAST.store(code, Ordering::SeqCst);
     AT.store(at, Ordering::SeqCst);
@@ -66,6 +73,7 @@ pub fn last() -> Tcb {
         NOT_THIS_HOST => Tcb::NotThisHost,
         WITHHELD => Tcb::Withheld,
         ESTABLISHED => Tcb::Already(AT.load(Ordering::SeqCst)),
+        FAILED => Tcb::Failed("the last attempt failed".to_string()),
         _ => Tcb::NotThisHost,
     }
 }
@@ -82,11 +90,11 @@ fn establish() -> Tcb {
     }
     let block = match crate::sys::alloc(4096) {
         Ok(block) => block,
-        Err(_) => return Tcb::Withheld,
+        Err(e) => return Tcb::Failed(format!("the block could not be allocated: {e}")),
     };
     let dtv = match crate::sys::alloc(4096) {
         Ok(dtv) => dtv,
-        Err(_) => return Tcb::Withheld,
+        Err(e) => return Tcb::Failed(format!("the block's dtv could not be allocated: {e}")),
     };
     crate::tcb::init(block, dtv);
     // Through the loader's own writer, so every write of `%fs` in this tree goes through one function

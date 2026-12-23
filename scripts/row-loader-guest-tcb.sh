@@ -81,8 +81,16 @@ else
   if [ "$withheld_line" != "withheld by ANYANDROID_NO_GUEST_TCB" ]; then
     fail "with ANYANDROID_NO_GUEST_TCB set the loader must say so, and it said \"${withheld_line:-nothing}\""
   fi
-  if grep -q '^dep-call: fixture_entry() returned 0$' <<<"$withheld" && [ "$with_block" = "0" ]; then
-    fail "the constructor read the same value with the block and without it, so this row cannot tell the two apart"
+  # Silence is not a pass: the withheld run must be visibly different from the run with the block, either by returning a
+  # different value or by not returning at all. A check that only looked for a zero would say nothing when both reads were
+  # the same non-zero value or when withholding faulted (docs/DECISIONS.md entry 723).
+  withheld_value=$(sed -n 's/^dep-call: fixture_entry() returned //p' <<<"$withheld" | tail -1)
+  if [ -z "$withheld_value" ]; then
+    echo "loader guest tcb: withheld, the fixture did not return a value at all, which is the difference from $with_block"
+  elif [ "$withheld_value" = "$with_block" ]; then
+    fail "the constructor read $with_block with the block and the same value without it, so this row cannot tell the two cases apart"
+  else
+    echo "loader guest tcb: with the block the constructor read $with_block and withheld it read $withheld_value"
   fi
 fi
 
