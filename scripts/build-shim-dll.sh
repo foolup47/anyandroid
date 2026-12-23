@@ -12,6 +12,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
+# The path conversion lives in its own file and is sourced before the first call: it used to be defined at line 126 and called
+# at line 81, which printed "win_path: command not found" on a host where cl exists and left the linker to answer LNK1104
+# (docs/DECISIONS.md entry 726).
+. "$(dirname "$0")/shim-path.sh"
 target=${SHIM_DLL_TARGET:-x86_64-pc-windows-msvc}
 guest=${SHIM_GUEST:-luanti}
 export SHIM_GUEST="$guest"
@@ -78,7 +82,7 @@ if [ -n "$cl_path" ]; then
   else
     echo "build-shim-dll: compiler probe: cl is not on PATH; found it where the linker lives, at $cl_path"
   fi
-  probe_out=$(MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(win_path "$probe_obj")" "$(win_path "$probe")" 2>&1) || true
+  probe_out=$(MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(shim_win_path "$probe_obj")" "$(shim_win_path "$probe")" 2>&1) || true
   if [ -f "$probe_obj" ]; then
     win_cc=cl
     echo "build-shim-dll: compiler probe: cl at $cl_path accepted a Windows object"
@@ -108,7 +112,7 @@ if [ -z "$win_cc" ]; then
   echo "build-shim-dll: no C compiler on this host can build a Windows object, so crates/shim/c/windows.c is not compiled here and the link will ask the image for names only that file supplies"
 elif [ "$win_cc" = cl ]; then
   win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
-  MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(win_path "$win_obj")" "$(win_path crates/shim/c/windows.c)" || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cl at $cl_path" >&2; exit 1; }
+  MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(shim_win_path "$win_obj")" "$(shim_win_path crates/shim/c/windows.c)" || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cl at $cl_path" >&2; exit 1; }
   echo "build-shim-dll: crates/shim/c/windows.c was compiled by cl at $cl_path, the same compiler family the MSVC link expects, so FILE * values cross no boundary"
 else
   win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
@@ -123,9 +127,9 @@ fi
 # link died on LNK1104 before it read the list. Two independent defences, because this argument has cost three cycles: the
 # hyphen spelling `-DEF:`, which link.exe accepts and which has no leading slash for the rewrite to find, and a Windows path
 # from `cygpath -w`, so nothing POSIX is left in the argument for the rewrite to touch (docs/DECISIONS.md entry 518).
-win_path() {
-  if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi
-}
+# `win_path` was this script's own function and returned its input unchanged when cygpath was absent, which is how a POSIX
+# path reached the linker. It is gone: every call site now uses `shim_win_path` from scripts/shim-path.sh, which refuses a
+# path it cannot convert instead of passing it on (docs/DECISIONS.md entry 726).
 if command -v cygpath >/dev/null 2>&1; then
   echo "build-shim-dll: cygpath is on PATH, so every path handed to the linker is converted to Windows form"
 else
@@ -143,7 +147,7 @@ if [ -f crates/shim/c/strings.c ]; then
   # a path bug - gating on the path would hand strings.c to a compiler that cannot build it and lose the C side that
   # already worked (docs/DECISIONS.md entry 524).
   if [ "$win_cc" = cl ]; then
-    MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(win_path "$c_obj")" "$(win_path crates/shim/c/strings.c)" >/dev/null || { echo "build-shim-dll: strings.c did not compile with cl at $cl_path" >&2; exit 1; }
+    MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(shim_win_path "$c_obj")" "$(shim_win_path crates/shim/c/strings.c)" >/dev/null || { echo "build-shim-dll: strings.c did not compile with cl at $cl_path" >&2; exit 1; }
     echo "build-shim-dll: strings.c was compiled by cl at $cl_path"
   elif [ "$win_cc" = cc ]; then
     cc -c -o "$c_obj" crates/shim/c/strings.c || { echo "build-shim-dll: strings.c did not compile with cc" >&2; exit 1; }
@@ -157,7 +161,7 @@ if [ -f crates/shim/c/strings.c ]; then
     echo "build-shim-dll: no C compiler on PATH, so the DLL will lack the shim's own C implementations" >&2
   fi
   if [ -n "$c_obj" ] && [ -f "$c_obj" ]; then
-    link_args="-C link-arg=$(win_path "$c_obj")"
+    link_args="-C link-arg=$(shim_win_path "$c_obj")"
     echo "build-shim-dll: the shim's C side is compiled into the DLL from crates/shim/c/strings.c ($c_obj)"
   fi
 fi
@@ -181,14 +185,14 @@ if [ -f "$aliases" ]; then
 else
   echo "build-shim-dll: $aliases is missing, so a guest asking for open, close or read is answered by the fallthrough or by nothing"
 fi
-link_args="$link_args -C link-arg=-DEF:$(win_path "$def_file")"
+link_args="$link_args -C link-arg=-DEF:$(shim_win_path "$def_file")"
 # The 21 names crates/shim/implemented.txt claims that versions.c implements and no Windows compiler in this tree can
 # build (dlsym, `.symver`): their Windows answers live in crates/shim/c/windows.c, compiled into this DLL and nowhere
 # else, so the .def keeps asking for all 75 and the check needs no reduction (docs/DECISIONS.md entry 520). The file is
 # compiled only when a compiler on this host can build a Windows object at all - probed, not assumed, because this host
 # has a cc that cannot see <windows.h> and the runner's cl can.
 if [ -n "$win_obj" ]; then
-  link_args="$link_args -C link-arg=$(win_path "$win_obj")"
+  link_args="$link_args -C link-arg=$(shim_win_path "$win_obj")"
   # BCryptGenRandom is where arc4random's randomness comes from, so the link carries the library that has it.
   link_args="$link_args -C link-arg=bcrypt.lib"
   echo "build-shim-dll: the 21 Windows answers are compiled into the DLL from crates/shim/c/windows.c ($win_obj, with $win_cc), and the link carries bcrypt.lib"

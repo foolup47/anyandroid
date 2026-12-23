@@ -1,0 +1,81 @@
+#!/bin/bash
+# Does the shim's Windows path conversion convert, pass through, or refuse - and does it refuse for the right reason?
+# (docs/DECISIONS.md entry 726)
+#
+# The defect: `scripts/build-shim-dll.sh` called `win_path` at line 81 and defined it at line 126, so on a host where cl exists
+# bash printed "win_path: command not found" twice, the linker was handed POSIX paths, and it answered LNK1104 three steps
+# later. Where cl was absent the call never happened and the script passed - the same script, the same DLL, two runners, two
+# answers. And the definition it did have returned its input unchanged when cygpath was absent, which is the same failure with
+# a quieter voice.
+#
+# What this row does: runs `scripts/shim-path.sh` in a bash whose PATH holds only the tools the function needs, so cygpath's
+# presence is this row's decision and not the host's, and drives four inputs - a Windows path, an MSYS drive path with no
+# cygpath, a POSIX path with no drive and no cygpath, and an MSYS drive path with a cygpath stub on PATH. Each case asserts the
+# exact bytes or the exact refusal.
+#
+# It can fail for the reason it names: the third case reds if the function stops refusing, and the second reds if the inline
+# rewrite returns its input unchanged - which is what the old function did.
+set -Eeuo pipefail
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+cd "$(dirname "$0")/.."
+
+root=$(pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+mkdir -p "$scratch/bin"
+for tool in bash tr; do
+  path=$(command -v "$tool") || { echo "shim path: $tool is not on PATH, so the case that needs it cannot run" >&2; exit 1; }
+  ln -s "$path" "$scratch/bin/$tool"
+done
+failures=0
+
+# Runs the function with the scratch PATH, printing the conversion or the refusal's first line.
+convert() {
+  env -i PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" bash -c '. "$SHIM_PATH"; shim_win_path "$1"' _ "$1" 2>"$scratch/err"
+}
+
+check() { # name expected actual
+  if [ "$2" = "$3" ]; then
+    echo "shim path: $1: $3"
+  else
+    echo "shim path: FAILED: $1: expected '$2' and got '$3'" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+# 1. A path already in Windows form is passed through byte for byte.
+check "a Windows path passes through" 'C:/Users/me/a.obj' "$(convert 'C:/Users/me/a.obj')"
+
+# 2. An MSYS drive path with no cygpath on PATH is rewritten inline, and the result is not its input.
+out=$(convert '/c/Users/me/a.obj')
+check "an MSYS drive path is rewritten without cygpath" 'C:/Users/me/a.obj' "$out"
+if [ "$out" = '/c/Users/me/a.obj' ]; then
+  echo "shim path: FAILED: the rewrite returned its input unchanged, which is the old function's behaviour" >&2
+  failures=$((failures + 1))
+fi
+
+# 3. A POSIX path with no drive and no cygpath is refused, and the refusal names the path and what is missing.
+if convert '/tmp/anyandroid/a.obj' >/dev/null; then
+  echo "shim path: FAILED: a path that names no drive was converted instead of refused" >&2
+  failures=$((failures + 1))
+else
+  grep -q "cannot convert '/tmp/anyandroid/a.obj' to a Windows path" "$scratch/err" || {
+    echo "shim path: FAILED: the refusal does not name the path it could not convert" >&2; failures=$((failures + 1)); }
+  grep -q 'cygpath is not on PATH' "$scratch/err" || {
+    echo "shim path: FAILED: the refusal does not say what is missing" >&2; failures=$((failures + 1)); }
+  echo "shim path: a POSIX path with no drive is refused, naming the path and what is missing"
+fi
+
+# 4. cygpath is preferred when it exists: a stub that answers with its own word proves the function asked it.
+cat > "$scratch/bin/cygpath" <<'STUB'
+#!/bin/bash
+echo "CYGPATH-ANSWER"
+STUB
+chmod +x "$scratch/bin/cygpath"
+check "cygpath is preferred when it is on PATH" 'CYGPATH-ANSWER' "$(convert '/tmp/anyandroid/a.obj')"
+
+if [ "$failures" -ne 0 ]; then
+  echo "shim path: $failures case(s) failed" >&2
+  exit 1
+fi
+echo "shim path: the conversion passes through, rewrites, prefers cygpath, and refuses what it cannot convert"

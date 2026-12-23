@@ -35122,3 +35122,53 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
 
 Executable tree: `ffae086604bac80a` over 1119 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 726. The shim build called its own path conversion before it defined it, and its fallback handed the linker a POSIX path
+
+**1. The command that did not exist yet.** `scripts/build-shim-dll.sh` called `win_path` at line 81 and defined it at line 126. Bash runs a script top down, so on a host where `cl` exists - which is the branch that converts the probe's paths, and the branch that then converts `windows.c`, `strings.c` and every link argument - the first call ran before the definition and printed `win_path: command not found` twice. The linker was then handed POSIX paths and answered `LNK1104`, three steps after the mistake and in another program's words. On the 9V74 runner `cl` was not found by the probe, the converting branch never ran, and the same script built the same DLL. That is the whole of the difference between the two runners: not the image, not the token, a function used above its definition on the path only one of them takes.
+
+**2. The fallback was the same failure with a quieter voice.** The definition that did exist returned its input unchanged when `cygpath` was absent, so even in the branch that ran, a host without cygpath handed the linker `/c/Users/.../a.obj` and the failure surfaced as the linker's. The conversion now lives in `scripts/shim-path.sh`, sourced before its first use, and it decides in this order: a path already in Windows form passes through byte for byte; `cygpath -w` answers when cygpath is on PATH; a path under an MSYS drive mount is rewritten inline when it is not; and anything else is refused with a line naming the path and naming what is missing. The old function is gone rather than kept beside the new one, because two conversions in one script is how the first one gets called again by accident.
+
+**3. The row, and what makes it red.** `scripts/row-shim-path-conversion.sh` runs the function in a bash whose PATH holds only `bash` and `tr`, so whether cygpath exists is the row's decision rather than the host's, and drives four inputs: a Windows path, an MSYS drive path with no cygpath, a POSIX path with no drive and no cygpath, and an MSYS drive path with a cygpath stub on PATH. It printed this on this host:
+
+```
+shim path: a Windows path passes through: C:/Users/me/a.obj
+shim path: an MSYS drive path is rewritten without cygpath: C:/Users/me/a.obj
+shim path: a POSIX path with no drive is refused, naming the path and what is missing
+shim path: cygpath is preferred when it is on PATH: CYGPATH-ANSWER
+shim path: the conversion passes through, rewrites, prefers cygpath, and refuses what it cannot convert
+```
+
+Both directions were run before the cut, by hand, on this tree. With the refusal replaced by `printf '%s' "$path"` - the old fallback - the row exits 1 on the case that must refuse, printing "shim path: FAILED: a path that names no drive was converted instead of refused" and "shim path: 1 case(s) failed". With the inline rewrite replaced by `printf '%s' "$path"` it exits 1 on the case that must convert, printing "shim path: FAILED: an MSYS drive path is rewritten without cygpath: expected 'C:/Users/me/a.obj' and got '/c/Users/me/a.obj'" and "shim path: FAILED: the rewrite returned its input unchanged, which is the old function's behaviour". Those two runs are hand-run and are not in the gate log; what the gate re-checks every run is the four cases above, which is what the two mutations moved.
+
+**4. What this does not establish, and where it belongs in the record.** It does not establish that the DLL builds on the 9V45 runner. This host has no `cl` and no Windows linker, so the branch this entry repairs is exercised here only through the conversion function and the row, never through a link. The next Windows run is what says whether `LNK1104` is gone. It does not touch the six-hundred-second hang either: `row-arm64-translate-bench` spending its whole budget with nothing printed between start and the kill is a separate fault, and a bounded timeout on that step is the next cut's work, not this one's.
+
+**5. The diff, as files and line counts.** `git diff --numstat` against b5658e8, which is 725 and is the base this cut was made on: `.github/workflows/ci.yml` 3 added, 1 deleted; `docs/DECISIONS.md` 50 added, 0 deleted; `scripts/build-shim-dll.sh` 13 added, 9 deleted; `scripts/gate.sh` 2 added, 1 deleted; `scripts/row-shim-path-conversion.sh` 81 added, 0 deleted; `scripts/shim-path.sh` 39 added, 0 deleted. That is all 6 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** The Windows build it repairs was not run here: no `cl`, no `link.exe`, and the converting branch is reached on this host only as far as the conversion function. `LNK1104` disappearing on the next Windows run is the evidence this entry is waiting for, and a red row there with a different name would be the next missing thing rather than a failure of this fix. The six-hundred-second hang is untouched.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
+
+Executable tree: `755bbc7d32a3efb8` over 1121 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
