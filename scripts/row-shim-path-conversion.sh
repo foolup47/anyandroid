@@ -92,7 +92,36 @@ else
   echo "shim path: a POSIX path with no drive is refused, naming the path and what is missing"
 fi
 
-# 4. cygpath is preferred when it exists: a stub that answers with its own word proves the function asked it.
+# 4. The list form, which is what cl's INCLUDE is: every entry converted, joined with `;`, and a list with one entry that
+# cannot be converted refused rather than handed over half-converted. Nothing in the tree drove this function, so the fix
+# that converts the include path could have been deleted without a row noticing (docs/DECISIONS.md entry 732).
+list_out=$(PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" bash -c '. "$SHIM_PATH"; shim_win_path_list "$1"' _ "/c/sdk/ucrt;/c/sdk/um" 2>/dev/null)
+check "a list of MSYS directories is converted entry by entry" "C:/sdk/ucrt;C:/sdk/um" "$list_out"
+rc=0
+PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" bash -c '. "$SHIM_PATH"; shim_win_path_list "$1"' _ "/c/sdk/ucrt;/no-drive/here" >/dev/null 2>"$scratch/listerr" || rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "shim path: a list with one unconvertible entry is refused, so a half-converted INCLUDE never reaches cl"
+else
+  echo "shim path: FAILED: a list with an unconvertible entry was converted instead of refused" >&2
+  failures=$((failures + 1))
+fi
+
+# 5. The build passes the converted list, not the raw one: this is the wiring, and a row that only drove the function would
+# miss a call site that kept handing cl the MSYS list (docs/DECISIONS.md entry 732).
+if grep -q 'INCLUDE="$crt_include_win"' scripts/build-shim-dll.sh; then
+  echo "shim path: the build hands cl the converted list"
+else
+  echo "shim path: FAILED: build-shim-dll.sh does not hand cl the converted list" >&2
+  failures=$((failures + 1))
+fi
+if grep -q 'INCLUDE="$crt_include"' scripts/build-shim-dll.sh; then
+  echo "shim path: FAILED: build-shim-dll.sh still hands cl the unconverted list somewhere" >&2
+  failures=$((failures + 1))
+else
+  echo "shim path: no call site hands cl the unconverted list"
+fi
+
+# 6. cygpath is preferred when it exists: a stub that answers with its own word proves the function asked it.
 cat > "$scratch/bin/cygpath" <<'STUB'
 #!/bin/bash
 echo "CYGPATH-ANSWER"

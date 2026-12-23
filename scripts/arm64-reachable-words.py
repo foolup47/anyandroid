@@ -83,8 +83,8 @@ def branch_target(word, addr):
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
-        print('arm64-reachable-words: usage: scripts/arm64-reachable-words.py <object> <census output>', file=sys.stderr)
+    if len(sys.argv) < 3:
+        print('arm64-reachable-words: usage: scripts/arm64-reachable-words.py <object> <census output> [--list-reached]', file=sys.stderr)
         return 2
     path, census_path = sys.argv[1], sys.argv[2]
     data = open(path, 'rb').read()
@@ -140,6 +140,22 @@ def main() -> int:
 
 
     # Per-function word counts, and the direct-branch edges out of each function.
+    # Address -> the function that contains it, so a branch into a function's middle lands on that function.
+    import bisect
+    starts_by_section = {}
+    for sec in exec_secs:
+        starts_by_section[(sec['addr'], sec['size'])] = sorted(
+            a for a in funcs if sec['addr'] <= a < sec['addr'] + sec['size'])
+    containing = {}
+
+    def containing_of(addr):
+        for sec in exec_secs:
+            if sec['addr'] <= addr < sec['addr'] + sec['size']:
+                starts = starts_by_section[(sec['addr'], sec['size'])]
+                i = bisect.bisect_right(starts, addr) - 1
+                return starts[i] if i >= 0 else None
+        return None
+
     edges = collections.defaultdict(set)
     per_func_refused = collections.Counter()
     for start, info in funcs.items():
@@ -152,8 +168,14 @@ def main() -> int:
             if word in refused:
                 per_func_refused[start] += 1
             target = branch_target(word, addr)
-            if target is not None and target in funcs:
-                edges[start].add(target)
+            if target is None:
+                continue
+            # The function that CONTAINS the target, not the one that starts at it: a branch into the middle of a function
+            # still means that function runs, and requiring an exact match made the closure reach 59 of 15,290 functions -
+            # a closure that measured almost nothing while looking like a measurement (docs/DECISIONS.md entry 732).
+            owner = containing_of(target)
+            if owner is not None:
+                edges[start].add(owner)
 
     # The roots are what a loader calls, not everything the object exports: the ELF entry point, every `.init_array` pointer,
     # and the two names a host calls into a library like this one. Exported symbols are deliberately not roots - treating every
@@ -207,6 +229,25 @@ def main() -> int:
     if total:
         print('arm64 reachable words: %.3f%% of the refused weight sits in code the direct-branch closure reaches'
               % (100.0 * reachable / total))
+    if '--list-reached' in sys.argv[3:]:
+        # The work order: every refused word the reached functions contain, most frequent first, with the functions it blocks.
+        per_word = collections.Counter()
+        where = collections.defaultdict(collections.Counter)
+        for addr in seen:
+            info = funcs[addr]
+            sec = section_of(addr)
+            if sec is None:
+                continue
+            end = min(addr + info['size'], sec['addr'] + sec['size'])
+            for a in range(addr, end, 4):
+                word = struct.unpack_from('<I', data, sec['offset'] + (a - sec['addr']))[0]
+                if word in refused:
+                    per_word[word] += 1
+                    where[word][info['name'] or hex(addr)] += 1
+        for word, count in per_word.most_common(40):
+            names = ', '.join('%s x%d' % (n, c) for n, c in where[word].most_common(3))
+            print('arm64 reached refused word 0x%08x x%d  in %s' % (word, count, names))
+        print('arm64 reached refused words: %d distinct word(s)' % len(per_word))
     top = collections.Counter()
     for addr in seen:
         top[funcs[addr]['name'] or hex(addr)] += per_func_refused[addr]
