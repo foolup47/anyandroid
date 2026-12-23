@@ -262,19 +262,27 @@ static void shim_log_emit(int prio, const char *tag, const char *message) {
     OutputDebugStringA("\n");
 }
 
-/* The same path for a caller that hands a format string and its arguments: the prefix through vfprintf, then the
- * caller's own format through vfprintf with its own va_list. Nothing here names a formatter the object has to import. */
+/* The same path for a caller that hands a format string and its arguments: the prefix through fprintf, then the
+ * caller's own format through the CRT's formatter with its own va_list.
+ *
+ * `vfprintf` by that name is not used here, and the reason is a collision rather than a preference: the shim exports a
+ * guest-facing `vfprintf` (crates/native/src/shim/hostforwards_gen.rs carries the name because crates/shim/build.rs puts
+ * it in the host column), and the DLL's static CRT also defines `vfprintf`, so cl's object calling it made link.exe answer
+ * LNK2005 "vfprintf already defined in anyandroid_shim-...rcgu.0.rcgu.o" (docs/DECISIONS.md entry 741). Two callers with
+ * two meanings want the name: a guest calling `vfprintf` must reach the shim's forwarder, and this file formatting its own
+ * log line must reach the CRT. The CRT's is the one that has another name, `_vfprintf_l`, so this file uses it - the same
+ * move the stdio section above makes with `fopen_s` and `_fclose_nolock` (docs/DECISIONS.md entry 736). */
 static void shim_log_emit_formatted(int prio, const char *tag, const char *fmt, va_list ap) {
     fprintf(stderr, "anyandroid-shim: %s/%s: ", shim_log_priority(prio), tag == NULL ? "(null)" : tag);
     if (fmt != NULL) {
-        vfprintf(stderr, fmt, ap);
+        _vfprintf_l(stderr, fmt, NULL, ap);
     }
     fprintf(stderr, "\n");
     OutputDebugStringA("anyandroid-shim: ");
     OutputDebugStringA(shim_log_priority(prio));
     OutputDebugStringA("/");
     OutputDebugStringA(tag == NULL ? "(null)" : tag);
-    OutputDebugStringA(": (see stderr; the message was formatted by vfprintf)\n");
+    OutputDebugStringA(": (see stderr; the message was formatted by the CRT's formatter)\n");
 }
 
 int __android_log_write(int prio, const char *tag, const char *text) {

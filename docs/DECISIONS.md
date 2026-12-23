@@ -35693,3 +35693,44 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `bc448a4b2e471ebc` over 1133 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 741. The shim keeps its guest vfprintf and windows.c formats its own log through the CRT's other name
+
+**1. The collision, and where each definition comes from.** The Windows link failed with `error LNK2005: vfprintf already defined in anyandroid_shim-...cgu.0.rcgu.o` and `fatal error LNK1169: one or more multiply defined symbols found`. Two definitions of one name are in the image: `crates/native/src/shim/hostforwards_gen.rs` carries `vfprintf` because `crates/shim/build.rs` classifies it into the host column, so the Rust side defines a guest-facing forwarder for it; and `crates/shim/c/windows.c` called `vfprintf` for its own log line, which pulls the CRT's `vfprintf` out of the static `LIBCMT` the DLL links. The guest's forwarder is generated rather than written, which is why the collision only appeared once the C side compiled at all (entry 737) and the link was reached (entry 739).
+
+**2. Two callers, two meanings, so each keeps its own name.** The forwarder exists so a guest that imports `vfprintf` reaches the shim's host forwarding; `windows.c`'s call exists so the shim can format its own log line. Those are different jobs with different answers, so neither definition is redundant and the fix is not to choose one: the guest's `vfprintf` stays the Rust forwarder, and `windows.c` now formats through `_vfprintf_l(stderr, fmt, NULL, ap)`, the CRT's same formatter under the name only it has. That is the move the stdio section above already makes with `fopen_s` and `_fclose_nolock`, and the same shape as entry 736's `fprintf` decision, which deleted a forwarder that had no meaning of its own; here the forwarder has one, so it is the caller that moves.
+
+**3. The locale argument is the first of its kind in this file, and it is named rather than assumed.** `_vfprintf_l` takes a `_locale_t` and this call passes `NULL`. No other function in the section takes a locale, so there is no convention in the tree to follow. What the tree can say is what the CRT documents - a null locale means the current locale is used, which is the locale plain `vfprintf` uses - so the log line should format as it did before, and the risk is a locale difference in a formatted number rather than in the ASCII priority and tag text around it. That is reasoning about the header, not a measurement: no compiler on this host can see `<windows.h>`, so whether the line prints identically is the next Windows log's to show.
+
+**4. The row reds on each half alone.** `scripts/row-shim-crt-consistency.sh` now fails when `vfprintf` is gone from `crates/native/src/shim/hostforwards_gen.rs`, because then a guest calling it has no forwarder, and fails separately when `crates/shim/c/windows.c` names `vfprintf` by that name, because that is the definition that collides. Both halves are driven: removing the entry from the generated file reds the first with its own message, and adding a `vfprintf(` call to `windows.c` reds the second. Either half alone is the mistake being prevented, so neither check waits for the other.
+
+**5. The two warnings are named and are not the cause.** `symbols.o : warning LNK4197: export '__sF' specified multiple times` and `LINK : warning LNK4098: defaultlib 'LIBCMT' conflicts with use of other libs` both appeared beside the failure and neither is why it failed: LNK4197 is a duplicate export specification and LNK4098 is the static CRT being linked alongside other libraries, which is the state the shim has been in since the mixed-CRT work. Whether either survives this fix is worth one line in the next Windows log, because a duplicate export that disappears when an unrelated symbol is fixed says something about how the export list is built.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against 61d7501, which is 740 and is main: `crates/shim/c/windows.c` 12 added, 4 deleted; `docs/DECISIONS.md` 41 added, 0 deleted; `scripts/row-shim-crt-consistency.sh` 16 added, 0 deleted. That is all 3 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish that the link succeeds: nothing here compiles `windows.c` or links the DLL, so `_vfprintf_l`'s availability under the static CRT and the log line's formatting are both the next Windows log's to report. If that log says `_vfprintf_l` is not available, the fallback is the other direction - drop `vfprintf` from the host column in `crates/shim/build.rs` and state the guest forwarder's reason for having existed - and this entry records that as the fallback rather than reaching for a third mechanism. It does not explain the two warnings, and it does not touch the frontier, which stays where entry 740 left it.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `7da765fd3cbac509` over 1133 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

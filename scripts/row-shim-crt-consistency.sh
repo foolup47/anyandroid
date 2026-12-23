@@ -184,6 +184,22 @@ if [ "$failures" -eq 0 ]; then
   echo "shim crt: the DLL's compiles are generated from one list, no compile names a source by hand, and no guard pairing is left to name the wrong file"
 fi
 
+# The two halves of entry 741's decision, and each is red on its own because either half alone is the mistake: the
+# guest-facing vfprintf must stay in the host column, so a guest calling it reaches the shim's forwarder, and windows.c must
+# not name vfprintf by that name, because the DLL's static CRT defines it and two definitions collide as LNK2005 - which is
+# how the Windows link failed (docs/DECISIONS.md entry 741).
+if ! grep -qx '    "vfprintf",' crates/native/src/shim/hostforwards_gen.rs; then
+  echo "shim crt: FAILED: vfprintf is gone from crates/native/src/shim/hostforwards_gen.rs, so a guest calling it has no forwarder" >&2
+  failures=$((failures + 1))
+fi
+if grep -qE '(^|[^_A-Za-z0-9])vfprintf[[:space:]]*\(' crates/shim/c/windows.c; then
+  echo "shim crt: FAILED: crates/shim/c/windows.c names vfprintf by that name, which the DLL's static CRT also defines, so the link answers LNK2005" >&2
+  failures=$((failures + 1))
+fi
+if [ "$failures" -eq 0 ]; then
+  echo "shim crt: the guest's vfprintf is still forwarded and windows.c formats its own log through the CRT's differently-named entry"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "shim crt: $failures case(s) failed" >&2
   exit 1
