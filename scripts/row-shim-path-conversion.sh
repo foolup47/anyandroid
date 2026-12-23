@@ -147,10 +147,13 @@ else
   failures=$((failures + 1))
 fi
 # And the build must take its value from that script: the call, not the variable name, is what this asserts.
-if grep -q 'crt_include_win=$(bash scripts/shim-cl-include.sh "$crt_include")' scripts/build-shim-dll.sh; then
-  echo "shim path: the build takes the include value from the script that produces it"
+# The value is substituted into the environment of the cl invocation itself, so there is no variable to fill and then ignore.
+# A grep for a call would pass a build that called the script and discarded the answer; this asserts the substitution is where
+# cl can see it (docs/DECISIONS.md entry 735).
+if grep -q 'INCLUDE="$(bash scripts/shim-cl-include.sh "$crt_include")"' scripts/build-shim-dll.sh; then
+  echo "shim path: cl's environment carries the substitution, not a variable filled earlier"
 else
-  echo "shim path: FAILED: build-shim-dll.sh does not take the include value from scripts/shim-cl-include.sh" >&2
+  echo "shim path: FAILED: build-shim-dll.sh does not put the include value into cl's environment" >&2
   failures=$((failures + 1))
 fi
 

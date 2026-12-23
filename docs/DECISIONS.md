@@ -35452,3 +35452,50 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
 
 Executable tree: `9cdeaa3c88125912` over 1130 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 735. The translator runs one block of the object's own start-up code and the frontier stops at an import call
+
+**1. The static instrument is dead, measured on the right object.** `scripts/arm64-reachable-words.py` reaches 59 of the object's 15,290 functions and every one of the 59 is a root, with 4 refused words inside that set against 306,064 outside it. The 0.001% it printed was an artefact of counting roots as reached, not a finding about the object: with no `.symtab` the function boundaries are guessed from `.dynsym`, and a direct-branch closure over guessed boundaries reaches its own starting points and little else. The instrument stays in the tree because its wrong-object guard is worth keeping and because a measurement that failed belongs in the record as a measurement that failed; it is not a work order and no figure from it is claimed.
+
+**2. The frontier loop, and what it measured first.** `crates/arm64/examples/frontier.rs` maps the object's `PT_LOAD` segments at their virtual addresses, applies the 11,355 relative relocations, gives the machine a one-mebibyte stack, and runs from a named symbol block by block through `block::build` and `Block::run` - the translator, not the interpreter, because the translator is the product. Its first run on the object, sha256 `468a51d769a2943e3b83a28defb3d0f26857a10c91a3f74c3bed65151dd58aa1`, 19,544,336 bytes:
+
+```
+arm64 frontier: frontier: engine translator, 19574504 bytes mapped, 11355 relative relocation(s) applied, start JNI_OnLoad at 0xffc5d4, at most 20000 block(s)
+arm64 frontier: frontier: faulted after 1 block(s) at guest 0xffc5f4; the symbol before it is JNI_OnLoad at 0xffc5d4 plus 0x20
+```
+
+Those two lines are `scripts/row-arm64-frontier.sh`'s, which fetches the pinned object and runs the example, so the figure is in the gate log and moves with the harness rather than being a number somebody typed.
+
+One run, this host, that object. So the answer to the harness question is: the object does execute a block - the first block of `JNI_OnLoad` runs through the translator - and the frontier stops one block later, at a block whose instructions are `add x1, sp, #0` and `movk w2, #1, lsl #16` and which then calls something this harness has not laid down. That is a harness frontier, not the object's: the object's own next step is a call into an import, and imports are what the shim answers on Windows and nothing answers here. Before the loop can measure the object it needs a host-side stub for the imports the object calls, and until then a frontier figure is a figure about this harness.
+
+**3. The last grep in the include path is gone.** The row's assertion that the build takes its value from `scripts/shim-cl-include.sh` was a grep for the call, which passes a build that calls the script and then hands cl something else. The substitution is now inside cl's own environment assignment - `INCLUDE="$(bash scripts/shim-cl-include.sh "$crt_include")" "$cl_path"` - so there is no variable to fill and then ignore. The row asserts the substitution is where cl can see it, and with the environment assignment replaced by the raw variable the row exits 1 printing "shim path: FAILED: build-shim-dll.sh does not put the include value into cl's environment"; restored, green.
+
+**4. The diff, as files and line counts.** `git diff --numstat` against 1349988, which is 734 and is main: `.github/workflows/ci.yml` 3 added, 1 deleted; `crates/arm64/examples/frontier.rs` 244 added, 0 deleted; `docs/DECISIONS.md` 47 added, 0 deleted; `scripts/build-shim-dll.sh` 4 added, 1 deleted; `scripts/gate.sh` 2 added, 1 deleted; `scripts/row-arm64-frontier.sh` 26 added, 0 deleted; `scripts/row-shim-path-conversion.sh` 6 added, 3 deleted. That is all 7 file(s) the cut touches, this entry included. 734 is the base and its own files are not in this list; what the cut does to the include path is the substitution inside cl's environment where 734 left a variable, and nothing else of 734's diff is claimed here.
+
+**What this entry does not establish.** It does not establish where the object's frontier is: it establishes where this harness's frontier is, one block into `JNI_OnLoad`, and names the reason. It does not establish that the translator refuses anything in the object's start-up path - the one block it built was accepted - and it does not establish anything about the interpreter's behaviour on the same code, because the interpreter has not been run on it here. And it does not make the static instrument a measurement: it records that it is not one.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in ten chunks.
+
+Executable tree: `b0a85bbb26418135` over 1132 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

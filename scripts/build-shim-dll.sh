@@ -102,9 +102,12 @@ if [ -z "$win_cc" ] && [ -n "$cl_path" ]; then
   if [ -n "$crt_include" ]; then
     # The value comes from scripts/shim-cl-include.sh, whose standard output is what cl receives: a row can drive that script
     # and compare bytes, which a grep for this variable's name could not do (docs/DECISIONS.md entry 734).
+    # The substitution is inside the environment assignment cl is invoked with, not a variable filled earlier: a build that
+    # calls the script and then hands cl something else cannot be written this way, which is the hole a grep for the call left
+    # open (docs/DECISIONS.md entry 735). The value is echoed first so the log still says what cl was given.
     crt_include_win=$(bash scripts/shim-cl-include.sh "$crt_include") || exit 1
     echo "build-shim-dll: compiler probe: cl was given an include path and asked again: $crt_include_win"
-    probe_out=$(MSYS2_ARG_CONV_EXCL='*' INCLUDE="$crt_include_win" "$cl_path" -nologo -c -Fo"$(shim_win_path "$probe_obj")" "$(shim_win_path "$probe")" 2>&1) || true
+    probe_out=$(MSYS2_ARG_CONV_EXCL='*' INCLUDE="$(bash scripts/shim-cl-include.sh "$crt_include")" "$cl_path" -nologo -c -Fo"$(shim_win_path "$probe_obj")" "$(shim_win_path "$probe")" 2>&1) || true
     if [ -f "$probe_obj" ]; then
       win_cc=cl
       # cl reads INCLUDE as Windows paths: an MSYS list there is C1083 "cannot open windows.h", which is what two runners said
