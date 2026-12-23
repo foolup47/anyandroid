@@ -30,7 +30,24 @@ __attribute__((constructor)) static void start(void) {
 }
 int fixture_entry(void) { return read_at_start; }
 C
-cc -O2 -fPIC -shared -Wl,-soname,libtcbfixture.so -o "$work/libtcbfixture.so" "$work/fixture.c"
+# The fixture is an ELF object, because that is what the loader reads. On a host whose default compiler emits PE the build
+# has to name an ELF target, and where no such compiler exists the row says so rather than measuring a fixture the loader
+# refuses with "no ELF magic" (docs/DECISIONS.md entry 724).
+elfcc=""
+for candidate in "cc" "clang --target=x86_64-linux-gnu" "clang"; do
+  if $candidate -O2 -fPIC -shared -Wl,-soname,libtcbfixture.so -o "$work/libtcbfixture.so" "$work/fixture.c" 2>/dev/null; then
+    magic=$(head -c 4 "$work/libtcbfixture.so" | od -An -tx1 | tr -d ' \n')
+    if [ "$magic" = "7f454c46" ]; then
+      elfcc=$candidate
+      break
+    fi
+  fi
+done
+if [ -z "$elfcc" ]; then
+  echo "loader guest tcb: skipped: no compiler here emits an ELF shared object, and a PE fixture is refused by the loader before the block is ever reached"
+  exit 0
+fi
+echo "loader guest tcb: the fixture was built with $elfcc"
 
 host=$(uname -s)
 case "$host" in

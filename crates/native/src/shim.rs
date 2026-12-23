@@ -41,7 +41,7 @@ pub mod time;
 #[cfg(windows)]
 pub mod winclock;
 
-#[cfg(windows)]
+pub mod winconf;
 pub mod winrefuse;
 
 use crate::Host;
@@ -190,6 +190,8 @@ pub fn entries() -> Vec<Entry> {
     out.extend(variadic::entries());
     #[cfg(windows)]
     out.extend(winrefuse::entries());
+    // `sysconf`'s two measured codes, answered from Win32; every other code still refuses and says so (entry 724).
+    out.extend(winconf::entries());
     #[cfg(unix)]
     out.extend(posix::entries());
     #[cfg(unix)]

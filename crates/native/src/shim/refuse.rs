@@ -158,7 +158,7 @@ pub fn groups() -> Vec<Group> {
             "mkdir", "mmap", "mprotect", "munmap", "nanosleep", "pathconf", "posix_memalign",
             "pread", "pwrite", "raise", "read", "readlink", "realpath", "sched_yield",
             "sendfile", "sincos", "sincosf", "strcasecmp", "strdup", "strerror_r",
-            "strncasecmp", "strnlen", "symlink", "sysconf", "truncate", "unlink", "unlinkat",
+            "strncasecmp", "strnlen", "symlink", "truncate", "unlink", "unlinkat",
             "usleep", "utimensat", "waitpid", "write",
             ],
         },

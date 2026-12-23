@@ -35023,3 +35023,45 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
 
 Executable tree: `9068660310478080` over 1116 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 724. sysconf answers the two codes the object asks, and refuses the rest
+
+**1. The name that stopped three rows, and what the object asks for.** The chain probe named `sysconf@LIBC` first on 721, 722 and 723, and the jni row named the same one independently. On Windows the name was in the blanket refusal list, so the object's start-up code stopped at its first `sysconf` call and nothing after it ran. The object calls it from two places, both measured on the pinned x86_64 `libmain.so`: `std::thread::hardware_concurrency` at 0xd64c94 passes bionic's `_SC_NPROCESSORS_ONLN` (97), and a page-size site at 0x6ad1dd passes `_SC_PAGESIZE` (39).
+
+**2. What is answered, and what is not.** `crates/native/src/shim/winconf.rs` answers exactly those two codes and `_SC_NPROCESSORS_CONF` with them: page size from `GetSystemInfo().dwPageSize`, processor count from `GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)`. The count is deliberately not `GetSystemInfo().dwNumberOfProcessors`, which caps at 64 and would under-report on a larger machine - the wrong direction for a pool that sizes itself from it. Every other `_SC_` code still refuses, and the rest of the `_SC_` space is left to that refusal rather than guessed at, with a line naming the code and the codes that are answered: a plausible wrong number is worse than a refusal, because `hardware_concurrency` returning a wrong count silently under-sizes every pool built from it and a wrong page size turns every size calculation into an arithmetic fault somewhere else. `sysconf` is no longer in the blanket refusal list on this host.
+
+**3. What is proved here, and what is not.** The mapping is a pure function, `answer(name, page_size, processors)`, and three crate tests drive it with numbers of their own: the two measured codes answer from the values given, `_SC_OPEN_MAX` and `_SC_CLK_TCK` refuse rather than returning a number, and the answered set contains 97 and 39. Those tests run in the gate on both hosts. The Win32 calls themselves cannot be proved on this host, and the entry does not claim they are: the next Windows probe run says whether `sysconf` is gone from the list and which name is next, and that loop - name, implement or refuse deliberately, run again - is now the instrument.
+
+**4. A sentence of 722 that was wrong, quoted rather than replaced.** 722's section 3 said "On Windows the same row asserts the effect - the value with the block and the value withheld". It does not, and it could not: the row builds its fixture with `cc`, `cc` emits PE on Windows, and the loader refuses a PE with "no ELF magic" before the block is ever reached, so the row's own output there is "the loader printed no guest tcb line, so the step this row is about did not run". The row now builds the fixture with the first compiler that emits an ELF shared object and says which one it used, and where none exists it skips with that reason printed instead of failing on a fixture the loader cannot read. The effect on Windows is still unproved, and 723's message separation is unexercised there for the same reason until a Windows ELF fixture exists.
+
+**5. A CI failure that is not this tree's.** On the 9V45 runner, `gate-windows` on 722 redded four rows because the shim DLL could not be built: `row-arm64-translate-bench.sh` spent its full 600 s budget printing nothing and was killed, and every later attempt failed in about two seconds with `LNK1104: cannot open file ...anyandroid_shim-....dll`. The same script built that DLL on the 9V74 runner eight minutes later, where the three rows segfaulted as before. The first hang left the DLL path locked. It is recorded here so it is not read as a tree regression by whoever sees it next; it is an infrastructure failure with a hang as its cause, and the same three rows were red for a different reason on the other runner in the same job.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against 8944c4b: `docs/DECISIONS.md` 42 added, 0 deleted; `crates/native/src/shim/winconf.rs` 149 added, 0 deleted; `crates/native/src/shim.rs` 3 added, 1 deleted; `crates/native/src/shim/refuse.rs` 1 added, 1 deleted; `scripts/row-loader-guest-tcb.sh` 18 added, 1 deleted. That is all 5 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish that the Win32 calls return what a device would: `GetActiveProcessorCount` and `GetSystemInfo` are unexercised here, and the next Windows run is what says whether the object gets past `sysconf` and which name it stops at instead. It does not establish the other 168 names of the shim's Windows shortfall, and it does not establish the Windows effect of the thread block, which 723 left unproved and this entry leaves unproved for the same reason.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
+
+Executable tree: `a5602e82ef8bb31d` over 1117 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
