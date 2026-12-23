@@ -182,6 +182,7 @@ step bash scripts/windows-build.sh
 step cargo test --all
 # `cargo test --all` builds an example target and does not run the tests inside it, so the guard row's tests for its own
 # phase assertion would be compiled and never executed (docs/DECISIONS.md entry 587).
+step bash scripts/row-winconf-test-bites.sh
 step cargo test -p anyandroid-native --example guard
 step cargo test -p anyandroid-ui --test font_probe -- --nocapture
 step cargo test -p anyandroid-ui --test caret --test monospace -- --nocapture
@@ -609,6 +610,9 @@ step bash scripts/row-loader-dependencies.sh
 # The chain probe's narrowed runs, on a fixture where the search actually narrows: the measured object completes its load in
 # the first run here, so this is the only place the narrowed path executes (docs/DECISIONS.md entry 721).
 step bash scripts/row-chain-narrowing.sh
+# Every `entry-blocks.py --entry` list in the tree holds the same entries: the ci.yml copy was read by nothing, so a cut that
+# added an entry to one list and not the other printed green (docs/DECISIONS.md entry 725).
+step python3 scripts/row-entry-fence-list-parity.py
 # The arrays a real object's constructors are called from, read after the relocations that fill their slots: the fixture's
 # start-up slot is zero in the file, so the old order loses it and the row proves the ordering rather than the count
 # (docs/DECISIONS.md entry 719).
@@ -645,7 +649,7 @@ step_linux "checks the probe-guard rows' blocks against a log the Linux rows pro
 step bash scripts/row-block-exceptions.sh
 # The block guard's own failure path, exercised on every run (docs/DECISIONS.md entry 700)
 step bash scripts/row-entry-blocks-guard.sh
-step_linux "checks entry blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 721 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344 --entry 345 --entry 346 --entry 347 --entry 348 --entry 349 --entry 350 --entry 351 --entry 352 --entry 353 --entry 354 --entry 355 --entry 356 --entry 357 --entry 358 --entry 359 --entry 360 --entry 361 --entry 362 --entry 363 --entry 364 --entry 365 --entry 366 --entry 367 --entry 368 --entry 369 --entry 370 --entry 371 --entry 372 --entry 373 --entry 374 --entry 375 --entry 376 --entry 377 --entry 378 --entry 379 --entry 380 --entry 381 --entry 382 --entry 383 --entry 384 --entry 385 --entry 387 --entry 388 --entry 389 --entry 390 --entry 391 --entry 392 --entry 393 --entry 394 --entry 395 --entry 396 --entry 397 --entry 399 --entry 400 --entry 404 --entry 474 --entry 497 --entry 502 --entry 503 --entry 504 --entry 505 --entry 506 --entry 507 --entry 508 --entry 509 --entry 510 --entry 695 --entry 704 --entry 706 --entry 708 --entry 713
+step_linux "checks entry blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 721 --entry 725 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344 --entry 345 --entry 346 --entry 347 --entry 348 --entry 349 --entry 350 --entry 351 --entry 352 --entry 353 --entry 354 --entry 355 --entry 356 --entry 357 --entry 358 --entry 359 --entry 360 --entry 361 --entry 362 --entry 363 --entry 364 --entry 365 --entry 366 --entry 367 --entry 368 --entry 369 --entry 370 --entry 371 --entry 372 --entry 373 --entry 374 --entry 375 --entry 376 --entry 377 --entry 378 --entry 379 --entry 380 --entry 381 --entry 382 --entry 383 --entry 384 --entry 385 --entry 387 --entry 388 --entry 389 --entry 390 --entry 391 --entry 392 --entry 393 --entry 394 --entry 395 --entry 396 --entry 397 --entry 399 --entry 400 --entry 404 --entry 474 --entry 497 --entry 502 --entry 503 --entry 504 --entry 505 --entry 506 --entry 507 --entry 508 --entry 509 --entry 510 --entry 695 --entry 704 --entry 706 --entry 708 --entry 713
 # The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
 # (docs/DECISIONS.md entry 140). This tree is not a repository, so the row prints how many it did not check and why;

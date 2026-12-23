@@ -35065,3 +35065,60 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
 
 Executable tree: `a5602e82ef8bb31d` over 1117 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 725. The sysconf test was driven by the numbers a hardcode would return, and the ci list was read by nothing
+
+**1. A test that could not fail on what it was named for.** 724's first crate test was called "the two measured codes answer from the numbers given" and it drove `answer` with 4096 and 8 - the plausible constants. A shim that ignored both arguments and returned 4096 and 8 would have passed it, and did: hardcoding the return to 4096 and 8 left all three tests green, so a shim that answered with a made-up page size and a made-up processor count forever passed the test that exists to prove it reads the real values. It is now driven with 8192 and 3, and then with 65536 and 96, so a hardcode of either constant reds and a function that returned one value for both codes reds too. The other two directions were already covered: answering every code reds the refusal test, refusing every code reds the answer test.
+
+**2. A list that was compared with nothing.** `scripts/entry-fence-coverage.py` reads the `entry-blocks.py --entry` lists from `scripts/gate.sh` and `.github/workflows/native-loader.yml` only, so the copy in `.github/workflows/ci.yml` fed no coverage and was compared with nothing: a cut that added an entry to one copy and not the other printed green, and the ci job's step silently did not check that entry's block. `scripts/row-entry-fence-list-parity.py` reads all three files, keys each invocation by its `--kind`, and compares the entry sets. A kind that only one file carries is printed as such rather than failed, because `probe-log` reads the probe job's own log and no other job writes one; a kind carried by two or more files must hold the same entries in all of them. The row's own comparison is driven by a self-test: two identical lists must pass and a list missing one entry must be caught, so the check can fail for the reason it names.
+
+**3. What the row found on the tree it landed on.** `scripts/gate.sh`: log 118, probe-guard 3, record 33. `.github/workflows/native-loader.yml`: probe-guard 3, probe-log 7, record 33. `.github/workflows/ci.yml`: log 118, record 33. The two `log` lists agree at 118 - they were brought back into step by 721's own entry being added to both, and this entry is in both of them - and the only kind in one file is `probe-log`, whose log exists in that job and nowhere else. Across the four kinds the three files name 154 entries. The row is in the gate and in `native-loader.yml`, so the parity check runs on both hosts.
+
+**4. The row that runs the mutation, and what it printed here.** A hand-run proof is what found both defects, and a hand-run proof is what the next cut cannot re-check, so the mutation is a gate row: `scripts/row-winconf-test-bites.sh` patches `answer` to ignore both arguments and return 4096 and 8, runs the crate's winconf tests with 724's body, then with this tree's body, then restores the file from a copy taken before the first patch and runs them again. It reads the counts from cargo's own `test result:` line, and it fails when either expectation is missing - including when the test that reds is not the one that names the values. It printed this on this host:
+
+```
+winconf bites: 724's test body against an answer that ignores both arguments: 3 passed; 0 failed
+winconf bites: this tree's test against the same answer: 2 passed; 1 failed
+winconf bites: the answer restored, this tree's test: 3 passed; 0 failed
+```
+
+The first line is the defect: 724's test green on a function that reads neither argument. The second is this cut's test red on the same function.
+
+The list row's own comparison is driven the same way. `scripts/row-entry-fence-list-parity.py` runs its self-test before it compares the tree, and the self-test fails the row when a comparison that should catch a differing list does not:
+
+```
+fence list parity: the comparison catches a list that differs and passes one that does not
+```
+
+Both rows are in `scripts/gate.sh` and in a workflow, so both run on this host and on the CI host.
+
+**5. The diff, as files and line counts.** `git diff --numstat` against a84210bd: `.github/workflows/ci.yml` 3 added, 1 deleted; `.github/workflows/native-loader.yml` 2 added, 0 deleted; `crates/native/src/shim/winconf.rs` 9 added, 3 deleted; `docs/DECISIONS.md` 57 added, 0 deleted; `scripts/gate.sh` 5 added, 1 deleted; `scripts/row-entry-fence-list-parity.py` 109 added, 0 deleted; `scripts/row-winconf-test-bites.sh` 92 added, 0 deleted. That is all 7 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish that the Win32 answers are right: the test drives a pure function, and `GetActiveProcessorCount` and `GetSystemInfo` are still unexercised here. It does not establish that every fence in the tree is covered - it establishes that the three lists agree with each other, which is what the coverage row needed to be able to trust. And it does not revisit 724's sysconf cut, whose codes were re-derived from the object's bytes and stand.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
+
+Executable tree: `ffae086604bac80a` over 1119 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

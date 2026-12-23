@@ -126,9 +126,15 @@ mod tests {
 
     #[test]
     fn the_two_measured_codes_answer_from_the_numbers_given() {
-        assert_eq!(answer(SC_PAGESIZE, 4096, 8), Some(4096));
-        assert_eq!(answer(SC_NPROCESSORS_ONLN, 4096, 8), Some(8));
-        assert_eq!(answer(SC_NPROCESSORS_CONF, 4096, 8), Some(8));
+        // Deliberately not the plausible constants: 4096 and 8 are what a hardcoded answer would return, so a shim that
+        // ignored both arguments would pass a test written with them. These are values nothing else in the tree uses, and a
+        // hardcode of either constant reds here (docs/DECISIONS.md entry 725).
+        assert_eq!(answer(SC_PAGESIZE, 8192, 3), Some(8192));
+        assert_eq!(answer(SC_NPROCESSORS_ONLN, 8192, 3), Some(3));
+        assert_eq!(answer(SC_NPROCESSORS_CONF, 8192, 3), Some(3));
+        // And the other direction: a different pair gives different answers, so the function is not returning one value.
+        assert_eq!(answer(SC_PAGESIZE, 65536, 96), Some(65536));
+        assert_eq!(answer(SC_NPROCESSORS_ONLN, 65536, 96), Some(96));
     }
 
     #[test]
