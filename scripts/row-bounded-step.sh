@@ -71,6 +71,71 @@ else
   failures=$((failures + 1))
 fi
 
+# 5. A failing build's own words reach the log, and the parser says what it could not read. The shim DLL build failed in two
+# seconds on a Windows runner and printed a blank artifact list, because the bound's output was captured into the variable the
+# list was parsed from, so cargo's diagnostic went into a shell variable and died there (docs/DECISIONS.md entry 739).
+fail_log="$scratch/failing-cargo.log"
+bash scripts/bounded.sh 30 "a failing cargo stand-in" sh -c 'echo "{\"reason\":\"build-finished\",\"success\":false}"; echo "error LNK2019: unresolved external symbol fprintf" >&2; exit 1' >"$fail_log" 2>&1 || true
+if has "$(cat "$fail_log")" 'unresolved external symbol fprintf'; then
+  echo "bounded: a failing build's own words are in the log, not only in the variable it was captured from"
+else
+  echo "bounded: FAILED: the failing build's words did not reach the log: $(cat "$fail_log")" >&2
+  failures=$((failures + 1))
+fi
+parse_rc=0
+python3 scripts/cargo-artifact.py --list --from "$fail_log" >"$scratch/parse.out" 2>"$scratch/parse.err" || parse_rc=$?
+if [ "$parse_rc" -eq 0 ]; then
+  echo "bounded: FAILED: the parser accepted a log whose build-finished says success false" >&2
+  failures=$((failures + 1))
+elif has "$(cat "$scratch/parse.err")" 'were not cargo JSON'; then
+  echo "bounded: the parser refuses that log and says which of its lines it could not read"
+else
+  echo "bounded: FAILED: the parser refused the log without saying what it could not read: $(cat "$scratch/parse.err")" >&2
+  failures=$((failures + 1))
+fi
+
+# 6. A log with no build-finished line is refused, not read as a build that reported nothing. That is what a killed bound or a
+# truncated capture leaves, and it is how a blank artifact list passed as a result: the parser had no exit status in --from mode
+# and printed an empty list with status 0 (docs/DECISIONS.md entry 739's amendment).
+printf 'error LNK2019: unresolved external symbol fprintf\n' > "$scratch/wordless.log"
+wordless_rc=0
+python3 scripts/cargo-artifact.py --list --from "$scratch/wordless.log" >"$scratch/wordless.out" 2>"$scratch/wordless.err" || wordless_rc=$?
+if [ "$wordless_rc" -eq 0 ]; then
+  echo "bounded: FAILED: the parser accepted a log with no build-finished line, so a killed or truncated log reads as a build that reported nothing" >&2
+  failures=$((failures + 1))
+elif has "$(cat "$scratch/wordless.err")" 'carries no cargo build-finished line'; then
+  echo "bounded: a log with no build-finished line is refused, and the refusal quotes the log's last line"
+else
+  echo "bounded: FAILED: the parser refused a wordless log without saying why: $(cat "$scratch/wordless.err")" >&2
+  failures=$((failures + 1))
+fi
+# 7. And a green log does not warn: the bound's own status line is in every log and is not a line the parser could not read, so
+# the warning is a signal rather than wallpaper.
+printf '{"reason":"build-finished","success":true}\n{"reason":"compiler-artifact","target":{"kind":["cdylib"],"name":"shim"},"filenames":["/tmp/anyandroid-shim.dll"]}\nbounded: the shim DLL build and link finished in 2 s with status 0 and 2 line(s) of output\n' > "$scratch/green.log"
+green_rc=0
+python3 scripts/cargo-artifact.py --list --from "$scratch/green.log" >"$scratch/green.out" 2>"$scratch/green.err" || green_rc=$?
+if [ "$green_rc" -ne 0 ] || [ -s "$scratch/green.err" ]; then
+  echo "bounded: FAILED: a green log was refused or warned about: status $green_rc, $(cat "$scratch/green.err")" >&2
+  failures=$((failures + 1))
+else
+  echo "bounded: a green log lists its artifact and warns about nothing, because the bound's own status line is expected"
+fi
+
+# 8. Command mode keeps its own words. The fix for --from mode once ran ahead of the returncode branch and a failing command
+# printed its last stdout line instead of the stderr that entry 519 exists to keep unsliced, so both modes are driven here: a
+# row that covers one of them is how the other broke twice (docs/DECISIONS.md entry 739).
+cmd_rc=0
+python3 scripts/cargo-artifact.py --list -- sh -c 'echo "{\"reason\":\"build-finished\",\"success\":false}"; echo "error LNK2019: unresolved external symbol fprintf" >&2; exit 101' >"$scratch/cmd.out" 2>"$scratch/cmd.err" || cmd_rc=$?
+if [ "$cmd_rc" -eq 0 ]; then
+  echo "bounded: FAILED: the parser accepted a failing command, so command mode has no failure path" >&2
+  failures=$((failures + 1))
+elif has "$(cat "$scratch/cmd.err")" 'cargo command failed (101)' && has "$(cat "$scratch/cmd.err")" 'unresolved external symbol fprintf'; then
+  echo "bounded: command mode prints the command's status and its own stderr words, unsliced"
+else
+  echo "bounded: FAILED: command mode lost the command's words: $(cat "$scratch/cmd.err")" >&2
+  failures=$((failures + 1))
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "bounded: $failures case(s) failed" >&2
   exit 1

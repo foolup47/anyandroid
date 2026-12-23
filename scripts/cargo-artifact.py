@@ -13,6 +13,20 @@ like a build that produced nothing, and three scripts in this tree have now spen
 Why not a glob: `target/debug/deps/anyandroid_shim-*.exe` was wrong on every host, not only on Windows - the shim's test
 harness is written under `target/debug/build/anyandroid-shim/<hash>/out/`, which is a path nobody would guess and cargo
 reports for free.
+
+The two modes, and what each guarantees (docs/DECISIONS.md entry 739). A parser with two failure paths and no written
+contract is a parser whose next fix breaks the other mode, which is what happened twice:
+
+  command mode (a cargo command after `--`)
+    on success: runs the command with `--message-format=json-render-diagnostics`, names one matching artifact, exits 0.
+    on failure: exits 1 with the command's own stderr, unsliced, and its exit status. The diagnostic comes from the
+      command's stderr because that is where cargo and rustc write it; nothing here slices it.
+
+  --from mode (`--from FILE`, no command)
+    on success: parses that file as cargo's JSON messages, names one matching artifact, exits 0.
+    on failure: exits 1 and the diagnostic comes from the log itself - its last line, quoted - because there is no exit
+      status to report and no stderr to dump. A log carrying no `build-finished` line is refused outright: nothing in it
+      says whether the build finished, and reading that as "reported nothing" is how a blank list passed as a result.
 """
 
 import json
@@ -26,10 +40,15 @@ def main(argv):
     want_executable = False
     want_list = False
     out_dir_for = None
-    if "--" not in argv:
+    from_file = None
+    if "--" not in argv and "--from" not in argv:
         raise SystemExit("usage: cargo-artifact.py [filters] -- <cargo command>")
-    split = argv.index("--")
-    filters, command = argv[1:split], argv[split + 1:]
+    if "--" in argv:
+        split = argv.index("--")
+        filters, command = argv[1:split], argv[split + 1:]
+    else:
+        # --from reads a log that has already been produced, so there is no command to run (docs/DECISIONS.md entry 739).
+        filters, command = argv[1:], []
     index = 0
     while index < len(filters):
         flag = filters[index]
@@ -43,10 +62,14 @@ def main(argv):
             want_list = True; index += 1
         elif flag == "--out-dir":
             out_dir_for = filters[index + 1]; index += 2
+        elif flag == "--from":
+            from_file = filters[index + 1]; index += 2
         else:
             raise SystemExit("cargo-artifact.py: unknown option %s" % flag)
-    if not command:
+    if not command and from_file is None:
         raise SystemExit("cargo-artifact.py: there is no cargo command after --")
+    if from_file is not None and command:
+        raise SystemExit("cargo-artifact.py: --from reads a log, so it takes no cargo command after --")
 
     # The flag goes before the command's own `--` separator, or rustc receives it instead of cargo and rejects it: a caller
     # with rustc arguments after `--` is exactly the case this helper has to support (docs/DECISIONS.md entry 513).
@@ -55,11 +78,23 @@ def main(argv):
         full = command[:split_at] + ["--message-format=json-render-diagnostics"] + command[split_at:]
     else:
         full = command + ["--message-format=json-render-diagnostics"]
-    result = subprocess.run(full, capture_output=True, text=True, encoding="utf-8")
+    if from_file is not None:
+        # The build's output was captured to a log so the log gets all of it; the parser reads that same log and nothing else
+        # runs, so a failure's words are in one place and the parser cannot swallow them (docs/DECISIONS.md entry 739).
+        with open(from_file, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+        result = subprocess.CompletedProcess(full, 0, text, "")
+    else:
+        result = subprocess.run(full, capture_output=True, text=True, encoding="utf-8")
     artifacts, out_dirs, success = [], {}, None
+    skipped = []
+    non_empty = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    last_line = non_empty[-1][:400] if non_empty else None
     for line in result.stdout.splitlines():
         line = line.strip()
         if not line.startswith("{"):
+            if line:
+                skipped.append(line)
             continue
         message = json.loads(line)
         reason = message.get("reason")
@@ -71,13 +106,40 @@ def main(argv):
             out_dirs[message.get("package_id", "")] = message.get("out_dir")
         elif reason == "build-finished":
             success = message.get("success")
-    if success is False or result.returncode != 0:
-        # The whole of what cargo and rustc said, unsliced. This used to print the first 2000 characters, and with
+    # What the parser could not read is said out loud, because a blank artifact list was indistinguishable from a build that
+    # said nothing: on the runner the failing link's own words went into the variable the list was captured from, and the log
+    # got a blank line where the reason should have been (docs/DECISIONS.md entry 739). The bound's own status line is in the
+    # log by design and is not a warning, so it is counted as expected and only the rest is reported: a warning that fires on
+    # every successful build stops being a signal (docs/DECISIONS.md entry 739's amendment).
+    skipped = [line for line in skipped if not line.startswith("bounded: ")]
+    if skipped:
+        sys.stderr.write("cargo-artifact.py: %d line(s) of the output were not cargo JSON and were not parsed; the first was: %s\n"
+                         % (len(skipped), skipped[0][:400]))
+    if from_file is None and result.returncode != 0:
+        # Command mode's failure guarantee, and it comes first so that no later branch can take its words away: the whole of
+        # what cargo and rustc said, unsliced. This used to print the first 2000 characters, and with
         # `json-render-diagnostics` that cap became the binding constraint: a link note naming a dozen unresolved symbols
         # arrived cut mid-name, one symbol per cycle (docs/DECISIONS.md entry 519). A diagnostic is the only thing a
         # failed build has to say, so nothing of it is dropped here; the runner's log is where its length belongs.
         sys.stderr.write("cargo-artifact.py: the cargo command failed (%d):\n%s\n"
                          % (result.returncode, result.stderr.strip()))
+        return 1
+    if success is False:
+        # --from mode's failure guarantee: there is no status and no stderr, so the log's own last line is the diagnostic.
+        # A command-mode run that exits 0 but reports success false also lands here, and its stderr is quoted as well.
+        if from_file is None:
+            sys.stderr.write("cargo-artifact.py: cargo reported build-finished with success false; what the command said was:\n%s\n"
+                             % result.stderr.strip())
+        else:
+            sys.stderr.write("cargo-artifact.py: the log says the build did not succeed; its last line was: %s\n"
+                             % (last_line or "<the log is empty>"))
+        return 1
+    if from_file is not None and success is None:
+        # A log with no `build-finished` line says nothing about whether the build finished: it is what a killed bound or a
+        # truncated capture leaves, and reading it as a build that reported nothing is how a blank list passed as a result
+        # (docs/DECISIONS.md entry 739's amendment). This is the property every other judgement in this parser rests on.
+        sys.stderr.write("cargo-artifact.py: the log at %s carries no cargo build-finished line, so nothing in it says whether "
+                         "the build finished; its last line was: %s\n" % (from_file, last_line or "<the log is empty>"))
         return 1
 
     if want_list:
@@ -86,7 +148,8 @@ def main(argv):
         for kind_list, name, executable, filenames in artifacts:
             print("%s %s -> %s" % (",".join(kind_list), name, "; ".join(filenames) or "(no filename reported)"))
         if not artifacts:
-            print("cargo reported no artifact at all")
+            sys.stderr.write("cargo-artifact.py: cargo finished and reported no artifact at all, so there is nothing to name\n")
+            return 1
         return 0
 
     if out_dir_for is not None:

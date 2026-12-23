@@ -274,9 +274,17 @@ dll_rc=0
 # Bounded, and the bound says what it was waiting for: this step spent a row's whole six-hundred-second budget on a Windows
 # host printing nothing, and the rows after it died with it (docs/DECISIONS.md entry 731). `SHIM_BUILD_TIMEOUT` raises or
 # lowers the bound without editing the script.
-list=$(python3 scripts/cargo-artifact.py --list -- \
-  bash scripts/bounded.sh "${SHIM_BUILD_TIMEOUT:-300}" "the shim DLL build and link" \
-  cargo rustc -q -p anyandroid-shim --target "$target" -- --crate-type cdylib $link_args) || dll_rc=$?
+# The build's output is a file, not a shell variable: captured into `list` it never reached the log, and cargo's own words
+# about a failed link went into that variable and died there, which is why a two-second failure printed a blank list
+# (docs/DECISIONS.md entry 739). The log gets everything the build said; the parser gets the same log and says what in it
+# it could not read.
+cargo_log=${TMPDIR:-/tmp}/anyandroid-shim-cargo.log
+bash scripts/bounded.sh "${SHIM_BUILD_TIMEOUT:-300}" "the shim DLL build and link" \
+  cargo rustc -q -p anyandroid-shim --target "$target" --message-format=json-render-diagnostics -- --crate-type cdylib $link_args \
+  >"$cargo_log" 2>&1 || dll_rc=$?
+echo "build-shim-dll: the build's own output, all of it, from $cargo_log:"
+cat "$cargo_log"
+list=$(python3 scripts/cargo-artifact.py --list --from "$cargo_log") || dll_rc=$?
 echo "build-shim-dll: cargo's own artifact list for $target, with the size and mtime of every path it names:"
 printf '%s\n' "$list" | python3 -c '
 import os, sys, time
