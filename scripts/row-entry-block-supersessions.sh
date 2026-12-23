@@ -239,6 +239,10 @@ if grep -q '^695	716	' scripts/entry-block-supersessions.txt; then
     {
       cat "$logic"
       printf '==== bash scripts/row-arm64-p0-histogram.sh\n%s\n' "$p0_line"
+      # And every declaration's correction, in its producing row's section: this case is about the declarations file, so a
+      # new declaration has to be represented here rather than only the P0 family the case was written with - which is how
+      # entry 740's supersession was refused by a self-test that could not hold it (docs/DECISIONS.md entry 740).
+      awk -F'\t' '!/^#/ && NF == 5 { print "==== " $3; print $5 }' scripts/entry-block-supersessions.txt
     } > "$work/all.log"
     out=$(run scripts/entry-block-supersessions.txt "$work/all.log" 695) || true
     if grep -q '0 refused' <<<"$out" && grep -q "$declared_all applied in this pass, 0 not judged" <<<"$out"; then
@@ -251,6 +255,9 @@ if grep -q '^695	716	' scripts/entry-block-supersessions.txt; then
       grep -v '^==== cargo run -p anyandroid-native --example jni' "$logic" | grep -v '^  | imports: 348, the shim provides 326'
       printf 'cargo example jni: skipped, this step needs Linux\n'
       printf '==== bash scripts/row-arm64-p0-histogram.sh\n%s\n' "$p0_line"
+      # The other declarations' corrections, as in 12a: without them this log would refuse them for a reason that is not the
+      # one this case is about, and the case would be measuring the wrong declaration (docs/DECISIONS.md entry 740).
+      awk -F'\t' '!/^#/ && NF == 5 && $1 != "147" { print "==== " $3; print $5 }' scripts/entry-block-supersessions.txt
     } > "$work/skip.log"
     out=$(run scripts/entry-block-supersessions.txt "$work/skip.log" 695) || true
     if grep -q '0 refused' <<<"$out" && grep -q '1 not judged' <<<"$out"; then

@@ -35647,3 +35647,49 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `c2db1a5e42a3afc6` over 1133 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 740. The harness gives the object a JavaVM, and the frontier reaches GetEnv in its function table
+
+**1. What the harness gives the object now.** Entry 735's run stopped because `crates/arm64/examples/frontier.rs` set `x30` and `x31` and left `x0` zero, so `JNI_OnLoad` was entered with a null `JavaVM` and the frontier measured this harness's missing argument rather than the object (entry 736's correction of 735's sentence). The harness now lays a `JavaVM` down inside the bytes it maps: a pointer at `0x13aafe0` whose first word points at a 16-slot function table at `0x13aaff0`, and `x0` holds it. Every slot points at a trap of its own - `movz x9, #0x7fff, lsl #16` then `ldr x0, [x9]`, a load from an address this harness does not map - so a slot the object reaches faults through the block's own bounds check and the line names the slot, instead of handing the object a plausible value it would carry on with.
+
+**2. The frontier moved, and this is the figure.** Engine translator, object sha256 `468a51d769a2943e3b83a28defb3d0f26857a10c91a3f74c3bed65151dd58aa1` at 19,544,336 bytes, one run, on this host (AMD EPYC 9755, one vCPU), from `scripts/row-arm64-frontier.sh`:
+
+```
+arm64 frontier: frontier: engine translator, 19574504 bytes mapped, 11355 relative relocation(s) applied, start JNI_OnLoad at 0xffc5d4, at most 20000 block(s)
+arm64 frontier: frontier: a JavaVM at 0x13aafe0 with a 16-slot function table at 0x13aaff0, every slot a trap at its own address, so a slot the object reaches faults and the line names it
+arm64 frontier: frontier: faulted after 2 block(s) at guest 0x13ab0a0; the symbol before it is jvm-slot-6 at 0x13ab0a0 plus 0x0
+arm64 frontier: frontier: the fault was a 8 byte access to guest 0x7fff0000, and this harness maps 20627176 byte(s) from 0
+```
+
+Entry 735's figure stays beside it, unchanged, because the movement is what has to be readable: one block, faulting at guest `0xffc5f4`, which is `JNI_OnLoad` at `0xffc5d4` plus `0x20`, because `x0` was null. What changed between the two is the argument the harness passes and nothing else - the same engine, the same object and the same 11,355 relocations - and what it bought is one more block and a named slot. The object now runs two blocks: the prologue 735 already accepted, and the block that calls through its first argument, which reaches the table's entry at offset `0x30` and whose trap faults on an 8-byte access to `0x7fff0000`. The slot and the address are the useful part of the figure; a block count alone would not tell the next cut where to look.
+
+**3. The slot is GetEnv, named rather than numbered.** Offset `0x30` does not fall past the end of a JNI function table, and the tree carries the layout that says so: `fixtures/jni/jni.h` declares `JNIInvokeInterface`, and `crates/native/src/javavm.rs` states it as 8 entries, indices 0 to 7, three reserved words and then `DestroyJavaVM` (3), `AttachCurrentThread` (4), `DetachCurrentThread` (5), `GetEnv` (6) and `AttachCurrentThreadAsDaemon` (7). `0x30` divided by eight is index 6, which is `GetEnv`. The arguments agree with that reading rather than merely permitting it: the call is made with `x1` pointing at a zeroed 16-byte-aligned stack slot, which is `GetEnv`'s `void **penv` out-parameter, and `x2` holding `0x00010004`, which is its `jint version`, and the block the object runs next tests the returned `jint` with `cbz w0` - the `JNI_OK` test. So the harness is laying down the table the object actually looks at, and the object's start-up asks for a `JNIEnv` before it does anything else. The version it asks for is `0x00010004`, which is `JNI_VERSION_1_4` and which `fixtures/jni/jni.h` defines: the block at `0xffc5ec` is `movz w2, #4` and the block at `0xffc5f8` is `movk w2, #1, lsl #16`. An earlier draft of this entry read the call as asking for `0x00010000` and named that as an oddity; the value was wrong and the oddity does not exist. What does exist is a consequence that the next cut has to decide rather than discover: `crates/native/src/javavm.rs`'s `get_env` accepts only `JNI_VERSION_1_6` and answers every other version with `JNI_EVERSION` and a null environment, so the product refuses a guest that asks for 1.4, and the question for the cut that makes `GetEnv` answer is whether a 1.6-only environment answers a 1.4 request or refuses it - not what an unknown version means, because the version is a known one. What it expects back is the next cut's question, and the product already has an answer to refuse: `crates/native/src/javavm.rs` answers every entry of that table, `GetEnv` included, with a refusal by name rather than a guessed environment.
+
+**4. The diff, as files and line counts.** `git diff --numstat` against 8136ad4, which is 739 and is main: `.github/workflows/ci.yml` 1 added, 1 deleted; `crates/arm64/examples/frontier.rs` 40 added, 0 deleted; `docs/DECISIONS.md` 46 added, 0 deleted; `scripts/entry-block-supersessions.txt` 1 added, 0 deleted; `scripts/row-entry-block-supersessions.sh` 7 added, 0 deleted; `scripts/gate.sh` 1 added, 1 deleted. That is all 6 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish what the object does with the `JNIEnv` it asks for, because the harness faults at the request rather than answering it: the call is identified, its arguments are identified, and nothing here says what the environment should contain or what the object does with it next. It does not establish that any other entry of the table is reached. And it does not explain the block-micro differential, which is the host rather than the code, or close the memory model's gaps, which entry 738 records as a hole.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `bc448a4b2e471ebc` over 1133 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

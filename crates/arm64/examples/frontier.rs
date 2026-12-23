@@ -135,6 +135,31 @@ fn main() -> ExitCode {
         }
     }
 
+    // A JavaVM, because the object's first argument is one. Entry 735's run stopped because this harness passed a null there:
+    // `JNI_OnLoad` loads the function table out of `[x0]`, reads a slot of it and calls through it, so with x0 = 0 the object
+    // was given a pointer to nothing and the frontier was measuring this harness's missing argument rather than the object
+    // (docs/DECISIONS.md entries 736 and 739). Every slot now points at a trap of its own: a load from an address this harness
+    // does not map, so a slot the object reaches faults through the block's own bounds check and the line names the slot
+    // instead of handing the object a plausible value it would carry on with.
+    const JVM_SLOTS: u64 = 16;
+    let jvm_space = 0x1000usize;
+    image.resize(stack_top + jvm_space, 0);
+    let jvm = ((stack_top + 0x100) as u64) & !0xf;
+    let tab = jvm + 16;
+    let traps = tab + JVM_SLOTS * 8;
+    for i in 0..JVM_SLOTS {
+        let trap = traps + 8 * i;
+        let at = trap as usize;
+        // movz x9, #0x7fff, lsl #16 ; ldr x0, [x9] - 0x7fff0000 is far outside the bytes this harness maps, so the block's
+        // bounds check faults and writes the address it refused.
+        image[at..at + 4].copy_from_slice(&0xD2AFFFE9u32.to_le_bytes());
+        image[at + 4..at + 8].copy_from_slice(&0xF9400120u32.to_le_bytes());
+        let slot = (tab + 8 * i) as usize;
+        image[slot..slot + 8].copy_from_slice(&trap.to_le_bytes());
+    }
+    let jvm_at = jvm as usize;
+    image[jvm_at..jvm_at + 8].copy_from_slice(&tab.to_le_bytes());
+
     let mut symbols: Vec<(u64, String)> = Vec::new();
     for i in 0..shnum {
         let s = shoff + i * shentsize;
@@ -169,6 +194,11 @@ fn main() -> ExitCode {
     }
     symbols.sort();
     let name_of = |pc: u64| -> String {
+        if pc >= traps && pc < traps + 8 * JVM_SLOTS {
+            let slot = (pc - traps) / 8;
+            let base = traps + 8 * slot;
+            return format!("jvm-slot-{slot} at 0x{base:x} plus 0x{:x}", pc - base);
+        }
         match symbols.binary_search_by(|(addr, _)| addr.cmp(&pc)) {
             Ok(i) => format!("{} at 0x{:x}", symbols[i].1, symbols[i].0),
             Err(0) => format!("nothing before 0x{pc:x}"),
@@ -194,6 +224,7 @@ fn main() -> ExitCode {
         mem_len: image.len() as u64,
         ..Ctx::default()
     };
+    ctx.x[0] = jvm; // the JavaVM the object's first argument points at
     ctx.x[30] = 0;
     ctx.x[31] = (stack_top - 16) as u64;
     let mut pc = start;
@@ -201,6 +232,9 @@ fn main() -> ExitCode {
     println!(
         "frontier: engine translator, {} bytes mapped, {relocations} relative relocation(s) applied, start {want} at 0x{start:x}, at most {max_blocks} block(s)",
         top
+    );
+    println!(
+        "frontier: a JavaVM at 0x{jvm:x} with a {JVM_SLOTS}-slot function table at 0x{tab:x}, every slot a trap at its own address, so a slot the object reaches faults and the line names it"
     );
     while blocks < max_blocks {
         if pc == 0 {
@@ -231,6 +265,12 @@ fn main() -> ExitCode {
                 println!(
                     "frontier: faulted after {blocks} block(s) at guest 0x{pc:x}; the symbol before it is {}",
                     name_of(pc)
+                );
+                println!(
+                    "frontier: the fault was a {} byte access to guest 0x{:x}, and this harness maps {} byte(s) from 0",
+                    ctx.fault_len,
+                    ctx.fault_addr,
+                    image.len()
                 );
                 return ExitCode::from(0);
             }
