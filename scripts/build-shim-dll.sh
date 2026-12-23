@@ -100,11 +100,17 @@ fi
 if [ -z "$win_cc" ] && [ -n "$cl_path" ]; then
   crt_include=$(shim_crt_include "$cl_path" "${SHIM_SDK_INCLUDE_ROOT:-/c/Program Files (x86)/Windows Kits/10/Include}")
   if [ -n "$crt_include" ]; then
-    echo "build-shim-dll: compiler probe: cl was given an include path and asked again: $crt_include"
-    probe_out=$(MSYS2_ARG_CONV_EXCL='*' INCLUDE="$crt_include" "$cl_path" -nologo -c -Fo"$(shim_win_path "$probe_obj")" "$(shim_win_path "$probe")" 2>&1) || true
+    crt_include_win=$(shim_win_path_list "$crt_include") || {
+      echo "build-shim-dll: refusing: the include path found for cl cannot be converted to Windows form, so cl would answer C1083: $crt_include" >&2
+      exit 1
+    }
+    echo "build-shim-dll: compiler probe: cl was given an include path and asked again: $crt_include_win"
+    probe_out=$(MSYS2_ARG_CONV_EXCL='*' INCLUDE="$crt_include_win" "$cl_path" -nologo -c -Fo"$(shim_win_path "$probe_obj")" "$(shim_win_path "$probe")" 2>&1) || true
     if [ -f "$probe_obj" ]; then
       win_cc=cl
-      export INCLUDE="$crt_include"
+      # cl reads INCLUDE as Windows paths: an MSYS list there is C1083 "cannot open windows.h", which is what two runners said
+      # after the directories had been derived correctly (docs/DECISIONS.md entry 731).
+      export INCLUDE="$crt_include_win"
       echo "build-shim-dll: compiler probe: cl at $cl_path accepted a Windows object once its include path was set"
     else
       echo "build-shim-dll: compiler probe: cl at $cl_path still rejected the probe with an include path set; its own words, first five lines:"
@@ -118,6 +124,7 @@ fi
 # names mingw produces mingw objects, and every other non-cl driver on this platform is treated as MSVC-compatible
 # (clang-cl, or a cc that points at cl).
 cc_kind=none
+cc_accepted=no
 cc_path=""
 if command -v cc >/dev/null 2>&1; then
   cc_path=$(command -v cc)
@@ -135,8 +142,12 @@ if [ -z "$win_cc" ]; then
   if [ "$cc_kind" != none ]; then
     probe_out=$(cc -c -o "$probe_obj" "$probe" 2>&1) || true
     if [ -f "$probe_obj" ]; then
+      cc_accepted=yes
       echo "build-shim-dll: compiler probe: cc at $cc_path accepted a Windows object and is a $cc_kind driver"
     else
+      # It rejected the probe, so it is not a compiler this build can use: leaving its kind in place routed the build to it
+      # anyway and the failure came back as a compile of windows.c rather than as a probe result (docs/DECISIONS.md entry 731).
+      cc_accepted=no
       echo "build-shim-dll: compiler probe: cc at $cc_path is on PATH and rejected the probe; its own words, first five lines:"
       printf '%s\n' "$probe_out" | head -5
     fi
@@ -150,7 +161,7 @@ rm -f "$probe" "$probe_obj"
 # `win_cc` is `cl` only when cl itself accepted the probe. Reading it as "some compiler accepted" routed a host with no cl to a
 # cl that was not there, and routed the mingw case to cl's C1034 instead of to the refusal that names the mixture
 # (docs/DECISIONS.md entry 729).
-choice=$(shim_crt_decide "$win_cc" "$cc_kind") || exit 1
+choice=$(shim_crt_decide "$win_cc" "$cc_kind" "$cc_accepted") || exit 1
 shim_compiler=${choice%% *}
 shim_crt=${choice##* }
 if [ "$shim_compiler" = cl ]; then win_cc=cl; else win_cc=cc; fi
@@ -250,7 +261,11 @@ echo "build-shim-dll: the link arguments handed over, verbatim: $link_args"
 
 dll_rc=0
 # shellcheck disable=SC2086
+# Bounded, and the bound says what it was waiting for: this step spent a row's whole six-hundred-second budget on a Windows
+# host printing nothing, and the rows after it died with it (docs/DECISIONS.md entry 731). `SHIM_BUILD_TIMEOUT` raises or
+# lowers the bound without editing the script.
 list=$(python3 scripts/cargo-artifact.py --list -- \
+  bash scripts/bounded.sh "${SHIM_BUILD_TIMEOUT:-300}" "the shim DLL build and link" \
   cargo rustc -q -p anyandroid-shim --target "$target" -- --crate-type cdylib $link_args) || dll_rc=$?
 echo "build-shim-dll: cargo's own artifact list for $target, with the size and mtime of every path it names:"
 printf '%s\n' "$list" | python3 -c '

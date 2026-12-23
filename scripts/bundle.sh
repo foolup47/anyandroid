@@ -52,7 +52,23 @@ if [ "$n" = "--git" ] || [ "${2-}" = "--git" ]; then
     printf '%s  %s  %s\n' "$hash" "$size" "$path"
   done | sort -k3 > "$manifest"
   echo "bundle: $manifest, $(awk 'END { print NR }' "$manifest") row(s) from the commit's own tree"
-  echo "bundle: /downloads/$n.bundle"
+  # The other files, written here rather than by hand: three shipments in a row were missing one of the five, and the one that
+  # went missing was always the one somebody had to remember (docs/DECISIONS.md entry 731).
+  entry="/downloads/entry-$n.txt"
+  python3 scripts/entry-extract.py "$n" "$entry" || exit 1
+  git cat-file -p HEAD > "/downloads/commit-$n.txt"
+  if [ -f target/gate.log ]; then cp target/gate.log "/downloads/$n-gate.log"; fi
+  if [ -f "/tmp/$n-merge.log" ]; then cp "/tmp/$n-merge.log" "/downloads/$n-merge.log"; fi
+  # Every one of them, checked rather than assumed: a shipment missing one costs the verifier a cross-check nothing else can do.
+  missing=""
+  for f in "/downloads/$n.bundle" "$manifest" "$entry" "/downloads/commit-$n.txt" "/downloads/$n-gate.log" "/downloads/$n-merge.log"; do
+    if [ ! -s "$f" ]; then missing="$missing $f"; fi
+  done
+  if [ -n "$missing" ]; then
+    echo "bundle: FAILED: the shipment is missing:$missing - the gate log and the merge log come from a gate run, so run the gate first"
+    exit 1
+  fi
+  echo "bundle: /downloads/$n.bundle and the files beside it: manifest, entry, commit, gate log, merge log"
   exit 0
 fi
 if [ -z "$n" ]; then

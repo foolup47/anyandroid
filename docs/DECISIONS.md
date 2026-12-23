@@ -35320,3 +35320,58 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
 
 Executable tree: `8bcfbcea5476e0b2` over 1125 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 731. The bound waited on a pipe, the include path reached cl unconverted, and the row that could not start bash now says why
+
+**1. A bound that was not a bound, and the cause was the pipe.** The shipped `bounded.sh` ran `timeout "$bound" "$@" 2>&1 | tee "$out"`. When the command exits at once and leaves a descendant holding stdout, `timeout` returns immediately - the bound never fires, because the direct child did exit - and the shell waits on `tee`, which waits on the pipe, which the descendant holds. `bash scripts/bounded.sh 1 ... bash -c 'sleep 20 & echo started; exit 0'` took twenty seconds and reported "finished in 20 s with status 0". The fix is not a flag: the command's output goes to a file, and the file is printed after `timeout` returns, so the shell waits on `timeout` and therefore on the command. The same case now returns in under a second, and the row has it as a case of its own - a descendant left holding stdout must cost nothing - which is the case the first row was missing, because all four of its cases left nothing behind.
+
+**2. The entry before this one said `timeout --foreground` was the cause, and that was wrong.** It was removed for a real reason - it kept the command in this shell's process group, so a bound could end the shell without ending its children - but removing it did not touch the pipe, and the twenty-second case above still cost twenty seconds without it. The correction is stated here rather than edited into that entry's section, because a sentence that was believed and pushed is part of the record.
+
+**3. The include path reached cl in MSYS form, which is C1083.** On both Windows runs that carried it, cl found MSVC 14.29.30133, answered C1034, and the include path was then derived correctly - the three SDK directories were in it - and cl answered C1083, cannot open `windows.h`. The value was handed over unconverted, as POSIX paths, which is 726's linker-argument defect one variable over. `shim_win_path_list` converts a `;`-separated list with the same function the linker arguments use, and `build-shim-dll.sh` refuses rather than handing over a list it cannot convert. No fallback was added: a converted include path either lets cl compile or it does not, and the log says which.
+
+**4. The row that could not start bash now says why.** `row-shim-path-conversion.sh` still exits 127 on Windows after the launcher change, so the earlier diagnosis - that `env -i` was what stopped bash - was wrong. Rather than reason about it a third time, the row prints, when the launcher cannot run: the bash it resolved, whether that file exists and is executable, the status, the PATH it was given, and what the inner shell said. The next Windows run will say which of those is wrong, and a row that fails with no words is how this survived two cuts.
+
+**5. The row, and what makes it red.** `scripts/row-bounded-step.sh` drives five cases now: a command that finishes keeps its status and output; a command that blocks is killed at the bound with 124 and the line names the step and the bound; a command that prints and then blocks keeps its output; a bound that is not a number is refused; and a descendant left holding stdout costs nothing. It printed this on this host:
+
+```
+bounded: a command that finishes keeps its status and its output, and the line says how long and how much
+bounded: a step that blocks is killed at the bound and the line names the step and the bound
+bounded: a step that prints and then blocks keeps its output, and the timeout line quotes the last of it
+bounded: a bound that is not a number is refused rather than ignored
+bounded: a descendant left holding stdout costs nothing, and the command's own output is printed (0 s)
+bounded: a step that blocks is bounded, named and quoted, and a step that finishes reports its own status
+```
+
+With the pipe put back, the row exits 1 and prints "bounded: FAILED: a descendant holding stdout cost 20 s, so the shell waited on something other than the command". That run is hand-run with the script reverted and restored, and it is not in the gate log; what the gate re-checks is the five cases, which is what the revert moved.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against 3c15859, which is main: `.github/workflows/ci.yml` 3 added, 1 deleted; `docs/DECISIONS.md` 55 added, 0 deleted; `scripts/arm64-reachable-words.py` 220 added, 0 deleted; `scripts/bounded.sh` 46 added, 0 deleted; `scripts/build-shim-dll.sh` 19 added, 4 deleted; `scripts/bundle.sh` 17 added, 1 deleted; `scripts/entry-extract.py` 38 added, 0 deleted; `scripts/gate.sh` 2 added, 1 deleted; `scripts/row-bounded-step.sh` 78 added, 0 deleted; `scripts/row-shim-crt-consistency.sh` 17 added, 4 deleted; `scripts/row-shim-path-conversion.sh` 14 added, 4 deleted; `scripts/shim-crt.sh` 5 added, 1 deleted; `scripts/shim-path.sh` 14 added, 0 deleted. That is all 13 file(s) the cut touches, this entry included. `scripts/arm64-reachable-words.py` is the reachability measurement the translator cut will use - it changes no behaviour, it is not wired into the gate, and no number from it is claimed here.
+
+**7. What else this cut keeps from the cut it replaces.** The rejected-probe route - a cc that failed its own probe is `none` rather than `msvc`, so that route refuses with the line that says there is no usable compiler - and `bundle.sh --git` writing all five shipment files and exiting 1 naming what is missing. The verifier drove the second by deleting the commit-file line and getting exit 1 with the file named.
+
+**What this entry does not establish.** It does not establish that cl can now open `windows.h` on any runner: the conversion is proved on this host against a `;`-list and against the path function, and whether the SDK directories exist on those runners is the next Windows log's to say. It does not establish that the hang is gone, only that the bound now bounds and that a bound step reports what it waited for. It does not explain the 127 either: it makes the row print the four facts that will explain it. And it does not establish the timeout is right for a slow host - 300 seconds is longer than a working build and shorter than a row's budget, which is a judgement rather than a measurement.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
+
+Executable tree: `43eb5bcf82686ef5` over 1129 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

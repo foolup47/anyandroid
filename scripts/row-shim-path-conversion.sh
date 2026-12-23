@@ -31,10 +31,20 @@ failures=0
 
 # Runs the function with the scratch PATH, printing the conversion or the refusal's first line.
 convert() {
-  # PATH is overridden rather than cleared with `env -i`: on a MINGW host `env -i ... bash -c` does not start bash at all, so
-  # this row exited 127 and every conversion came back empty - a row written to guard the Windows half that could not run on
-  # Windows, failing in a way that looked like the function being wrong (docs/DECISIONS.md entry 728).
-  PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" bash -c '. "$SHIM_PATH"; shim_win_path "$1"' _ "$1" 2>"$scratch/err"
+  # PATH is overridden rather than cleared with `env -i`, because `env -i ... bash -c` did not start bash on MINGW. It still
+  # does not, so the row no longer reasons about why: when the launcher fails it prints which bash it resolved, whether that
+  # file exists, the status and the PATH it was given, and lets the next run say which of those is wrong (docs/DECISIONS.md
+  # entry 731).
+  local rc=0
+  PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" bash -c '. "$SHIM_PATH"; shim_win_path "$1"' _ "$1" 2>"$scratch/err" || rc=$?
+  if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
+    echo "shim path: the launcher could not run shim_win_path for '$1': status $rc" >&2
+    echo "shim path:   bash it resolved: $(command -v bash || echo none)" >&2
+    echo "shim path:   that file exists: $([ -x "$(command -v bash 2>/dev/null || echo /nonexistent)" ] && echo yes || echo no)" >&2
+    echo "shim path:   PATH it was given: $scratch/bin" >&2
+    echo "shim path:   what it said: $(cat "$scratch/err")" >&2
+  fi
+  return "$rc"
 }
 
 check() { # name expected actual

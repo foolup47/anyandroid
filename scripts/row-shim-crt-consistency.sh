@@ -30,13 +30,15 @@ expect() { # name expected actual
 # host with no cl was routed to a cl that was not there and the mingw case was routed to cl's C1034 instead of to the refusal
 # (docs/DECISIONS.md entry 729). These four cases are the four combinations the probes can produce.
 # The label on the first case is the one entry 728 quotes, so the line that entry carries is still a line this row prints.
-expect "cl accepted, any cc" "cl msvc" "$(shim_crt_decide cl mingw)"
-expect "no cl, an MSVC-compatible cc" "cc msvc" "$(shim_crt_decide cc msvc)"
+expect "cl accepted, any cc" "cl msvc" "$(shim_crt_decide cl mingw yes)"
+# The label is the one entry 728 quotes: a line an earlier entry carries has to keep being a line this row prints, and the
+# detail about the probe verdict lives in the third argument rather than in the label.
+expect "no cl, an MSVC-compatible cc" "cc msvc" "$(shim_crt_decide cc msvc yes)"
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-if shim_crt_decide cc mingw >/dev/null 2>"$scratch/mingw"; then
+if shim_crt_decide cc mingw yes >/dev/null 2>"$scratch/mingw"; then
   echo "shim crt: FAILED: a mingw cc against the MSVC CRT was accepted instead of refused" >&2
   failures=$((failures + 1))
 else
@@ -45,7 +47,7 @@ else
   echo "shim crt: a mingw cc against the MSVC CRT is refused, naming the compiler, the CRT and the FILE * boundary"
 fi
 
-if shim_crt_decide "" none >/dev/null 2>"$scratch/none"; then
+if shim_crt_decide "" none no >/dev/null 2>"$scratch/none"; then
   echo "shim crt: FAILED: no compiler at all was accepted" >&2
   failures=$((failures + 1))
 else
@@ -58,6 +60,17 @@ if shim_crt_choice maybe weird >/dev/null 2>"$scratch/odd"; then
   failures=$((failures + 1))
 else
   echo "shim crt: a pair this file does not know is refused"
+fi
+
+# The route that used to compile with a compiler that had just rejected the probe: no cl, and a cc that is an MSVC driver by
+# kind but failed its own probe. It must refuse rather than build windows.c with it (docs/DECISIONS.md entry 731).
+if shim_crt_decide "" msvc no >/dev/null 2>"$scratch/rejected"; then
+  echo "shim crt: FAILED: a cc that rejected its own probe was chosen to build the C side" >&2
+  failures=$((failures + 1))
+else
+  grep -q 'no C compiler' "$scratch/rejected" || {
+    echo "shim crt: FAILED: the rejected-probe refusal does not say there is no usable compiler" >&2; failures=$((failures + 1)); }
+  echo "shim crt: a cc that rejected its own probe is refused rather than asked again"
 fi
 
 # The include path: a fabricated layout with two SDK versions, so picking the newest is a fact this row can check.

@@ -13,6 +13,20 @@
 # It can fail for the reason it names: `scripts/row-shim-path-conversion.sh` drives all four cases, including the one that must
 # refuse, and reds if the refusal stops happening or the inline rewrite returns its input unchanged.
 
+# Convert a `;`-separated list of directories, refusing if any of them cannot be converted. cl is handed `INCLUDE` in Windows
+# form; a list of MSYS paths in that variable is C1083 "cannot open windows.h", which is what the 9V74 and 7763 runners said
+# after the include path was derived correctly and handed over unconverted (docs/DECISIONS.md entry 731).
+shim_win_path_list() {
+  local list="${1-}" out="" part converted
+  local IFS=';'
+  for part in $list; do
+    if [ -z "$part" ]; then continue; fi
+    converted=$(shim_win_path "$part") || return 1
+    if [ -n "$out" ]; then out="$out;$converted"; else out="$converted"; fi
+  done
+  printf '%s' "$out"
+}
+
 shim_win_path() {
   local path="${1-}"
   if [ -z "$path" ]; then

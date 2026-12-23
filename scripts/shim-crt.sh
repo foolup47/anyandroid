@@ -48,7 +48,11 @@ shim_crt_choice() {
 # all four combinations - the wiring was where the defect lived, and a row that only drove the decision could not see it
 # (docs/DECISIONS.md entry 729).
 shim_crt_decide() {
-  local win_cc="${1-}" cc_kind="${2-}"
+  local win_cc="${1-}" cc_kind="${2-}" cc_accepted="${3-}"
+  # A cc that rejected the probe is not a compiler this build can use, whatever kind it is: leaving its kind in place routed
+  # the build to it and the failure came back as a compile of windows.c rather than as a probe result (docs/DECISIONS.md
+  # entry 731).
+  if [ "$cc_accepted" != yes ]; then cc_kind=none; fi
   if [ "$win_cc" = cl ]; then
     shim_crt_choice yes "$cc_kind"
   else
