@@ -98,19 +98,27 @@ def main():
         base = BASE.search(section_match.group(1)).group(1)
         print(f"entry numstat: the newest entry states {len(said)} file(s) and the diff against {base} touches exactly those, with the counts it states")
 
-        # 1. A file dropped from the entry.
+        # 1. A file dropped from the entry: the row is deleted rather than renamed. Renaming the path trips two loops at once -
+        # the file is missing from the entry and a name the diff does not touch appears in it - so it cannot show which loop
+        # caught it, and the verifier measured that the "does not state it" loop survives being deleted (docs/DECISIONS.md
+        # entry 717). A deleted row trips exactly one loop, and this case requires exactly one failure and the right words.
         first = next(iter(said))
-        # The mutation has to land inside the newest entry's section: the same path is quoted by earlier entries, and a
-        # replacement that hits one of those leaves this entry untouched and proves nothing (docs/DECISIONS.md entry 716).
         at = text.rindex(section_match.group(0))
-        dropped = text[:at] + text[at:].replace(f"`{first}`", "`a-file-that-does-not-exist`", 1)
+        section_text = section_match.group(0)
+        row_text = f"`{first}` {said[first][0]} added, {said[first][1]} deleted; " if said[first] != ALLOWED else f"`{first}` binary, which git reports as `-` for both counts; "
+        if row_text not in section_text:
+            row_text = f"`{first}` {said[first][0]} added, {said[first][1]} deleted"
+        dropped = text[:at] + text[at:].replace(row_text, "", 1)
         before = len(failures)
         check(dropped, "a mutated record")
-        if len(failures) == before:
-            fail("an entry that omits a file the diff touches was accepted")
-        else:
-            print("entry numstat: an entry that omits a file the diff touches is refused")
+        produced = failures[before:]
         del failures[before:]
+        if not produced:
+            fail("an entry that omits a file the diff touches was accepted")
+        elif len(produced) != 1 or "the entry does not state it" not in produced[0]:
+            fail(f"deleting a row did not fail on the missing-file check alone: {produced}")
+        else:
+            print("entry numstat: deleting a row is refused by the missing-file check alone, which is the loop it proves")
 
         # 2. A count changed.
         added, deleted = said[first]

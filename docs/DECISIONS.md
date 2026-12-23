@@ -34607,3 +34607,85 @@ refused, and P0's stream does not exercise them. It does not establish that the 
 agreement on five cases each, which is the pair's strength and also its limit - one case per form, not a sweep of the shift
 types. And it does not establish that 665 is the floor of the ratio on this host: the fallbacks are gone, so what is left is
 the translator's own cost per instruction, which is the next measurement rather than this one.
+
+
+## 717. Two checks that did not prove themselves, and one sentence of 716 that was wrong
+
+**1. The numstat row's first mutation tripped two loops, so the cases did not prove themselves.** The verifier measured that deleting the `set(real) - set(said)` loop
+leaves the row passing on the real entry and still refusing all three of its mutations, so "in the diff and the entry does not
+state it" was not isolated by the case that was supposed to prove it: renaming a path both removes a file from the entry and
+adds a name the diff does not touch, and two loops fire. The mutation now deletes the row, and the case requires exactly one
+failure and requires it to be the missing-file check. Measured both ways: with the loop present, deleting a row produces one
+failure reading "is in the diff against bbea46d and the entry does not state it"; with the loop deleted, the same mutation is
+accepted and the row reds on its own case - which is the proof the verifier asked for, run rather than described. The other two
+mutations still isolate: a changed count produces one failure naming the count, and a file the diff does not touch produces one
+failure naming the extra path.
+
+**2. The b5c row's message described a test it does not run.** It said the pins check "or is older than its source, which is
+the same test here", and the check is `sha256sum -c pins.txt` over bytes: a touched file does not fail it and a changed byte
+does. The sentence now says what it measures - the committed fixture's bytes, its golden and its source's bytes against
+pins.txt, a changed byte in any of the three reds and a touched file does not - and names the two failure modes instead of
+collapsing them.
+
+**3. The sentence in 716 that was wrong, kept rather than quietly replaced.** 716's section 5 said the row "compares the pins,
+which carry the source's own digest beside the bytes" and then printed the old message with its "which is the same test here"
+clause. The clause was wrong when it shipped: the digest comparison and the byte comparison are two tests, and a source edited
+without changing its length or its mtime is caught by the digest and by nothing else. The row now says so, and this entry
+records the correction because the wrong sentence is in a pushed entry and a reader who finds it needs to find this one too.
+
+**4. 716's "35 to 42%" is a 9755 statement, and the same change on 9V45 dropped 67.8%.** The paragraph in 716 opens "On this
+host" and then says "the drop is 35 to 42% of the ratio", and a reader can lift that clause out and read it as a property of
+the change rather than of that host. The same change measured on EPYC 9V45 by the CI runs moved the translated arm from 195741
+to 60471, with the fallback share at 69.1% at 713 and the ratio from 1096.189 to 352.889 - a drop of 67.8%. The difference is
+the fallback share and nothing else: a fallback runs in the interpreter, and `interpreter_over_native` is 219.579 on 9V45
+against 147.062 on 9755, so the host whose interpreter is more expensive pays more per fallback and gains more when the
+fallbacks go. The 35.2% on 9755 is arithmetic from 1026 x 469.760 rather than a logged arm time; it is not a number either of
+us holds from a log, and it is named here as arithmetic for that reason.
+
+**4b. The same Windows log, for the record.** The gate-windows run of 716 reports the P0 row at `instructions 4130 translated
+4130 refused 0`, coverage 81.853%, and the bench at interpreter 47600 ns, translated 69100 ns, native 193.000 ns, with
+`interpreter_over_native 246.632`, `translated_over_native 358.031` and the ceiling 255.04. The micro row reports 32
+instructions with incremental 18.19, 17.16 and 17.47 against a fixed cost of 31, 35 and 30 ns.
+
+**4c. The case that redded on the host it was not written on.** The first version of the supersessions row's case 12 required
+every declaration to be applied, which holds on Linux and not on Windows: `cargo example jni` is a `step_linux`, so entry 147's
+declaration is not judged there and the case redded in gate-windows on 716. The case now builds its own two logs - one where
+every correction is present and all twelve apply, one where the Linux-only row printed its skip line and its declaration is not
+judged with nothing refused - and a third where a declared line is removed from a log that does hold the producing row's
+output and the declaration is refused. The three are host-independent by construction, which is what the case needed to be.
+
+**5. The diff, as files and line counts.** `git diff --numstat` against 66b438d: `docs/DECISIONS.md` 82 added, 0 deleted; `scripts/arm64-fixture.sh` 1 added, 1 deleted; `scripts/row-entry-block-supersessions.sh` 45 added, 16 deleted; `scripts/row-entry-numstat.py` 15 added, 7 deleted. That is all 4 file(s) the cut touches, this entry included.
+this entry included.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands
+this entry. This host ran the full gate in seven chunks.
+
+Executable tree: `fdd88a0e699818d8` over 1111 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+**What this entry does not establish.** It does not establish that the other two mutations are isolated against a deleted loop:
+they produce one failure each on the real row, which is what the first case was measured against and they were not, and a
+deletion run for each is the next step rather than something this entry claims. And it does not establish that a source edited
+in place is caught on a host with no pins for it: the digest check applies to rungs whose pins carry a source line, and the
+rest still take the rebuild path.

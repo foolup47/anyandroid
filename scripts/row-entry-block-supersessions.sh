@@ -218,25 +218,54 @@ else
   fail "the gate's step function did not print a skip line for $row_name on a host told it is Windows, so this check measured nothing: $(tail -2 "$winlog" 2>/dev/null)"
 fi
 
-# 12. A quoted line that contains a tab round-trips. The P0 histogram prints "unsupported eor<TAB>w8, w8, w9", so a real tab
-# in a declaration would split the field and make it unparseable; the file writes \t and the reader puts the tab back. Both
-# halves are proved here on the declarations that exist for entry 695: with the log's correction present they are applied and
-# nothing is refused, and with that line removed the checker refuses them - so the escaping did not make every line match
-# (docs/DECISIONS.md entry 716).
+# 12. A quoted line that contains a tab round-trips, and the case says the same thing on both hosts. The P0 histogram prints
+# "unsupported eor<TAB>w8, w8, w9", so a real tab in a declaration would split the field and make it unparseable; the file
+# writes \t and the reader puts the tab back. The first version of this case required every declaration to be applied, which
+# is true on Linux and false on Windows: `cargo example jni` is a step_linux, so entry 147's declaration is not judged there,
+# and the case redded on the host it was not written on - contradicting the rule two cases above, that a log whose producing
+# row skipped must not judge the supersession and must not refuse anything (docs/DECISIONS.md entry 717).
+#
+# So the case is driven by logs this row builds, and by the host's own log only for the outcome that is host-independent:
+#   12a. a log where every declaration's correction is present -> all applied, 0 not judged, 0 refused;
+#   12b. a log where the Linux-only row printed its skip line -> that declaration not judged, nothing refused;
+#   12c. a log that holds the producing row's output but omits a declared line -> refused. Without this half the escaping
+#        could have made every line match and 12a would still pass.
 if grep -q '^695	716	' scripts/entry-block-supersessions.txt; then
-  out=$(run scripts/entry-block-supersessions.txt "$log" 695) || true
   declared_all=$(grep -cv '^#\|^$' scripts/entry-block-supersessions.txt)
-  if grep -q '0 refused' <<<"$out" && grep -q "$declared_all applied in this pass" <<<"$out"; then
-    echo "entry block supersessions: a declaration whose quoted line contains a tab is read back identical to the log line and applied"
+  p0_line=$(grep -m1 '^arm64 p0 histogram: instructions ' "$log" || true)
+  if [ -z "$p0_line" ]; then
+    echo "entry block supersessions: skipped case 12, this log holds no P0 histogram summary line to build its logs from"
   else
-    fail "a declaration whose quoted line contains a tab did not round-trip: $out"
-  fi
-  grep -v '^arm64 p0 histogram: instructions ' "$log" > "$work/no-summary.log"
-  out=$(run scripts/entry-block-supersessions.txt "$work/no-summary.log" 695) || true
-  if grep -q 'is not in the log' <<<"$out"; then
-    echo "entry block supersessions: with the correction removed from the log, the same tab-bearing declaration is refused"
-  else
-    fail "the escaping made a declaration match a log that does not hold its correction: $out"
+    {
+      cat "$logic"
+      printf '==== bash scripts/row-arm64-p0-histogram.sh\n%s\n' "$p0_line"
+    } > "$work/all.log"
+    out=$(run scripts/entry-block-supersessions.txt "$work/all.log" 695) || true
+    if grep -q '0 refused' <<<"$out" && grep -q "$declared_all applied in this pass, 0 not judged" <<<"$out"; then
+      echo "entry block supersessions: with every correction present, all $declared_all declarations apply and nothing is refused"
+    else
+      fail "a log holding every correction did not apply every declaration: $out"
+    fi
+
+    {
+      grep -v '^==== cargo run -p anyandroid-native --example jni' "$logic" | grep -v '^  | imports: 348, the shim provides 326'
+      printf 'cargo example jni: skipped, this step needs Linux\n'
+      printf '==== bash scripts/row-arm64-p0-histogram.sh\n%s\n' "$p0_line"
+    } > "$work/skip.log"
+    out=$(run scripts/entry-block-supersessions.txt "$work/skip.log" 695) || true
+    if grep -q '0 refused' <<<"$out" && grep -q '1 not judged' <<<"$out"; then
+      echo "entry block supersessions: with the Linux-only row skipping, its declaration is not judged and nothing is refused"
+    else
+      fail "a log whose producing row skipped refused a supersession: $out"
+    fi
+
+    grep -v '^arm64 p0 histogram: instructions ' "$work/all.log" > "$work/negative.log"
+    out=$(run scripts/entry-block-supersessions.txt "$work/negative.log" 695) || true
+    if grep -q 'is not in the log' <<<"$out"; then
+      echo "entry block supersessions: with a declared line removed from a log that holds the producing row, the declaration is refused"
+    else
+      fail "the escaping made a declaration match a log that does not hold its correction: $out"
+    fi
   fi
 else
   echo "entry block supersessions: skipped case 12, the file declares no supersession for entry 695"

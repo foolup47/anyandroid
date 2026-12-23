@@ -71,7 +71,7 @@ fixture_provenance() {
   # thing that writes; it asks for them with FIXTURE_REPRODUCE=1.
   if [ "${FIXTURE_REPRODUCE:-0}" != 1 ] && grep -q "  \.\./cases\.s\$" "$dir/pins.txt" 2>/dev/null; then
     if ! ( cd "$dir" && sha256sum -c --quiet pins.txt >/dev/null 2>&1 ); then
-      echo "FAILED: the committed fixture does not match its pins, or is older than its source, which is the same test here; regenerate it with scripts/arm64-fixture-regen.sh"
+      echo "FAILED: the committed fixture's bytes, its golden or its source's bytes do not match pins.txt - a changed byte in any of the three reds here and a touched file does not, because this compares bytes and not timestamps; regenerate it with scripts/arm64-fixture-regen.sh"
       return 1
     fi
     echo "the committed fixture is current: pins.txt holds its bytes, its golden and its source's digest, and all of them match"
