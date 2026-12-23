@@ -127,33 +127,61 @@ if [ "$failures" -eq 0 ]; then
   echo "shim crt: windows.c defines no fprintf and the export list still asks for the name"
 fi
 
-# The same collision one file over: crates/shim/c/versions.c also defines fprintf, and nothing but the fact that two different
-# scripts build the two sides keeps it out of this DLL - build-shim-dll.sh compiles windows.c and strings.c and never mentions
-# versions.c, which scripts/build-shim.sh compiles on the ELF path. A fact that holds because two scripts happen not to name a
-# file is not a fact the tree asserts, so the list is one file with a guard and this drives both (docs/DECISIONS.md entry 737).
+# The list and the guard live in one file (docs/DECISIONS.md entry 737).
 . scripts/shim-dll-c-sources.sh
-for src in crates/shim/c/windows.c crates/shim/c/strings.c; do
-  if ! shim_dll_source_ok "$src" 2>/dev/null; then
-    echo "shim crt: FAILED: the DLL's source guard refuses $src, which the list names" >&2
-    failures=$((failures + 1))
-  fi
-done
-if shim_dll_source_ok crates/shim/c/versions.c 2>"$scratch/versions.why"; then
-  echo "shim crt: FAILED: the DLL's source guard accepts versions.c, which defines fprintf and would answer C2084 there" >&2
-  failures=$((failures + 1))
-elif ! grep -q 'versions.c defines fprintf' "$scratch/versions.why"; then
-  echo "shim crt: FAILED: the guard refused versions.c without naming the collision: $(cat "$scratch/versions.why")" >&2
+
+# The build compiles only what the list generates: one compile function, one loop over $shim_dll_c_sources, and no compile
+# invocation that names a literal C file. Entry 737 checked a count instead, and the verifier broke it twice - an unguarded
+# compile line left the row green at "4 compile line(s), 5 guarded", and a guard naming the wrong file left it green at
+# "3 compile lines, 6 guards" - because a count cannot say which line is paired with which. There is no pairing now, so
+# there is nothing for a wrong guard to name (docs/DECISIONS.md entry 738).
+hand_compiles() { # file; prints compile invocations that name a C source by hand
+  grep -nE '(MSYS2_ARG_CONV_EXCL|(^|[[:space:]])cc )[[:space:]]*-c .*[A-Za-z0-9_]+\.c' "$1" || true
+}
+if [ -n "$(hand_compiles scripts/build-shim-dll.sh)" ]; then
+  echo "shim crt: FAILED: build-shim-dll.sh compiles a C source written out by hand instead of generated from the list:" >&2
+  hand_compiles scripts/build-shim-dll.sh >&2
   failures=$((failures + 1))
 fi
-# Every compile the build does goes through the guard, so a source cannot arrive by being compiled rather than listed.
-compiles=$(grep -cE '(MSYS2_ARG_CONV_EXCL|[[:space:]]cc )[[:space:]]*-c .*crates/shim/c/[A-Za-z0-9_]+\.c' scripts/build-shim-dll.sh || true)
-guarded=$(grep -cE 'shim_dll_source_ok crates/shim/c/[A-Za-z0-9_]+\.c' scripts/build-shim-dll.sh || true)
-if [ "${compiles:-0}" -eq 0 ] || [ "${guarded:-0}" -lt "${compiles:-0}" ]; then
-  echo "shim crt: FAILED: build-shim-dll.sh has ${compiles:-0} compile line(s) and ${guarded:-0} guarded, so a source can be compiled without being on the list" >&2
+if ! grep -q 'for src in \$shim_dll_c_sources' scripts/build-shim-dll.sh; then
+  echo "shim crt: FAILED: build-shim-dll.sh has no loop over \$shim_dll_c_sources, so its compiles are not generated from the list" >&2
+  failures=$((failures + 1))
+fi
+if grep -q 'shim_dll_source_ok' scripts/build-shim-dll.sh; then
+  echo "shim crt: FAILED: build-shim-dll.sh still pairs a guard with a compile, and a pairing can name the wrong file" >&2
+  failures=$((failures + 1))
+fi
+case " $shim_dll_c_sources " in
+  *" crates/shim/c/versions.c "*)
+    echo "shim crt: FAILED: the DLL's source list names versions.c, which defines fprintf and would answer C2084 there" >&2
+    failures=$((failures + 1))
+    ;;
+esac
+for want in crates/shim/c/windows.c crates/shim/c/strings.c; do
+  case " $shim_dll_c_sources " in
+    *" $want "*) ;;
+    *)
+      echo "shim crt: FAILED: the DLL's source list does not name $want" >&2
+      failures=$((failures + 1))
+      ;;
+  esac
+done
+# And the matcher bites, on the verifier's own two breaks: a compile line added by hand must be named, and a guard put back
+# must be caught, so neither check passes by matching nothing.
+cp scripts/build-shim-dll.sh "$scratch/build-with-compile.sh"
+printf '\ncc -c -o /tmp/anyandroid-unguarded.obj crates/shim/c/versions.c\n' >> "$scratch/build-with-compile.sh"
+if [ -z "$(hand_compiles "$scratch/build-with-compile.sh")" ]; then
+  echo "shim crt: FAILED: an added unguarded compile line is not caught, so the check cannot fail for the reason it names" >&2
+  failures=$((failures + 1))
+fi
+cp scripts/build-shim-dll.sh "$scratch/build-with-guard.sh"
+printf '\nshim_dll_source_ok crates/shim/c/windows.c\n' >> "$scratch/build-with-guard.sh"
+if ! grep -q 'shim_dll_source_ok' "$scratch/build-with-guard.sh"; then
+  echo "shim crt: FAILED: a guard put back into the build would not be caught by the pairing check" >&2
   failures=$((failures + 1))
 fi
 if [ "$failures" -eq 0 ]; then
-  echo "shim crt: the DLL's C source list is asserted, versions.c is refused by name, and every compile goes through the guard (${compiles:-0} compile line(s), ${guarded:-0} guarded)"
+  echo "shim crt: the DLL's compiles are generated from one list, no compile names a source by hand, and no guard pairing is left to name the wrong file"
 fi
 
 if [ "$failures" -ne 0 ]; then

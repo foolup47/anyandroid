@@ -172,67 +172,66 @@ shim_compiler=${choice%% *}
 shim_crt=${choice##* }
 if [ "$shim_compiler" = cl ]; then win_cc=cl; else win_cc=cc; fi
 echo "build-shim-dll: the C side is built by $shim_compiler and the link uses the $shim_crt CRT, so no FILE * crosses a CRT boundary"
-if [ -z "$win_cc" ]; then
-  echo "build-shim-dll: no C compiler on this host can build a Windows object, so crates/shim/c/windows.c is not compiled here and the link will ask the image for names only that file supplies"
-elif [ "$win_cc" = cl ]; then
-  win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
-  shim_dll_source_ok crates/shim/c/windows.c || exit 1
-  MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(shim_win_path "$win_obj")" "$(shim_win_path crates/shim/c/windows.c)" || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cl at $cl_path" >&2; exit 1; }
-  echo "build-shim-dll: crates/shim/c/windows.c: compiler cl at $cl_path, CRT $shim_crt, so FILE * values cross no boundary"
-else
-  win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
-  shim_dll_source_ok crates/shim/c/windows.c || exit 1
-  cc -c -o "$win_obj" crates/shim/c/windows.c || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cc at $cc_path" >&2; exit 1; }
-  echo "build-shim-dll: crates/shim/c/windows.c: compiler cc at $cc_path, CRT $shim_crt, so FILE * values cross no boundary"
-fi
-# The shim's own portable C, compiled into the DLL. The crate alone cannot carry strlcpy, wcslcpy, wcslcat and the rest, because
-# they are C in this tree and not Rust: the export check found 72 of 75 on Windows and named exactly those
-# (docs/DECISIONS.md entry 515).
-# MSYS rewrites an argument that begins with `/` into a path under its own root, and a `;` inside such an argument splits it:
-# 516's `/DEF:` reached link.exe as `C:\Program Files\Git\DEF;C:\Users\...\Temp\anyandroid-shim-exports.def` and the
-# link died on LNK1104 before it read the list. Two independent defences, because this argument has cost three cycles: the
-# hyphen spelling `-DEF:`, which link.exe accepts and which has no leading slash for the rewrite to find, and a Windows path
-# from `cygpath -w`, so nothing POSIX is left in the argument for the rewrite to touch (docs/DECISIONS.md entry 518).
-# `win_path` was this script's own function and returned its input unchanged when cygpath was absent, which is how a POSIX
-# path reached the linker. It is gone: every call site now uses `shim_win_path` from scripts/shim-path.sh, which refuses a
-# path it cannot convert instead of passing it on (docs/DECISIONS.md entry 726).
-if command -v cygpath >/dev/null 2>&1; then
-  echo "build-shim-dll: cygpath is on PATH, so every path handed to the linker is converted to Windows form"
-else
-  echo "build-shim-dll: no cygpath on PATH, so every path handed to the linker is passed unconverted - a no-op off MSYS, not an assumption that the runner is MSYS"
-fi
+# The compile sites are generated from the list rather than written per file: a hand-written compile is a compile that can be
+# left unguarded, which is what the verifier did to entry 737's guard by adding one (docs/DECISIONS.md entry 738). One
+# function runs a compiler and the loop below is the only thing that calls it, so there is no pairing to get wrong.
+win_obj=""
 c_obj=""
-link_args=""
-if [ -f crates/shim/c/strings.c ]; then
-  c_obj=${TMPDIR:-/tmp}/anyandroid-shim-strings.obj
-  # The same compiler the probe chooses for windows.c, in the same order: an image holding objects from two compilers is
-  # exactly the state the last two cycles worked to leave behind, even when the file in question carries no FILE
-  # (docs/DECISIONS.md entry 523).
-  # The compiler the probe accepted, not the one find_cl found: a compiler is preferred for its acceptance, not for its
-  # path. On a runner where cl is installed but cannot compile from a bash shell - no include path, which is vcvars and not
-  # a path bug - gating on the path would hand strings.c to a compiler that cannot build it and lose the C side that
-  # already worked (docs/DECISIONS.md entry 524).
+[ -n "$win_cc" ] && win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
+[ -f crates/shim/c/strings.c ] && c_obj=${TMPDIR:-/tmp}/anyandroid-shim-strings.obj
+
+shim_dll_compile() { # source, output; 0 compiled, 1 failed, 2 no compiler for this file on this host
+  local src=$1 out=$2
+  case " $shim_dll_c_sources " in
+    *" $src "*) ;;
+    *) echo "build-shim-dll: refusing: $src is not one of the DLL's C sources ($shim_dll_c_sources)" >&2; return 1 ;;
+  esac
   if [ "$win_cc" = cl ]; then
-    shim_dll_source_ok crates/shim/c/strings.c || exit 1
-    MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(shim_win_path "$c_obj")" "$(shim_win_path crates/shim/c/strings.c)" >/dev/null || { echo "build-shim-dll: strings.c did not compile with cl at $cl_path" >&2; exit 1; }
-    echo "build-shim-dll: strings.c was compiled by cl at $cl_path"
-  elif [ "$win_cc" = cc ]; then
-    shim_dll_source_ok crates/shim/c/strings.c || exit 1
-    cc -c -o "$c_obj" crates/shim/c/strings.c || { echo "build-shim-dll: strings.c did not compile with cc" >&2; exit 1; }
-    echo "build-shim-dll: strings.c was compiled by cc at $(command -v cc)"
-  elif command -v cc >/dev/null 2>&1; then
-    # No Windows compiler was found at all, so this host will not link a DLL anyway; strings.c is portable C and is built
-    # here by whatever cc exists, which keeps the local measurement of the C side meaningful.
-    shim_dll_source_ok crates/shim/c/strings.c || exit 1
-    cc -c -o "$c_obj" crates/shim/c/strings.c || { echo "build-shim-dll: strings.c did not compile with cc" >&2; exit 1; }
-    echo "build-shim-dll: no Windows compiler was found, so strings.c was compiled by cc at $(command -v cc) for this host's own use"
-  else
-    echo "build-shim-dll: no C compiler on PATH, so the DLL will lack the shim's own C implementations" >&2
+    MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(shim_win_path "$out")" "$(shim_win_path "$src")" || { echo "build-shim-dll: $src did not compile with cl at $cl_path" >&2; return 1; }
+    echo "build-shim-dll: $src: compiler cl at $cl_path, CRT $shim_crt, so FILE * values cross no boundary"
+    return 0
   fi
-  if [ -n "$c_obj" ] && [ -f "$c_obj" ]; then
-    link_args="-C link-arg=$(shim_win_path "$c_obj")"
-    echo "build-shim-dll: the shim's C side is compiled into the DLL from crates/shim/c/strings.c ($c_obj)"
+  if [ "$win_cc" = cc ]; then
+    cc -c -o "$out" "$src" || { echo "build-shim-dll: $src did not compile with cc at $cc_path" >&2; return 1; }
+    echo "build-shim-dll: $src: compiler cc at $cc_path, CRT $shim_crt, so FILE * values cross no boundary"
+    return 0
   fi
+  return 2
+}
+
+for src in $shim_dll_c_sources; do
+  case "$src" in
+    *windows.c)
+      if [ -z "$win_cc" ]; then
+        echo "build-shim-dll: no C compiler on this host can build a Windows object, so $src is not compiled here and the link will ask the image for names only that file supplies"
+        continue
+      fi
+      shim_dll_compile "$src" "$win_obj" || exit 1
+      ;;
+    *strings.c)
+      [ -f "$src" ] || continue
+      rc=0
+      shim_dll_compile "$src" "$c_obj" || rc=$?
+      if [ "$rc" -eq 1 ]; then
+        exit 1
+      fi
+      if [ "$rc" -eq 2 ]; then
+        if command -v cc >/dev/null 2>&1; then
+          # No Windows compiler was found at all, so this host will not link a DLL anyway; strings.c is portable C and is
+          # built here by whatever cc exists, which keeps the local measurement of the C side meaningful.
+          cc -c -o "$c_obj" "$src" || { echo "build-shim-dll: $src did not compile with cc" >&2; exit 1; }
+          echo "build-shim-dll: no Windows compiler was found, so $src was compiled by cc at $(command -v cc) for this host's own use"
+        else
+          echo "build-shim-dll: no C compiler on PATH, so the DLL will lack the shim's own C implementations" >&2
+          c_obj=""
+        fi
+      fi
+      ;;
+  esac
+done
+if [ -n "$c_obj" ] && [ -f "$c_obj" ]; then
+  link_args="-C link-arg=$(shim_win_path "$c_obj")"
+  echo "build-shim-dll: the shim's C side is compiled into the DLL from crates/shim/c/strings.c ($c_obj)"
 fi
 
 # A PE image's export table is generated by the linker from the crate's own no_mangle exports, so a symbol arriving from a C
