@@ -1,0 +1,73 @@
+#!/bin/bash
+# Does the shim's C compiler match the CRT the link uses, and does the build refuse when it does not? (docs/DECISIONS.md entry 728)
+#
+# The defect: on the 9V45 runner cl is installed and rejects the probe with C1034 - no include path - so the build fell back to
+# a mingw cc, compiled windows.c and strings.c with mingw, and linked them against the MSVC CRT. The link was clean, the DLL
+# loaded, and the rows that call further into the guest faulted. The link succeeding was the only evidence anyone had.
+#
+# What this row does: drives `shim_crt_choice` through all five inputs it must answer - cl accepted, a non-cl MSVC-compatible
+# driver, a mingw driver, no driver, and a nonsense pair - and checks the two refusals happen for the reasons they name. It then
+# drives `shim_crt_include` against a fabricated Visual Studio and SDK layout and checks it picks the newest SDK and the three
+# directories that matter.
+#
+# It can fail for the reason it names: if the mingw case stops refusing, the build is back to mixing CRTs and this row says so.
+set -Eeuo pipefail
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+cd "$(dirname "$0")/.."
+. scripts/shim-crt.sh
+
+failures=0
+expect() { # name expected actual
+  if [ "$2" = "$3" ]; then
+    echo "shim crt: $1: $3"
+  else
+    echo "shim crt: FAILED: $1: expected '$2' and got '$3'" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+expect "cl accepted, any cc" "cl msvc" "$(shim_crt_choice yes mingw)"
+expect "no cl, an MSVC-compatible cc" "cc msvc" "$(shim_crt_choice no msvc)"
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+if shim_crt_choice no mingw >/dev/null 2>"$scratch/mingw"; then
+  echo "shim crt: FAILED: a mingw cc against the MSVC CRT was accepted instead of refused" >&2
+  failures=$((failures + 1))
+else
+  grep -q 'mingw' "$scratch/mingw" && grep -q 'MSVC CRT' "$scratch/mingw" && grep -q 'FILE \*' "$scratch/mingw" || {
+    echo "shim crt: FAILED: the mingw refusal does not name the compiler, the CRT and the boundary" >&2; failures=$((failures + 1)); }
+  echo "shim crt: a mingw cc against the MSVC CRT is refused, naming the compiler, the CRT and the FILE * boundary"
+fi
+
+if shim_crt_choice no none >/dev/null 2>"$scratch/none"; then
+  echo "shim crt: FAILED: no compiler at all was accepted" >&2
+  failures=$((failures + 1))
+else
+  grep -q 'no C compiler' "$scratch/none" || { echo "shim crt: FAILED: the no-compiler refusal does not say so" >&2; failures=$((failures + 1)); }
+  echo "shim crt: no compiler at all is refused"
+fi
+
+if shim_crt_choice maybe weird >/dev/null 2>"$scratch/odd"; then
+  echo "shim crt: FAILED: a pair this file does not know was answered instead of refused" >&2
+  failures=$((failures + 1))
+else
+  echo "shim crt: a pair this file does not know is refused"
+fi
+
+# The include path: a fabricated layout with two SDK versions, so picking the newest is a fact this row can check.
+vs="$scratch/vs/VC/Tools/MSVC/14.29.30133"
+mkdir -p "$vs/include" "$scratch/kits/10.0.1/ucrt" "$scratch/kits/10.0.1/um" "$scratch/kits/10.0.9/ucrt" "$scratch/kits/10.0.9/um" "$scratch/kits/10.0.9/shared"
+found=$(shim_crt_include "$vs/bin/HostX64/x64/cl.exe" "$scratch/kits")
+expect "the MSVC include and the newest SDK's three directories" \
+  "$vs/include;$scratch/kits/10.0.9/ucrt;$scratch/kits/10.0.9/um;$scratch/kits/10.0.9/shared" "$found"
+
+empty=$(shim_crt_include "$scratch/nothing/bin/HostX64/x64/cl.exe" "$scratch/absent")
+expect "no layout, no include path" "" "$empty"
+
+if [ "$failures" -ne 0 ]; then
+  echo "shim crt: $failures case(s) failed" >&2
+  exit 1
+fi
+echo "shim crt: the C compiler and the CRT are decided together, a mismatch is refused, and the include path is found by reading the layout"

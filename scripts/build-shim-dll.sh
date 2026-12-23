@@ -16,6 +16,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 # at line 81, which printed "win_path: command not found" on a host where cl exists and left the linker to answer LNK1104
 # (docs/DECISIONS.md entry 726).
 . "$(dirname "$0")/shim-path.sh"
+. "$(dirname "$0")/shim-crt.sh"
 target=${SHIM_DLL_TARGET:-x86_64-pc-windows-msvc}
 guest=${SHIM_GUEST:-luanti}
 export SHIM_GUEST="$guest"
@@ -93,14 +94,50 @@ if [ -n "$cl_path" ]; then
 else
   echo "build-shim-dll: compiler probe: cl is not on PATH and no cl.exe was found under the Visual Studio roots"
 fi
+# C1034 is what cl says when it has no include path, and on the 9V45 runner it said exactly that while the SDK was installed:
+# the probe failed for a reason a path can fix. So the include path is built from the directories beside cl and the newest
+# Windows SDK, and the probe is asked again before any fallback is considered (docs/DECISIONS.md entry 728).
+if [ -z "$win_cc" ] && [ -n "$cl_path" ]; then
+  crt_include=$(shim_crt_include "$cl_path" "${SHIM_SDK_INCLUDE_ROOT:-/c/Program Files (x86)/Windows Kits/10/Include}")
+  if [ -n "$crt_include" ]; then
+    echo "build-shim-dll: compiler probe: cl was given an include path and asked again: $crt_include"
+    probe_out=$(MSYS2_ARG_CONV_EXCL='*' INCLUDE="$crt_include" "$cl_path" -nologo -c -Fo"$(shim_win_path "$probe_obj")" "$(shim_win_path "$probe")" 2>&1) || true
+    if [ -f "$probe_obj" ]; then
+      win_cc=cl
+      export INCLUDE="$crt_include"
+      echo "build-shim-dll: compiler probe: cl at $cl_path accepted a Windows object once its include path was set"
+    else
+      echo "build-shim-dll: compiler probe: cl at $cl_path still rejected the probe with an include path set; its own words, first five lines:"
+      printf '%s\n' "$probe_out" | head -5
+    fi
+  else
+    echo "build-shim-dll: compiler probe: no MSVC include directory beside cl and no Windows SDK under the usual root, so there was no include path to give cl"
+  fi
+fi
+# Which CRT the cc driver would produce, decided by what it is rather than by what it answers: a driver whose path or version
+# names mingw produces mingw objects, and every other non-cl driver on this platform is treated as MSVC-compatible
+# (clang-cl, or a cc that points at cl).
+cc_kind=none
+cc_path=""
+if command -v cc >/dev/null 2>&1; then
+  cc_path=$(command -v cc)
+  # The whole version output, not its first two lines: `head` closes the pipe it reads, and a writer that dies of SIGPIPE
+  # under `set -o pipefail` is a failure this script would report as a compiler problem (docs/DECISIONS.md entry 728).
+  cc_version=$(cc --version 2>&1 || true)
+  # A pattern match rather than a pipe to grep: `grep -q` closes its input as soon as it matches, and under `set -o pipefail`
+  # that SIGPIPEs the writer (docs/DECISIONS.md entry 728).
+  case "$cc_path $cc_version" in
+    *[Mm][Ii][Nn][Gg][Ww]*) cc_kind=mingw ;;
+    *) cc_kind=msvc ;;
+  esac
+fi
 if [ -z "$win_cc" ]; then
-  if command -v cc >/dev/null 2>&1; then
+  if [ "$cc_kind" != none ]; then
     probe_out=$(cc -c -o "$probe_obj" "$probe" 2>&1) || true
     if [ -f "$probe_obj" ]; then
-      win_cc=cc
-      echo "build-shim-dll: compiler probe: cc at $(command -v cc) accepted a Windows object"
+      echo "build-shim-dll: compiler probe: cc at $cc_path accepted a Windows object and is a $cc_kind driver"
     else
-      echo "build-shim-dll: compiler probe: cc at $(command -v cc) is on PATH and rejected the probe; its own words, first five lines:"
+      echo "build-shim-dll: compiler probe: cc at $cc_path is on PATH and rejected the probe; its own words, first five lines:"
       printf '%s\n' "$probe_out" | head -5
     fi
   else
@@ -108,16 +145,25 @@ if [ -z "$win_cc" ]; then
   fi
 fi
 rm -f "$probe" "$probe_obj"
+# The decision, and it refuses rather than falling back: a mingw C side linked against the MSVC CRT is the state that built a
+# clean DLL which faulted as soon as a guest called into it (docs/DECISIONS.md entry 728).
+if [ -n "$win_cc" ]; then cl_ok=yes; else cl_ok=no; fi
+if [ "$cl_ok" = yes ]; then cc_kind=none; fi
+choice=$(shim_crt_choice "$cl_ok" "$cc_kind") || exit 1
+shim_compiler=${choice%% *}
+shim_crt=${choice##* }
+if [ "$shim_compiler" = cl ]; then win_cc=cl; else win_cc=cc; fi
+echo "build-shim-dll: the C side is built by $shim_compiler and the link uses the $shim_crt CRT, so no FILE * crosses a CRT boundary"
 if [ -z "$win_cc" ]; then
   echo "build-shim-dll: no C compiler on this host can build a Windows object, so crates/shim/c/windows.c is not compiled here and the link will ask the image for names only that file supplies"
 elif [ "$win_cc" = cl ]; then
   win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
   MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(shim_win_path "$win_obj")" "$(shim_win_path crates/shim/c/windows.c)" || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cl at $cl_path" >&2; exit 1; }
-  echo "build-shim-dll: crates/shim/c/windows.c was compiled by cl at $cl_path, the same compiler family the MSVC link expects, so FILE * values cross no boundary"
+  echo "build-shim-dll: crates/shim/c/windows.c: compiler cl at $cl_path, CRT $shim_crt, so FILE * values cross no boundary"
 else
   win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
-  cc -c -o "$win_obj" crates/shim/c/windows.c || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cc" >&2; exit 1; }
-  echo "build-shim-dll: WARNING: crates/shim/c/windows.c was compiled by cc at $(command -v cc), not cl. That object is mingw-built and this link uses the MSVC CRT, and FILE * values cross that boundary - fopen_s returns one and fread and fprintf take it. If the two CRT layouts differ, the link can be clean and the first guest fopen corrupts memory; this is a finding to report, not a state to live in"
+  cc -c -o "$win_obj" crates/shim/c/windows.c || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cc at $cc_path" >&2; exit 1; }
+  echo "build-shim-dll: crates/shim/c/windows.c: compiler cc at $cc_path, CRT $shim_crt, so FILE * values cross no boundary"
 fi
 # The shim's own portable C, compiled into the DLL. The crate alone cannot carry strlcpy, wcslcpy, wcslcat and the rest, because
 # they are C in this tree and not Rust: the export check found 72 of 75 on Windows and named exactly those

@@ -35222,3 +35222,57 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
 
 Executable tree: `ff29cbd47e9f7558` over 1123 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 728. The C side is built by the compiler whose CRT the link uses, and the build refuses a mixture
+
+**1. A build that was clean and faulted.** On the Windows host the shim DLL built: `LNK1104` appears zero times and the linker received Windows paths for `strings.obj`, the `.def`, `windows.obj` and `bcrypt.lib`. The same log says how: `cl` is present at MSVC 14.29.30133 and rejected the probe with `fatal error C1034: windows.h: no include path set`, so the build fell back to `cc` at `/c/mingw64/bin/cc`, compiled `windows.c` and `strings.c` with mingw, and linked those objects against the MSVC CRT. The link was clean and the DLL loaded, and this tree's own warning says what that means - `fopen_s` returns a `FILE *` and `fread` and `fprintf` take one, so two CRT layouts that differ turn the first guest `fopen` into memory corruption. The rows that call further into the guest faulted; the rows that only load it did not. This cut does not claim that is the cause of those three reds, and it does not claim the mixture was the only fault in that build. It claims the build was in a state that can produce exactly that symptom, and removes the state.
+
+**2. The decision is a file, and it refuses.** `scripts/shim-crt.sh` holds `shim_crt_choice`, a pure function of two facts - whether `cl` accepted the probe, and what kind of driver `cc` is - with three answers and two refusals: `cl` builds MSVC objects and the link uses the MSVC CRT, so `cl` is always right; a non-cl driver that is MSVC-compatible is right for the same reason; a mingw driver against the MSVC CRT is refused, naming the compiler, the CRT and the `FILE *` boundary; and no driver at all is refused, because an image missing the C side is not a build. The fallback that produced the mixing is gone, so the choice can no longer be made by whichever compiler happened to answer on the runner.
+
+**3. The include path is built before any fallback is considered.** `C1034` is a path problem, and the SDK on that host was installed. `shim_crt_include` derives the MSVC include directory from `cl`'s own location and the three directories that matter - `ucrt`, `um`, `shared` - from the newest version under the Windows SDK root, reading the layout rather than assuming one. `scripts/build-shim-dll.sh` then asks `cl` again with `INCLUDE` set, and only if that fails does the decision above run. Every object the build produces is now announced with the compiler that produced it and the CRT it was built against, so a log says which of the two states it is in without anyone reading the script.
+
+**4. The row, and what makes it red.** `scripts/row-shim-crt-consistency.sh` drives all five inputs the decision must answer and checks both refusals happen for the reasons they name, then drives the include-path discovery against a fabricated Visual Studio and SDK layout with two SDK versions, so "the newest" is a fact the row checks rather than a claim. It printed this on this host:
+
+```
+shim crt: cl accepted, any cc: cl msvc
+shim crt: no cl, an MSVC-compatible cc: cc msvc
+shim crt: a mingw cc against the MSVC CRT is refused, naming the compiler, the CRT and the FILE * boundary
+shim crt: no compiler at all is refused
+shim crt: a pair this file does not know is refused
+shim crt: no layout, no include path: 
+shim crt: the C compiler and the CRT are decided together, a mismatch is refused, and the include path is found by reading the layout
+```
+
+The mingw case is the one this cut exists for: if it stops refusing, the build is back to mixing CRTs and the row exits 1 saying so. It is in `scripts/gate.sh` and in a workflow.
+
+**5. The row that could not run on the host it guards.** `scripts/row-shim-path-conversion.sh` launched its cases with `env -i PATH=... bash -c`, and on MINGW that `bash` does not start: the row exited 127 and every conversion came back empty, so the guard for the Windows half of 726's fix failed on Windows in a way that read as the function being wrong. The launcher now overrides `PATH` in the environment of a `bash` the caller already started, which is the same isolation without the `env -i` that MINGW refuses. The row's four cases and its verdict line are unchanged.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against 2955f60, which is 727 and is the base this cut was made on: `.github/workflows/ci.yml` 3 added, 1 deleted; `docs/DECISIONS.md` 54 added, 0 deleted; `scripts/build-shim-dll.sh` 53 added, 7 deleted; `scripts/gate.sh` 2 added, 1 deleted; `scripts/row-shim-crt-consistency.sh` 73 added, 0 deleted; `scripts/row-shim-path-conversion.sh` 4 added, 1 deleted; `scripts/shim-crt.sh` 76 added, 0 deleted. That is all 7 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish that the three red rows go green. Their cause is not established here: the mingw-against-MSVC state is a candidate that fits the symptom, and the next Windows run is what says whether removing it moves them. It does not establish that `cl` accepts the probe with `INCLUDE` set on that runner: the include-path discovery is driven against a fabricated layout, and whether those directories exist on the runner is the next log's to say. It does not implement the other acceptable shape either - building the whole shim against mingw's CRT - so a host with no MSVC-compatible compiler now fails to build the DLL instead of building a mixed one, which is a louder failure and not a working build.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
+
+Executable tree: `9302bb4e5e140d39` over 1125 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

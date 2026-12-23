@@ -31,7 +31,10 @@ failures=0
 
 # Runs the function with the scratch PATH, printing the conversion or the refusal's first line.
 convert() {
-  env -i PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" bash -c '. "$SHIM_PATH"; shim_win_path "$1"' _ "$1" 2>"$scratch/err"
+  # PATH is overridden rather than cleared with `env -i`: on a MINGW host `env -i ... bash -c` does not start bash at all, so
+  # this row exited 127 and every conversion came back empty - a row written to guard the Windows half that could not run on
+  # Windows, failing in a way that looked like the function being wrong (docs/DECISIONS.md entry 728).
+  PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" bash -c '. "$SHIM_PATH"; shim_win_path "$1"' _ "$1" 2>"$scratch/err"
 }
 
 check() { # name expected actual
