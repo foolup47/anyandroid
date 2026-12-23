@@ -179,10 +179,20 @@ fn main() {
         report(&runs, &outcome);
         if outcome.stderr.contains("group a") {
             println!("run {runs}: the child reached a name in group a");
+            println!(
+                "run {runs}: group a held {} name(s): {}",
+                a.len(),
+                a.join(" ")
+            );
             candidates = a;
             trap_runs.push(outcome);
         } else if outcome.stderr.contains("group b") {
             println!("run {runs}: the child reached a name in group b");
+            println!(
+                "run {runs}: group b held {} name(s): {}",
+                b.len(),
+                b.join(" ")
+            );
             candidates = b;
             trap_runs.push(outcome);
         } else if let Some(line) = outcome
@@ -490,6 +500,15 @@ fn child(args: &[String]) -> ! {
                 at += 1;
             }
         }
+    }
+    // The set this child bound, named before the load: a trap cannot say which of its names was reached, and on a host
+    // where the child dies before the search can narrow, the log has to carry the candidates or the run is a dead end
+    // (docs/DECISIONS.md entry 720).
+    if !a.is_empty() {
+        eprintln!("chain: bound to trap a ({}): {}", a.len(), a.join(" "));
+    }
+    if !b.is_empty() {
+        eprintln!("chain: bound to trap b ({}): {}", b.len(), b.join(" "));
     }
     if self_test {
         if let Ok(mut slot) = ONE.lock() {
