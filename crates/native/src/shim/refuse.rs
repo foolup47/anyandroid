@@ -136,15 +136,6 @@ pub fn groups() -> Vec<Group> {
             ],
         },
         Group {
-            what: "this host has no POSIX locale objects",
-            why: "newlocale, uselocale and the _l variants are POSIX; the MSVC C runtime has no such objects, and a locale the shim made up would be a Bionic-shaped object by another name",
-            measure: "",
-            names: &[
-            "freelocale", "newlocale", "strcoll_l", "strtoll_l", "strtoull_l", "strxfrm_l",
-            "uselocale",
-            ],
-        },
-        Group {
             what: "this host's C runtime has no such call",
             why: "the name is POSIX or GNU and the MSVC C runtime does not export it; it is refused rather than emulated, because an emulation of a call the object made is a promise about behaviour this shim has not measured",
             measure: "",

@@ -35172,3 +35172,53 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
 
 Executable tree: `755bbc7d32a3efb8` over 1121 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 727. The locale family answers for the C locale and refuses every other name
+
+**1. Why this is not a refusal and not an invention.** The measured object calls `newlocale` from its start-up path, and on Windows the whole family was bound to a refusal, so the chain probe named `newlocale@LIBC` and the guest stopped there. The MSVC C runtime has no locale objects at all, which leaves three answers: refuse the family, so the guest never starts; invent a locale, which is a Bionic-shaped object carrying data this platform does not have; or answer for the one locale this platform really does have. This cut takes the third. `newlocale` returns a handle for `C`, `POSIX` and the empty string, and for every other name it returns a null handle, sets `ENOENT` and prints a line naming the three accepted spellings; a null name returns null and sets `EINVAL`. `uselocale` sets and returns that handle per thread, a null argument queries it, and a handle the shim did not issue returns null with `EINVAL`. `freelocale` accepts the handle it issued and prints a line and does nothing for one it did not, because POSIX calls that undefined and a no-op is the only safe answer for a guest that got the pointer wrong. `strcoll_l`, `strxfrm_l`, `strtoll_l` and `strtoull_l` delegate to the same calls without the `_l`, which is exactly right when the only locale is C, because the C locale's collation is byte order and its number parsing is the plain one; a handle that is not the shim's gets a line and the call still goes through, since the C locale is the only behaviour this shim has.
+
+**2. The semantic limit, stated where a reader will find it.** A program that asks for a locale other than C gets a refusal it can act on: a null handle and an errno, not a silent C and not a process death. That distinction is the design, not a detail. An abort would conflate two different things - "this shim has no locale data for that name", which is an argument the shim cannot honour and which a guest may recover from, and "this call must never be made", which is what the trap mechanism is for - and it would hide whether the object handles the failure correctly. With a null return the next Windows run says which: either the object checks and falls back, which is the guest doing the right thing, or it dereferences zero and dies, which is the guest's bug and worth knowing separately from this shim's. Bionic would have given the guest the locale it asked for, or fallen back for a name it does not have; this shim has no locale data to give, so it says so in the only way a C caller can read.
+
+**3. The handle is the shim's own, and the tests say so in both directions.** The handle is the address of a static, so a guest that frees it cannot make the shim hand out freed memory, and `is_ours` refuses zero, the address plus or minus one, and a plausible-looking pointer. The crate tests drive the predicate with the three accepted spellings and five refused ones - `fr_FR`, `en_US.UTF-8`, a lowercase `c`, `C.UTF-8` and `POSIX ` with a trailing space - because a test that only asserts `C` is accepted passes on a predicate that accepts everything, which is the defect entry 725 fixed in the sysconf test. The refusal's errno is a pure function of the name for the same reason: `refusal_errno` returns `None` for the three accepted names, `ENOENT` for a name this platform does not have and `EINVAL` for a null name, and the test asserts the two codes differ and are 2 and 22, so a refusal that set one code for both would red rather than pass.
+
+**4. The row that drives both directions.** `scripts/row-winlocale-names.sh` patches `accepts` twice and runs the crate's winlocale tests under each, then restores the file from a copy taken before the first patch and runs them again. It printed this on this host:
+
+```
+winlocale names: a predicate that accepts every name: 2 passed; 2 failed
+winlocale names: a predicate that accepts no name: 1 passed; 3 failed
+winlocale names: the predicate restored: 4 passed; 0 failed
+```
+
+The first line is the invention this cut refuses, the second is the blanket refusal it replaces, and the row fails if either is missing rather than printing and moving on. It is in `scripts/gate.sh` and in a workflow.
+
+**5. The transport, named in the script that got it wrong.** `scripts/bundle.sh` wrote a tarball and was called as the transport for 725, which is how a tarball reached the verifier where a git bundle was required: a tarball carries a worktree, so the verifier re-commits it and the id in the record is not the id on main. The script now takes `--git`, reads the base from `git ls-remote origin refs/heads/main`, fetches it when it is absent, writes `git bundle create <base>..HEAD`, and runs `git bundle verify` before printing the path. The tarball stays for reading; the name no longer hides which of the two the cut needs.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against 374e671, which is 726 and is the base this cut was made on: `.github/workflows/ci.yml` 3 added, 1 deleted; `crates/native/src/shim.rs` 2 added, 0 deleted; `crates/native/src/shim/refuse.rs` 0 added, 9 deleted; `crates/native/src/shim/winlocale.rs` 403 added, 0 deleted; `docs/DECISIONS.md` 50 added, 0 deleted; `scripts/bundle.sh` 22 added, 2 deleted; `scripts/gate.sh` 2 added, 1 deleted; `scripts/row-winlocale-names.sh` 63 added, 0 deleted. That is all 8 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish that the guest now starts past `newlocale`: this host has no `cl` and no Windows linker, so the Windows half is compiled by `scripts/windows-build.sh` and never linked or run, and the next Windows run is what says whether the probe moves on to a further name. It does not establish that any guest asks for a locale other than C in practice: if one does, it will now stop with a `shim: newlocale:` line rather than run under the C locale, and that is a behaviour change a reader should know about before it happens. And it does not establish that `strtoll_l` and `strtoull_l` agree with bionic's for every input: they delegate to the host's `strtoll` and `strtoull`, which differ from bionic's for inputs outside the C locale's grammar only if a guest passes a locale-specific string, which it cannot, because the only locale this shim issues is C.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
+
+Executable tree: `ff29cbd47e9f7558` over 1123 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

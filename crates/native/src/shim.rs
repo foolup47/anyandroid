@@ -42,6 +42,7 @@ pub mod time;
 pub mod winclock;
 
 pub mod winconf;
+pub mod winlocale;
 pub mod winrefuse;
 
 use crate::Host;
@@ -192,6 +193,7 @@ pub fn entries() -> Vec<Entry> {
     out.extend(winrefuse::entries());
     // `sysconf`'s two measured codes, answered from Win32; every other code still refuses and says so (entry 724).
     out.extend(winconf::entries());
+    out.extend(winlocale::entries());
     #[cfg(unix)]
     out.extend(posix::entries());
     #[cfg(unix)]

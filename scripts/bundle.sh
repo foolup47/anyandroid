@@ -1,5 +1,7 @@
 #!/bin/bash
-# Cut a bundle: the full tree as a tarball, and the per-file manifest that says what is in it.
+# Cut a bundle: the full tree as a tarball, and the per-file manifest that says what is in it - or, with --git, the git
+# bundle the record requires, cut from the remote's head (docs/DECISIONS.md entry 727). The tarball is a snapshot for reading;
+# the git bundle is the transport, and it is the one that carries a commit whose id resolves outside this box.
 #
 # The exclusion list is one list, used by both halves, because a bundle and its manifest that disagree about what is in
 # the tree are two records of different things. `target/` at any depth is build output, `.git` is the repository, and
@@ -25,8 +27,26 @@ if [ -n "$dirty" ]; then
   printf '%s\n' "$dirty" | head -10 | sed 's/^/  /'
   exit 2
 fi
+if [ "$n" = "--git" ] || [ "${2-}" = "--git" ]; then
+  # The transport the record requires, in one command, because typing it by hand is how a tarball went out as a bundle for
+  # 725 (docs/DECISIONS.md entry 727). The base is read from the remote rather than from a local ref, so the required ref is
+  # one the verifier can resolve: a bundle that requires a commit only this box has is not a bundle anyone can apply.
+  if [ "${1-}" = "--git" ]; then n=${2-}; else n=${1-}; fi
+  base=$(git ls-remote origin refs/heads/main | cut -f1)
+  if [ -z "$base" ]; then
+    echo "bundle: refusing: the remote has no refs/heads/main, so there is no base to cut from"
+    exit 1
+  fi
+  if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    git fetch -q origin "$base" || { echo "bundle: refusing: $base is the remote's head and is not in this repository, and the fetch failed"; exit 1; }
+  fi
+  git bundle create "/downloads/$n.bundle" "$base..HEAD" || exit 1
+  git bundle verify "/downloads/$n.bundle" | tail -3
+  echo "bundle: /downloads/$n.bundle"
+  exit 0
+fi
 if [ -z "$n" ]; then
-  echo "bundle: usage: scripts/bundle.sh <number>"
+  echo "bundle: usage: scripts/bundle.sh <number> [--git]  (--git writes a git bundle from the remote's head instead of a tarball)"
   exit 1
 fi
 out=${2:-/downloads}
