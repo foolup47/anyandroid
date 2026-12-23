@@ -100,10 +100,9 @@ fi
 if [ -z "$win_cc" ] && [ -n "$cl_path" ]; then
   crt_include=$(shim_crt_include "$cl_path" "${SHIM_SDK_INCLUDE_ROOT:-/c/Program Files (x86)/Windows Kits/10/Include}")
   if [ -n "$crt_include" ]; then
-    crt_include_win=$(shim_win_path_list "$crt_include") || {
-      echo "build-shim-dll: refusing: the include path found for cl cannot be converted to Windows form, so cl would answer C1083: $crt_include" >&2
-      exit 1
-    }
+    # The value comes from scripts/shim-cl-include.sh, whose standard output is what cl receives: a row can drive that script
+    # and compare bytes, which a grep for this variable's name could not do (docs/DECISIONS.md entry 734).
+    crt_include_win=$(bash scripts/shim-cl-include.sh "$crt_include") || exit 1
     echo "build-shim-dll: compiler probe: cl was given an include path and asked again: $crt_include_win"
     probe_out=$(MSYS2_ARG_CONV_EXCL='*' INCLUDE="$crt_include_win" "$cl_path" -nologo -c -Fo"$(shim_win_path "$probe_obj")" "$(shim_win_path "$probe")" 2>&1) || true
     if [ -f "$probe_obj" ]; then

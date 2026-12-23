@@ -86,6 +86,24 @@ expect "the MSVC include and the newest SDK's three directories" \
 empty=$(shim_crt_include "$scratch/nothing/bin/HostX64/x64/cl.exe" "$scratch/absent")
 expect "no layout, no include path" "" "$empty"
 
+# The composition, with the separator shape the runner actually has: cl_path arrives with backslashes, and the strips are
+# forward-slash patterns. A list missing the compiler's own include directory reads as complete because the SDK half is there,
+# and cl then fails inside windows.h on excpt.h (docs/DECISIONS.md entry 734).
+backslash=$(shim_crt_include "$vs\\bin\\HostX64\\x64\\cl.exe" "$scratch/kits")
+case "$backslash" in
+  "$vs/include;"*) ;;
+  *) echo "shim crt: FAILED: a backslash cl_path yields a list without the MSVC include directory: $backslash" >&2; failures=$((failures + 1)) ;;
+esac
+for part in ucrt um shared; do
+  case "$backslash" in
+    *"$scratch/kits/10.0.10/$part"*) ;;
+    *) echo "shim crt: FAILED: a backslash cl_path yields a list without the SDK's $part directory" >&2; failures=$((failures + 1)) ;;
+  esac
+done
+if [ "$failures" -eq 0 ]; then
+  echo "shim crt: a backslash cl_path still yields the MSVC include and all three SDK directories"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "shim crt: $failures case(s) failed" >&2
   exit 1

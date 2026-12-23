@@ -59,6 +59,14 @@ if [ "$n" = "--git" ] || [ "${2-}" = "--git" ]; then
   git cat-file -p HEAD > "/downloads/commit-$n.txt"
   if [ -f target/gate.log ]; then cp target/gate.log "/downloads/$n-gate.log"; fi
   if [ -f "/tmp/$n-merge.log" ]; then cp "/tmp/$n-merge.log" "/downloads/$n-merge.log"; fi
+  # The entry's counted numbers, checked against the diff this bundle carries: a restamp that went stale is the same class as a
+  # missing file, and the row that catches it already exists - so the shipment refuses rather than shipping a wrong count
+  # (docs/DECISIONS.md entry 734).
+  if ! python3 scripts/row-entry-numstat.py > /tmp/bundle-numstat-$n.txt 2>&1; then
+    echo "bundle: refusing: the newest entry's counted numbers do not match the diff this bundle carries:"
+    tail -3 /tmp/bundle-numstat-$n.txt | sed 's/^/  /'
+    exit 1
+  fi
   # Every one of them, checked rather than assumed: a shipment missing one costs the verifier a cross-check nothing else can do.
   missing=""
   for f in "/downloads/$n.bundle" "$manifest" "$entry" "/downloads/commit-$n.txt" "/downloads/$n-gate.log" "/downloads/$n-merge.log"; do

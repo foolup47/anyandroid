@@ -90,6 +90,16 @@ def main() -> int:
     data = open(path, 'rb').read()
     if data[:4] != b'\x7fELF':
         raise SystemExit('arm64-reachable-words: %s is not an ELF object' % path)
+    # The wrong-object guard: this instrument exists to measure the ARM64 translator, and it once measured an x86-64 object
+    # and reported a confident figure for it. e_machine 183 is AArch64; anything else is refused with what it found, and every
+    # run prints the object's digest and size so a figure can be traced to bytes (docs/DECISIONS.md entry 734).
+    import hashlib
+    machine = struct.unpack_from('<H', data, 0x12)[0]
+    if machine != 183:
+        raise SystemExit('arm64-reachable-words: %s is e_machine %d, not AArch64 (183), so it is not the object the translator'
+                         ' is measured against' % (path, machine))
+    print('arm64 reachable words: object %s sha256 %s %d bytes, e_machine %d'
+          % (path, hashlib.sha256(data).hexdigest(), len(data), machine))
     shstr = sections(data)
     shstrtab = shstr[struct.unpack_from('<H', data, 0x3E)[0]]
     names = data[shstrtab['offset']:shstrtab['offset'] + shstrtab['size']]

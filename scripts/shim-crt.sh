@@ -69,9 +69,13 @@ shim_crt_include() {
   local cl_path="${1-}" sdk_root="${2-}"
   local root include found=""
   if [ -n "$cl_path" ]; then
-    # .../VC/Tools/MSVC/<version>/bin/HostX64/x64/cl.exe -> .../VC/Tools/MSVC/<version>/include. Two strips, because a
-    # single `%/bin/Host*/` cannot match: the string ends in `cl.exe`, not in a slash.
-    root=${cl_path%/cl.exe}
+    # .../VC/Tools/MSVC/<version>/bin/HostX64/x64/cl.exe -> .../VC/Tools/MSVC/<version>/include. The separators are normalised
+    # first: on the runner cl_path is `C:\Program Files\...\bin\HostX64\x64\cl.exe` with backslashes, and the strips are
+    # forward-slash patterns, so neither matched, `[ -d "$root/include" ]` tested a path that does not exist, and the MSVC
+    # include directory was dropped from the list without a word - which is why cl found windows.h in the SDK's `um` and then
+    # failed on `excpt.h`, a header only the MSVC directory has (docs/DECISIONS.md entry 734).
+    local normalised=${cl_path//\\//}
+    root=${normalised%/cl.exe}
     root=${root%/bin/Host*}
     if [ -d "$root/include" ]; then
       found="$root/include"

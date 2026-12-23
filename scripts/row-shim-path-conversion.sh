@@ -27,6 +27,26 @@ for tool in bash tr; do
   path=$(command -v "$tool") || { echo "shim path: $tool is not on PATH, so the case that needs it cannot run" >&2; exit 1; }
   ln -s "$path" "$scratch/bin/$tool"
 done
+# The interpreter's own libraries travel with it. On MINGW bash is a dynamically linked executable that needs msys-2.0.dll, and
+# a PATH holding only the scratch bin left it unable to load: "bash: error while loading shared libraries: ?: cannot open shared
+# object file", exit 127. That is the same failure 726's env -i and 728's launcher change were chasing, and it is why the row
+# could not run on the host it guards (docs/DECISIONS.md entry 734). The libraries are copied in, and cygpath is not: the
+# isolation this row exists for is that cygpath is absent, not that the interpreter is crippled.
+bash_dir=$(dirname "$(command -v bash)")
+for lib in "$bash_dir"/*.dll; do
+  [ -e "$lib" ] || continue
+  ln -s "$lib" "$scratch/bin/$(basename "$lib")" 2>/dev/null || cp "$lib" "$scratch/bin/" 2>/dev/null || true
+done
+# Both properties, asserted rather than assumed: the interpreter runs inside the restricted PATH, and cygpath is not there.
+if ! PATH="$scratch/bin" bash -c 'exit 0' 2>"$scratch/load.err"; then
+  echo "shim path: FAILED: the interpreter cannot start inside the row's own PATH, so every case below would measure nothing: $(cat "$scratch/load.err")" >&2
+  exit 1
+fi
+if PATH="$scratch/bin" bash -c 'command -v cygpath' >/dev/null 2>&1; then
+  echo "shim path: FAILED: cygpath is visible inside the restricted PATH, so the row cannot decide whether a conversion used it" >&2
+  exit 1
+fi
+echo "shim path: the interpreter starts inside the row's PATH and cygpath is absent from it"
 failures=0
 
 # Runs the function with the scratch PATH, printing the conversion or the refusal's first line.
@@ -108,17 +128,30 @@ fi
 
 # 5. The build passes the converted list, not the raw one: this is the wiring, and a row that only drove the function would
 # miss a call site that kept handing cl the MSYS list (docs/DECISIONS.md entry 732).
-if grep -q 'INCLUDE="$crt_include_win"' scripts/build-shim-dll.sh; then
-  echo "shim path: the build hands cl the converted list"
+# The value cl receives, driven rather than grepped: the script's standard output is what the build assigns to INCLUDE, so the
+# row compares bytes. A check on the variable's spelling passed while the value was unconverted (docs/DECISIONS.md entry 734).
+value_rc=0
+value=$(PATH="$scratch/bin" bash scripts/shim-cl-include.sh "/c/sdk/ucrt;/c/sdk/um" 2>"$scratch/value.err") || value_rc=$?
+if [ "$value_rc" -eq 0 ]; then
+  check "the value cl receives is the converted list" "C:/sdk/ucrt;C:/sdk/um" "$value"
 else
-  echo "shim path: FAILED: build-shim-dll.sh does not hand cl the converted list" >&2
+  echo "shim path: FAILED: the include value could not be produced: $(cat "$scratch/value.err")" >&2
   failures=$((failures + 1))
 fi
-if grep -q 'INCLUDE="$crt_include"' scripts/build-shim-dll.sh; then
-  echo "shim path: FAILED: build-shim-dll.sh still hands cl the unconverted list somewhere" >&2
-  failures=$((failures + 1))
+refuse_rc=0
+PATH="$scratch/bin" bash scripts/shim-cl-include.sh "/c/sdk/ucrt;/no-drive/here" >/dev/null 2>"$scratch/value2.err" || refuse_rc=$?
+if [ "$refuse_rc" -ne 0 ]; then
+  echo "shim path: an include value that cannot be converted is refused, so cl never sees a half-converted list"
 else
-  echo "shim path: no call site hands cl the unconverted list"
+  echo "shim path: FAILED: an unconvertible include value was produced instead of refused" >&2
+  failures=$((failures + 1))
+fi
+# And the build must take its value from that script: the call, not the variable name, is what this asserts.
+if grep -q 'crt_include_win=$(bash scripts/shim-cl-include.sh "$crt_include")' scripts/build-shim-dll.sh; then
+  echo "shim path: the build takes the include value from the script that produces it"
+else
+  echo "shim path: FAILED: build-shim-dll.sh does not take the include value from scripts/shim-cl-include.sh" >&2
+  failures=$((failures + 1))
 fi
 
 # 6. cygpath is preferred when it exists: a stub that answers with its own word proves the function asked it.
