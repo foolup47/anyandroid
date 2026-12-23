@@ -104,6 +104,29 @@ if [ "$failures" -eq 0 ]; then
   echo "shim crt: a backslash cl_path still yields the MSVC include and all three SDK directories"
 fi
 
+# The C side defines no name the CRT now defines inline. `fprintf` was a forwarder to the CRT's `vfprintf` and compiled only
+# while the CRT's headers were unreachable; with them reachable, ucrt's stdio.h defines it and cl answers C2084 at that line
+# (docs/DECISIONS.md entry 736). The name stays in the export list, so the pair asserted here is that the list still asks for
+# it and this file no longer answers it.
+defines_fprintf() { grep -q '^int fprintf(FILE' "$1"; }
+if defines_fprintf crates/shim/c/windows.c; then
+  echo "shim crt: FAILED: crates/shim/c/windows.c defines fprintf, which ucrt's stdio.h also defines, so cl answers C2084" >&2
+  failures=$((failures + 1))
+fi
+if ! grep -qx 'fprintf' crates/shim/implemented.txt; then
+  echo "shim crt: FAILED: fprintf is gone from crates/shim/implemented.txt, so the export list stopped asking for a name the CRT can answer" >&2
+  failures=$((failures + 1))
+fi
+# And the check bites: a copy with the definition put back must be caught, or the assertion above is a grep that cannot fail.
+printf 'int fprintf(FILE *stream, const char *fmt, ...) { return 0; }\n' > "$scratch/fprintf-back.c"
+if ! defines_fprintf "$scratch/fprintf-back.c"; then
+  echo "shim crt: FAILED: the fprintf check does not recognise a file that defines fprintf, so it cannot fail for the reason it names" >&2
+  failures=$((failures + 1))
+fi
+if [ "$failures" -eq 0 ]; then
+  echo "shim crt: windows.c defines no fprintf and the export list still asks for the name"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "shim crt: $failures case(s) failed" >&2
   exit 1

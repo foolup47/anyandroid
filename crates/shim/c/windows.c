@@ -55,14 +55,17 @@ size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream) {
 
 int fgetc(FILE *stream) { return _fgetc_nolock(stream); }
 
-int fprintf(FILE *stream, const char *fmt, ...) {
-    va_list ap;
-    int written;
-    va_start(ap, fmt);
-    written = vfprintf(stream, fmt, ap);
-    va_end(ap);
-    return written;
-}
+/* `fprintf` used to be defined here as a forwarder to the CRT's `vfprintf`, and that compiled only while the CRT's own
+ * headers were unreachable. With them reachable, ucrt's stdio.h defines `fprintf` inline in every translation unit that
+ * includes it, so a definition at this line is C2084 with a note pointing at stdio.h(830) (docs/DECISIONS.md entry 736).
+ *
+ * Which `fprintf` the shim means, decided rather than renamed: the CRT's. The forwarder added nothing - it took a va_list
+ * and handed it to `vfprintf`, so a guest that called it got the CRT's formatting through one extra frame - so it is gone
+ * rather than renamed, and `fprintf` stays in crates/shim/implemented.txt so the export list still asks for the name. What
+ * answers that export is now the CRT's own definition, and this host cannot compile this file at all, so the link is what
+ * says whether it does (docs/DECISIONS.md entry 736). crates/shim/c/versions.c keeps its own fprintf because that file is
+ * built by a compiler whose stdio.h declares the name instead of defining it.
+ */
 
 /* `fileno` is the POSIX spelling of the CRT's `_fileno`, and `__errno` is the bionic spelling of `_errno`, which
  * returns the address of the thread's errno rather than a copy. */

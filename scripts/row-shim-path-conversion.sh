@@ -37,9 +37,37 @@ for lib in "$bash_dir"/*.dll; do
   [ -e "$lib" ] || continue
   ln -s "$lib" "$scratch/bin/$(basename "$lib")" 2>/dev/null || cp "$lib" "$scratch/bin/" 2>/dev/null || true
 done
+# The pre-flight's own words: it must print the exec attempt's status and whatever the attempt said, including when it said
+# nothing. On the runner the row red for the right reason and printed an empty field after the colon, so the loader's own
+# words were lost and the next run had nothing to read (docs/DECISIONS.md entry 736).
+preflight() { # directory to put on PATH for the attempt; prints the status and the words, returns the status
+  local rc=0
+  PATH="$1" bash -c 'exit 0' 2>"$scratch/load.err" || rc=$?
+  load_why=$(cat "$scratch/load.err" 2>/dev/null || true)
+  echo "shim path:   the exec attempt with PATH=$1: status $rc"
+  echo "shim path:   what it said: ${load_why:-<empty>}"
+  return "$rc"
+}
+# The pre-flight can fail for the reason it names: a bash that dies at load with MINGW's message must have that message
+# printed beside its status. The stub is a script, so the kernel runs it through the host's real /bin/bash and the message
+# is the stub's own - the shape the runner produced, without needing the runner.
+mkdir -p "$scratch/deadbash"
+cat > "$scratch/deadbash/bash" <<'STUB'
+#!/bin/bash
+echo "bash: error while loading shared libraries: ?: cannot open shared object file: No such file or directory" >&2
+exit 127
+STUB
+chmod +x "$scratch/deadbash/bash"
+dead="$(preflight "$scratch/deadbash" 2>&1)" || true
+case "$dead" in
+  *"status 127"*"cannot open shared object file"*) echo "shim path: the pre-flight prints the loader's own words beside its status" ;;
+  *) echo "shim path: FAILED: the pre-flight lost the loader's words, so a red here cannot say why: $dead" >&2; exit 1 ;;
+esac
+
 # Both properties, asserted rather than assumed: the interpreter runs inside the restricted PATH, and cygpath is not there.
-if ! PATH="$scratch/bin" bash -c 'exit 0' 2>"$scratch/load.err"; then
-  echo "shim path: FAILED: the interpreter cannot start inside the row's own PATH, so every case below would measure nothing: $(cat "$scratch/load.err")" >&2
+if ! preflight "$scratch/bin"; then
+  echo "shim path: FAILED: the interpreter cannot start inside the row's own PATH, so every case below would measure nothing" >&2
+  echo "shim path:   bash it resolved: $(command -v bash || echo none)" >&2
   exit 1
 fi
 if PATH="$scratch/bin" bash -c 'command -v cygpath' >/dev/null 2>&1; then

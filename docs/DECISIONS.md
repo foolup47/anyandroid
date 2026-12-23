@@ -35499,3 +35499,42 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in ten chunks.
 
 Executable tree: `b0a85bbb26418135` over 1132 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 736. The shim stops defining fprintf, and the frontier's obstacle is a null JavaVM rather than an import
+
+**1. Which fprintf the shim means: the CRT's, so the shim's definition stops existing.** `crates/shim/c/windows.c` defined `fprintf` as a forwarder that took the `va_list` and handed it to the CRT's `vfprintf`, and it compiled only while the CRT's own headers were unreachable - the stdio section of that file was written in exactly that state, where a definition of a CRT name was the only way to have the name at all. Entry 734 made the headers reachable, and the definition became a duplicate: cl answers C2084 at that line, with a note pointing at ucrt's `stdio.h(830)`, and all three Windows load rows inherit it. The answer is not a rename. A guest that called the old forwarder got the CRT's formatting through one extra frame and nothing else, so the shim stops defining it: the function had no meaning of its own and it is deleted; `fprintf` stays in `crates/shim/implemented.txt`, so the export list still asks for the name, and what answers that export is now the CRT's own definition. `crates/shim/c/versions.c` keeps its `fprintf` because that file is built by a compiler whose `stdio.h` declares the name instead of defining it, which is the difference that makes one a collision and the other not.
+
+**2. The row that asserts the decision, and its own bite.** `scripts/row-shim-crt-consistency.sh` now fails when `crates/shim/c/windows.c` defines `fprintf`, and fails separately when `fprintf` has left `crates/shim/implemented.txt` - the pair is the decision, because dropping the definition without keeping the export would take the name away from the guest while looking like a fix. The check is shown to be able to fail for the reason it names: the row writes a copy with the definition put back and requires its own matcher to catch that copy, so a matcher that had stopped matching reds on the copy rather than passing quietly.
+
+**3. The frontier's obstacle, corrected against entry 735's sentence.** Entry 735 says: "That is a harness frontier, not the object's: the object's own next step is a call into an import, and imports are what the shim answers on Windows and nothing answers here." That sentence is wrong about the object, and it is quoted here rather than edited there, so the record shows a harness that was wrong rather than a number that quietly changed. The block that faults begins at `0xffc5f4`; in it the object loads its first argument's function table (`ldr x8, [x0]`), reads slot `0x30` of that table (`ldr x8, [x8, #0x30]`), and calls through it (`blr x8` at `0xffc610`). There is no PLT entry, no relocation and no symbol name anywhere in that sequence, so no import list would ever have answered it. And the reason it faults is the harness's own: `crates/arm64/examples/frontier.rs` sets `x30` and `x31` and nothing else, so `JNI_OnLoad` is entered with a null `JavaVM`, both loads read zero out of a flat image that makes address zero readable, and the call goes to address zero. A stub list written from the import table would have named functions the object never reaches - the failure mode of writing a list from the symbol table instead of from the frontier, which is what the loop exists to prevent. Entry 735's figure stands as the frontier of that harness; what changes is what the figure is a figure of.
+
+**4. The path row's reason field, and the words it was losing.** On the runner, `scripts/row-shim-path-conversion.sh` red for the right reason - the interpreter could not start inside the row's own PATH - and printed an empty field after the colon, so the loader's own words were lost and the next run had nothing to read. The pre-flight is now a function that prints the exec attempt's status and whatever the attempt said on every run, with the word `<empty>` when the attempt said nothing, because a field that is blank when there is nothing to say is indistinguishable from a field nobody filled. It is shown to be able to print the words: a stub `bash` that dies with MINGW's loader message is driven through the same function, and the row reds unless the message and the status both appear in what that function printed.
+
+**5. The diff, as files and line counts.** `git diff --numstat` against 95d6b2e, which is 735 and is main: `crates/shim/c/windows.c` 11 added, 8 deleted; `docs/DECISIONS.md` 39 added, 0 deleted; `scripts/row-shim-crt-consistency.sh` 23 added, 0 deleted; `scripts/row-shim-path-conversion.sh` 30 added, 2 deleted. That is all 4 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish that cl compiles `crates/shim/c/windows.c` now: no compiler on this host can see `<windows.h>`, so the C2084 is answered by reading what ucrt's `stdio.h` does, not by compiling the file, and the next Windows log is what says whether that was the last thing in the way. It does not establish that the export list's `fprintf` is answered at link time by the CRT's own definition; that is the same log's to report, and if the link refuses the name, the name is the finding. It does not move the frontier by a single block - it changes no frontier figure - and the JavaVM table that will move it is the next cut, together with the memory model that must make a load from an address the object was never given fault instead of reading zero.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in ten chunks.
+
+Executable tree: `44674db056974bcd` over 1132 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
