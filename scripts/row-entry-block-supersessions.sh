@@ -90,8 +90,12 @@ LOGIC
 # the pass says it applied it rather than deriving a count it cannot show.
 # The expected count is the file's own, not the 1 this row was written with: a second supersession added to the file made
 # the hard-coded count red for a file that was doing exactly what it should (docs/DECISIONS.md entry 713).
-declared=$(grep -cv '^#\|^$' scripts/entry-block-supersessions.txt)
-out=$(run scripts/entry-block-supersessions.txt "$logic" 147) || true
+# Only entry 147's declaration is judged against the hand-written logic log: the other declarations in the file name
+# corrections this log does not hold, and a case that judges them here would red for a reason it does not measure. The real
+# file against the gate's own log is case 12 and the gate's pass over entry 147 (docs/DECISIONS.md entry 716).
+grep -P '^147\t' scripts/entry-block-supersessions.txt > "$work/one147.txt"
+declared=$(grep -cv '^#\|^$' "$work/one147.txt")
+out=$(run "$work/one147.txt" "$logic" 147) || true
 if grep -q "$declared declared, $declared applied in this pass, 0 not judged" <<<"$out" && grep -q "0 refused" <<<"$out"; then
   echo "entry block supersessions: the superseded line is excused and the correction is applied, counted as applied"
 else
@@ -212,6 +216,30 @@ if grep -q "^$row_name: skipped," "$winlog" 2>/dev/null; then
   fi
 else
   fail "the gate's step function did not print a skip line for $row_name on a host told it is Windows, so this check measured nothing: $(tail -2 "$winlog" 2>/dev/null)"
+fi
+
+# 12. A quoted line that contains a tab round-trips. The P0 histogram prints "unsupported eor<TAB>w8, w8, w9", so a real tab
+# in a declaration would split the field and make it unparseable; the file writes \t and the reader puts the tab back. Both
+# halves are proved here on the declarations that exist for entry 695: with the log's correction present they are applied and
+# nothing is refused, and with that line removed the checker refuses them - so the escaping did not make every line match
+# (docs/DECISIONS.md entry 716).
+if grep -q '^695	716	' scripts/entry-block-supersessions.txt; then
+  out=$(run scripts/entry-block-supersessions.txt "$log" 695) || true
+  declared_all=$(grep -cv '^#\|^$' scripts/entry-block-supersessions.txt)
+  if grep -q '0 refused' <<<"$out" && grep -q "$declared_all applied in this pass" <<<"$out"; then
+    echo "entry block supersessions: a declaration whose quoted line contains a tab is read back identical to the log line and applied"
+  else
+    fail "a declaration whose quoted line contains a tab did not round-trip: $out"
+  fi
+  grep -v '^arm64 p0 histogram: instructions ' "$log" > "$work/no-summary.log"
+  out=$(run scripts/entry-block-supersessions.txt "$work/no-summary.log" 695) || true
+  if grep -q 'is not in the log' <<<"$out"; then
+    echo "entry block supersessions: with the correction removed from the log, the same tab-bearing declaration is refused"
+  else
+    fail "the escaping made a declaration match a log that does not hold its correction: $out"
+  fi
+else
+  echo "entry block supersessions: skipped case 12, the file declares no supersession for entry 695"
 fi
 
 # 10. The fifth field is not optional: a declaration with four fields would silently be read as one that skips the row

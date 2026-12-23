@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Does the newest entry's diff section state the diff the commit actually is?
+
+Section 7 of an entry is a hand-carried figure: the author runs `git diff --numstat`, types the rows into prose, and nothing
+compares them again. Six of those figures were wrong in three days, twice in the same section of the same cut, and one entry
+listed eighteen files where its own commit touched twenty-one (docs/DECISIONS.md entry 716). So this row reads the section,
+takes the base it names and the files and counts it states, runs the diff against that base at HEAD, and reds when a file is
+missing, extra, or carries a different count.
+
+Three mutations are built beside the real file and each has to red: a file dropped from the entry, a count changed, and a file
+the diff does not touch. A section that names no base, or no files at all, is a failure rather than a silence.
+"""
+import re
+import subprocess
+import sys
+
+RECORD = "docs/DECISIONS.md"
+DIFF_SECTION = re.compile(r"^\*\*\d+[a-z]?\. The diff, as files and line counts\.\*\*(.*)$", re.M)
+ROW = re.compile(r"`([^`]+)`\s+(\d+) added,\s*(\d+) deleted")
+BINARY = re.compile(r"`([^`]+)`\s+binary")
+BASE = re.compile(r"against ([0-9a-f]{7,40})")
+ALLOWED = ("-",)
+
+failures = []
+
+
+def fail(msg):
+    print(f"entry numstat: FAILED: {msg}")
+    failures.append(msg)
+
+
+def newest_entry(text):
+    starts = [m.start() for m in re.finditer(r"^## \d+\.", text, re.M)]
+    if not starts:
+        return ""
+    return text[starts[-1]:]
+
+
+def stated(section):
+    files = {}
+    for path, added, deleted in ROW.findall(section):
+        files[path] = (int(added), int(deleted))
+    for path in BINARY.findall(section):
+        files[path] = ALLOWED
+    return files
+
+
+def actual(base):
+    out = subprocess.run(["git", "diff", "--numstat", base, "HEAD"], capture_output=True, text=True)
+    if out.returncode != 0:
+        return None, out.stderr.strip()
+    files = {}
+    for line in out.stdout.strip().splitlines():
+        added, deleted, path = line.split("\t")
+        files[path] = ALLOWED if added in ALLOWED else (int(added), int(deleted))
+    return files, None
+
+
+def check(text, label):
+    entry = newest_entry(text)
+    section_match = DIFF_SECTION.search(entry)
+    if not section_match:
+        fail(f"{label}: the newest entry has no diff section, so nothing says what the cut touches")
+        return
+    section = section_match.group(1)
+    base_match = BASE.search(section)
+    if not base_match:
+        fail(f"{label}: the diff section names no base commit, so the diff it states cannot be recomputed")
+        return
+    base = base_match.group(1)
+    if subprocess.run(["git", "cat-file", "-e", base + "^{commit}"], capture_output=True).returncode != 0:
+        fail(f"{label}: the base it names, {base}, does not resolve in this repository")
+        return
+    said = stated(section)
+    if not said:
+        fail(f"{label}: the diff section states no file, so this row would be judging nothing")
+        return
+    real, error = actual(base)
+    if real is None:
+        fail(f"{label}: git could not diff against {base}: {error}")
+        return
+    for path in sorted(set(real) - set(said)):
+        fail(f"{label}: {path} is in the diff against {base} and the entry does not state it")
+    for path in sorted(set(said) - set(real)):
+        fail(f"{label}: the entry states {path} and the diff against {base} does not touch it")
+    for path in sorted(set(said) & set(real)):
+        if said[path] != real[path]:
+            fail(f"{label}: {path} is {real[path][0]} added and {real[path][1]} deleted in the diff and the entry says {said[path][0]} and {said[path][1]}")
+
+
+def main():
+    text = open(RECORD, encoding="utf-8").read()
+    check(text, "the record")
+    entry = newest_entry(text)
+    section_match = DIFF_SECTION.search(entry)
+    if not failures and section_match:
+        said = stated(section_match.group(1))
+        base = BASE.search(section_match.group(1)).group(1)
+        print(f"entry numstat: the newest entry states {len(said)} file(s) and the diff against {base} touches exactly those, with the counts it states")
+
+        # 1. A file dropped from the entry.
+        first = next(iter(said))
+        # The mutation has to land inside the newest entry's section: the same path is quoted by earlier entries, and a
+        # replacement that hits one of those leaves this entry untouched and proves nothing (docs/DECISIONS.md entry 716).
+        at = text.rindex(section_match.group(0))
+        dropped = text[:at] + text[at:].replace(f"`{first}`", "`a-file-that-does-not-exist`", 1)
+        before = len(failures)
+        check(dropped, "a mutated record")
+        if len(failures) == before:
+            fail("an entry that omits a file the diff touches was accepted")
+        else:
+            print("entry numstat: an entry that omits a file the diff touches is refused")
+        del failures[before:]
+
+        # 2. A count changed.
+        added, deleted = said[first]
+        at = text.rindex(section_match.group(0))
+        bumped = text[:at] + text[at:].replace(f"`{first}` {added} added, {deleted} deleted", f"`{first}` {added + 1} added, {deleted} deleted", 1)
+        before = len(failures)
+        check(bumped, "a mutated record")
+        if len(failures) == before:
+            fail("an entry with a count that disagrees with the diff was accepted")
+        else:
+            print("entry numstat: an entry whose count disagrees with the diff is refused")
+        del failures[before:]
+
+        # 3. A file the diff does not touch.
+        at = text.rindex(section_match.group(0))
+        extra = text[:at] + text[at:].replace(section_match.group(0), section_match.group(0) + "; `no/such/file` 1 added, 0 deleted", 1)
+        before = len(failures)
+        check(extra, "a mutated record")
+        if len(failures) == before:
+            fail("an entry naming a file the diff does not touch was accepted")
+        else:
+            print("entry numstat: an entry naming a file the diff does not touch is refused")
+        del failures[before:]
+
+    if failures:
+        print(f"entry numstat: {len(failures)} failure(s)")
+        return 1
+    print("entry numstat: the entry's diff section and the commit's own diff agree file for file and count for count")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

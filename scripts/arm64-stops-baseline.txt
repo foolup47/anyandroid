@@ -1,5 +1,5 @@
-case_31 sp-sweep 3804 3942646783 StackPointer
-case_34 sp-sweep 4092 1895826400 StackPointer
+case_45 sp-sweep 5204 3942646783 StackPointer
+case_48 sp-sweep 5492 1895826400 StackPointer
 case_add_b b5b 52 1310819330 Unsupported
 case_add_negzero b4 52 509683714 Unsupported
 case_add_qnan b4 32 509683714 Unsupported
@@ -38,14 +38,14 @@ case_cvtzu_inf b4b 192 511246336 Unsupported
 case_cvtzu_neg b4b 168 1476397577 Unsupported
 case_div_inf b4 112 509679618 Unsupported
 case_div_third b4 132 509679618 Unsupported
-case_dp1src_rev b1a 12264 1522534401 Unsupported
+case_dp1src_rev b1a 12268 3670019106 Unsupported
 case_dpimm_addsub b1a 1348 2441084004 Unsupported
 case_dpimm_ccmp b1a 10248 4198629376 Unsupported
 case_dpimm_logic b1a 1508 2453675009 Unsupported
 case_dpreg_arith b1a 1612 3410233379 Unsupported
 case_dpreg_cond b1a 1636 2592260097 Unsupported
 case_dpreg_extend b1a 10224 2334261249 Unsupported
-case_dpreg_longmul b1a 1688 704644065 Unsupported
+case_dpreg_longmul b1a 1692 1258357730 Unsupported
 case_dpreg_muldiv b1a 1664 2600631297 Unsupported
 case_dup_elem b5c 156 1309410305 Unsupported
 case_eor_b b5b 196 1847663618 Unsupported
@@ -133,7 +133,7 @@ case_mul_denorm b4 92 509675522 Unsupported
 case_mul_h b5j 60 1315019778 Unsupported
 case_mul_s b5j 100 1319214082 Unsupported
 case_orr_b b5b 160 1319181314 Unsupported
-case_proof sp-sweep 772 2453671143 Unsupported
+case_proof sp-sweep 828 2453671143 Unsupported
 case_rev16_8b b5k 180 236984322 Unsupported
 case_rev16_b b5k 100 1310726146 Unsupported
 case_rev32_b b5k 60 1847592962 Unsupported
@@ -152,8 +152,8 @@ case_simd_sat b1a 3312 1847790692 Unsupported
 case_simd_sat2 b1a 3472 1315048483 Unsupported
 case_simd_sri b1a 2376 1476395978 Unsupported
 case_simd_tbl b1a 4004 1308753956 Unsupported
-case_simd_tbl2 b1a 9152 - PastEnd
-case_simd_tbl3 b1a 9472 - PastEnd
+case_simd_tbl2 b1a 9420 1308958760 Unsupported
+case_simd_tbl3 b1a 9740 1308958757 Unsupported
 case_simd_widen b1a 2556 773914658 Unsupported
 case_simd_widen2 b1a 2676 789160994 Unsupported
 case_simd_widen3 b1a 2788 252269602 Unsupported

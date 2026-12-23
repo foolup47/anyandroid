@@ -721,6 +721,9 @@ jobs:
       # The object fetch's one retry, both directions, with no network (docs/DECISIONS.md entry 715).
       - name: The object fetch retries once for an environment and never for a changed pinned input
         run: bash scripts/ci-log.sh bash scripts/row-arm64-object-retry.sh
+      # The newest entry's diff section against the commit's own diff (docs/DECISIONS.md entry 716).
+      - name: The entry's stated diff against the commit's diff
+        run: bash scripts/ci-log.sh python3 scripts/row-entry-numstat.py
       - name: The plan's closure sentences and its prose about each stage
         run: bash scripts/ci-log.sh python3 scripts/row-plan-closure.py
       # The executable tree the newest entry names, recomputed here: a hash copied into prose by hand was wrong once

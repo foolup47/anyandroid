@@ -215,6 +215,12 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
             defects += 1
             continue
         old_entry, new_entry, row_name, old_line, new_line = fields
+        # A quoted line can contain a tab - the P0 histogram prints "unsupported eor<TAB>w8, w8, w9" - and a real tab would
+        # split the field, so the file writes \t and the reader puts the tab back. Without this the format cannot describe a
+        # line whose own text contains the separator, which is a silence about exactly the lines a row prints most
+        # (docs/DECISIONS.md entry 716).
+        old_line = old_line.replace("\\t", "\t")
+        new_line = new_line.replace("\\t", "\t")
         if not old_entry.isdigit() or not new_entry.isdigit():
             print("entry block supersessions: {}: the two entry numbers have to be numbers, not {!r} and {!r}".format(path, old_entry, new_entry))
             defects += 1

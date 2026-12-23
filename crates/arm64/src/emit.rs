@@ -140,6 +140,22 @@ pub fn shl_imm(out: &mut Vec<u8>, dst: Reg, imm: u8) {
     out.push(imm);
 }
 
+/// `sar dst, imm8` - REX.W C1 /7 ib, an arithmetic shift, which is what an ASR operand needs before the logical op
+/// (docs/DECISIONS.md entry 716).
+pub fn sar_imm(out: &mut Vec<u8>, dst: Reg, imm: u8) {
+    out.push(rex(true, 0, dst.0));
+    out.push(0xc1);
+    out.push(modrm(0b11, 7, dst.0));
+    out.push(imm);
+}
+
+/// `movsxd dst, src` - REX.W 63 /r, the sign-extending move a 32-bit arithmetic operand needs.
+pub fn movsxd(out: &mut Vec<u8>, dst: Reg, src: Reg) {
+    out.push(rex(true, dst.0, src.0));
+    out.push(0x63);
+    out.push(modrm(0b11, dst.0, src.0));
+}
+
 /// `shr dst, imm8` - REX.W C1 /5 ib, a logical shift, which is the one a flag bit wants.
 pub fn shr_imm(out: &mut Vec<u8>, dst: Reg, imm: u8) {
     out.push(rex(true, 0, dst.0));

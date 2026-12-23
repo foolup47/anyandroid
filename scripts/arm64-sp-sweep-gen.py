@@ -79,6 +79,9 @@ NOT_A_REGISTER = {
     "stur_b": {RM},
     "stur_h": {RM},
     "stur_s": {RM},
+    # `rev` carries opcode2 at 20:16, which is fixed: a case that set those bits to 31 would build a different opcode
+    # rather than move a register, which is what the sweep said the first time a rev row existed (entry 716).
+    "rev_w": {RM},
     # `dup` carries imm5 at 20:16 too, and its rows now pin that field, so poking it builds a different lane width rather
     # than moving a register - the sweep said so itself: "dup_b with Rm = 31 is no longer that form" (entry 677).
     "dup_b": {RM},

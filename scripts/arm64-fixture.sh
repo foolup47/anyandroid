@@ -64,6 +64,19 @@ fixture_provenance() {
   local dir=$1 work=$2 cc=$3 src=$4 extractor i runs host_id recorded
   local -a invocations call
   local compile=1
+  # The row reads the committed fixture and compares its source's digest; it does not rebuild what it checks. A row that
+  # rebuilds cannot report that the committed fixture is older than its source, because it never reads the committed one, and
+  # the rebuild was what pushed a gate chunk past its call limit on 2026-12-23 (docs/DECISIONS.md entry 716). The assembly,
+  # the extraction and the golden comparison are the regenerator's, which is scripts/arm64-fixture-regen.sh and is the only
+  # thing that writes; it asks for them with FIXTURE_REPRODUCE=1.
+  if [ "${FIXTURE_REPRODUCE:-0}" != 1 ] && grep -q "  \.\./cases\.s\$" "$dir/pins.txt" 2>/dev/null; then
+    if ! ( cd "$dir" && sha256sum -c --quiet pins.txt >/dev/null 2>&1 ); then
+      echo "FAILED: the committed fixture does not match its pins, or is older than its source, which is the same test here; regenerate it with scripts/arm64-fixture-regen.sh"
+      return 1
+    fi
+    echo "the committed fixture is current: pins.txt holds its bytes, its golden and its source's digest, and all of them match"
+    return 0
+  fi
   extractor=${FIXTURE_OBJ_SCRIPT:-scripts/arm64-obj.py}
   # A file left over from an earlier run is not this run's evidence: the extractor's own words are removed before the compile
   # decision, so a row that prints them prints what this run produced (docs/DECISIONS.md entry 609).
@@ -220,6 +233,10 @@ fixture_provenance() {
   done
   if [ "${FIXTURE_WRITE:-0}" = 1 ]; then
     cp "$work/oracle-live.txt" "$dir/oracle.txt"
+    # The staged copy too, for the reason the bytes get the same treatment above: the case accounting and the group lines
+    # below read $work/oracle.txt, and a golden left over from the previous fixture describes a different set of cases than
+    # the bytes this run wrote (docs/DECISIONS.md entry 716).
+    cp "$work/oracle-live.txt" "$work/oracle.txt"
     echo "the golden was written from this run's oracle: $dir/oracle.txt"
   fi
   if cmp -s "$work/oracle-live.txt" "$dir/oracle.txt"; then

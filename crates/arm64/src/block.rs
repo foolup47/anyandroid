@@ -192,6 +192,11 @@ pub const ARMS: &[&str] = &[
     "and_reg",
     "orr_reg",
     "eor_reg",
+    "and_reg_w",
+    "orr_reg_w",
+    "eor_reg_w",
+    "and_imm_w",
+    "rev_w",
     "ldr_x",
     "str_x",
     "ldr_w",
@@ -303,6 +308,17 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("and_reg", 0xff20_0000, 0x8a00_0000, RD | RN | RM | ZR_OK),
     ("orr_reg", 0xff20_0000, 0xaa00_0000, RD | RN | RM | ZR_OK),
     ("eor_reg", 0xff20_0000, 0xca00_0000, RD | RN | RM | ZR_OK),
+    // The 32-bit half of the same family: sf = 0 makes these three rows the words P0 executes most, `eor w8, w8, w9` and the
+    // two `and w, w, w` forms, and their masks differ from the 64-bit rows only in bit 31, which is what keeps the two halves
+    // tiling the encoding rather than overlapping (docs/DECISIONS.md entry 716).
+    ("and_reg_w", 0xff20_0000, 0x0a00_0000, RD | RN | RM | ZR_OK),
+    ("orr_reg_w", 0xff20_0000, 0x2a00_0000, RD | RN | RM | ZR_OK),
+    ("eor_reg_w", 0xff20_0000, 0x4a00_0000, RD | RN | RM | ZR_OK),
+    // Logical immediate, 32-bit AND: `and w10, w9, #0x3f` and its two siblings are 288 + 96 + 2 + 2 of P0's 4,130
+    // instructions. N is bit 22 and the mask leaves it free, so one row is the whole immediate field rather than one value.
+    ("and_imm_w", 0xff80_0000, 0x1200_0000, RD | RN | ZR_OK),
+    // REV, 32-bit: `rev w8, w8`, four times in one P0 iteration.
+    ("rev_w", 0xffff_fc00, 0x5ac0_0800, RD | RN | ZR_OK),
     ("ldr_x", 0xffc0_0000, 0xf940_0000, RN | SP_SUPPORTED),
     ("str_x", 0xffc0_0000, 0xf900_0000, RN | SP_SUPPORTED),
     ("ldr_w", 0xffc0_0000, 0xb940_0000, RN | SP_SUPPORTED),
@@ -1136,6 +1152,44 @@ fn wide_arm_name(opc: u32, sf: bool, hw: u32) -> &'static str {
     }
 }
 
+/// The architecture's DecodeBitMasks for a logical immediate, over `datasize` bits. `None` is a mask the encoding does not
+/// define, which the arm turns into a refusal rather than a wrong answer (docs/DECISIONS.md entry 716).
+fn logical_immediate(n: u32, immr: u8, imms: u8, datasize: u32) -> Option<u64> {
+    let combined = (n << 6) | u32::from(!imms & 0x3f);
+    if combined == 0 {
+        return None;
+    }
+    let len = 31 - combined.leading_zeros();
+    if len < 1 || (1u32 << len) > datasize {
+        return None;
+    }
+    let levels = (1u32 << len) - 1;
+    let s = u32::from(imms) & levels;
+    if s == levels {
+        return None;
+    }
+    let r = u32::from(immr) & levels;
+    let esize = 1u32 << len;
+    let elem_mask = if esize == 32 {
+        u32::MAX
+    } else {
+        (1u32 << esize) - 1
+    };
+    let ones = (1u32 << (s + 1)) - 1;
+    let rotated = if r == 0 {
+        ones
+    } else {
+        ((ones >> r) | (ones << (esize - r))) & elem_mask
+    };
+    let mut out = 0u64;
+    let mut shift = 0;
+    while shift < datasize {
+        out |= u64::from(rotated) << shift;
+        shift += esize;
+    }
+    Some(out)
+}
+
 fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
     let unsupported = BuildError::Unsupported { pc, word };
     let rd = word & 0x1f;
@@ -1302,6 +1356,94 @@ fn translate(a: &mut Asm, word: u32, pc: u64) -> Result<Flow, BuildError> {
             0x2 => emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RCX),
             _ => return Err(unsupported),
         }
+        st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // Logical shifted register, 32-bit, LSL only: `and w`, `orr w`, `eor w`. The operands are the low 32 bits of the
+    // context's registers and the result is zero-extended into the destination, which is what a 32-bit write does. These are
+    // three of the ten words that carried 97.2% of P0's refusals: `eor w8, w8, w9` 392 times, `and w9, w8, w9` 96 and
+    // `eor w8, w8, w10` 6 (docs/DECISIONS.md entries 694 and 716).
+    if word & 0xff20_0000 == 0x0a00_0000
+        || word & 0xff20_0000 == 0x2a00_0000
+        || word & 0xff20_0000 == 0x4a00_0000
+    {
+        let op = word & 0xff20_0000;
+        a.name(match op {
+            0x0a00_0000 => "and_reg_w",
+            0x2a00_0000 => "orr_reg_w",
+            _ => "eor_reg_w",
+        });
+        let shift = (word >> 22) & 0x3;
+        let amount = ((word >> 10) & 0x3f) as u8;
+        if amount > 31 {
+            return Err(unsupported);
+        }
+        ld_x(a, Reg::RAX, rn);
+        ld_x(a, Reg::RCX, rm);
+        emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        emit::mov_reg32(&mut a.bytes, Reg::RCX, Reg::RCX);
+        // LSL, LSR and ASR. The operand is truncated to its 32 bits before the shift, because a logical shift of a 32-bit
+        // value is not the same as the low half of a 64-bit shift; ASR sign-extends first and the result is truncated again
+        // below. ROR is the fourth shift type and is refused, which is the only shift type this family does not take.
+        match shift {
+            0 => {
+                if amount != 0 {
+                    emit::shl_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            1 => {
+                if amount != 0 {
+                    emit::shr_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            2 => {
+                emit::movsxd(&mut a.bytes, Reg::RCX, Reg::RCX);
+                if amount != 0 {
+                    emit::sar_imm(&mut a.bytes, Reg::RCX, amount);
+                }
+            }
+            _ => return Err(unsupported),
+        }
+        match op {
+            0x0a00_0000 => emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX),
+            0x2a00_0000 => emit::or_reg(&mut a.bytes, Reg::RAX, Reg::RCX),
+            _ => emit::xor_reg(&mut a.bytes, Reg::RAX, Reg::RCX),
+        }
+        emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // Logical immediate, 32-bit AND: `and w10, w9, #0x3f` and its siblings, 388 of P0's 4,130 instructions. The immediate
+    // is decoded from N:immr:imms by the architecture's own rule rather than tabulated, so every legal mask is this one form
+    // and a mask the rule rejects is a refusal rather than a wrong answer.
+    if word & 0xff80_0000 == 0x1200_0000 {
+        a.name("and_imm_w");
+        let n = (word >> 22) & 1;
+        let immr = ((word >> 16) & 0x3f) as u8;
+        let imms = ((word >> 10) & 0x3f) as u8;
+        let mask = match logical_immediate(n, immr, imms, 32) {
+            Some(m) => m,
+            None => return Err(unsupported),
+        };
+        ld_x(a, Reg::RAX, rn);
+        emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        emit::mov_imm64(&mut a.bytes, Reg::RCX, mask);
+        emit::and_reg(&mut a.bytes, Reg::RAX, Reg::RCX);
+        emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        st_x(a, rd, Reg::RAX);
+        return Ok(Flow::Next);
+    }
+
+    // REV, 32-bit: `rev w8, w8`, the bytes of the low word reversed and zero-extended. Four in one P0 iteration, and the
+    // first byte-order form in the table.
+    if word & 0xffff_fc00 == 0x5ac0_0800 {
+        a.name("rev_w");
+        ld_x(a, Reg::RAX, rn);
+        emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
+        emit::bswap32(&mut a.bytes, Reg::RAX);
+        emit::mov_reg32(&mut a.bytes, Reg::RAX, Reg::RAX);
         st_x(a, rd, Reg::RAX);
         return Ok(Flow::Next);
     }
