@@ -34870,3 +34870,78 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
 
 Executable tree: `8d9cb390a4d5244b` over 1113 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 721. A narrowed chain run binds every name, so it can reach the trap
+
+**1. What the Windows run measured instead of a name.** The chain probe bisects the names nothing provides: half go to trap a, half to trap b, the child dies in one, and the search narrows to that half. The narrowed run passed only the candidates to the child, so every name the search had excluded was bound to nothing - and the loader refused the load at the first of them. The Windows run of 719 shows it exactly: run 1 bound 85 to trap a and 86 to trap b, 171 in all, and the child trapped; run 2 bound 42 and 43, and the child printed `load refused: symbol: inet_pton@LIBC is undefined in the object and neither libandroid.so, ... nor the host's table provides it`. A run that cannot load cannot reach a trap, so the search could never narrow past its first step on this object, and the three checks that depend on a narrowed run failed with it.
+
+**2. The fix: a third trap, and every name bound in every run.** The run binds the names outside the current candidate set
+to `trap_c`, so a narrowed run binds every name instead of dropping half of them, and a child that dies in `trap_c` stops the
+loop with "the search had already excluded it" rather than being read as an ending. The first version of this branch matched
+the phrase `outside the candidate set`, which the child prints **when it binds** `trap_c`, so a child that died in group b was
+read as a broken search and the loop stopped two runs early - on a run that still printed `checks: 8 of 8 passed`. The branch
+now matches the trap's own death line, `the object called a name outside the candidate set`, and sits after the group-b branch.
+
+**3. The check that can fail for the reason it names, and the first one that could not.** The assertion lives in the probe's
+existing "every name nothing provides was bound" check rather than in a ninth one, because a new check changes the probe's
+total and an older entry quotes that total. Its first version summed `a + b + outside` against the trap set - a tautology over
+vectors the loop had just built from a split and its complement - and it stayed true when the child was handed an empty third
+set, which is the defect itself. It now reads the counts out of the child's own bind lines and compares their total with the
+trap set's size, with one added for the run that binds its single name to the naming trap. `scripts/row-chain-narrowing.sh`
+is the row: a fixture with eight undefined names whose constructor calls `t5`, so the search narrows here, where the measured
+object completes its load in the first run and never does.
+
+```
+chain narrowing: run 4: one name left, bound to the trap that prints it: t5
+chain narrowing: the object's start-up code reaches t5 first, from the group not in any refusal group: the trap that ended the child named it
+chain narrowing: checks: 8 of 8 passed
+```
+
+The mutation drives the empty set through `CHAIN_DROP_OUTSIDE`, and the bound check reds on it at 5 of 8: the two checks
+that redded by accident at 719 red beside it, because a child handed a subset cannot load, and a refused load reaches no
+ending for those checks to read. The bound check is now one of the ones that catches it, from the child's own bind lines.
+
+**4. What it does not establish.** It does not name the Windows name: this host's object traps nothing, and the run that will name the group is the next Windows probe's. It does not establish that the Windows probe now passes - the three checks that failed there depend on the ending the child reaches, and this cut only makes reaching it possible. And it does not size the 171: that is a measurement of the Windows shim's shortfall, not of this example.
+
+**4c. A sentence of this entry's own first draft that was wrong, kept rather than replaced.** It said the bound check reds
+"while the probe's total falls to 7 of 8 - the two checks that redded by accident at 719 are not the ones that catch it now".
+Both halves were wrong: the measured mutated run is 5 of 8, not 7, and the two ending checks red *beside* the bound check,
+because handing the child a subset makes the load refuse and a refused load reaches no ending. The row's own assertion was
+loose enough to accept any total from 0 to 7, so nothing caught the number; it now names 5 exactly. That is the fifth
+assertion today that could not fail for the reason it named, and the second in this cut.
+
+**4b. Two corrections to earlier entries, and one to the transport.** Entry 720's commit on main carries the builder's
+commit header instead of its title, because the tarball transport commits the builder's commit file as the message; the tree,
+the diff and the entry are correct, and the message was left rather than rewritten. And this cut arrives as a git bundle
+rather than a tarball, so the commit object itself travels: the base resolves because the bundle's parent is main's head as
+read from the remote, the id is real because the object is the one committed, and the message is the message.
+
+**5. The diff, as files and line counts.** `git diff --numstat` against 2d04611353d8af2fbe46d1699f985b1f81c916ef: `docs/DECISIONS.md` 75 added, 0 deleted; `crates/native/examples/chain.rs` 110 added, 12 deleted; `scripts/row-chain-narrowing.sh` 67 added, 0 deleted; `scripts/gate.sh` 4 added, 1 deleted; `.github/workflows/ci.yml` 1 added, 1 deleted; `.github/workflows/native-loader.yml` 2 added, 0 deleted. That is all 6 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish which name the Windows start-up code reaches, and it does not make the Windows probe green by itself: the checks that failed on 719 depend on the child reaching a trap and on what the child's ending is called, and only the run can say whether they hold now. It also does not establish that `trap_c` never fires - if it fires, the search is wrong about where the name is, and that would be a finding this entry does not have.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
+
+Executable tree: `c73046a5669ae076` over 1114 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

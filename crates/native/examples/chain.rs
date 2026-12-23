@@ -126,7 +126,7 @@ fn main() {
 
     // The instrument, measured before the object is used: the trap called directly in a child, with a name in
     // it, so the row's claim about the trap does not rest on a run that happens to reach one.
-    let instrument = run_child(&path, 0, &[], &[], Some(SELF_TEST_NAME), true);
+    let instrument = run_child(&path, 0, &[], &[], &[], Some(SELF_TEST_NAME), true);
     println!("instrument: the trap called directly in a child, with the name {SELF_TEST_NAME}");
     println!(
         "instrument: the child ended: {}",
@@ -140,6 +140,34 @@ fn main() {
     // The search. Each run binds a candidate set to two traps and the child dies in one of them.
     let mut candidates: Vec<String> = strong.clone();
     let mut runs = 0usize;
+    // Every run must bind the whole trap set: a narrowed run that leaves names unbound refuses the load at the first of
+    // them and measures nothing (docs/DECISIONS.md entry 721).
+    let mut all_bound = true;
+    // Read from the child's own bind lines rather than from the vectors this loop built: a sum over a split of a list and
+    // its complement is a tautology, and it stayed true when the child was handed an empty third set - the defect itself
+    // (docs/DECISIONS.md entry 721).
+    let bound_in_child = |outcome: &Outcome| -> Option<usize> {
+        let mut total = 0usize;
+        let mut seen = 0usize;
+        for line in outcome.stderr.lines() {
+            for tag in [
+                "chain: bound to trap a (",
+                "chain: bound to trap b (",
+                "chain: bound to trap c, outside the candidate set (",
+            ] {
+                if let Some(rest) = line.strip_prefix(tag) {
+                    seen += 1;
+                    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+                    total += digits.parse::<usize>().unwrap_or(0);
+                }
+            }
+        }
+        if seen == 0 {
+            None
+        } else {
+            Some(total)
+        }
+    };
     let mut trap_runs: Vec<Outcome> = Vec::new();
     let mut answer: Option<(String, Outcome)> = None;
     let mut returned: Option<Outcome> = None;
@@ -150,8 +178,14 @@ fn main() {
         if candidates.len() == 1 {
             let name = candidates[0].clone();
             println!("run {runs}: one name left, bound to the trap that prints it: {name}");
-            let outcome = run_child(&path, runs, &[], &[], Some(&name), false);
+            let outside: Vec<String> = strong.iter().filter(|n| **n != name).cloned().collect();
+            let outcome = run_child(&path, runs, &[], &[], &outside, Some(&name), false);
             report(&runs, &outcome);
+            // The one name is bound to the naming trap, not to a, b or c, so the child's own count is one short of the set.
+            match bound_in_child(&outcome) {
+                Some(total) if total + 1 == strong.len() => {}
+                _ => all_bound = false,
+            }
             if outcome.stderr.contains("nothing provides") && outcome.stderr.contains(&name) {
                 answer = Some((name, outcome));
             } else if let Some(line) = outcome
@@ -170,13 +204,35 @@ fn main() {
         let half = candidates.len() / 2;
         let a = candidates[..half].to_vec();
         let b = candidates[half..].to_vec();
+        // Every name is bound in every run: the candidates to a trap that says which half, and the rest to a trap that
+        // says the search was wrong. Leaving the rest unbound is what made a narrowed run refuse the load
+        // (docs/DECISIONS.md entry 721).
+        // The mutation the row drives: with `CHAIN_DROP_OUTSIDE` set, the child is handed an empty third set, which is the
+        // 719 defect exactly. The bound check has to red on that, from the child's own lines
+        // (docs/DECISIONS.md entry 721).
+        let outside: Vec<String> = if std::env::var_os("CHAIN_DROP_OUTSIDE").is_some() {
+            Vec::new()
+        } else {
+            strong
+                .iter()
+                .filter(|n| !candidates.contains(n))
+                .cloned()
+                .collect()
+        };
         println!(
-            "run {runs}: {} names bound to trap a, {} to trap b",
+            "run {runs}: {} names bound to trap a, {} to trap b, {} outside the candidate set, {} in all of {} the trap set holds",
             a.len(),
-            b.len()
+            b.len(),
+            outside.len(),
+            a.len() + b.len() + outside.len(),
+            strong.len()
         );
-        let outcome = run_child(&path, runs, &a, &b, None, false);
+        let outcome = run_child(&path, runs, &a, &b, &outside, None, false);
         report(&runs, &outcome);
+        match bound_in_child(&outcome) {
+            Some(total) if total == strong.len() => {}
+            _ => all_bound = false,
+        }
         if outcome.stderr.contains("group a") {
             println!("run {runs}: the child reached a name in group a");
             println!(
@@ -195,6 +251,17 @@ fn main() {
             );
             candidates = b;
             trap_runs.push(outcome);
+        } else if outcome
+            .stderr
+            .contains("the object called a name outside the candidate set")
+        {
+            // The trap's own death line, not the phrase its bind line carries: the child prints that phrase before it
+            // loads, so matching it here read every group-b death as a broken search (docs/DECISIONS.md entry 721).
+            println!(
+                "run {runs}: the child reached a name the search had already excluded, so the narrowing is wrong and this run measured nothing"
+            );
+            other = Some(outcome);
+            break;
         } else if let Some(line) = outcome
             .stdout
             .lines()
@@ -289,14 +356,15 @@ fn main() {
         trap_outcomes.iter().all(|o| died_by_signal(o)),
     ));
     checks.push((
-        "the load completed under the trap table, or a trap ended it, so every name nothing provides was bound"
+        "the load completed under the trap table, or a trap ended it, so every name nothing provides was bound - and every run bound the whole set, so a narrowed run still covered every name"
             .to_string(),
-        match (&returned, &answer, &other) {
-            (Some(o), _, _) => o.stdout.contains("load was accepted"),
-            (_, Some(_), _) => true,
-            (_, _, Some(_)) => true,
-            _ => false,
-        },
+        all_bound
+            && match (&returned, &answer, &other) {
+                (Some(o), _, _) => o.stdout.contains("load was accepted"),
+                (_, Some(_), _) => true,
+                (_, _, Some(_)) => true,
+                _ => false,
+            },
     ));
     checks.push((
         "a trap that ended the child named the name the search narrowed to, and a completed load said so"
@@ -402,6 +470,7 @@ fn run_child(
     runs: usize,
     a: &[String],
     b: &[String],
+    c: &[String],
     one: Option<&str>,
     self_test: bool,
 ) -> Outcome {
@@ -421,6 +490,9 @@ fn run_child(
     }
     for name in b {
         command.arg("--b").arg(name);
+    }
+    for name in c {
+        command.arg("--c").arg(name);
     }
     if let Some(name) = one {
         if self_test {
@@ -469,6 +541,7 @@ fn child(args: &[String]) -> ! {
     let mut path: Option<String> = None;
     let mut a: Vec<String> = Vec::new();
     let mut b: Vec<String> = Vec::new();
+    let mut c: Vec<String> = Vec::new();
     let mut one: Option<String> = None;
     let mut self_test = false;
     let mut at = 0;
@@ -483,6 +556,12 @@ fn child(args: &[String]) -> ! {
             "--b" => {
                 if let Some(n) = args.get(at + 1) {
                     b.push(n.clone());
+                }
+                at += 2;
+            }
+            "--c" => {
+                if let Some(n) = args.get(at + 1) {
+                    c.push(n.clone());
                 }
                 at += 2;
             }
@@ -510,6 +589,13 @@ fn child(args: &[String]) -> ! {
     if !b.is_empty() {
         eprintln!("chain: bound to trap b ({}): {}", b.len(), b.join(" "));
     }
+    if !c.is_empty() {
+        eprintln!(
+            "chain: bound to trap c, outside the candidate set ({}): {}",
+            c.len(),
+            c.join(" ")
+        );
+    }
     if self_test {
         if let Ok(mut slot) = ONE.lock() {
             *slot = one.clone();
@@ -528,6 +614,9 @@ fn child(args: &[String]) -> ! {
     }
     for name in &b {
         bind(&mut host, name, trap_b as *const () as usize);
+    }
+    for name in &c {
+        bind(&mut host, name, trap_c as *const () as usize);
     }
     if let Some(name) = &one {
         if let Ok(mut slot) = ONE.lock() {
@@ -580,6 +669,15 @@ extern "C" fn trap_a() -> ! {
 
 extern "C" fn trap_b() -> ! {
     die("a name in group b")
+}
+
+/// The names outside the current candidate set. They are still bound, because a narrowed run that leaves half the
+/// object's imports unbound refuses at the first of them and never reaches a trap at all - which is what happened on the
+/// Windows probe at 719: run 2 bound 42 and 43 and the load stopped at `inet_pton`
+/// (docs/DECISIONS.md entry 721). A child that dies here reached a name the search had already excluded, which is a
+/// finding about the search and not a measurement.
+extern "C" fn trap_c() -> ! {
+    die("a name outside the candidate set")
 }
 
 extern "C" fn trap_one() -> ! {

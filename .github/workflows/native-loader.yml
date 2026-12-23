@@ -474,6 +474,8 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-skia-binaries.sh
       - name: A guest's own dependency image is loaded and in the resolution scope
         run: bash scripts/ci-log.sh bash scripts/row-loader-dependencies.sh
+      - name: The chain probe's narrowed runs, on a fixture where the search narrows
+        run: bash scripts/ci-log.sh bash scripts/row-chain-narrowing.sh
       - name: The object's start-up arrays, read after the relocations that fill them
         run: bash scripts/ci-log.sh bash scripts/row-loader-init-order.sh
       - name: The shim's shared object and its Rust table answer the same census names
