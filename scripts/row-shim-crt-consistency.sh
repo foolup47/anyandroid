@@ -127,6 +127,35 @@ if [ "$failures" -eq 0 ]; then
   echo "shim crt: windows.c defines no fprintf and the export list still asks for the name"
 fi
 
+# The same collision one file over: crates/shim/c/versions.c also defines fprintf, and nothing but the fact that two different
+# scripts build the two sides keeps it out of this DLL - build-shim-dll.sh compiles windows.c and strings.c and never mentions
+# versions.c, which scripts/build-shim.sh compiles on the ELF path. A fact that holds because two scripts happen not to name a
+# file is not a fact the tree asserts, so the list is one file with a guard and this drives both (docs/DECISIONS.md entry 737).
+. scripts/shim-dll-c-sources.sh
+for src in crates/shim/c/windows.c crates/shim/c/strings.c; do
+  if ! shim_dll_source_ok "$src" 2>/dev/null; then
+    echo "shim crt: FAILED: the DLL's source guard refuses $src, which the list names" >&2
+    failures=$((failures + 1))
+  fi
+done
+if shim_dll_source_ok crates/shim/c/versions.c 2>"$scratch/versions.why"; then
+  echo "shim crt: FAILED: the DLL's source guard accepts versions.c, which defines fprintf and would answer C2084 there" >&2
+  failures=$((failures + 1))
+elif ! grep -q 'versions.c defines fprintf' "$scratch/versions.why"; then
+  echo "shim crt: FAILED: the guard refused versions.c without naming the collision: $(cat "$scratch/versions.why")" >&2
+  failures=$((failures + 1))
+fi
+# Every compile the build does goes through the guard, so a source cannot arrive by being compiled rather than listed.
+compiles=$(grep -cE '(MSYS2_ARG_CONV_EXCL|[[:space:]]cc )[[:space:]]*-c .*crates/shim/c/[A-Za-z0-9_]+\.c' scripts/build-shim-dll.sh || true)
+guarded=$(grep -cE 'shim_dll_source_ok crates/shim/c/[A-Za-z0-9_]+\.c' scripts/build-shim-dll.sh || true)
+if [ "${compiles:-0}" -eq 0 ] || [ "${guarded:-0}" -lt "${compiles:-0}" ]; then
+  echo "shim crt: FAILED: build-shim-dll.sh has ${compiles:-0} compile line(s) and ${guarded:-0} guarded, so a source can be compiled without being on the list" >&2
+  failures=$((failures + 1))
+fi
+if [ "$failures" -eq 0 ]; then
+  echo "shim crt: the DLL's C source list is asserted, versions.c is refused by name, and every compile goes through the guard (${compiles:-0} compile line(s), ${guarded:-0} guarded)"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "shim crt: $failures case(s) failed" >&2
   exit 1

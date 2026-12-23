@@ -24,3 +24,30 @@ out=$(cargo run -q -p anyandroid-arm64 --example frontier -- "$obj" JNI_OnLoad 2
   exit 1
 }
 printf '%s\n' "$out" | sed 's/^/arm64 frontier: /'
+
+# The assertion, and it is deliberately not a block count: the frontier moves as the harness improves, so a row pinned to one
+# block would have to be edited every time it did, and a row that has to be edited to stay green stops being evidence. What is
+# asserted is the shape of a measured frontier - at least one block ran, and the line names the guest address it faulted at,
+# the symbol before it and the plus-offset into that symbol (docs/DECISIONS.md entry 737).
+frontier_assert() { # output, label
+  local line
+  line=$(printf '%s\n' "$1" | grep -E '^frontier: faulted after [1-9][0-9]* block\(s\) at guest 0x[0-9a-f]+; the symbol before it is [^ ]+ at 0x[0-9a-f]+ plus 0x[0-9a-f]+$' | head -1)
+  if [ -z "$line" ]; then
+    echo "arm64 frontier: FAILED: $2: no fault line carrying at least one block, a guest address, a symbol and a plus-offset into it" >&2
+    printf '%s\n' "$1" | sed 's/^/arm64 frontier:   /' >&2
+    return 1
+  fi
+  return 0
+}
+frontier_assert "$out" "the frontier on the pinned object" || exit 1
+echo "arm64 frontier: the run faulted after at least one block, and the line names a symbol and a plus-offset into it"
+
+# And the assertion can fail for the reason it names: a run that executes no blocks must be refused. This is the case the row
+# could not see before - it printed whatever came back and exited 0, so an example that faulted before its first block would
+# have passed as a frontier (docs/DECISIONS.md entry 737).
+empty=$(cargo run -q -p anyandroid-arm64 --example frontier -- "$obj" JNI_OnLoad 0 2>/dev/null) || true
+if frontier_assert "$empty" "a run of zero blocks" 2>/dev/null; then
+  echo "arm64 frontier: FAILED: the assertion accepted a run that executed no blocks, so it cannot fail for the reason it names" >&2
+  exit 1
+fi
+echo "arm64 frontier: a run of zero blocks is refused by the same assertion"

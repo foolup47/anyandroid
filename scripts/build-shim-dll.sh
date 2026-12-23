@@ -67,6 +67,10 @@ cl_path=$(find_cl) || cl_path=""
 # an artifact cargo reports under the manifest's kinds - or produce one it does not report at all (docs/DECISIONS.md entry 514).
 # Which compiler can build a Windows object is decided once, here, before anything is handed to one: the probe runs first
 # and its verdict - `win_cc` - is what both C files are built with (docs/DECISIONS.md entry 524).
+# The C sources this DLL compiles live in one list, and every compile below goes through its guard (entry 737).
+. scripts/shim-dll-c-sources.sh
+echo "build-shim-dll: the DLL's C side is compiled from: $shim_dll_c_sources"
+
 win_obj=""
 probe=${TMPDIR:-/tmp}/anyandroid-shim-winprobe.c
 probe_obj=${probe%.c}.obj
@@ -172,10 +176,12 @@ if [ -z "$win_cc" ]; then
   echo "build-shim-dll: no C compiler on this host can build a Windows object, so crates/shim/c/windows.c is not compiled here and the link will ask the image for names only that file supplies"
 elif [ "$win_cc" = cl ]; then
   win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
+  shim_dll_source_ok crates/shim/c/windows.c || exit 1
   MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(shim_win_path "$win_obj")" "$(shim_win_path crates/shim/c/windows.c)" || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cl at $cl_path" >&2; exit 1; }
   echo "build-shim-dll: crates/shim/c/windows.c: compiler cl at $cl_path, CRT $shim_crt, so FILE * values cross no boundary"
 else
   win_obj=${TMPDIR:-/tmp}/anyandroid-shim-windows.obj
+  shim_dll_source_ok crates/shim/c/windows.c || exit 1
   cc -c -o "$win_obj" crates/shim/c/windows.c || { echo "build-shim-dll: crates/shim/c/windows.c did not compile with cc at $cc_path" >&2; exit 1; }
   echo "build-shim-dll: crates/shim/c/windows.c: compiler cc at $cc_path, CRT $shim_crt, so FILE * values cross no boundary"
 fi
@@ -207,14 +213,17 @@ if [ -f crates/shim/c/strings.c ]; then
   # a path bug - gating on the path would hand strings.c to a compiler that cannot build it and lose the C side that
   # already worked (docs/DECISIONS.md entry 524).
   if [ "$win_cc" = cl ]; then
+    shim_dll_source_ok crates/shim/c/strings.c || exit 1
     MSYS2_ARG_CONV_EXCL='*' "$cl_path" -nologo -c -Fo"$(shim_win_path "$c_obj")" "$(shim_win_path crates/shim/c/strings.c)" >/dev/null || { echo "build-shim-dll: strings.c did not compile with cl at $cl_path" >&2; exit 1; }
     echo "build-shim-dll: strings.c was compiled by cl at $cl_path"
   elif [ "$win_cc" = cc ]; then
+    shim_dll_source_ok crates/shim/c/strings.c || exit 1
     cc -c -o "$c_obj" crates/shim/c/strings.c || { echo "build-shim-dll: strings.c did not compile with cc" >&2; exit 1; }
     echo "build-shim-dll: strings.c was compiled by cc at $(command -v cc)"
   elif command -v cc >/dev/null 2>&1; then
     # No Windows compiler was found at all, so this host will not link a DLL anyway; strings.c is portable C and is built
     # here by whatever cc exists, which keeps the local measurement of the C side meaningful.
+    shim_dll_source_ok crates/shim/c/strings.c || exit 1
     cc -c -o "$c_obj" crates/shim/c/strings.c || { echo "build-shim-dll: strings.c did not compile with cc" >&2; exit 1; }
     echo "build-shim-dll: no Windows compiler was found, so strings.c was compiled by cc at $(command -v cc) for this host's own use"
   else
