@@ -43,6 +43,19 @@ shim_crt_choice() {
   esac
 }
 
+# The wiring, from what the probes found to the decision above: `win_cc` is `cl` only when cl itself accepted the probe, and
+# anything else means the C side would come from `cc`, whose kind is the second argument. It is a function so a row can drive
+# all four combinations - the wiring was where the defect lived, and a row that only drove the decision could not see it
+# (docs/DECISIONS.md entry 729).
+shim_crt_decide() {
+  local win_cc="${1-}" cc_kind="${2-}"
+  if [ "$win_cc" = cl ]; then
+    shim_crt_choice yes "$cc_kind"
+  else
+    shim_crt_choice no "$cc_kind"
+  fi
+}
+
 # The include path cl needs when it says windows.h has no include path set: the MSVC include directory beside cl itself, and
 # the newest Windows SDK's ucrt, um and shared directories. Prints a `;`-separated list of the directories it found, or
 # nothing when it found none. It reads the filesystem rather than assuming a layout, and every directory it returns exists.

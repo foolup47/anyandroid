@@ -26,13 +26,17 @@ expect() { # name expected actual
   fi
 }
 
-expect "cl accepted, any cc" "cl msvc" "$(shim_crt_choice yes mingw)"
-expect "no cl, an MSVC-compatible cc" "cc msvc" "$(shim_crt_choice no msvc)"
+# The wiring first, because that is where the defect was: the build derived "cl accepted" from "some compiler accepted", so a
+# host with no cl was routed to a cl that was not there and the mingw case was routed to cl's C1034 instead of to the refusal
+# (docs/DECISIONS.md entry 729). These four cases are the four combinations the probes can produce.
+# The label on the first case is the one entry 728 quotes, so the line that entry carries is still a line this row prints.
+expect "cl accepted, any cc" "cl msvc" "$(shim_crt_decide cl mingw)"
+expect "no cl, an MSVC-compatible cc" "cc msvc" "$(shim_crt_decide cc msvc)"
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-if shim_crt_choice no mingw >/dev/null 2>"$scratch/mingw"; then
+if shim_crt_decide cc mingw >/dev/null 2>"$scratch/mingw"; then
   echo "shim crt: FAILED: a mingw cc against the MSVC CRT was accepted instead of refused" >&2
   failures=$((failures + 1))
 else
@@ -41,7 +45,7 @@ else
   echo "shim crt: a mingw cc against the MSVC CRT is refused, naming the compiler, the CRT and the FILE * boundary"
 fi
 
-if shim_crt_choice no none >/dev/null 2>"$scratch/none"; then
+if shim_crt_decide "" none >/dev/null 2>"$scratch/none"; then
   echo "shim crt: FAILED: no compiler at all was accepted" >&2
   failures=$((failures + 1))
 else
@@ -58,10 +62,13 @@ fi
 
 # The include path: a fabricated layout with two SDK versions, so picking the newest is a fact this row can check.
 vs="$scratch/vs/VC/Tools/MSVC/14.29.30133"
-mkdir -p "$vs/include" "$scratch/kits/10.0.1/ucrt" "$scratch/kits/10.0.1/um" "$scratch/kits/10.0.9/ucrt" "$scratch/kits/10.0.9/um" "$scratch/kits/10.0.9/shared"
+# 10.0.9 against 10.0.10 on purpose: directory order sorts 10.0.9 above 10.0.10 and version order sorts 10.0.10 above 10.0.9,
+# so a fixture that used 10.0.1 could not tell the two orderings apart and would pass on the wrong one (docs/DECISIONS.md
+# entry 729).
+mkdir -p "$vs/include" "$scratch/kits/10.0.1/ucrt" "$scratch/kits/10.0.1/um" "$scratch/kits/10.0.9/ucrt" "$scratch/kits/10.0.9/um" "$scratch/kits/10.0.9/shared" "$scratch/kits/10.0.10/ucrt" "$scratch/kits/10.0.10/um" "$scratch/kits/10.0.10/shared"
 found=$(shim_crt_include "$vs/bin/HostX64/x64/cl.exe" "$scratch/kits")
 expect "the MSVC include and the newest SDK's three directories" \
-  "$vs/include;$scratch/kits/10.0.9/ucrt;$scratch/kits/10.0.9/um;$scratch/kits/10.0.9/shared" "$found"
+  "$vs/include;$scratch/kits/10.0.10/ucrt;$scratch/kits/10.0.10/um;$scratch/kits/10.0.10/shared" "$found"
 
 empty=$(shim_crt_include "$scratch/nothing/bin/HostX64/x64/cl.exe" "$scratch/absent")
 expect "no layout, no include path" "" "$empty"

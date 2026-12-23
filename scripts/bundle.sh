@@ -42,6 +42,16 @@ if [ "$n" = "--git" ] || [ "${2-}" = "--git" ]; then
   fi
   git bundle create "/downloads/$n.bundle" "$base..HEAD" || exit 1
   git bundle verify "/downloads/$n.bundle" | tail -3
+  # The manifest rides with the bundle, from the commit rather than from the worktree: the bundle carries blobs, so a manifest
+  # of the checkout could describe bytes the bundle does not hold (docs/DECISIONS.md entry 729). One row per blob,
+  # `<sha256>  <size>  <path>`, sorted by path.
+  manifest="/downloads/tree-manifest-$n.txt"
+  git ls-tree -r HEAD | while read -r mode type sha path; do
+    size=$(git cat-file -s "$sha")
+    hash=$(git cat-file blob "$sha" | sha256sum | cut -d' ' -f1)
+    printf '%s  %s  %s\n' "$hash" "$size" "$path"
+  done | sort -k3 > "$manifest"
+  echo "bundle: $manifest, $(awk 'END { print NR }' "$manifest") row(s) from the commit's own tree"
   echo "bundle: /downloads/$n.bundle"
   exit 0
 fi

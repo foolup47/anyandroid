@@ -46,6 +46,19 @@ check() { # name expected actual
   fi
 }
 
+# 0. The isolation is the row's, not the host's: a cygpath stub on the OUTER PATH must be invisible inside the run, because
+# dropping `env -i` to make MINGW start bash could otherwise hand the decision back to the host (docs/DECISIONS.md entry 729).
+mkdir -p "$scratch/outer"
+cat > "$scratch/outer/cygpath" <<'STUB'
+#!/bin/bash
+echo "OUTER-CYGPATH-SHOULD-NOT-BE-SEEN"
+STUB
+chmod +x "$scratch/outer/cygpath"
+# `convert` is the row's own launcher, so the stub goes on this script's PATH for one call: if the launcher stopped overriding
+# PATH, the stub would answer and the case below would read its word instead of the inline rewrite.
+outer=$(PATH="$scratch/outer:$PATH" convert '/c/Users/me/a.obj')
+check "a cygpath on the outer PATH is invisible inside the launcher" 'C:/Users/me/a.obj' "$outer"
+
 # 1. A path already in Windows form is passed through byte for byte.
 check "a Windows path passes through" 'C:/Users/me/a.obj' "$(convert 'C:/Users/me/a.obj')"
 

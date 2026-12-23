@@ -147,9 +147,10 @@ fi
 rm -f "$probe" "$probe_obj"
 # The decision, and it refuses rather than falling back: a mingw C side linked against the MSVC CRT is the state that built a
 # clean DLL which faulted as soon as a guest called into it (docs/DECISIONS.md entry 728).
-if [ -n "$win_cc" ]; then cl_ok=yes; else cl_ok=no; fi
-if [ "$cl_ok" = yes ]; then cc_kind=none; fi
-choice=$(shim_crt_choice "$cl_ok" "$cc_kind") || exit 1
+# `win_cc` is `cl` only when cl itself accepted the probe. Reading it as "some compiler accepted" routed a host with no cl to a
+# cl that was not there, and routed the mingw case to cl's C1034 instead of to the refusal that names the mixture
+# (docs/DECISIONS.md entry 729).
+choice=$(shim_crt_decide "$win_cc" "$cc_kind") || exit 1
 shim_compiler=${choice%% *}
 shim_crt=${choice##* }
 if [ "$shim_compiler" = cl ]; then win_cc=cl; else win_cc=cc; fi

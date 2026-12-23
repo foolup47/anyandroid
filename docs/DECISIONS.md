@@ -35276,3 +35276,47 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
 
 Executable tree: `9302bb4e5e140d39` over 1125 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 729. The rows that guard the last two cuts are proved against the host, not by it
+
+**1. The launcher fix could have handed a decision back to the host.** This entry is about the two rows that guard the last two cuts, and about the manifest that carries them, because a row that passes by accident is the same defect as a check that cannot fail. 728 replaced `env -i PATH=... bash -c` with a `PATH` override, because `env -i` does not start bash on MINGW and the row exited 127 with every conversion empty. The row's whole point is that cygpath's presence must be the row's decision and not the host's, and a launcher that stopped isolating would have made the row pass by giving that decision away. The row now proves the isolation instead of assuming it: it puts a cygpath stub on its own PATH for one call and asserts the launcher's result is still the inline rewrite, so a launcher that stopped overriding `PATH` would read the stub's word and red. That case is first in the row, because everything after it depends on the isolation being real.
+
+**2. The SDK ordering was a fact about the fixture, not about the function.** `shim_crt_include` picks the newest SDK version with `sort -V`. The row's fixture used 10.0.1 against 10.0.9, and those two sort the same way by directory order and by version order, so the fixture could not tell the two orderings apart: a function that picked by directory order would have passed it and would then pick the wrong SDK on a machine with 10.0.9 and 10.0.10 installed. The fixture now carries 10.0.9 and 10.0.10 and the row asserts 10.0.10, which is the pair those two orderings disagree about.
+
+**3. The manifest rides with the bundle.** The manifest has been missing from two shipments, which costs the verifier a cross-check nothing else can do. `scripts/bundle.sh --git` now writes `tree-manifest-<n>.txt` beside the bundle, and it writes it from the commit rather than from the checkout: `git ls-tree -r HEAD`, one row per blob, `<sha256>  <size>  <path>`, sorted by path. A manifest of the worktree could describe bytes the bundle does not hold, which is the drift the tarball path already refuses between its own two halves.
+
+**4. The wiring was not the decision, and it was where the defect lived.** `build-shim-dll.sh` derived its input as `if [ -n "$win_cc" ]`, and `win_cc` is already `cc` whenever cc accepted the probe, so the flag meant "some compiler accepted" rather than "cl accepted". Two consequences, both real: a host with no cl and a working MSVC-compatible cc was routed to a cl that was not there, and the host shape this tree has actually run on - cl present and refusing with C1034, cc mingw - was routed to cl, which failed with the same C1034, so the mingw refusal was never reached and the failure came back in the compiler's words instead of in the decision's. The wiring is now a function, `shim_crt_decide`, whose input is `win_cc` compared to `cl` and nothing else, and the row drives all four combinations the probes can produce rather than only the decision they feed. With the old wiring restored the row exits 1 on two of the four:
+
+The two lines it prints are "shim crt: FAILED: no cl, an MSVC-compatible cc: expected 'cc msvc' and got 'cl msvc'" and "shim crt: FAILED: a mingw cc against the MSVC CRT was accepted instead of refused". Those two runs are hand-run, with the wiring reverted in the worktree and restored afterwards, and they are not in the gate log: what the gate re-checks every run is the four wiring cases, which is what the revert moved.
+
+That is the shape of defect a pure-function row cannot see, and it survived a green gate for exactly that reason.
+
+**5. The diff, as files and line counts.** `git diff --numstat` against 8c8f2bc, which is 728 and is the base this cut was made on: `docs/DECISIONS.md` 44 added, 0 deleted; `scripts/build-shim-dll.sh` 4 added, 3 deleted; `scripts/bundle.sh` 10 added, 0 deleted; `scripts/row-shim-crt-consistency.sh` 13 added, 6 deleted; `scripts/row-shim-path-conversion.sh` 13 added, 0 deleted; `scripts/shim-crt.sh` 13 added, 0 deleted. That is all 6 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish that the SDK on any runner has two versions, or that cl accepts the include path when it is given one: both remain the next Windows log's to say. It establishes that the two rows can tell a right answer from a wrong one on the points they were blind to, which is what a fixture is for and what these two fixtures were not doing.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
+
+Executable tree: `8bcfbcea5476e0b2` over 1125 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
