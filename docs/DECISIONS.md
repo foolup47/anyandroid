@@ -34945,3 +34945,43 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
 
 Executable tree: `c73046a5669ae076` over 1114 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 722. The loader establishes the guest's thread block before it runs an object's start-up code
+
+**1. What broke, and why it is the loader's to fix.** Entry 719 made an object's constructors run, and three Windows rows died inside them: `row-arm64-translate-bench.sh` lost its measurement, `row-p0-ceiling.sh` printed its guest numbers and died in the native control, and `row-luanti-value-host.sh` never printed a digest. The mechanism is the thread pointer. `Image::load_with` calls `run_init` inside the load; on Windows the guest's block was built by the example, after the load returned, or never - `luanti_value` at lines 483 and 488, `p0_control` and `p0_translate` not at all - and 93 of the measured object's 102 constructors touch `%fs` in their first 0x800 bytes. So the object's own start-up code ran against whatever the host had in the register. The loader is what decides to call that code, so it is what has to be able to support it: running it and then discovering it needed a thread pointer is the loader taking an action it cannot back.
+
+**2. The fix.** `guest_tcb::ensure()` is called in `load_with` after the arrays are read and before `run_init`. On a host whose C library owns the register it reports `NotThisHost` and writes nothing; on Windows it allocates the block and its dtv, calls `tcb::init`, writes `%fs` through `sys::write_fs_base` - the one writer this tree already routes every write through - and reports `Built`. It is idempotent by a `OnceLock`, so the examples' existing `install_handler` and `build_block` calls stay and are harmless: `fsguest::build_block` now asks the loader first and returns `Already` when the block is there rather than building a second one. `ANYANDROID_NO_GUEST_TCB` withholds the step, and `ANYANDROID_TRACE_TCB` prints one line saying which of the four things happened. Nothing catches a constructor's fault: a constructor that dies with the block in place is a finding, not something to swallow.
+
+**3. The row, and what each host can prove.** `scripts/row-loader-guest-tcb.sh` builds a fixture whose constructor reads `%fs:0x28` and returns what it read. On this host the loader reports `not this host: the C library owns the thread pointer`, the constructor's read is answered from the C library's own guard (a non-zero value, printed), and with `ANYANDROID_NO_GUEST_TCB` set the loader reports `withheld by ANYANDROID_NO_GUEST_TCB`. That is the call site and the hook, and the row says so in its own output rather than leaving a reader to assume more: `this host proves the call site and the hook; the effect of the block is the Windows run's to prove`. On Windows the same row asserts the effect - the value with the block and the value withheld - and this entry does not claim that run has happened.
+
+**4. What it does not establish.** It does not establish that the three red rows go green: that is the Windows gate's to report, and the block may be necessary without being sufficient - a constructor may also reach a name the shim does not provide, which is what `sysconf@LIBC` is. It does not establish that a constructor which dies with the block in place is not still dying: the loader does not catch it, and the next Windows run is what says whether any does. And it does not establish the sizing of the shim's shortfall, which is a separate measurement.
+
+**5. The diff, as files and line counts.** `git diff --numstat` against 68187dad8b82ce5f145c7864e82a49df2902b1c2: `docs/DECISIONS.md` 40 added, 0 deleted; `crates/native/src/guest_tcb.rs` 105 added, 0 deleted; `crates/native/src/lib.rs` 8 added, 0 deleted; `crates/native/examples/common/fsguest.rs` 8 added, 0 deleted; `scripts/row-loader-guest-tcb.sh` 93 added, 0 deleted; `scripts/gate.sh` 3 added, 0 deleted; `.github/workflows/native-loader.yml` 2 added, 0 deleted. That is all 7 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish the Windows effect of the block, only the call site and the hook on this host, and it says so where the row prints its own limit. It does not establish that the block is enough for the three red rows. And it does not establish that no constructor of a real object faults with the block in place - the loader deliberately does not catch that, so the run is the only thing that can answer it.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
+
+Executable tree: `43d08324d4e86376` over 1116 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

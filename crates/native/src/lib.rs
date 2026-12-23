@@ -15,6 +15,7 @@
 
 pub mod canary;
 pub mod fault;
+pub mod guest_tcb;
 pub mod guest_tls;
 /// The JNI environment a loaded object's native method is called with: the VM's handles as the
 /// objects a `jobject` names, over the reference table in [`shim::jni`].
@@ -850,6 +851,13 @@ impl Image {
         image.apply_relro()?;
         // The arrays, now that every slot holds what its relocation wrote, and only then the object's own code.
         image.read_startup_arrays();
+        // The guest's thread block, before the object's start-up code runs: the loader is what decides to call that code, so
+        // it is what has to be able to support it (docs/DECISIONS.md entry 722). Idempotent, so an example that already
+        // built one gets it back unchanged, and a host whose C library owns `%fs` gets a report and no write.
+        let tcb = guest_tcb::ensure();
+        if std::env::var_os("ANYANDROID_TRACE_TCB").is_some() {
+            println!("guest tcb: {}", tcb.describe());
+        }
         image.run_init();
 
         // Registered last, so a load that fails leaves nothing behind to resolve against. The entry is built by

@@ -613,6 +613,9 @@ step bash scripts/row-chain-narrowing.sh
 # start-up slot is zero in the file, so the old order loses it and the row proves the ordering rather than the count
 # (docs/DECISIONS.md entry 719).
 step bash scripts/row-loader-init-order.sh
+# The guest's thread block, established by the loader before an object's start-up code runs: on this host it proves the call
+# site and the withholding hook, and on Windows it proves the block (docs/DECISIONS.md entry 722).
+step bash scripts/row-loader-guest-tcb.sh
 # The shim's shared object and the shim's Rust table answer the same census names (docs/DECISIONS.md entry 495).
 step bash scripts/row-shim-table-agreement.sh
 # A chunked gate hands every chunk the same log (docs/DECISIONS.md entry 495).

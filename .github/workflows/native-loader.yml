@@ -478,6 +478,8 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-chain-narrowing.sh
       - name: The object's start-up arrays, read after the relocations that fill them
         run: bash scripts/ci-log.sh bash scripts/row-loader-init-order.sh
+      - name: The guest's thread block, established before an object's start-up code runs
+        run: bash scripts/ci-log.sh bash scripts/row-loader-guest-tcb.sh
       - name: The shim's shared object and its Rust table answer the same census names
         run: bash scripts/ci-log.sh bash scripts/row-shim-table-agreement.sh
       - name: A chunked gate hands every chunk the same log

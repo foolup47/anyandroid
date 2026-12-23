@@ -264,7 +264,15 @@ pub fn module_base() -> usize {
 pub fn build_block() -> Option<usize> {
     #[cfg(windows)]
     {
+        // The loader establishes the block before it runs an object's start-up code (docs/DECISIONS.md entry 722), so this
+        // call is the same call: it returns what is already there rather than building a second one and writing `%fs` twice.
         use anyandroid_native::{sys, tcb};
+        if let anyandroid_native::guest_tcb::Tcb::Already(at) =
+            anyandroid_native::guest_tcb::ensure()
+        {
+            println!("the guest's thread control block was already established by the loader at 0x{at:x}");
+            return Some(at);
+        }
         let block = match sys::alloc(4096) {
             Ok(b) => b,
             Err(e) => {
