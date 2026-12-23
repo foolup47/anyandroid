@@ -34778,3 +34778,55 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
 
 Executable tree: `27b29d276eaafffb` over 1112 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 719. The object's start-up arrays are read after the relocations that fill them
+
+**1. What the loader claimed, and what it did.** `Image::load_with` printed `started true` for every object it loaded, and for a real object that was true of an empty list. `read_startup` read `DT_INIT_ARRAY` and `DT_FINI_ARRAY` through `function_array` before anything was relocated, and a slot array holds zeros in the file: the addends live in the relocations. Measured on the pinned objects, not inferred: `libluanti.so` x86_64 carries `.init_array` of 448 bytes, 56 slots, **0 non-zero bytes in the file**, with 56 `R_X86_64_RELATIVE` relocations landing in it; the arm64 object carries 464 bytes, 58 slots, **0 non-zero bytes in the file**, with 58 `R_AARCH64_RELATIVE` relocations. So no run of this loader, on either host, had ever executed a real object's constructors, and the object's first static died from it: calling the x86_64 object's `main` got two calls in and faulted inside a `std::map<std::thread::id, std::string>` insert in `Logger::registerThread`, because that map's constructor had never run.
+
+**2. The fix, and the mistake in the first version of it.** The arrays are now read by `read_startup_arrays`, called after `apply_relro` and before `run_init`, so every slot holds what its relocation wrote. `DT_INIT` and `DT_FINI` stay in `read_startup` because they are `d_ptr` addresses and no relocation writes them. The first version of the fix read the slots with `function_array`, which adds the base because the slots it was written for hold offsets, and a relocated slot holds the address itself: the entry came back as base plus an address, the row's first run segfaulted in `call_startup`, and the reader that reads them as absolute values (`array_after_relocation`) is what fixed it. The fault is kept in this record because the two readers look interchangeable and are not.
+
+**3. The row proves the ordering, not the count.** `scripts/row-loader-init-order.sh` builds a guest whose `.init_array` and `.fini_array` each hold the compiler's own slot plus one that is zero in the file and filled by a symbol relocation to a function in a dependency, and whose `DT_INIT` is set with `-Wl,-init,my_init`. It asserts the fixture carries that property before it measures anything: `.init_array:2 slots,1 zero in the file .fini_array:2 slots,1 zero in the file`. Read after relocation the arrays hold `2 2` and `guest_entry()` returns 152 = 42 + 10 x 1 (the dependency's constructor ran) + 100 x 1 (`DT_INIT` ran). The mutation drives the old order through `ANYANDROID_ARRAYS_EARLY`, and the same fixture comes back with `1 1` and 142 = 42 + 10 x 0 + 100 x 1: the relocated slot is lost and its constructor does not run, while `DT_INIT` still runs, which is the control that shows the difference is the relocation and not the call. A row that only counted the entries could not tell those two apart.
+
+**4. What this changes beyond the count.** Every object this loader loads now runs its own constructors, which is what `started true` always said. That includes the dependencies it loads from files beside the guest, whose arrays were read the same way and were empty for the same reason. It also means a constructor that needs a thread pointer the host has not set up can now be the first thing to fail, where before nothing of the object's ran at all - a death moved, not a death removed.
+
+**5. What it does not establish, and the frontier it does not move.** It does not establish that a real object's constructors run to completion on this host: the x86_64 `main` measurement with the 56 entries called by hand ran all 56 without faulting and then died at `porting::osSpecificInit + 0x36` on a null `JNIEnv`, and this fix does not change that address - the frontier before Java is where it was. It does not establish anything about the arm64 object's constructors beyond their count: they are not called here. And it does not establish that a constructor whose work needs the Java runtime can be run at all, which is B7's question and not this entry's.
+
+**6. The base each cut names, corrected here in both entries.** 718's section 7 says "against bf18e3e" and this entry's first
+version said "against b73c1de". Both were the **local** commit of the previous cut on the box the cut was made on, not the
+pushed one, and neither resolves in a repository that does not have that box's commits: `row-entry-numstat.py` reds on 718's
+line in CI with "the base it names, bf18e3e, does not resolve in this repository", and this entry's line would have redded the
+same way. The pushed sha for each is 96442aa for tree 79d0160d (718's parent, which is what 718 meant) and 417bff5 for tree
+4b8ea98b (this entry's parent). The tree is the same in both pairs, so the diff each entry states is the diff it always was;
+what was wrong was the name of the base, and the name is the thing the row resolves. The procedure from this cut on: the base
+is `git ls-remote origin refs/heads/main` at cut time, fetched, and if the remote fails or the fetched sha's tree is not the
+tree being cut from, the cut stops and says so - a base that resolves to the wrong tree is the same failure by another road.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against 417bff51246e9c088f8527284703a137f0fa1e27: `docs/DECISIONS.md` 52 added, 0 deleted; `crates/native/src/lib.rs` 50 added, 2 deleted; `crates/native/examples/dep_call.rs` 7 added, 0 deleted; `scripts/row-loader-init-order.sh` 112 added, 0 deleted; `scripts/gate.sh` 4 added, 0 deleted; `.github/workflows/native-loader.yml` 2 added, 0 deleted. That is all 6 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish that the object's constructors are correct or complete: the row measures that they are called and that one of them did its work, on a fixture built here. It does not establish the arm64 behaviour, and it does not move the Java frontier. And it does not establish that a real APK's native library now runs its constructors on a device: that is the x86_64 object's 56 entries running here and the arm64 object's 58 not.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. This host ran the full gate in eight chunks.
+
+Executable tree: `86d7c5ab1df2af4d` over 1113 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

@@ -45,6 +45,13 @@ fn main() {
         image.size,
         image.resolutions.len()
     );
+    // The arrays the object's own start-up code is called from, printed so a row can tell an empty array from a filled one
+    // (docs/DECISIONS.md entry 719).
+    println!(
+        "dep-call: the object's start-up array holds {} entr(ies), its shutdown array {}",
+        image.init_array.len(),
+        image.fini_array.len()
+    );
     let entry = match image.symbol(&symbol) {
         Ok(symbol) => symbol.0,
         Err(e) => {

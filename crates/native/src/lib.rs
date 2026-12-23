@@ -848,6 +848,8 @@ impl Image {
         // loader does these in this order: every slot is written, the page the GOT lives in is made
         // read-only, and only then does anything of the object's run (entry 88).
         image.apply_relro()?;
+        // The arrays, now that every slot holds what its relocation wrote, and only then the object's own code.
+        image.read_startup_arrays();
         image.run_init();
 
         // Registered last, so a load that fails leaves nothing behind to resolve against. The entry is built by
@@ -1417,8 +1419,15 @@ impl Image {
         self.flags_1 = self.dynamic_value(DT_FLAGS_1).unwrap_or(0);
         self.init = self.dynamic_value(DT_INIT);
         self.fini = self.dynamic_value(DT_FINI);
-        self.init_array = self.function_array(DT_INIT_ARRAY, DT_INIT_ARRAYSZ);
-        self.fini_array = self.function_array(DT_FINI_ARRAY, DT_FINI_ARRAYSZ);
+        if std::env::var_os("ANYANDROID_ARRAYS_EARLY").is_some() {
+            self.init_array = self.function_array(DT_INIT_ARRAY, DT_INIT_ARRAYSZ);
+            self.fini_array = self.function_array(DT_FINI_ARRAY, DT_FINI_ARRAYSZ);
+        }
+        // `DT_INIT_ARRAY` and `DT_FINI_ARRAY` are read later, by `read_startup_arrays`, because they are slot arrays and a
+        // slot is only the address it names after the relocations that write it: this object's entries are zero in the file
+        // and filled by `R_*_RELATIVE` and symbol relocations, so reading them here found nothing and the object's own
+        // constructors never ran (docs/DECISIONS.md entry 719). `DT_INIT` and `DT_FINI` stay here: they are `d_ptr`
+        // addresses, not slots, and no relocation writes them.
         if self.dynamic_value(DT_PREINIT_ARRAY).is_some()
             || self.dynamic_value(DT_PREINIT_ARRAYSZ).is_some()
         {
@@ -1520,6 +1529,45 @@ impl Image {
         self.relro_applied = Some((start, end));
         self.relro_note = format!("[{start:#x}..{end:#x}) made read-only");
         Ok(())
+    }
+
+    /// Read the object's start-up and shutdown arrays, after the relocations that fill their slots.
+    ///
+    /// Why this is not in `read_startup`: `read_startup` runs before anything is relocated, and a slot array holds zeros in
+    /// the file - the addends live in the relocations - so an array read there is empty for every real object and the
+    /// object's constructors silently do not run. The pinned arm64 object carries 58 such slots and the x86_64 one 56, all
+    /// zero in the file; the run that found this called `main` on the x86_64 object and died on the first static it touched
+    /// (docs/DECISIONS.md entry 719).
+    fn read_startup_arrays(&mut self) {
+        // The row that proves the ordering drives the old order through this hook: with `ANYANDROID_ARRAYS_EARLY` set,
+        // `read_startup` reads the arrays before relocation and this does not read them again, which is exactly the
+        // ordering the defect had. A row that only counted the entries afterwards could not tell the two apart
+        // (docs/DECISIONS.md entry 719).
+        if std::env::var_os("ANYANDROID_ARRAYS_EARLY").is_some() {
+            return;
+        }
+        // Read as absolute addresses, not as offsets: `function_array` adds the base because the slots it was written for
+        // hold offsets, and after relocation a slot holds the address itself - adding the base again lands in unmapped
+        // memory, which is what the first version of this fix did and what the row's first run caught.
+        self.init_array = self.array_after_relocation(DT_INIT_ARRAY, DT_INIT_ARRAYSZ);
+        self.fini_array = self.array_after_relocation(DT_FINI_ARRAY, DT_FINI_ARRAYSZ);
+    }
+
+    /// The slots of an array as the relocations left them: absolute addresses, zero entries skipped.
+    fn array_after_relocation(&self, tag: i64, size_tag: i64) -> Vec<usize> {
+        let (Some(at), Some(size)) = (self.dynamic_value(tag), self.dynamic_value(size_tag)) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for i in 0..(size as usize) / 8 {
+            let v = unsafe {
+                std::ptr::read_unaligned((self.base + at as usize + i * 8) as *const u64)
+            };
+            if v != 0 {
+                out.push(v as usize);
+            }
+        }
+        out
     }
 
     /// Run the object's own start-up code: `DT_INIT` first, then `DT_INIT_ARRAY` in ascending order,

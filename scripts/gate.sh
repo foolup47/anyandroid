@@ -606,6 +606,10 @@ step bash scripts/row-tls-surface.sh
 step bash scripts/row-skia-binaries.sh
 # A guest's own dependency image is loaded and in the resolution scope (docs/DECISIONS.md entry 494).
 step bash scripts/row-loader-dependencies.sh
+# The arrays a real object's constructors are called from, read after the relocations that fill their slots: the fixture's
+# start-up slot is zero in the file, so the old order loses it and the row proves the ordering rather than the count
+# (docs/DECISIONS.md entry 719).
+step bash scripts/row-loader-init-order.sh
 # The shim's shared object and the shim's Rust table answer the same census names (docs/DECISIONS.md entry 495).
 step bash scripts/row-shim-table-agreement.sh
 # A chunked gate hands every chunk the same log (docs/DECISIONS.md entry 495).
