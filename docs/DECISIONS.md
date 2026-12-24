@@ -35833,3 +35833,46 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `f1862aae4a97ad32` over 1134 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 744. The three names the host cannot answer are aliases the shim implements, and the export check never looked at them
+
+**1. The lead, and what it actually is.** A gate-windows log reported `host-symbols: 25 name(s) asked of this host, 22 answered and 3 answered by nothing`, and the three were `open`, `close` and `read`. Read one way that is a call to nothing: a guest imports `open`, the host cannot answer it, and the call jumps to an address that is not a function. Read against the tree, it is the opposite of a defect in those three names. `crates/shim/windows-forwarders.txt` lists twelve names the DLL exports as aliases to this crate's own implementations, and `open`, `close` and `read` are the first three: `open = anyandroid_open`, and `crates/shim/src/posixfile.rs` defines `anyandroid_open` as a `#[no_mangle]` function that translates bionic's flag word into MSVC's before it calls the CRT. The host is not supposed to answer `open` - the shim does, under an alias - so a host that answers nothing for it is the expected state and not the fault.
+
+**2. What the lead does point at, and it is a real gap.** The check that runs on that host compares the built DLL's export table against `crates/shim/implemented.txt`, and that file lists the 75 names the crate implements. `open`, `close` and `read` are not in it: they are added to the export list only by `crates/shim/windows-forwarders.txt`, through the alias lines `scripts/build-shim-dll.sh` appends to the `.def`. So the export check that passed, and that no reader had looked past, - `pe-exports: 75 of 75 name(s) from crates/shim/implemented.txt are exports of this image` - could not have seen the twelve aliases at all, and an image that exported none of them would have passed it. The unresolved list the guest load produced is exactly what a missing alias would produce, and nothing in the gate distinguishes that from a name the guest never needs.
+
+**3. The row asks the question the check could not.** `scripts/row-shim-host-names.sh` reads the twelve names out of the forwarders file and, on the Windows host, asks the CRT for each name in both forms in one question - `open _open`, `close _close`, and so on - then prints one line per name saying whether the host answered the plain form, the underscored form, or neither. Asking both forms is what makes the answer a mapping rather than a list of failures: `open` answered by nobody and `_open` answered by the CRT is a different fact from neither, and the three known names are the first case.
+
+**4. It also checks the aliases in the image, which nothing did.** On the same host the row takes the built DLL and runs `scripts/pe-exports.py` against the twelve alias names rather than against `implemented.txt`, so the alias exports are checked against the image the guest loads. That check is the one the 75-name pass could not make, and it is the one that would have caught a missing alias before a guest's call did.
+
+**5. What runs here and what does not.** The name extraction and the both-forms question are asserted on every host: the row prints the twelve names it parsed and fails if any of them has no underscored form in the question, so a parse that silently found nothing cannot make the Windows pass assert nothing. The CRT question and the image check run only on Windows and the row skips loudly elsewhere - `skipped, this row asks the Windows CRT and this host is Linux, so a run here would answer a different question` - because a run against this host's libc answers a different question and must not be counted as coverage.
+
+**6. The instrument existed and nobody read the line.** `host_symbols` was already asking the host for these names and printing `answered by nobody (3)` with the three names under it. The measurement was in the log for several runs before it was read, and the reading that made it a segfault candidate was wrong about what the three names are. That is worth recording as a habit rather than a fact: the next instrument will print its answer into a log too, and the value of an instrument is the reading, not the printing.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against 85a410e, which is 743: `.github/workflows/ci.yml` 3 added, 0 deleted; `docs/DECISIONS.md` 43 added, 0 deleted; `scripts/gate.sh` 2 added, 0 deleted; `scripts/row-shim-host-names.sh` 72 added, 0 deleted. That is all 4 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish that the built DLL exports the twelve aliases: that check runs on the Windows host and this cut only makes it possible. It does not establish that the Windows segfault is caused by a missing alias - it removes one reading of the three names and adds the check that would confirm or exclude it. And it does not change the mapping of any name: the aliases already point at this crate's implementations, and no name is being re-pointed at `_open`, `_close` or `_read` on the strength of a hypothesis.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `101f0e84c3e709dc` over 1135 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

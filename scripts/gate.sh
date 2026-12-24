@@ -677,6 +677,8 @@ step bash scripts/row-ci-job-logs.sh
 step bash scripts/row-arm64-oracle-failure.sh
 # Where the control stops, so a host that cannot run the whole process says which region the fault is in (entry 743).
 step bash scripts/row-p0-control-stops.sh
+# The names the shim aliases, asked of the Windows CRT in both forms, and checked as exports of the built DLL (entry 744).
+step bash scripts/row-shim-host-names.sh
 if [ "$count_only" = 1 ]; then
   echo "gate: $rows rows"
   exit 0
