@@ -94,9 +94,29 @@ fi
 control=target/debug/examples/p0_control
 [ -x "$control" ] || { echo "p0 control stops: FAILED: $control is not executable after the build" >&2; exit 1; }
 
-# 1. After the modules, before the object is read: the marker, exit 0, and no line that a load prints.
-out=$(ANYANDROID_CONTROL_STOP=modules "$control" "$object" "$symbol" 1 2>&1)
-rc=$?
+# 1. How far the load got, run FIRST of the three stops. The Windows reading put the death between "after the modules" and
+#    "after the load and the symbol", which is three stages of work with no line between them (docs/DECISIONS.md entries 748
+#    and 750), and the step that reports where a load died cannot sit behind a step that dies first: under `set -e` an
+#    assignment from a control that segfaults ends the row, so this run is above both stops and carries its own `|| rc=$?`.
+trace_rc=0
+trace=$(ANYANDROID_LOAD_TRACE=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || trace_rc=$?
+stages=$(printf '%s\n' "$trace" | grep -c '^p0 load stage: ' || true)
+last=$(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: //p' | tail -1)
+# The count the loader prints is fixed by the loader, not by what a run happened to reach: a load that exits 0 after three
+# stages and reports "completes all 3" is a green line about a short load (docs/DECISIONS.md entry 750).
+expected_stages=6
+if [ "$trace_rc" -ne 0 ]; then
+  echo "p0 control stops: the traced load exited $trace_rc after $stages stage(s), the last completed being ${last:-none}"
+  fail "the load died after ${last:-no stage at all} on $platform, so that is where it got to; the process said: $(printf '%s' "$trace" | tail -3)"
+elif [ "$stages" -ne "$expected_stages" ]; then
+  fail "the traced load exited 0 after $stages of the $expected_stages stages the loader prints, the last being ${last:-none}, so the load is short and the trace says where it stopped: $trace"
+else
+  echo "p0 control stops: the traced load completes all $stages stage(s) on $platform, the last being $last"
+fi
+
+# 2. After the modules, before the object is read: the marker, exit 0, and no line that a load prints.
+rc=0
+out=$(ANYANDROID_CONTROL_STOP=modules "$control" "$object" "$symbol" 1 2>&1) || rc=$?
 if [ "$rc" -ne 0 ]; then
   fail "the modules stop exited $rc rather than 0: $out"
 elif ! grep -q 'stopped after the modules, before the object is read' <<<"$out"; then
@@ -107,9 +127,9 @@ else
   echo "p0 control stops: the modules stop exits 0 after the modules and before the object is read"
 fi
 
-# 2. After the load and the symbol, before the call: the marker, exit 0, and no iteration line.
-out=$(ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1)
-rc=$?
+# 3. After the load and the symbol, before the call: the marker, exit 0, and no iteration line.
+rc=0
+out=$(ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || rc=$?
 if [ "$rc" -ne 0 ]; then
   fail "the loaded stop exited $rc rather than 0: $out"
 elif ! grep -q 'stopped after the load and the symbol, before the call' <<<"$out"; then
@@ -122,7 +142,7 @@ else
   echo "p0 control stops: the loaded stop exits 0 after the symbol and before the call"
 fi
 
-# 3. A value that is neither stop stops nothing. The object here cannot be read, so a run that honours an unknown value
+# 4. A value that is neither stop stops nothing. The object here cannot be read, so a run that honours an unknown value
 #    would exit 0 with a marker; the run that ignores it says the object could not be read, which is the read failing.
 rc=0
 out=$(ANYANDROID_CONTROL_STOP=modules-please "$control" /nonexistent-object.so "$symbol" 1 2>&1) || rc=$?

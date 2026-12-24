@@ -585,6 +585,20 @@ pub struct Image {
     pub unloaded: bool,
 }
 
+/// One line per stage the loader completed, printed only when `ANYANDROID_LOAD_TRACE` is set.
+///
+/// Why: a process that dies while loading an object says nothing about where, and the Windows control died between "after
+/// the modules" and "after the load and the symbol" with no line in between (docs/DECISIONS.md entries 748 and 750). The
+/// last stage that printed is the answer to "how far did it get", and it is written to stderr and flushed so a fault after
+/// it cannot take the line with it.
+pub(crate) fn trace_stage(stage: &str) {
+    if std::env::var_os("ANYANDROID_LOAD_TRACE").is_some() {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "p0 load stage: {stage}");
+        let _ = std::io::stderr().flush();
+    }
+}
+
 impl Image {
     /// Run `f` with the guest's thread control block installed, so guest code that reads `%fs` reads a real block
     /// (docs/DECISIONS.md entry 555). This is the one place control crosses into guest code; a caller that calls into the object
@@ -620,6 +634,7 @@ impl Image {
     fn load_as(path: &str, data: Vec<u8>, host: &Host, kind: Kind) -> Result<Image, LoadError> {
         let bytes = data.len();
         let (phoff, phnum) = check_header(&data)?;
+        trace_stage("header");
         let mut loads: Vec<(u32, u64, u64, u64, u64, u64)> = Vec::new(); // flags, off, vaddr, filesz, memsz, align
         let mut dynamic: Option<(u64, u64)> = None;
         let mut tls: Option<Tls> = None;
@@ -670,7 +685,7 @@ impl Image {
         let reserved = sys::reserve(hi + canary::GUARD_PAGES_ABOVE_IMAGE * canary::GUARD_PAGE)
             .map_err(LoadError::System)?;
         let base = reserved - lo;
-
+        trace_stage("reserved");
         // Commit each segment writable, copy its file bytes, and leave the rest zero.
         let mut segments = Vec::new();
         for (index, (flags, off, vaddr, filesz, memsz, _align)) in loads.iter().enumerate() {
@@ -700,6 +715,10 @@ impl Image {
                 mapped_at: base + *vaddr as usize,
             });
         }
+        // After the loop, not before it: this line says every segment is committed, and a line printed before the loop
+        // would report "segments_committed" when nothing had been committed at all - the name has to be true at the moment
+        // it prints, or the last name in the trace is not trustworthy (docs/DECISIONS.md entry 750).
+        trace_stage("segments_committed");
 
         let mut image = Image {
             path: path.to_string(),
@@ -766,6 +785,7 @@ impl Image {
             image.dynamic = entries;
         }
         image.describe()?;
+        trace_stage("described");
         image.relro = relro;
         image.read_startup()?;
 
@@ -854,10 +874,12 @@ impl Image {
         // The guest's thread block, before the object's start-up code runs: the loader is what decides to call that code, so
         // it is what has to be able to support it (docs/DECISIONS.md entry 722). Idempotent, so an example that already
         // built one gets it back unchanged, and a host whose C library owns `%fs` gets a report and no write.
+        trace_stage("relocations_done");
         let tcb = guest_tcb::ensure();
         if std::env::var_os("ANYANDROID_TRACE_TCB").is_some() {
             println!("guest tcb: {}", tcb.describe());
         }
+        trace_stage("tls_done");
         image.run_init();
 
         // Registered last, so a load that fails leaves nothing behind to resolve against. The entry is built by
