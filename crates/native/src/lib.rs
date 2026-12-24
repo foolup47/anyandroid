@@ -1063,6 +1063,29 @@ impl Image {
             for name in &weak {
                 eprintln!("loader reloc: weak unresolved, slot written as zero: {name}");
             }
+            // Per module, and with the strength of each name, because a weak name whose slot is zero is a call through a zero
+            // address the moment a constructor reaches it, and a name in that list with no module beside it cannot be
+            // attributed to the object that died (docs/DECISIONS.md entry 767).
+            let global = self.unresolved.clone();
+            eprintln!(
+                "loader reloc: {} left {} name(s) unresolved: {} weak, whose slots are zero, and {} global",
+                self.path,
+                weak.len() + global.len(),
+                weak.len(),
+                global.len()
+            );
+            for name in &weak {
+                eprintln!(
+                    "loader reloc: {} unresolved and weak, so its slot holds zero: {name}",
+                    self.path
+                );
+            }
+            for name in &global {
+                eprintln!(
+                    "loader reloc: {} unresolved and global, which refuses the load: {name}",
+                    self.path
+                );
+            }
         }
         // Every unresolved name, together, after the whole table has been read: one load reports the reached set instead of
         // the first name in it (docs/DECISIONS.md entry 533).
@@ -1863,11 +1886,45 @@ impl Image {
     /// Run the object's own start-up code: `DT_INIT` first, then `DT_INIT_ARRAY` in ascending order,
     /// which is the order a dynamic linker uses (docs/DECISIONS.md entry 88).
     fn run_init(&mut self) {
-        if let Some(v) = self.init {
-            unsafe { call_startup(self.base + v as usize) };
+        // The instrument the object's own initialisers needed: three earlier instruments printed the dependency's numbers and
+        // were read as the object's, so this one names its module on every line and prints the count before the first call, so
+        // a short or empty list is visible rather than inferred. Each address is printed before the call it is about to make
+        // and again after it returns, so the last line in a dead run is the initialiser that died rather than the one before
+        // it (docs/DECISIONS.md entry 767).
+        let trace = std::env::var_os("ANYANDROID_TRACE_RELOC").is_some();
+        let module = self.path.clone();
+        let count = self.init_array.len() + usize::from(self.init.is_some());
+        if trace {
+            eprintln!(
+                "loader init: {module} has {count} initialiser(s) to run, {} in DT_INIT_ARRAY and DT_INIT {}",
+                self.init_array.len(),
+                if self.init.is_some() { "present" } else { "absent" }
+            );
         }
-        for at in self.init_array.clone() {
+        if let Some(v) = self.init {
+            let at = self.base + v as usize;
+            if trace {
+                eprintln!(
+                    "loader init: {module} about to call DT_INIT at {at:#x}, the first of {count}"
+                );
+            }
             unsafe { call_startup(at) };
+            if trace {
+                eprintln!("loader init: {module} DT_INIT at {at:#x} returned");
+            }
+        }
+        let total = self.init_array.len();
+        for (index, at) in self.init_array.clone().into_iter().enumerate() {
+            if trace {
+                eprintln!(
+                    "loader init: {module} about to call DT_INIT_ARRAY entry {index} of {total} at {at:#x}, initialiser {} of {count}",
+                    index + 1 + usize::from(self.init.is_some())
+                );
+            }
+            unsafe { call_startup(at) };
+            if trace {
+                eprintln!("loader init: {module} DT_INIT_ARRAY entry {index} of {total} at {at:#x} returned");
+            }
         }
         self.started = true;
     }

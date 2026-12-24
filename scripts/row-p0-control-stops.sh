@@ -118,8 +118,18 @@ relro_count=$(printf '%s\n' "$relro_lines" | grep -c . || true)
 # load after 764 died in, so a run that says nothing about it says nothing about the death (docs/DECISIONS.md entry 765).
 array_lines=$(printf '%s\n' "$trace" | grep '^loader arrays: ' || true)
 array_count=$(printf '%s\n' "$array_lines" | grep -c . || true)
+# The initialiser instrument is the newest one, and on a dead load its last line is the constructor that died, so it is counted
+# and printed like the others (docs/DECISIONS.md entry 767).
+init_lines=$(printf '%s\n' "$trace" | grep '^loader init: ' || true)
+init_count=$(printf '%s\n' "$init_lines" | grep -c . || true)
 stages=$(printf '%s\n' "$trace" | grep -c '^p0 load stage: ' || true)
 last=$(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: //p' | tail -1)
+# The stage the load actually stopped after, and the module that printed it: the sentence below used to name the object's own
+# last stage as the death's position, which was true of the object and false of the load - the load died inside a dependency
+# after the object had printed its last stage, and three cuts read a dependency's numbers as the object's because of it
+# (docs/DECISIONS.md entry 767).
+last_stage=$(printf '%s' "$last" | awk '{print $1}')
+last_module=$(printf '%s' "$last" | awk '{print $2}')
 # The object's own stages, counted apart from its dependencies': the loader prints six per load, and a total that includes a
 # dependency's six says nothing about whether the object's own load finished.
 own=$(printf '%s\n' "$trace" | awk -v want="$(basename "$object")" '$1=="p0" && $2=="load" && $3=="stage:" { m=$5; sub(/.*\//, "", m); if (m == want) print $4 }')
@@ -130,7 +140,17 @@ echo "p0 control stops: the trace names $(printf '%s\n' "$trace" | sed -n 's/^p0
 if [ "$trace_rc" -ne 0 ]; then
   # The whole trace, not its tail: a red row costs nothing to be verbose on, and the tail threw away the object's own stages
   # that would have said whether its load completed (docs/DECISIONS.md entry 753).
-  echo "p0 control stops: the traced load exited $trace_rc after $stages stage(s); $(basename "$object") completed $own_stages of $expected_stages of its own, the last being ${own_last:-none}"
+  echo "p0 control stops: the traced load exited $trace_rc after $stages stage(s); the last stage printed by any module is ${last_stage:-none}, by $(basename "${last_module:-no module}"), and $(basename "$object") completed $own_stages of $expected_stages of its own, the last being ${own_last:-none}"
+  # The initialiser block comes before every other block: it is the newest instrument, and on a dead load its last line names
+  # the constructor that died rather than the call before it (docs/DECISIONS.md entry 767).
+  if [ "$init_count" -gt 0 ]; then
+    init_printed=$(printf '%s\n' "$init_lines" | grep -c . || true)
+    echo "p0 control stops: the last line of the initialiser trace before the death, then all $init_printed line(s) of it:"
+    printf '%s\n' "$init_lines" | tail -1 | sed 's/^/p0 control stops:   last: /'
+    printf '%s\n' "$init_lines" | sed 's/^/p0 control stops:   /'
+  else
+    echo "p0 control stops: the initialiser trace printed nothing, so the load died before run_init, or the instrument is not reaching it - and this row cannot tell those apart from here"
+  fi
   # The startup-array block comes first, ahead of the relro block and the relocation dump: it is the newest instrument and the
   # call the death is now between, so on a dead load it is the reading, and a reading below thousands of relocation lines is a
   # reading nobody finds (docs/DECISIONS.md entry 765).
@@ -170,7 +190,7 @@ if [ "$trace_rc" -ne 0 ]; then
     echo "p0 control stops: the relocation trace printed nothing, so the load died before the relocation loop, or ANYANDROID_TRACE_RELOC is not reaching the load - and this row cannot tell those apart from here"
   fi
   printf '%s\n' "$trace" | sed 's/^/p0 control stops:   /'
-  fail "the load died after $(basename "$object") reached ${own_last:-no stage of its own} on $platform, with $stages stage(s) printed across every module and $reloc_count relocation line(s)"
+  fail "the load died with the last stage printed being ${last_stage:-none}, by $(basename "${last_module:-no module}"), on $platform; $(basename "$object") printed $own_stages of its own $expected_stages stages, the last being ${own_last:-none}, and $reloc_count relocation line(s) were printed"
 elif [ "$own_stages" -ne "$expected_stages" ]; then
   fail "the traced load exited 0 with $(basename "$object") completing $own_stages of its own $expected_stages stages, the last being ${own_last:-none}, so the load is short and the trace says where it stopped: $trace"
 else
@@ -184,6 +204,11 @@ else
     fail "the load completed but printed no relro line, so the relro instrument is not reaching apply_relro"
   else
     echo "p0 control stops: the relro instrument printed $relro_count line(s), the last being: $(printf '%s\n' "$relro_lines" | tail -1 | cut -c1-160)"
+  fi
+  if [ "$init_count" -eq 0 ]; then
+    fail "the load completed but printed no initialiser line, so the initialiser instrument is not reaching run_init"
+  else
+    echo "p0 control stops: the initialiser instrument printed $init_count line(s), the last being: $(printf '%s\n' "$init_lines" | tail -1 | cut -c1-200)"
   fi
   if [ "$array_count" -eq 0 ]; then
     fail "the load completed but printed no startup-array line, so the array instrument is not reaching read_startup_arrays"

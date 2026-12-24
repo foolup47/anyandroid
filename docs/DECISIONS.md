@@ -36889,3 +36889,48 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `67b716ab2122054d` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 767. run_init names each initialiser before it runs, and the death names the module that printed the last stage
+
+**1. Three instruments measured the dependency and were read as the object.** On the Windows run of the object, 762's relocation block, 764's relro block and 765's startup-array block were all the numbers of `libc++_shared.so`, the object's dependency, and each was read as if it were the object's. The thing that gave it away is the position of the stage print: a stage print follows the call it names, and that log carries one `relocations_done` and one `tls_done`, both of them naming `libc++_shared.so` and both printed after the dependency's relocation, relro and array lines. So the object printed neither, which means it never reached its own `relocate`. What the object does do is map, reserve, commit its segments, read its dynamic section, load its dependency, and then die - before its own relocation loop, not inside the relro call or the array read. Three exclusions that named the object were exclusions of the dependency, and the reason a later reader should know it is that the module was on the stage line all along and was not on the instrument lines.
+
+**2. What run_init prints, and why the last line is the answer.** The count comes first, before any call, so an empty or short list is visible rather than inferred: `has 3 initialiser(s) to run, 2 in DT_INIT_ARRAY and DT_INIT present`. Then, for each one, its address and its place in the order, printed before the call, and a return line printed after it comes back, with the module's own path on every line. In a run that dies, the last line printed is therefore the initialiser that was entered and never returned, not the one before it. Driven on this host against the shim the row builds, the whole run reads `about to call DT_INIT at 0x7fd92c68f000, the first of 3`, `DT_INIT at 0x7fd92c68f000 returned`, `about to call DT_INIT_ARRAY entry 0 of 2 at 0x7fd92c6eb7b0, initialiser 2 of 3`, `DT_INIT_ARRAY entry 0 of 2 at 0x7fd92c6eb7b0 returned`, and the same pair for entry 1 of 2. Driven with the first array entry made to die: the row printed `the last line of the initialiser trace before the death, then all 4 line(s) of it`, the last being `loader init: /tmp/tmp.0aQ7TxeM9T/libanyandroid_shim.so about to call DT_INIT_ARRAY entry 0 of 2 at 0x7f8520e2f7b0, initialiser 2 of 3`, which names the constructor rather than the call before it.
+
+**3. The unresolved names, per module, with their strength.** After the relocation summary the load prints, for the module that read them, how many names it left unresolved and how many of those were weak: `loader reloc: /tmp/tmp.ff6xJGleBd/libanyandroid_shim.so left 6 name(s) unresolved: 6 weak, whose slots are zero, and 0 global`, then each name with the word that says which it is. The object's own frontier line says `vasprintf@LIBC` is undefined and nothing provides it, and a weak name whose slot holds zero is a call to address zero the moment a constructor reaches it, so a list that cannot be attributed to a module is a list that cannot answer the question this run is asking.
+
+**4. The row's death sentence named the object's last stage as the death's position.** It said the load died after the object reached its own last stage, which is true of the object and false of the load: the load died inside the dependency after the object had printed everything it prints. The row now reports the last stage printed by any module and the module that printed it, and the object's own count separately. Driven by making the first array entry die: `the load died with the last stage printed being tls_done, by libanyandroid_shim.so, on Linux; libanyandroid_shim.so printed 6 of its own 6 stages, the last being tls_done, and 2857 relocation line(s) were printed`.
+
+**5. What this does not establish.** Nothing here says the object's own relocation, relro or array calls are correct: they have still never run on that host, and this cut does not run them. The instrument is unread until that run happens, and the possibility that a constructor reaches a zero weak slot is a hypothesis this cut makes visible rather than one it confirms. The initialiser instrument covers `DT_INIT` and `DT_INIT_ARRAY`; `DT_FINI_ARRAY` and `DT_FINI` are not instrumented, so a death in shutdown would still be unread.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against b96ac1f, which is 766: `crates/native/src/lib.rs` 59 added, 2 deleted, `docs/DECISIONS.md` 45 added, 0 deleted, `scripts/row-p0-control-stops.sh` 27 added, 2 deleted. That is all 3 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** The correction in section 1 is a reading of that run's log rather than a run made here; the object's own three calls have still not run on that host; and the weak-slot hypothesis is made visible, not tested.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `a7cffbe83467ca61` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
