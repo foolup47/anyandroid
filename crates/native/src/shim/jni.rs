@@ -45,21 +45,76 @@
 //!
 //! What this table does not do, and the tests do not claim:
 //!
-//! * No global references. `NewGlobalRef` and `DeleteGlobalRef` belong to the loader's table (entries 233
-//!   and 234), and the interface's `ref` for `NewLocalRef` may be a global one; a caller here can only
-//!   hand this table a handle it issued itself.
+//! * No global references belong to a table. `NewGlobalRef` and `DeleteGlobalRef` were added to this file by entry 387,
+//!   and a global is issued into the process-wide space entry 790 describes rather than into the table that asked for
+//!   it, because the interface's global is valid until it is deleted and from any thread.
 //! * No exceptions. `PushLocalFrame` answers a negative `jint` and a pending `OutOfMemoryError` when it
 //!   cannot reserve; this table has no exception machinery, so allocation failure is the host allocator's
 //!   abort and `push_local_frame` has no error to return.
 //! * No weak references, so the `NULL` answer `NewLocalRef` may give for a collected weak global does not
 //!   arise.
-//! * No thread check. A frame stack belongs to one thread, as the interface's does; `&mut self` keeps two
-//!   threads off one table, and a handle carried to a different table is not detected as foreign.
+//! * A global reference belongs to the process and not to the environment that issued it, and its handle is marked in
+//!   the slot field so one type still carries both kinds. A local reference belongs to the frame that issued it, and a
+//!   handle carried to a different table is refused there: the table has no thread check, and the rule it follows is
+//!   the interface's own, that a local is scoped to a frame on the thread that made it (docs/DECISIONS.md entry 790).
 //! * No interface table. The indices above are what a later step binds these four calls at; this change
 //!   registers nothing.
 
 use core::fmt;
 use core::num::NonZeroUsize;
+
+/// The bit that marks a handle as naming the process-wide global space rather than the table that issued it.
+///
+/// A global reference belongs to the VM, not to an environment: the interface says a `NewGlobalRef` reference "remains
+/// valid until it is explicitly deleted by the native code", and a native thread may use one from any thread. So the
+/// space is process-wide, and the two kinds share one `Handle` type with this bit telling them apart. The slot vector
+/// of one environment is bounded by its own allocations, so the high bit is free (docs/DECISIONS.md entry 790).
+const GLOBAL: u32 = 1 << 31;
+
+/// One slot of the process-wide global space.
+struct GlobalSlot {
+    /// The generation this slot held when its handle was issued, bumped by a delete so a freed handle is refused.
+    generation: u32,
+    /// The object the live global names, or `None` when the slot is free.
+    object: Option<NonZeroUsize>,
+}
+
+/// Every global reference this process has issued, whichever environment issued it.
+///
+/// A global is not freed by a frame pop and is not scoped to the thread that made it, so it cannot live in a table that
+/// is dropped when a native method returns or when a thread detaches. The lock is held only for the length of one
+/// lookup, and an environment is behind `&mut self`, so two threads never hold one environment while reaching for it.
+static GLOBALS: std::sync::Mutex<Vec<GlobalSlot>> = std::sync::Mutex::new(Vec::new());
+
+/// The global space, locked.
+fn globals() -> std::sync::MutexGuard<'static, Vec<GlobalSlot>> {
+    GLOBALS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A global handle resolved against the process-wide space: live answers its object, a slot that was deleted answers
+/// `Freed`, and a slot whose generation moved on answers `Reused`.
+fn resolve_global(handle: Handle) -> Result<NonZeroUsize, Error> {
+    let index = (handle.slot & !GLOBAL) as usize;
+    let space = globals();
+    match space.get(index) {
+        Some(slot) => match slot.object {
+            Some(object) if slot.generation == handle.generation => Ok(object),
+            Some(_) => Err(Error::Reused { handle }),
+            None => Err(Error::Freed { handle }),
+        },
+        None => Err(Error::Unknown { handle }),
+    }
+}
+
+/// Serialises the tests that read the process-wide space, so a count one test asserts is not moved by a test running
+/// beside it. The space is process-wide by design, which is the point of this cut.
+#[cfg(test)]
+pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// A local reference this table issued. Opaque: the two fields are this table's encoding, and a handle is
 /// meaningful only to the table that issued it.
@@ -73,7 +128,11 @@ pub struct Handle {
 
 impl fmt::Display for Handle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "handle {}.{}", self.slot, self.generation)
+        if self.slot & GLOBAL != 0 {
+            write!(f, "global {}.{}", self.slot & !GLOBAL, self.generation)
+        } else {
+            write!(f, "handle {}.{}", self.slot, self.generation)
+        }
     }
 }
 
@@ -153,9 +212,6 @@ pub struct Refs {
     free: Vec<u32>,
     frames: Vec<Frame>,
     live: usize,
-    /// The slots issued as global references, each as the slot and the generation it held. A global belongs to
-    /// no frame, so a pop cannot free it and only `delete_global_ref` does (docs/DECISIONS.md entry 387).
-    globals: Vec<(u32, u32)>,
 }
 
 impl Default for Refs {
@@ -172,7 +228,6 @@ impl Refs {
             free: Vec::new(),
             frames: vec![Frame { issued: Vec::new() }],
             live: 0,
-            globals: Vec::new(),
         }
     }
 
@@ -189,12 +244,27 @@ impl Refs {
         handle
     }
 
-    /// Issue a global reference for an object: a handle that is recorded in no frame, so `pop_local_frame` cannot
-    /// free it, and `delete_global_ref` is the only path that does (docs/DECISIONS.md entry 387).
+    /// Issue a global reference for an object: a handle in the process-wide space, recorded in no frame, so
+    /// `pop_local_frame` cannot free it and `delete_global_ref` is the only path that does. The space is not this table's,
+    /// so the handle is usable from any environment and outlives this one (docs/DECISIONS.md entries 387 and 790).
     pub fn issue_global(&mut self, object: NonZeroUsize) -> Handle {
-        let handle = self.allocate(object);
-        self.globals.push((handle.slot, handle.generation));
-        handle
+        let mut space = globals();
+        let index = match space.iter().position(|slot| slot.object.is_none()) {
+            Some(index) => index,
+            None => {
+                space.push(GlobalSlot {
+                    generation: 0,
+                    object: None,
+                });
+                space.len() - 1
+            }
+        };
+        let held = &mut space[index];
+        held.object = Some(object);
+        Handle {
+            slot: GLOBAL | index as u32,
+            generation: held.generation,
+        }
     }
 
     /// `void DeleteGlobalRef(JNIEnv *env, jobject obj)`, index 22: free the global reference and answer the object
@@ -209,33 +279,48 @@ impl Refs {
         let Some(handle) = reference else {
             return Ok(None);
         };
-        if !self
-            .globals
-            .iter()
-            .any(|(slot, generation)| *slot == handle.slot && *generation == handle.generation)
-        {
+        if handle.slot & GLOBAL == 0 {
             return Err(Error::NotGlobal { handle });
         }
-        let object = self.resolve(handle)?;
-        self.globals.retain(|(slot, generation)| {
-            !(*slot == handle.slot && *generation == handle.generation)
-        });
-        self.release(handle.slot, handle.generation);
+        let index = (handle.slot & !GLOBAL) as usize;
+        let mut space = globals();
+        let Some(slot) = space.get_mut(index) else {
+            return Err(Error::Unknown { handle });
+        };
+        let Some(object) = slot.object else {
+            return Err(Error::Freed { handle });
+        };
+        if slot.generation != handle.generation {
+            return Err(Error::Reused { handle });
+        }
+        slot.object = None;
+        slot.generation = slot.generation.wrapping_add(1);
         Ok(Some(object))
     }
 
     /// How many live references name this object, globals and locals together: what decides whether releasing one
-    /// reference releases the object behind it (docs/DECISIONS.md entry 387).
+    /// reference releases the object behind it (docs/DECISIONS.md entry 387). A global in the process-wide space counts
+    /// whichever environment issued it, or an object a global still names would be released when the environment that
+    /// made the global let go of its own references (docs/DECISIONS.md entry 790).
     pub fn references(&self, object: NonZeroUsize) -> usize {
-        self.slots
+        let locals = self
+            .slots
             .iter()
             .filter(|slot| slot.live && slot.object == object)
-            .count()
+            .count();
+        let shared = globals()
+            .iter()
+            .filter(|slot| slot.object == Some(object))
+            .count();
+        locals + shared
     }
 
-    /// How many global references are live.
+    /// How many global references are live in the process, whichever environment issued them.
     pub fn globals(&self) -> usize {
-        self.globals.len()
+        globals()
+            .iter()
+            .filter(|slot| slot.object.is_some())
+            .count()
     }
 
     /// Take a live slot for an object and answer its handle, recording it in no frame. The caller decides which
@@ -287,6 +372,9 @@ impl Refs {
     pub fn delete_local_ref(&mut self, reference: Option<Handle>) -> Result<(), Error> {
         match reference {
             Some(handle) => {
+                if handle.slot & GLOBAL != 0 {
+                    return Err(Error::NotGlobal { handle });
+                }
                 self.resolve(handle)?;
                 self.release(handle.slot, handle.generation);
                 Ok(())
@@ -358,6 +446,9 @@ impl Refs {
 
     /// The object a live handle names, or which kind of dead handle it is.
     fn resolve(&self, handle: Handle) -> Result<NonZeroUsize, Error> {
+        if handle.slot & GLOBAL != 0 {
+            return resolve_global(handle);
+        }
         match self.slots.get(handle.slot as usize) {
             Some(slot) if slot.live && slot.generation == handle.generation => Ok(slot.object),
             Some(slot) if slot.live => Err(Error::Reused { handle }),
@@ -390,6 +481,77 @@ mod tests {
     /// and two different numbers stand for two different objects.
     fn object(address: usize) -> NonZeroUsize {
         NonZeroUsize::new(address).expect("a non-null object address")
+    }
+
+    /// A global belongs to the process, a local belongs to the table that issued it, and the two deletes refuse each
+    /// other's kind. This is the negative case the move owes: a local offered to `DeleteGlobalRef` and a global offered to
+    /// `DeleteLocalRef` are refused rather than freed through a path that would free them twice
+    /// (docs/DECISIONS.md entry 790).
+    #[test]
+    fn a_global_is_usable_from_another_table_and_each_delete_refuses_the_other_kind() {
+        let _guard = test_lock();
+        let mut first = Refs::new();
+        let global = first.issue_global(object(0x5000));
+        assert_eq!(
+            first.object(global).expect("the global names its object"),
+            object(0x5000)
+        );
+        // A second table is what a second thread gets: it did not issue the global, and it resolves it anyway.
+        let mut second = Refs::new();
+        assert_eq!(
+            second
+                .object(global)
+                .expect("a global is usable from another environment"),
+            object(0x5000)
+        );
+        // A local issued by the first table is not a handle the second one knows.
+        let local = first.issue(object(0x5000));
+        assert!(
+            matches!(second.object(local), Err(Error::Unknown { .. })),
+            "a local reference belongs to the table that issued it"
+        );
+        // The interface allows a global as `NewLocalRef`'s argument, so a table can promote one into its own frame.
+        let promoted = second
+            .new_local_ref(Some(global))
+            .expect("a global is a legal argument")
+            .expect("a local reference");
+        assert_eq!(second.object(promoted).expect("live"), object(0x5000));
+        assert!(matches!(
+            first.delete_global_ref(Some(local)),
+            Err(Error::NotGlobal { .. })
+        ));
+        assert!(matches!(
+            second.delete_local_ref(Some(global)),
+            Err(Error::NotGlobal { .. })
+        ));
+        assert_eq!(
+            first.references(object(0x5000)),
+            2,
+            "the shared global and the first table's local both name the object, and a global counts in any table"
+        );
+        assert_eq!(
+            second.references(object(0x5000)),
+            2,
+            "the second table holds the promoted local, and the shared global counts in every table"
+        );
+        second.delete_local_ref(Some(promoted)).expect("the local");
+        first.delete_global_ref(Some(global)).expect("the global");
+        assert!(
+            matches!(second.object(global), Err(Error::Freed { .. })),
+            "a global deleted on one table is freed on the other, not answered"
+        );
+        assert_eq!(
+            first.references(object(0x5000)),
+            1,
+            "only the first table's local is left"
+        );
+        assert_eq!(
+            second.references(object(0x5000)),
+            0,
+            "the second table holds nothing that names the object"
+        );
+        first.delete_local_ref(Some(local)).expect("the local");
+        assert_eq!(second.globals(), 0, "the space is empty again");
     }
 
     #[test]

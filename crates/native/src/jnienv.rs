@@ -1800,6 +1800,9 @@ mod tests {
 
     #[test]
     fn a_global_reference_outlives_the_frame_it_was_made_in_and_its_object_is_released_once() {
+        // The global space is process-wide, so a count this test asserts has to be read with no other test issuing a
+        // global beside it (docs/DECISIONS.md entry 790).
+        let _guard = refs::test_lock();
         let (mut env, released) = recording_env(object(0x2000));
         env.push_local_frame(4);
         let class = string_class(&mut env);
