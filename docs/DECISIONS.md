@@ -37077,3 +37077,50 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `f0ac628137de388b` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 771. The load path prints the canary report for every module, so reach is arithmetic on the line
+
+**1. Why the line exists.** The run that dies in the dependency's initialiser could not say whether that module's text had been rewritten: the patch returns a report and the only printers of it were three examples, not the path every module takes. So a module where every guard read was rewritten and a module where none was are indistinguishable in that log, and the reading that needed the difference had to stop at "the matcher would catch it".
+
+**2. What the line prints, and why each field is on it.** For every module, unconditionally, one line: the module's path and base, the sites found, how many were patched, how many already held the replacement, how many were refused, the guard's address, the distance from the guard to the first site, the first site's address, and the first refusal's reason when there is one. The addresses are there so the distance can be checked rather than trusted, and so a reader can do the same arithmetic for any other site from the same two numbers. Three shapes read differently on it. A normal module reads `15 site(s) found, 15 patched, 0 already rewritten, 0 refused; guard 0x7f5e056f9000 at a distance of 354300 byte(s) from the first site 0x7f5e056a2804; the first refusal, if any: none`. A module whose sites cannot reach reads `15 site(s) found, 0 patched, 0 already rewritten, 15 refused` with `0x7f50fdaa2804 cannot reach the guard at 0x7f50fdaf9000 with a 32-bit displacement` as its first refusal - driven by making the displacement arithmetic refuse, with the printed distance left as the true one so the drive did not also move the guard. A load that withheld the patch reads `the patch was not applied (ANYANDROID_NO_CANARY), so 0 site(s) were rewritten`, so the empty case is a sentence and not silence.
+
+**3. It cannot fail, and it cannot change the load.** It writes to stdout rather than stderr, because rows that end a call in a child read that child's first stderr line as the call's own refusal, and a diagnostic that displaced the line it was meant to explain would be changing what it observes: the first version printed to stderr and redded two rows whose check reads a child's first stderr line as the call's own refusal. Every write discards its error, there is no unwrap, no fallible formatting and no early return on the path, and the function takes the report by reference: a module whose patch was withheld prints its own line rather than skipping the print, and a load that dies immediately after still carries the line. That is the rule this tree has paid for twice tonight: a diagnostic that can kill the load it diagnoses is not a diagnostic.
+
+**4. The row counts it.** `scripts/row-p0-control-stops.sh` counts `loader canary: ` lines, reds a completed load that printed none, and prints the block ahead of every other block on a dead load, because it is the newest line and the one a death in a constructor turns on. Driven: `the canary report printed 1 line(s), the last being: loader canary: ... 15 site(s) found, 15 patched, 0 already rewritten, 0 refused ...`.
+
+**5. One line it supersedes, and the new line it puts in its place.** `scripts/entry-block-supersessions.txt` records that the chain row's line changed under this cut, because the child's output now carries a canary line before the trap's own words, so the row reaches a different branch and prints `chain narrowing: the object's start-up code reaches t5 first, from the group not in any refusal group: the trap that ended the child named it` where entry 721 quoted the narrowing sentence. The supersession names 771 as the successor and this entry quotes the new line, so a reader who follows 721 finds the correction here.
+
+**6. What this does not establish.** It does not say what the Windows run will print, and it does not fix anything: whether the dependency's 1893 sites are patched there, refused for reach, or never reached is exactly what the next run's line will say. The distance printed is from the first site only; a module whose first site reaches and whose last does not would read as patched on the counts and would need the refused count to see it, which is why the refused count and the first refusal are on the line.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against e5daed0, which is 770: `crates/native/src/lib.rs` 51 added, 0 deleted, `docs/DECISIONS.md` 47 added, 0 deleted, `scripts/entry-block-supersessions.txt` 1 added, 0 deleted, `scripts/row-p0-control-stops.sh` 19 added, 0 deleted. That is all 4 file(s) the cut touches.
+
+**What this entry does not establish.** What that host prints, whether the dependency is patched there, and whether the guard's placement is the whole story - the last of those is the next cut if the line says so.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `86beedb9c4d0f90b` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

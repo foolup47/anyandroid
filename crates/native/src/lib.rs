@@ -591,6 +591,50 @@ pub struct Image {
 /// the modules" and "after the load and the symbol" with no line in between (docs/DECISIONS.md entries 748 and 750). The
 /// last stage that printed is the answer to "how far did it get", and it is written to stderr and flushed so a fault after
 /// it cannot take the line with it.
+/// The canary patch's report for one module, printed on the load path for every module.
+///
+/// Unconditional by design: an instrument that prints only when a value looks wrong cannot be read on the run where the
+/// value is wrong in a way nothing anticipated. Every write here discards its error, there is no unwrap and there is no
+/// early return, so an empty report prints a line rather than nothing and a report that cannot be formatted cannot change
+/// the load (docs/DECISIONS.md entry 771). It writes to stdout rather than stderr, because rows that end a call in a child
+/// read that child's first stderr line as the call's own refusal, and a diagnostic that displaces the line it was meant to
+/// explain would be changing what it observes.
+fn print_canary_report(image: &Image) {
+    use std::io::Write;
+    let path = image.path.as_str();
+    let base = image.base;
+    let Some(report) = image.canary.as_ref() else {
+        let _ = writeln!(
+            std::io::stdout(),
+            "loader canary: {path} base {base:#x}: the patch was not applied (ANYANDROID_NO_CANARY), so 0 site(s) were rewritten"
+        );
+        let _ = std::io::stdout().flush();
+        return;
+    };
+    let first = report.sites_at.first().map(|(at, _)| *at).unwrap_or(0);
+    let distance = if first == 0 || report.guard == 0 {
+        "no site and no guard, so there is no distance to report".to_string()
+    } else {
+        let d = report.guard as i64 - first as i64;
+        format!("{d} byte(s)")
+    };
+    let first_refusal = report
+        .refused
+        .first()
+        .map(|why| why.as_str())
+        .unwrap_or("none");
+    let _ = writeln!(
+        std::io::stdout(),
+        "loader canary: {path} base {base:#x}: {} site(s) found, {} patched, {} already rewritten, {} refused; guard {:#x} at a distance of {distance} from the first site {first:#x}; the first refusal, if any: {first_refusal}",
+        report.sites,
+        report.patched,
+        report.already,
+        report.refused.len(),
+        report.guard,
+    );
+    let _ = std::io::stdout().flush();
+}
+
 pub(crate) fn trace_stage(module: &str, stage: &str) {
     if std::env::var_os("ANYANDROID_LOAD_TRACE").is_some() {
         use std::io::Write;
@@ -867,6 +911,13 @@ impl Image {
         } else {
             Some(canary::patch(&image))
         };
+        // The report is printed here, for every module, unconditionally: a line that prints only when something looks
+        // wrong is a check that cannot fail for the reason it names, and the run that needed this could not say whether
+        // the dependency's text had been rewritten at all (docs/DECISIONS.md entry 771). It prints the addresses as well as
+        // the counts, so the guard's distance from the sites is arithmetic on the line rather than a number inferred from a
+        // refusal count, and every step of it is infallible: no unwrap, no fallible formatting and no early return, because
+        // a diagnostic that can kill the load it diagnoses is not a diagnostic.
+        print_canary_report(&image);
 
         // The read-only part of the data segment, and then the object's own start-up code. A real
         // loader does these in this order: every slot is written, the page the GOT lives in is made

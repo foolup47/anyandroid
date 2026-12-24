@@ -122,6 +122,10 @@ array_count=$(printf '%s\n' "$array_lines" | grep -c . || true)
 # and printed like the others (docs/DECISIONS.md entry 767).
 init_lines=$(printf '%s\n' "$trace" | grep '^loader init: ' || true)
 init_count=$(printf '%s\n' "$init_lines" | grep -c . || true)
+# The canary report is printed for every module on the load path and is not behind a variable, so this row counts it too: a
+# load that prints no such line is a load whose patch report never reached the reader (docs/DECISIONS.md entry 771).
+canary_lines=$(printf '%s\n' "$trace" | grep '^loader canary: ' || true)
+canary_count=$(printf '%s\n' "$canary_lines" | grep -c . || true)
 stages=$(printf '%s\n' "$trace" | grep -c '^p0 load stage: ' || true)
 last=$(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: //p' | tail -1)
 # The stage the load actually stopped after, and the module that printed it: the sentence below used to name the object's own
@@ -141,6 +145,16 @@ if [ "$trace_rc" -ne 0 ]; then
   # The whole trace, not its tail: a red row costs nothing to be verbose on, and the tail threw away the object's own stages
   # that would have said whether its load completed (docs/DECISIONS.md entry 753).
   echo "p0 control stops: the traced load exited $trace_rc after $stages stage(s); the last stage printed by any module is ${last_stage:-none}, by $(basename "${last_module:-no module}"), and $(basename "$object") completed $own_stages of $expected_stages of its own, the last being ${own_last:-none}"
+  # The canary report comes first of all: it is the newest line and the one that says whether a module's text was rewritten,
+  # which is the question a dead load in a constructor turns on (docs/DECISIONS.md entry 771).
+  if [ "$canary_count" -gt 0 ]; then
+    canary_printed=$(printf '%s\n' "$canary_lines" | grep -c . || true)
+    echo "p0 control stops: the last line of the canary report before the death, then all $canary_printed line(s) of it:"
+    printf '%s\n' "$canary_lines" | tail -1 | sed 's/^/p0 control stops:   last: /'
+    printf '%s\n' "$canary_lines" | sed 's/^/p0 control stops:   /'
+  else
+    echo "p0 control stops: the canary report printed nothing, so the load died before the patch ran, or the line is not reaching the load"
+  fi
   # The initialiser block comes before every other block: it is the newest instrument, and on a dead load its last line names
   # the constructor that died rather than the call before it (docs/DECISIONS.md entry 767).
   if [ "$init_count" -gt 0 ]; then
@@ -204,6 +218,11 @@ else
     fail "the load completed but printed no relro line, so the relro instrument is not reaching apply_relro"
   else
     echo "p0 control stops: the relro instrument printed $relro_count line(s), the last being: $(printf '%s\n' "$relro_lines" | tail -1 | cut -c1-160)"
+  fi
+  if [ "$canary_count" -eq 0 ]; then
+    fail "the load completed but printed no canary report line, so the patch report is not reaching the load path"
+  else
+    echo "p0 control stops: the canary report printed $canary_count line(s), the last being: $(printf '%s\n' "$canary_lines" | tail -1 | cut -c1-200)"
   fi
   if [ "$init_count" -eq 0 ]; then
     fail "the load completed but printed no initialiser line, so the initialiser instrument is not reaching run_init"
