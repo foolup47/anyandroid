@@ -36462,3 +36462,52 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `fbffcc201ec5d59e` over 1141 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 758. The shim DLL is published out of the directory the trap removes, so the path a consumer takes survives the run
+
+**1. The build printed a path and then deleted what it named.** 754 made `scripts/build-shim-dll.sh` link into a directory unique to its run, because the fixed path under the shared target tree was one something else could hold, and gave it a trap that removes that directory on exit. Both were right and the pair was wrong: the script's contract is the path it prints on its last line, and on the host that finally built the DLL (gate-windows job 159300208706, an EPYC 9V74) the trap removed the directory before any of the four consumers could open the path they had just been handed. They redded on "which is not a file": control-stops and shim host names as unexpected skips, p0-ceiling and luanti-value-host as their own failures. A change that removes something has to check what else depends on it still being there, and here the thing that depended on it was the sentence the script ends with.
+
+**2. The fix is a publish step, and the trap keeps doing its job.** `scripts/build-shim-dll.sh` now ends by calling `scripts/shim-publish.sh`, which copies the DLL to `target/shim/anyandroid_shim.dll` under the gate's own working area and prints that path; the build prints what the publish step printed, so the last line is still a path and the file it names is outside the directory the trap removes, which is what makes the path a consumer takes survive the run that built it. A copy that fails is the build failing rather than a skip, because a skip there would let a row that cannot open the DLL read as a host fact. `scripts/gate.sh` sweeps `target/shim` once where a run begins, beside the fetch marker and for the same reason: a copy a row died before replacing must not be read by a later row that thinks it just built one, which is a measurement of the wrong object rather than a missing file. The step is its own script because this host cannot build a PE image and the copy still has to be exercised somewhere.
+
+**3. The .lib is not copied, and the reason is a reader count.** Nothing outside `scripts/build-shim-dll.sh` reads it. The only reader is the script's own symbol check - `llvm-nm`, else `dumpbin` - for the three names the export table lacks, and it reads the archive in the fresh directory before that directory goes away, so the copy has nothing to publish to. Copying it because it was easier would be a file kept for a consumer that does not exist.
+
+**4. Driven on a host that cannot build the DLL, which is this one.** New row `scripts/row-shim-publish.sh`, last in the gate's order: a built DLL is copied, the last line is the destination, the file is there after the script has exited and its bytes match the source; a destination that cannot be written exits non-zero and prints no path, so no caller can take one; a built file that is not there exits non-zero and publishes nothing; and the build's last path echo is the published one rather than the pre-publish one, which is read from the script's text because the build cannot run here - and the row then makes that same check against a copy that prints the pre-publish path and requires it to red, so the check is not green because it matches nothing.
+
+**5. The path count, recorded forward.** The entry-names-code row prints 21 code path(s) at this commit, 14 under `crates/` or `scripts/` and 7 row scripts. A count that falls from 21 to 15 with all 15 present would stay green, so the number belongs in the document: the next entry that changes it should say so.
+
+**6. What this entry does not establish.** The PE build cannot run on this host, so the copy happening before the trap on Windows is owed to the gate-windows run of the pushed sha and is not measured here. A row that dies between the publish and its exit leaves its copy in `target/shim`; the next gate run sweeps it and nothing in this run removes it. The object's own stage count is still owed and still waits on a Windows host that builds the DLL.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against 0211214, which is 757: `.github/workflows/ci.yml` 3 added, 0 deleted, `docs/DECISIONS.md` 49 added, 0 deleted, `scripts/build-shim-dll.sh` 9 added, 1 deleted, `scripts/gate.sh` 6 added, 0 deleted, `scripts/row-shim-publish.sh` 73 added, 0 deleted, `scripts/shim-publish.sh` 37 added, 0 deleted. That is all 6 file(s) the cut touches, this entry included, and the workflow job that runs the gate rows runs the new row beside the red-zone row so a row the gate has and CI does not is not a row at all.
+
+**What this entry does not establish.** Stated in section 6 and repeated here so the closer is not skipped: the Windows side of this copy is the gate-windows run's to report, a copy left by a row that died waits for the next gate run to sweep it, and the object's own stage count is still owed.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `1d9eb066a31232c1` over 1143 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+

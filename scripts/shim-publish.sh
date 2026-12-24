@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Copy a freshly built shim DLL to a path that outlives the run that built it, and print that path.
+#
+# Why this exists: `scripts/build-shim-dll.sh` links into a directory unique to its run and removes that directory on exit,
+# because the fixed path under the shared target tree is one something else can hold and retrying there cannot help
+# (docs/DECISIONS.md entry 754). The trap was right and the script's contract was a path printed on its last line, so a host
+# that built the DLL successfully deleted it before any of the four consumers could open it, and each of them failed on "which
+# is not a file" (docs/DECISIONS.md entry 758). The artefact is copied out here, before the trap runs, and this script is
+# separate so the copy can be driven on a host that cannot build a PE image at all.
+#
+# The destination is the gate's own working area, not the shared cargo target tree, and `scripts/gate.sh` removes it once
+# where a run begins rather than once per row: a copy left behind by a row that died must not be read by a later row that
+# thinks it just built one, because that is a measurement of the wrong object rather than a missing file.
+#
+# usage: scripts/shim-publish.sh <built-dll> [destination]
+set -Eeuo pipefail
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+cd "$(dirname "$0")/.."
+built=${1:-}
+dest=${2:-${SHIM_DLL_OUT:-target/shim/anyandroid_shim.dll}}
+if [ -z "$built" ]; then
+  echo "shim publish: FAILED: no built DLL was named, so there is nothing to publish" >&2
+  exit 2
+fi
+if [ ! -f "$built" ]; then
+  echo "shim publish: FAILED: $built is not a file, so the build produced nothing to publish" >&2
+  exit 1
+fi
+# The copy is what the caller's next line opens, so a failure here is a failure of the build and never a skip: a skip would
+# let a row that cannot open the DLL read as a host fact. The directory is made here and its failure takes the same sentence,
+# because an unwritable destination and an unreadable source are the same finding to the caller.
+if ! mkdir -p "$(dirname "$dest")" 2>&1 || ! cp "$built" "$dest" 2>&1; then
+  echo "shim publish: FAILED: the built DLL at $built could not be copied to $dest, so the path this script would print is not a file" >&2
+  exit 1
+fi
+echo "shim publish: $built was copied to $dest ($(wc -c < "$dest" | tr -d ' ') bytes), which the trap that removes the build directory does not touch" >&2
+echo "$dest"

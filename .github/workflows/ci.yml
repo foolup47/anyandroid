@@ -745,6 +745,9 @@ jobs:
       # Two callees that differ in whether they use the red zone (docs/DECISIONS.md entry 746).
       - name: The red-zone boundary, asked rather than argued
         run: bash scripts/ci-log.sh bash scripts/row-redzone-call.sh
+      # The shim DLL's path outlives the directory its build removes (docs/DECISIONS.md entry 758).
+      - name: The shim DLL is published where a consumer can open it
+        run: bash scripts/ci-log.sh bash scripts/row-shim-publish.sh
       # The newest entry's diff section against the commit's own diff (docs/DECISIONS.md entry 716).
       - name: The entry's stated diff against the commit's diff
         run: bash scripts/ci-log.sh python3 scripts/row-entry-numstat.py

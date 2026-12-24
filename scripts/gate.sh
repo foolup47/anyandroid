@@ -116,6 +116,11 @@ else
       # earlier one, which is a measurement of the wrong thing (docs/DECISIONS.md entry 757). Swept here, once, where a run
       # begins, so a marker a row reads inside a run was written inside that run.
       rm -f target/fetch-failed
+      # The shim DLL is the same shape of state: `scripts/build-shim-dll.sh` publishes it to `target/shim/` so the path it
+      # prints outlives the directory it linked into, and a copy a row left behind must not be read by a later row that
+      # thinks it just built one - that is a measurement of the wrong object rather than a missing file, which is worse
+      # (docs/DECISIONS.md entry 758).
+      rm -rf target/shim
       ;;
     *) [ -f "$GATE_LOG" ] || : > "$GATE_LOG";;
   esac
@@ -699,6 +704,7 @@ step bash scripts/row-shim-host-names.sh
 step bash scripts/row-build-output-capture.sh
 # Two callees that differ in whether they use the red zone, called through the loader (entry 746).
 step bash scripts/row-redzone-call.sh
+step bash scripts/row-shim-publish.sh
 if [ "$count_only" = 1 ]; then
   echo "gate: $rows rows"
   exit 0

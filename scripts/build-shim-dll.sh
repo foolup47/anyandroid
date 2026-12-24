@@ -385,4 +385,12 @@ if [ -z "$dll" ]; then
   echo "build-shim-dll: no anyandroid_shim*.dll was produced, so there is nothing to point the row at"
   exit 1
 fi
-echo "$dll"
+# The path is this script's contract, so the artefact has to outlive the run that built it. The fresh directory is removed by
+# the trap on exit, and a host that built the DLL deleted it before the consumers that take the last line could open it, which
+# redded four rows on "which is not a file" (docs/DECISIONS.md entry 758). The copy happens here, before the trap, and a copy
+# that fails is this build failing rather than a skip.
+if ! published=$(bash scripts/shim-publish.sh "$dll"); then
+  echo "build-shim-dll: the built DLL at $dll could not be published to a path that outlives this run, so this build failed rather than printing a path nothing can open"
+  exit 1
+fi
+echo "$published"
