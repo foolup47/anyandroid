@@ -233,6 +233,68 @@ else
   echo "p0 control stops: a value that is neither stop stops nothing, and the run reaches the read that fails"
 fi
 
+# 5. Two malformed objects, made from the object this row just loaded by rewriting one dynamic entry each: an array whose
+#    d_ptr is near the top of the address space, and an array whose size is zero. The first has to reach the refusal rather
+#    than a wrapped address or an overflow panic, and the second has to print that it holds no elements rather than a last
+#    index it does not have - both were sentences this row could print and could not be true (docs/DECISIONS.md entry 766).
+if command -v python3 >/dev/null 2>&1; then
+  python3 - "$object" "$work" <<'PATCH'
+import struct, sys
+src, out = sys.argv[1], sys.argv[2]
+data = bytearray(open(src, 'rb').read())
+if data[:4] != b'\x7fELF' or data[4] != 2:
+    sys.exit('not a 64-bit ELF object')
+phoff, = struct.unpack_from('<Q', data, 0x20)
+phentsize, phnum = struct.unpack_from('<HH', data, 0x36)
+dynamic = None
+for i in range(phnum):
+    at = phoff + i * phentsize
+    kind, = struct.unpack_from('<I', data, at)
+    if kind == 2:
+        dynamic = (struct.unpack_from('<Q', data, at + 8)[0], struct.unpack_from('<Q', data, at + 32)[0])
+if dynamic is None:
+    sys.exit('no PT_DYNAMIC in this object')
+def rewrite(name, tag, value):
+    blob = bytearray(data)
+    found = False
+    for j in range(dynamic[0], dynamic[0] + dynamic[1], 16):
+        if struct.unpack_from('<q', blob, j)[0] == tag:
+            struct.pack_into('<Q', blob, j + 8, value)
+            found = True
+    if not found:
+        sys.exit('no dynamic entry %d in this object' % tag)
+    open('%s/%s' % (out, name), 'wb').write(bytes(blob))
+rewrite('array-overflow.so', 25, 0xfffffffffffffff0)
+rewrite('array-empty.so', 27, 0)
+PATCH
+  if [ ! -f "$work/array-overflow.so" ] || [ ! -f "$work/array-empty.so" ]; then
+    fail "the two malformed objects were not written, so the refusal and the empty-array sentence were not driven"
+  else
+    rc=0
+    out=$(ANYANDROID_TRACE_RELOC=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$work/array-overflow.so" "$symbol" 1 2>&1) || rc=$?
+    if [ "$rc" -eq 0 ]; then
+      fail "an array whose d_ptr is near the top of the address space loaded, so the range arithmetic wrapped instead of refusing: $out"
+    elif ! grep -q 'loader arrays: refusing before the read: .* is not an address this usize can hold' <<<"$out"; then
+      fail "an array whose d_ptr is near the top of the address space did not reach the refusal: $(printf '%s' "$out" | tail -3)"
+    elif grep -q 'panicked' <<<"$out"; then
+      fail "an array whose d_ptr is near the top of the address space panicked instead of refusing: $out"
+    else
+      echo "p0 control stops: an array whose d_ptr cannot be an address is refused rather than wrapped, and the refusal is reached rather than a panic"
+    fi
+    rc=0
+    out=$(ANYANDROID_TRACE_RELOC=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$work/array-empty.so" "$symbol" 1 2>&1) || rc=$?
+    if ! grep -q 'loader arrays: DT_INIT_ARRAY holds no elements' <<<"$out"; then
+      fail "an array whose size is zero did not print that it holds no elements: $(printf '%s' "$out" | tail -3)"
+    elif grep -q 'the last index being 18446744073709551615' <<<"$out"; then
+      fail "an array whose size is zero printed a last index, which is the sentence entry 765 could not make true: $out"
+    else
+      echo "p0 control stops: an array whose size is zero prints that it holds no elements and no last index"
+    fi
+  fi
+else
+  echo "p0 control stops: skipped, python3 is not on this host, so the two malformed objects could not be made and neither the refusal nor the empty-array sentence was driven"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "p0 control stops: $failures case(s) failed" >&2
   exit 1

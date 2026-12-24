@@ -1783,8 +1783,24 @@ impl Image {
         let bytes = size as usize;
         let entries = bytes / per;
         let remainder = bytes % per;
-        let start = self.base + at as usize;
-        let end = start + bytes;
+        // Checked, not wrapped: the pair comes out of the object's own dynamic section, so a d_ptr near the top of the
+        // address space is a malformed object rather than an impossible one, and a build with overflow checks turns the
+        // addition into a panic that names the loader instead of the object. Both profiles have to reach the refusal, so
+        // the arithmetic is the checked kind and the failure is a refusal (docs/DECISIONS.md entry 766).
+        let range = self
+            .base
+            .checked_add(at as usize)
+            .and_then(|s| s.checked_add(bytes).map(|e| (s, e)));
+        let Some((start, end)) = range else {
+            let why = format!(
+                "{name} d_ptr {at:#x} plus the base {base:#x} plus {bytes} byte(s) is not an address this usize can hold, so it is refused rather than wrapped",
+                base = self.base
+            );
+            if trace {
+                eprintln!("loader arrays: refusing before the read: {why}");
+            }
+            return Err(LoadError::Unsupported(why));
+        };
         let (reserved_start, reserved_end) = self.reserved;
         let inside = start >= reserved_start && end <= reserved_end;
         if trace {
@@ -1828,10 +1844,18 @@ impl Image {
             }
         }
         if trace {
-            eprintln!(
-                "loader arrays: {name} read all {entries} element(s), the last index being {}, so the array is done here",
-                entries.wrapping_sub(1)
-            );
+            // An empty array has no last index, and printing one wrapped to `usize::MAX` is a sentence that cannot be true on
+            // a path this row reaches (docs/DECISIONS.md entry 766).
+            if entries == 0 {
+                eprintln!(
+                    "loader arrays: {name} holds no elements: {bytes} byte(s) at {per} byte(s) per element, so there is nothing to read and no last index"
+                );
+            } else {
+                eprintln!(
+                    "loader arrays: {name} read all {entries} element(s), the last index being {}, so the array is done here",
+                    entries - 1
+                );
+            }
         }
         Ok(out)
     }
