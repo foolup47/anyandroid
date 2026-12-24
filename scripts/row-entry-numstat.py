@@ -102,23 +102,37 @@ def main():
         # the file is missing from the entry and a name the diff does not touch appears in it - so it cannot show which loop
         # caught it, and the verifier measured that the "does not state it" loop survives being deleted (docs/DECISIONS.md
         # entry 717). A deleted row trips exactly one loop, and this case requires exactly one failure and the right words.
+        # A single-file entry cannot show that loop alone: deleting its only row leaves a section that states no file, which
+        # trips the "states no file" check at the same time, and the row measured that on entry 768, whose whole cut is one
+        # file (docs/DECISIONS.md entry 768). Saying the loop is unproven is the honest outcome; failing the entry because
+        # the mutation cannot be built is the row failing for a reason it does not name.
         first = next(iter(said))
-        at = text.rindex(section_match.group(0))
-        section_text = section_match.group(0)
-        row_text = f"`{first}` {said[first][0]} added, {said[first][1]} deleted; " if said[first] != ALLOWED else f"`{first}` binary, which git reports as `-` for both counts; "
-        if row_text not in section_text:
-            row_text = f"`{first}` {said[first][0]} added, {said[first][1]} deleted"
-        dropped = text[:at] + text[at:].replace(row_text, "", 1)
-        before = len(failures)
-        check(dropped, "a mutated record")
-        produced = failures[before:]
-        del failures[before:]
-        if not produced:
-            fail("an entry that omits a file the diff touches was accepted")
-        elif len(produced) != 1 or "the entry does not state it" not in produced[0]:
-            fail(f"deleting a row did not fail on the missing-file check alone: {produced}")
+        # A single-file entry cannot show the missing-file loop alone: deleting its only row leaves a section that states no
+        # file, which trips two checks at once. The row measured that on entry 768, whose whole cut is one file, so the
+        # deletion case is skipped there with a line that says the loop is unproven - failing the entry because the mutation
+        # cannot be built is the row failing for a reason it does not name (docs/DECISIONS.md entry 768).
+        if len(said) < 2:
+            print(
+                "entry numstat: the entry states one file, so deleting its only row leaves a section that states no file and "
+                "trips two checks at once; the missing-file loop is unproven on this entry and this line says so"
+            )
         else:
-            print("entry numstat: deleting a row is refused by the missing-file check alone, which is the loop it proves")
+            at = text.rindex(section_match.group(0))
+            section_text = section_match.group(0)
+            row_text = f"`{first}` {said[first][0]} added, {said[first][1]} deleted; " if said[first] != ALLOWED else f"`{first}` binary, which git reports as `-` for both counts; "
+            if row_text not in section_text:
+                row_text = f"`{first}` {said[first][0]} added, {said[first][1]} deleted"
+            dropped = text[:at] + text[at:].replace(row_text, "", 1)
+            before = len(failures)
+            check(dropped, "a mutated record")
+            produced = failures[before:]
+            del failures[before:]
+            if not produced:
+                fail("an entry that omits a file the diff touches was accepted")
+            elif len(produced) != 1 or "the entry does not state it" not in produced[0]:
+                fail(f"deleting a row did not fail on the missing-file check alone: {produced}")
+            else:
+                print("entry numstat: deleting a row is refused by the missing-file check alone, which is the loop it proves")
 
         # 2. A count changed.
         added, deleted = said[first]

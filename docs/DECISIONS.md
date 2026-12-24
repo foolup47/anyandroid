@@ -36934,3 +36934,53 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `a7cffbe83467ca61` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 768. The dependency initialiser reads one imported name and calls it
+
+**1. What was read, and from where.** The dependency, `lib/x86_64/libc++_shared.so`, out of the pinned APK, 1390752 bytes, sha256 beginning `39faf2d59346e65a18980f20`. The address is the file's own virtual address, not a guess: the module's `DT_INIT_ARRAY` is at 0x155738 with a size of 8 bytes, that one slot carries `R_X86_64_RELATIVE` with addend `fbef0`, and the loader's base plus that addend is the address the Windows run printed. The relocation and the call agree, so the loader computed the right address and called the right function, which is what makes this a reading of the function rather than of the loader.
+
+**2. The function, whole.** It is 0x31 bytes and fourteen instructions, ending in a tail call: `push %rbp`, `mov %rsp,%rbp`, `push %rbx`, `push %rax`, `lea 0x65c63(%rip),%rbx` to 0x161b60, `mov %rbx,%rdi`, `call 147ef0` which is `_ZNSt6__ndk18ios_base4InitC1Ev@plt`, `mov 0x59d2c(%rip),%rdi` to 0x155c38, `lea 0x50c7d(%rip),%rdx` to 0x14cb90, `mov %rbx,%rsi`, `add $0x8,%rsp`, `pop %rbx`, `pop %rbp`, `jmp 1471c0` which is `__cxa_atexit@plt`. The three memory operands are the object's own globals, not host names: 0x161b60 is the `ios_base::Init` object, 0x155c38 is a `R_X86_64_GLOB_DAT` slot holding the address of `_ZNSt6__ndk18ios_base4InitD1Ev` at 0xfad50, and 0x14cb90 is the destructor the registration names - which is also exactly the `PT_GNU_RELRO` `p_vaddr` that 764's Windows run printed, so the two runs are reading the same object.
+
+**3. The calls, and where each one lands.** The first is `_ZNSt6__ndk18ios_base4InitC1Ev@plt`, whose slot at 0x156598 is `R_X86_64_JUMP_SLOT` for symbol 0x3c4, defined in this module at 0xface0 with a size of 112: an internal call that a loader must answer from the module itself. The second is `__cxa_atexit@plt`, whose slot at 0x155f00 is `R_X86_64_JUMP_SLOT` for symbol 2, `__cxa_atexit@LIBC`, `FUNC GLOBAL DEFAULT UND` with size 0: the only imported name the initialiser itself reaches, and it is reached as a tail jump, so a zero in that slot is a jump to address zero rather than a return into a bad frame.
+
+**4. One level in, and where I stopped.** `ios_base::Init::Init()` at 0xface0 is 112 bytes and reads a guard byte at 0x161b68, calls `__cxa_guard_acquire@plt`, and on a zero return goes to `__cxa_atexit@plt` and then tail-jumps `__cxa_guard_release@plt`; its unwind path calls `__cxa_guard_abort@plt`. All three guard slots are `R_X86_64_JUMP_SLOT`s for symbols defined in this module - 0x9bf72, 0x9c10f and 0x9c19a - so they are internal names too. Its other calls are one internal address at 0xfa540 and, on the throw path, `_ZNSt6__ndk121__throw_runtime_errorEPKc@plt`. I stopped at 0xfa540 and did not read it.
+
+**5. Matched against the tables this tree already carries.** `__cxa_atexit` is in the loader's `DEFERRED` list, which says the slice does not offer it, and the shim implements it for Windows in its own C source and binds the LIBC version of it for Linux in another - so on that host it has to arrive through the shim's export table rather than the loader's own table. `vasprintf@LIBC`, which the object's frontier line names, does not appear in either function. Neither function reads `%fs` and neither calls `__tls_get_addr`.
+
+**6. The three shapes, against what the disassembly shows.** A call through a slot bound to zero has exactly one candidate in this path, `__cxa_atexit`'s slot at 0x155f00, and the shape would be a jump to zero from the initialiser's last instruction. A TLS access the guest TCB does not serve is not in these two functions: no `%fs` read and no `__tls_get_addr` call appears in either. A libc call answered with a different signature has the same single candidate, `__cxa_atexit(fn, arg, dso)`, which would return into the registration list rather than fault at the call.
+
+**7. What this does not establish.** It does not say which of the three it is, and it does not exclude the loader: whether that host answered `__cxa_atexit@LIBC` at all is what 767's per-module unresolved line reports, and I have not read it. The callee at 0xfa540 is unread, and it is on the same path. And a fault inside a called function is not visible from a disassembly of its caller: this entry says what the initialiser calls, not what any callee does.
+
+**8. The diff, as files and line counts.** `git diff --numstat` against cad302f, which is 767: `docs/DECISIONS.md` 50 added, 0 deleted, `scripts/row-entry-numstat.py` 29 added, 15 deleted. The reading needed no code, no instrument and no new row; the second file is a defect the reading exposed in an existing row. That row's deletion mutation assumes a diff section with more than one file: it deletes one row and requires the missing-file check to fire alone, but the entry this row met had a one-file diff, so deleting the only row left a section that stated no file and tripped two checks at once, and the row then failed on the entry that was correct. The row now skips that mutation when the section holds one file and prints that the loop is unproven on that entry, rather than failing an entry because its own mutation cannot be built.
+
+**What this entry does not establish.** The reading is of one function and its first callee; which name fails is still open, the callee at 0xfa540 is unread, and the loader's own answer for `__cxa_atexit@LIBC` on that host is in a log this run did not hold.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `f0ac628137de388b` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
