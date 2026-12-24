@@ -918,6 +918,17 @@ impl Image {
         // refusal count, and every step of it is infallible: no unwrap, no fallible formatting and no early return, because
         // a diagnostic that can kill the load it diagnoses is not a diagnostic.
         print_canary_report(&image);
+        // The fault handler and its table: the handler is what names the instruction a run died on, and the table is what lets
+        // it say which module and offset that address belongs to without a debugger. The table is filled on every host and
+        // printed on every load, so the part of this that can be measured off Windows is measured there (docs/DECISIONS.md
+        // entry 772).
+        let installed = fault::load::install();
+        fault::load::note_module(image.base, image.reserved.1, image.path.as_str());
+        println!(
+            "loader fault: the handler is {installed}; fault lines go to {}; {}",
+            fault::load::destination(),
+            fault::load::describe()
+        );
 
         // The read-only part of the data segment, and then the object's own start-up code. A real
         // loader does these in this order: every slot is written, the page the GOT lives in is made

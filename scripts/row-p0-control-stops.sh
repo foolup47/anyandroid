@@ -107,7 +107,7 @@ trace_rc=0
 # The relocation trace is turned on here, where the load is, and captured rather than left to interleave: an instrument
 # nothing sets ships dead, and 761's did exactly that - the variable was read in the loader and set nowhere, so the Windows
 # run would have printed the same 4-of-6 with no relocation line anywhere (docs/DECISIONS.md entry 762).
-trace=$(ANYANDROID_LOAD_TRACE=1 ANYANDROID_TRACE_RELOC=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || trace_rc=$?
+trace=$(ANYANDROID_LOAD_TRACE=1 ANYANDROID_TRACE_RELOC=1 ANYANDROID_FAULT_LOG="$work/fault.log" ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || trace_rc=$?
 relocs=$(printf '%s\n' "$trace" | grep '^loader reloc: ' || true)
 reloc_count=$(printf '%s\n' "$relocs" | grep -c '^loader reloc: #' || true)
 # The relro instrument rides the same variable, and it is counted separately so that a load which relocates everything and
@@ -126,7 +126,23 @@ init_count=$(printf '%s\n' "$init_lines" | grep -c . || true)
 # load that prints no such line is a load whose patch report never reached the reader (docs/DECISIONS.md entry 771).
 canary_lines=$(printf '%s\n' "$trace" | grep '^loader canary: ' || true)
 canary_count=$(printf '%s\n' "$canary_lines" | grep -c . || true)
+# The fault table is filled on every host and printed on every load, so this row measures the part of the fault handler that can
+# be measured here; the handler itself is Windows-only and its line is checked by a unit test instead (docs/DECISIONS.md 772).
+fault_lines=$(printf '%s\n' "$trace" | grep '^loader fault: ' || true)
+fault_count=$(printf '%s\n' "$fault_lines" | grep -c . || true)
 stages=$(printf '%s\n' "$trace" | grep -c '^p0 load stage: ' || true)
+# The fault handler writes to the file this row names and nowhere else, so this row is the one that has to set it and print
+# what came out: a handler whose file nobody names is a handler that prints nothing, and the next Windows run would learn
+# nothing from it (docs/DECISIONS.md entry 772).
+if [ -f "$work/fault.log" ]; then
+  fault_file_lines=$(grep -c . "$work/fault.log" || true)
+  echo "p0 control stops: the fault handler wrote $fault_file_lines line(s) to its own file, and they are:"
+  sed 's/^/p0 control stops:   /' "$work/fault.log"
+elif [ "$platform" = "Linux" ]; then
+  echo "p0 control stops: the fault log file was not created, which is what a host without the handler produces"
+else
+  fail "the fault handler was installed but created no file at ANYANDROID_FAULT_LOG, so a Windows run would print no fault lines"
+fi
 last=$(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: //p' | tail -1)
 # The stage the load actually stopped after, and the module that printed it: the sentence below used to name the object's own
 # last stage as the death's position, which was true of the object and false of the load - the load died inside a dependency
@@ -218,6 +234,13 @@ else
     fail "the load completed but printed no relro line, so the relro instrument is not reaching apply_relro"
   else
     echo "p0 control stops: the relro instrument printed $relro_count line(s), the last being: $(printf '%s\n' "$relro_lines" | tail -1 | cut -c1-160)"
+  fi
+  if [ "$fault_count" -eq 0 ]; then
+    fail "the load completed but printed no fault-table line, so the fault table is not reaching the load path"
+  elif ! grep -q 'module(s) in the fault table' <<<"$fault_lines"; then
+    fail "the fault line did not say how many modules the table holds: $(printf '%s\n' "$fault_lines" | tail -1)"
+  else
+    echo "p0 control stops: the fault table line printed $fault_count time(s), the last being: $(printf '%s\n' "$fault_lines" | tail -1 | cut -c1-200)"
   fi
   if [ "$canary_count" -eq 0 ]; then
     fail "the load completed but printed no canary report line, so the patch report is not reaching the load path"

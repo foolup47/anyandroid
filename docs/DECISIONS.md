@@ -37124,3 +37124,52 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `86beedb9c4d0f90b` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 772. A vectored handler prints the exception code, the address and the module offset, capped and never swallowed
+
+**1. Why the handler, and what it has to answer.** The log could say that the dependency's initialiser was entered and never returned, and nothing else: not the instruction, not the module, not the offset. A faulting address answers all three, and it is the difference between the guard read at 0xfa551 and any of the fifty-four functions under it.
+
+**2. What it prints.** One line per exception: the code, the faulting address, the module that address falls in and the offset into it, the record's flags, and which line of the cap this is, ending with the fact that the exception is continued to the next handler. The format is `loader fault: exception code 0x… at 0x…, which is libc++_shared.so + 0xfa551; flags 0x0; line 1 of at most 8, continued to the next handler`, and an address in no recorded module says so instead of guessing a name.
+
+**3. Capped, because a handler that prints everything loses the one that matters.** Eight lines per process, taken from a counter that the handler increments and that nothing resets, so a run with a storm of first-chance exceptions prints the first eight and then stays silent rather than filling the log. The cap is claimed before anything else is read, so the ninth exception costs a counter and nothing more.
+
+**4. Where the lines go, and why not the child's own streams.** The handler writes to the file `ANYANDROID_FAULT_LOG` names, opened once at install time, and to nothing else: on Windows it fires at exactly the moment a row's evidence is being produced, and a line that lands ahead of a child's first stderr line displaces the sentence that explains the failure. That is the defect the canary line already caused once in 771, and it is not repeated here. With the variable unset the handler writes nothing and the load line says so rather than falling back to a stream someone else is reading.
+
+**5. Nothing on the fault path can allocate, lock or fail.** The line is built in the fixed buffer the JNI row's handler already uses, the module table is read with relaxed atomics, and the write is a raw `WriteFile` on the standard error handle whose result is discarded. The handler returns `EXCEPTION_CONTINUE_SEARCH` unconditionally: it never swallows an exception, because a handler that changes the load it reports is not reporting it.
+
+**6. The part that is measured here, and the part that is not.** The table is filled on every host for every module the load maps and printed on every load, so the half of this that a non-Windows host can measure is measured: driven against the shim the row builds, `loader fault: the handler is not this host: the handler is Windows-only, and the table is what this host measures; fault lines go to nowhere: ANYANDROID_FAULT_LOG is unset, so the handler prints nothing; 1 module(s) in the fault table, the last being ... at 0x7f25e3486000..0x7f25e3609000, and 0 not recorded because the table was full`, and the row counts that line and reds a completed load that prints none. The same row is the one that sets `ANYANDROID_FAULT_LOG` to a path in its own temporary directory and prints the file's contents as part of its own evidence after the child ends - `the fault handler wrote N line(s) to its own file, and they are:` - and on a host without the handler it prints `the fault log file was not created, which is what a host without the handler produces`, so silence there is a measurement rather than an absence. On Windows that branch is a red: a handler installed with no file is a Windows run that would learn nothing. The line the handler prints is pure and tested in the file itself - three tests: the exact text for a known code, address and module offset; the no-module sentence; and the cap refusing only after it is reached. What is not measured here is the handler running: `AddVectoredExceptionHandler`, the write reaching stderr and the continuation are that host's reading, and this entry says so rather than implying a run.
+
+**7. What this does not establish.** It does not say the handler installs on Windows, that its line reaches the log there, or that the continuation leaves the load unchanged - those are the next run's. It does not name more than sixty-four modules: a process that loads more has its later modules counted as dropped and the line says how many. And an exception raised inside the handler itself would not be reported, because the handler has no way to report on itself.
+
+**8. The diff, as files and line counts.** `git diff --numstat` against 5225e37, which is 771: `crates/native/src/fault.rs` 364 added, 0 deleted, `crates/native/src/lib.rs` 11 added, 0 deleted, `docs/DECISIONS.md` 49 added, 0 deleted, `scripts/row-p0-control-stops.sh` 24 added, 1 deleted. That is all 4 file(s) the cut touches.
+
+**What this entry does not establish.** The handler's own behaviour on Windows is unread, the table stops at sixty-four modules, and the fault path's safety is argued from what it does not call rather than measured under a fault.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `39b54b79c601b5c4` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
