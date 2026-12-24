@@ -37030,3 +37030,50 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `f0ac628137de388b` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 770. The canary matcher catches the site at 0xfa551 and the loader prints nothing about whether it was rewritten
+
+**1. The question this answers.** The initialiser's subtree reads `%fs:0x28` at 0xfa551 and 342 more times across 54 functions, so the canary patch is what stands between this module and a fault at the guard's offset. Two things had to be checked: whether the patch's matcher catches that instruction, and whether the guest thread base exists when a dependency's initialisers run.
+
+**2. The matcher, applied to the file rather than to the disassembly text.** The module has one executable segment, file offset 0 to 0x148b90, and the patch's own rule - a `0x64` prefix, `(byte1 & 0xf8) == 0x48`, and then either the SIB form (`modrm & 7 == 4`, `0x25`, then `28 00 00 00`) or the disp32 form (`modrm & 0xc7 == 0x05`, then `28 00 00 00`) - finds 1893 sites in it. Every one is the SIB form and none is the disp32 form, and the site at 0xfa551 is one of them with the encoding `64488b042528000000`. So the matcher misses nothing in this module, and the instruction at 0xfa551 is not an encoding it would walk past.
+
+**3. What the patch does with a site, and the case where it does not.** Each site is rewritten into a read of a guard page through a 32-bit RIP-relative displacement, and a site whose guard is more than two gigabytes away is refused and recorded in the report rather than written. So "the matcher catches it" is not the same sentence as "the patch rewrote it", and the second is what a fault needs. The rewrite makes the text writable around the writes, flushes the instruction cache and puts the protection back, so the write itself is not the risk here.
+
+**4. The guest thread base, and the order it is written in.** In the loader the sequence for one module is: the segments are protected, the canary patch runs, `apply_relro` runs, the start-up arrays are read, `relocations_done` prints, `guest_tcb::ensure()` runs, `tls_done` prints, and only then `run_init` calls the initialisers. That is `ensure()` at line 881 and `run_init()` at line 886, five lines apart in that order, and the Windows log agrees with the code: the dependency's `tls_done` line precedes the line that says its initialiser is about to be called. On Windows `ensure` allocates the block and its dtv and writes the base with `wrfsbase`, and a fault there would have happened before `tls_done` printed. So the hypothesis that the base is established after the initialisers is excluded twice over, by the code and by the order in the log.
+
+**5. What that leaves, and the gap that makes it unanswerable from the log.** Both shapes now narrow to one question: on that host, did the patch run on `libc++_shared.so` and rewrite 0xfa551, or did it refuse that site for reach. And nothing in the log can say, because the loader never prints the report: the patch returns a `PatchReport` carrying the site count, the patched count, the guard address and value, and the refused sites with their reasons, and the only code that prints it is three examples - the guard, jni and luanti-value examples - not the load path that every module goes through. A run that dies in a dependency's initialiser therefore cannot say whether that dependency's text was rewritten at all, which is the one fact this reading needed.
+
+**6. What this does not establish.** It does not say the patch ran, that it rewrote 0xfa551, or that a refused site is the fault: it says the matcher would catch it and that nothing in the log says whether it did. It does not measure the guard page's distance from 0xfa551 on that host, and a placement outside two gigabytes would refuse every site in the module rather than one. And the exclusion in section 4 is about order only: a base written before the call is not the same as a base the called code can use, which is what the canary patch exists to make unnecessary.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against 6ad6bce, which is 769: `docs/DECISIONS.md` 47 added, 0 deleted. That is all 1 file(s) the cut touches: two reads and no change, which is what the direction asked for.
+
+**What this entry does not establish.** Whether the patch ran on that module, whether 0xfa551 was rewritten or refused, and how far the guard page sat from it are all still open, and the log cannot answer any of them because no line in the load path reports the patch.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `f0ac628137de388b` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
