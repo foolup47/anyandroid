@@ -138,6 +138,20 @@ if [ -f "$work/fault.log" ]; then
   fault_file_lines=$(grep -c . "$work/fault.log" || true)
   echo "p0 control stops: the fault handler wrote $fault_file_lines line(s) to its own file, and they are:"
   sed 's/^/p0 control stops:   /' "$work/fault.log"
+  # The fault line names a module and an offset. Turning that offset into a function needs the symbol map the Windows link
+  # writes beside the DLL, and this row reads it rather than the loader resolving names: a row cannot break a load, and the
+  # answer then appears in the row's own output on the first Windows run after this lands. A missing map, or an offset
+  # outside every function, is said by name rather than printed as an offset nobody can resolve (docs/DECISIONS.md entry 780).
+  fault_offset=$(sed -n 's/.*which is [^ ]*\.dll + 0x\([0-9a-f]*\).*/\1/p' "$work/fault.log" | head -1)
+  fault_module=$(sed -n 's/.*which is \([^ ]*\.dll\) + 0x[0-9a-f]*.*/\1/p' "$work/fault.log" | head -1)
+  if [ -n "$fault_offset" ]; then
+    shim_map=$(find "${CARGO_TARGET_DIR:-target}" -name "${fault_module}.map" -type f 2>/dev/null | head -1)
+    if [ -n "$shim_map" ]; then
+      echo "p0 control stops: the fault is ${fault_module} + 0x${fault_offset}, which is $(python3 scripts/shim-map-lookup.py "$shim_map" "$fault_offset")"
+    else
+      echo "p0 control stops: the fault is ${fault_module} + 0x${fault_offset}, and no ${fault_module}.map is in the build tree, so the function cannot be named from this host"
+    fi
+  fi
   # A file with no lines is right for a load that did not fault and wrong for one that did: a child that died with an empty
   # fault file is a handler that was installed and saw nothing, which is the case this row exists to catch (entry 775).
   if [ "$fault_file_lines" -eq 0 ] && [ "${trace_rc:-0}" -ne 0 ]; then

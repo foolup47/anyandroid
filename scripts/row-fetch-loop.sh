@@ -144,8 +144,13 @@ python3 "$work/serv.py" "$work/big.bin" "$port" 0.35 "$work/requests.txt" "$work
 # read a byte, and a probe that only connects proves nothing about whether a request comes back: on a loaded host this row
 # went on to three cases at once with every attempt adding 0 bytes and a 404 read as twelve attempts, which is the server
 # not answering rather than the loop retrying a permanent failure (docs/DECISIONS.md entry 779).
+# Bounded by a deadline rather than by a count of attempts: a hundred attempts at two seconds each is 210 seconds against a
+# row whose limit is 115, so the watchdog would kill the row before the refusal below could ever print - a refusal that
+# cannot fire, which is the defect this row exists to avoid (docs/DECISIONS.md entry 780). Ten seconds is far inside the
+# budget and still a hundred times longer than a local server needs.
 served=0
-for _ in $(seq 1 100); do
+deadline=$(( $(date +%s) + 10 ))
+while [ "$(date +%s)" -lt "$deadline" ]; do
   if curl -fsS --max-time 2 "http://127.0.0.1:$port/small.bin" -o /dev/null 2>/dev/null; then served=1; break; fi
   sleep 0.1
 done

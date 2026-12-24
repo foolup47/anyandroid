@@ -37439,3 +37439,46 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `7176c2b137eccc1f` over 1152 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 780. An instrument has to be able to report what it was built to report
+
+**1. The two instruments, and the one subject.** The fault line now names `anyandroid_shim.dll + 0x3a76` and stops there: the shim DLL exists only where the Windows link succeeds - the LNK1104 casualties are this exact artefact - so this host has no build to resolve the offset against and no layout to compare with the one CI produced. And the fetch row's readiness probe, written in entry 779, cannot reach its own refusal: a hundred attempts at two seconds each is 210 seconds against a row whose limit is 115, so a server that listens and never answers gets the row killed by the watchdog before `the row's own server never answered a request` is ever printed. Both are instruments that cannot report the thing they were built to report, and that is one subject.
+
+**2. The map, written by the link that writes the image.** The Windows link in `scripts/build-shim-dll.sh` now carries `-C link-arg=/MAP -C link-arg=/MAPINFO:EXPORTS`, so the symbol map is produced by the same link as the DLL and cannot disagree with it about where a function starts. `scripts/shim-map-lookup.py` reads that map: it takes the preferred load address from the header, the public symbols from the rows, and prints the function containing an offset as `<name> + 0x<delta>`, or refuses by name - `the map holds no preferred load address`, `the offset 0x... is before the first function`, `the offset 0x... is past the last function`. `scripts/row-p0-control-stops.sh` reads the module and offset out of the fault file, finds `<module>.map` in the build tree, and prints `p0 control stops: the fault is <module> + 0x<offset>, which is <function> + 0x<delta>`. The resolution is in the row and not in the loader, because a row cannot break a load, and the answer then appears in the row's own output on the first Windows run after this lands. A missing map is said by name rather than left as an offset nobody can resolve: `no <module>.map is in the build tree, so the function cannot be named from this host`.
+
+**3. The probe's refusal can fire.** The readiness wait is bounded by a deadline now - ten seconds, still a hundred times longer than a local server needs to answer, and far inside the row's budget - so the refusal that entry 779 added is the thing that fires when a server never answers, instead of a watchdog killing the row first. Driven here: the row still prints `fetch loop: ok: a 404 stopped after one attempt, naming that it added no bytes` and takes 23s.
+
+**4. Row 58's five wall-clock ceilings are owed, and this is where the decision is written.** Lines 151, 242, 311, 339 and 358 bound a loop by seconds rather than by attempts or bytes, and that is why the row can red for the host. They are not changed here: the row is measurable as it stands, and rewriting five cases while the gate is the thing standing between the tree and an answer would replace a measurement with a guess. The cut that does it keeps the assertions that the loop finished the file and needed more than one attempt, and bounds what the loop controls rather than how fast the host is. This line exists so the next reader finds a decision rather than an omission.
+
+**5. What this does not establish.** The map has not been produced or read on Windows: `/MAP` and `/MAPINFO:EXPORTS` are the documented link flags and the parser is measured against a map written by hand here, so the first Windows run is what says whether the file appears where the row looks and whether the offset resolves. The stack words are still owed - the single-word caller read produced 0x5600000004, which is in none of the eighteen modules and is not a caller, and printing several words with each marked by whether it falls in a module is the next instrument, not this one. And the lookup refuses an offset more than 0x10000 past a symbol as `past the last function`, which is a judgement about where a function body ends rather than something the map states.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against 81bea03, which is 779: `docs/DECISIONS.md` 43 added, 0 deleted, `scripts/build-shim-dll.sh` 4 added, 0 deleted, `scripts/row-fetch-loop.sh` 6 added, 1 deleted, `scripts/row-p0-control-stops.sh` 14 added, 0 deleted, `scripts/shim-map-lookup.py` 85 added, 0 deleted. That is all 5 file(s) the cut touches: the build that writes the map, the lookup that reads it, the row that prints the function, the fetch row whose refusal can now fire, and this entry.
+
+**What this entry does not establish.** The map on Windows, and the stack words, which are owed.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `ad7faec45ad60c0a` over 1153 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

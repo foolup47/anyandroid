@@ -294,6 +294,10 @@ if [ -n "$win_obj" ]; then
   link_args="$link_args -C link-arg=$(shim_win_path "$win_obj")"
   # BCryptGenRandom is where arc4random's randomness comes from, so the link carries the library that has it.
   link_args="$link_args -C link-arg=bcrypt.lib"
+  # A symbol map beside the DLL, written by the same link that writes the image, so the two cannot disagree about where a
+  # function starts. The fault handler reports `anyandroid_shim.dll + 0x...` and nothing on this box can turn that offset
+  # into a name without this file (docs/DECISIONS.md entry 780).
+  link_args="$link_args -C link-arg=/MAP -C link-arg=/MAPINFO:EXPORTS"
   echo "build-shim-dll: the 21 Windows answers are compiled into the DLL from crates/shim/c/windows.c ($win_obj, with $win_cc), and the link carries bcrypt.lib"
 fi
 # The exact string that goes to cargo, printed so the next run's note can be compared against what this script
