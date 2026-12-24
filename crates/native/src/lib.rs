@@ -1164,6 +1164,10 @@ impl Image {
                 } else {
                     Some(self.info.sym(sym).name)
                 };
+                // Every relocation prints the address it writes, whether or not it names a symbol, and the value for
+                // every arm that computes one: a RELATIVE carries symbol index 0, and RELATIVE is the commonest type in
+                // this object and the arm that adds the load base to an addend, so a death on one that printed only its
+                // type and index would be half the reading it exists for (docs/DECISIONS.md entry 762).
                 match (name, value) {
                     (Some(n), Some(v)) => eprintln!(
                         "loader reloc: #{index} {} sym {n} writes {v:#018x} at {:#x} = base + {r_offset:#x}",
@@ -1171,10 +1175,20 @@ impl Image {
                         where_ as usize
                     ),
                     (Some(n), None) => eprintln!(
-                        "loader reloc: #{index} {} sym {n} writes nothing",
-                        Self::reloc_kind_name(kind)
+                        "loader reloc: #{index} {} sym {n} writes nothing at {:#x} = base + {r_offset:#x}",
+                        Self::reloc_kind_name(kind),
+                        where_ as usize
                     ),
-                    (None, _) => eprintln!("loader reloc: #{index} {}", Self::reloc_kind_name(kind)),
+                    (None, Some(v)) => eprintln!(
+                        "loader reloc: #{index} {} writes {v:#018x} at {:#x} = base + {r_offset:#x}",
+                        Self::reloc_kind_name(kind),
+                        where_ as usize
+                    ),
+                    (None, None) => eprintln!(
+                        "loader reloc: #{index} {} writes nothing at {:#x} = base + {r_offset:#x}",
+                        Self::reloc_kind_name(kind),
+                        where_ as usize
+                    ),
                 }
             }
         }

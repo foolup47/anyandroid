@@ -104,7 +104,12 @@ control=target/debug/examples/p0_control
 #    (docs/DECISIONS.md entries 750 and 753). With the module on the line the row can say which load stopped where instead of
 #    inferring it from the order of the code.
 trace_rc=0
-trace=$(ANYANDROID_LOAD_TRACE=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || trace_rc=$?
+# The relocation trace is turned on here, where the load is, and captured rather than left to interleave: an instrument
+# nothing sets ships dead, and 761's did exactly that - the variable was read in the loader and set nowhere, so the Windows
+# run would have printed the same 4-of-6 with no relocation line anywhere (docs/DECISIONS.md entry 762).
+trace=$(ANYANDROID_LOAD_TRACE=1 ANYANDROID_TRACE_RELOC=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || trace_rc=$?
+relocs=$(printf '%s\n' "$trace" | grep '^loader reloc: ' || true)
+reloc_count=$(printf '%s\n' "$relocs" | grep -c '^loader reloc: #' || true)
 stages=$(printf '%s\n' "$trace" | grep -c '^p0 load stage: ' || true)
 last=$(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: //p' | tail -1)
 # The object's own stages, counted apart from its dependencies': the loader prints six per load, and a total that includes a
@@ -118,11 +123,26 @@ if [ "$trace_rc" -ne 0 ]; then
   # The whole trace, not its tail: a red row costs nothing to be verbose on, and the tail threw away the object's own stages
   # that would have said whether its load completed (docs/DECISIONS.md entry 753).
   echo "p0 control stops: the traced load exited $trace_rc after $stages stage(s); $(basename "$object") completed $own_stages of $expected_stages of its own, the last being ${own_last:-none}"
+  # The relocation trace, last line first and then all of it: the last line before the death is the reading, and the whole
+  # trace is what makes it checkable (docs/DECISIONS.md entry 762).
+  if [ "$reloc_count" -gt 0 ]; then
+    echo "p0 control stops: the last relocation the loop printed before the death, then all $reloc_count line(s) of it:"
+    printf '%s\n' "$relocs" | tail -1 | sed 's/^/p0 control stops:   last: /'
+    printf '%s\n' "$relocs" | sed 's/^/p0 control stops:   /'
+  else
+    echo "p0 control stops: the relocation trace printed nothing, so the load died before the relocation loop, or ANYANDROID_TRACE_RELOC is not reaching the load - and this row cannot tell those apart from here"
+  fi
   printf '%s\n' "$trace" | sed 's/^/p0 control stops:   /'
-  fail "the load died after $(basename "$object") reached ${own_last:-no stage of its own} on $platform, with $stages stage(s) printed across every module"
+  fail "the load died after $(basename "$object") reached ${own_last:-no stage of its own} on $platform, with $stages stage(s) printed across every module and $reloc_count relocation line(s)"
 elif [ "$own_stages" -ne "$expected_stages" ]; then
   fail "the traced load exited 0 with $(basename "$object") completing $own_stages of its own $expected_stages stages, the last being ${own_last:-none}, so the load is short and the trace says where it stopped: $trace"
 else
+  # A load that completes still has to have printed relocations: an instrument that prints nothing on the run it is wired
+  # for is the same defect as one nothing sets, and this is where it would show (docs/DECISIONS.md entry 762).
+  if [ "$reloc_count" -eq 0 ]; then
+    fail "the load completed but printed no relocation line, so ANYANDROID_TRACE_RELOC is not reaching the loop this row is instrumenting"
+  fi
+  echo "p0 control stops: the relocation trace printed $reloc_count line(s) for this load"
   echo "p0 control stops: $(basename "$object") completes its $own_stages stage(s) on $platform, the last being $own_last, and the trace names $(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: [a-z_]* //p' | sort -u | wc -l | tr -d ' ') module(s)"
 fi
 

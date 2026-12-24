@@ -46,5 +46,20 @@ if ! copy_why=$( { mkdir -p "$(dirname "$dest")" && cp "$built" "$dest"; } 2>&1 
   fi
   echo "shim publish: the second name worked, so the first was held rather than unwritable" >&2
 fi
+# The path is checked before it is printed. Something that is a directory on the destination name makes `cp` copy the DLL
+# INTO it and exit 0, so the first version printed a directory as the published path with no bytes behind it, and the row
+# that took it failed to open a DLL rather than the publish failing - the same class as the retry, and the other way a name
+# cannot be used (docs/DECISIONS.md entry 762).
+if [ ! -f "$dest" ] || [ ! -s "$dest" ]; then
+  if [ -d "$dest" ]; then
+    why="it is a directory, so the copy went inside it rather than onto the name"
+  elif [ ! -e "$dest" ]; then
+    why="nothing exists at that path after the copy"
+  else
+    why="it is not a regular file, or it has no bytes"
+  fi
+  echo "shim publish: FAILED: $dest is not a published DLL because $why" >&2
+  exit 1
+fi
 echo "shim publish: $built was copied to $dest ($(wc -c < "$dest" | tr -d ' ') bytes), which the trap that removes the build directory does not touch" >&2
 echo "$dest"

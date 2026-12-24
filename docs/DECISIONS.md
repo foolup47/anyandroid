@@ -36655,3 +36655,51 @@ Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are
 
 Executable tree: `d866275cdc0a637a` over 1145 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
+## 762. The trace prints where every relocation writes, and the refusal is corrected forward
+
+**1. The instrument printed the address only for relocations that name a symbol, which left out the commonest type.** `RELATIVE` carries symbol index 0, so a death on one printed `#N R_X86_64_RELATIVE` and nothing else - the type and the index, and not where it wrote. `RELATIVE` is the commonest type in this object and the arm that adds the load base to an addend, so it is a prime suspect for a bad write, and a last line that omits its address is half the reading the instrument exists for. Every relocation now prints the address it writes, symbol or not, and the value for every arm that computes one. Driven against the committed redzone fixture: `loader reloc: #1 R_X86_64_RELATIVE writes 0x00007f80f6d0b0f0 at 0x7f80f6d0de80 = base + 0x3e80`.
+
+**2. A sentence in 761 is wrong about when the refusal happens, and it is corrected forward rather than edited there.** Entry 761 says: "a weak name that nothing answers is written as zero and listed by name, and a global name that resolves to nothing refuses the load rather than binding zero." The second half reads as though the refusal happens at the name, in the loop. It does not. `relocate` collects the whole table first and returns the refusal afterwards, so a global name is bound to zero in the loop like a weak one and the load is refused once the table is done. The difference is what the next Windows run means: nothing about an unresolved name can stop the loop in progress, so a death inside that loop is a write and not a symbol, and the sixty-six names in that load were zero slots rather than the thing that stopped it.
+
+**3. A published path is now checked before it is printed.** Something that is a directory on the destination name makes `cp` copy the DLL into it and exit 0, so the first version printed a directory as the published path with no bytes behind it, and the row that took it failed to open a DLL rather than the publish failing - the same class as the retry onto a fresh name, and the other way a name cannot be used. Driven by putting a directory on the destination: `shim publish: FAILED: /tmp/.../shim.dll is not a published DLL because it is a directory, so the copy went inside it rather than onto the name`, exit 1, and the directory left as it was.
+
+**4. The instrument shipped dead, and the row that runs the load now turns it on.** Nothing in the tree set `ANYANDROID_TRACE_RELOC`: the only occurrences were the two reads in the loader, so the Windows run would have printed the same four-of-six stages with no relocation line anywhere. `scripts/row-p0-control-stops.sh` sets it where it already sets `ANYANDROID_LOAD_TRACE`, captures the output rather than letting two traces interleave, and prints the last relocation line before a death first and then all of them. It also refuses a load that completes with no relocation line at all, which is the same defect as an instrument nothing sets, and it says plainly when the trace printed nothing that it cannot tell "died before the loop" from "the variable is not reaching the load". Driven here: `the relocation trace printed 2857 line(s) for this load`.
+
+**5. Two facts from 760's Windows run, recorded because they are now repeatable.** The 759 publish failure did not recur on a Xeon 8573C host - "could not be copied" appears zero times in that log - so it matches a held name on the host where it happened rather than a defect in the copy. And `arm64-translate-bench` now disagrees by host in a repeatable way: a segfault at 18 seconds on the Xeon 8573C in both 758 and 760, and a 600-second hang on the EPYC 9V45 in 759. That is a timing loop keyed to core count and it is its own cut, after this one.
+
+**6. What this entry does not establish.** The trace is still hand-driven and not a row; that row is next, on the redzone fixture the gate already builds. The publish's new check is driven by hand for the directory case and by the publish row for the two shapes it already had. Nothing here says anything about the Windows run beyond making its next log readable.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against 2ba5283, which is 761: `crates/native/src/lib.rs` 17 added, 3 deleted, `docs/DECISIONS.md` 48 added, 0 deleted, `scripts/row-p0-control-stops.sh` 22 added, 2 deleted, `scripts/shim-publish.sh` 15 added, 0 deleted. That is all 4 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** Stated in section 4 and repeated here so the closer is not skipped: the trace is hand-driven until its row exists, and the correction in section 2 fixes a sentence rather than measuring anything.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `24a229e66b90d1a6` over 1145 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
