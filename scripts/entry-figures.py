@@ -52,7 +52,16 @@ def run(cmd):
     return subprocess.run(cmd, cwd=ROOT, shell=True, capture_output=True, text=True, env=env).stdout
 
 
-def measure(out, pattern, keys, what, text):
+# Which row prints each figure. --check needs it to tell a figure this host could not compare because its row skipped from
+# a figure nothing printed: the first is a host fact, the second is a defect (docs/DECISIONS.md entries 747 and 748).
+ROWS = {}
+# The drift figures come from a row that skips when the object is not on the host, which is the case the excuse exists for.
+DRIFT_ROW = 'row-arm64-object-drift.sh'
+# The log, read once: the figures and the skip lines a stated key is excused by come from the same file.
+LOG = [None]
+
+
+def measure(out, pattern, keys, what, text, row=None):
     """Record the keys a row printed, and record nothing when the row said it skipped.
 
     A row with an optional dependency prints a skip line where its numbers would be, and on a host without the dependency
@@ -67,6 +76,9 @@ def measure(out, pattern, keys, what, text):
     for found in re.finditer(pattern, text, re.S):
         pass
     m = found
+    if row:
+        for key in keys:
+            ROWS[key] = row
     if m:
         out.update(zip(keys, m.groups()))
     elif 'skipped' not in text:
@@ -78,6 +90,22 @@ def measure(out, pattern, keys, what, text):
                          % what)
 
 
+def row_skipped(log, row):
+    """Whether the block for `row` in this log carries a skip line.
+
+    A skip line is the row's own answer that it did not measure, and it sits inside that row's `==== ` block. Reading it per
+    row is what lets --check excuse a figure whose row skipped and red one whose row ran and printed nothing.
+    """
+    inside = False
+    for line in log.splitlines():
+        if line.startswith('==== '):
+            inside = row in line
+            continue
+        if inside and re.search(r':\s*skipped[,:]', line):
+            return True
+    return False
+
+
 def gate_log():
     """The log, or a refusal that names the log rather than blaming a row for a file that is not there."""
     """The log the gate has already written, if this run has one.
@@ -87,11 +115,14 @@ def gate_log():
     the second measurement read something that was not the tree (docs/DECISIONS.md entry 680). So the log comes first, and
     a measurement is the fallback rather than the source.
     """
+    if LOG[0] is not None:
+        return LOG[0]
     tried = []
     for path in (os.environ.get('ENTRY_FIGURES_LOG'), os.environ.get('GATE_LOG')):
         tried.append(path or '<unset>')
         if path and os.path.exists(path):
-            return open(path, encoding='utf-8', errors='replace').read()
+            LOG[0] = open(path, encoding='utf-8', errors='replace').read()
+            return LOG[0]
     # Nothing was read, so the message names the log and the variables rather than saying a row printed no count: with no
     # log the rows printed nothing at all, and blaming the pair row for that sent a reader looking in the wrong file.
     raise SystemExit('entry-figures: no gate log to read - ENTRY_FIGURES_LOG and GATE_LOG are %s, so no figure was '
@@ -128,26 +159,29 @@ def figures():
                              % (seen.group(1), head))
     measure(out, r'(\d+) case\(s\) enumerated, (\d+) agreed.*?(\d+) refused a form, (\d+) both faulted, (\d+) differed, floor (\d+)',
             ('pair_enumerated', 'pair_agreed', 'pair_refused', 'pair_faulted', 'pair_differed', 'pair_floor'),
-            'the pair row', log)
+            'the pair row', log, 'row-arm64-pair.sh')
     m = re.search(r'sp-sweep \S+ \S+ cases=(\d+) agreed=(\d+) refused=(\d+) differed=(\d+)', log)
+    for key in ('sp_sweep_cases', 'sp_sweep_agreed', 'sp_sweep_refused', 'sp_sweep_differed'):
+        ROWS[key] = 'row-arm64-sp-sweep.sh'
     if m:
         out.update(zip(('sp_sweep_cases', 'sp_sweep_agreed', 'sp_sweep_refused', 'sp_sweep_differed'), m.groups()))
     # Anchored on the row's own name: "case columns:" is printed by every fixture row, and an unanchored pattern read the
     # b1a row's 81 as the b5c count (docs/DECISIONS.md entry 680).
-    measure(out, r'arm64 b5c: case columns: (\d+) cases', ('b5c_cases',), 'the b5c row', log)
+    measure(out, r'arm64 b5c: case columns: (\d+) cases', ('b5c_cases',), 'the b5c row', log, 'row-arm64-b5c.sh')
     # The census row counts what the builder classified, not what a byte scan found: the two were 26 and 109 when the row
     # was replaced, and the entry quotes both (docs/DECISIONS.md entry 747).
-    measure(out, r'arm64 form census: (\d+) of (\d+) covered form\(s\) classified', ('form_forms', 'form_covered'), 'the form-census row', log)
-    measure(out, r'arm-row: (\d+) arm\(s\) observed', ('arm_arms',), 'the arm-row row', log)
+    measure(out, r'arm64 form census: (\d+) of (\d+) covered form\(s\) classified', ('form_forms', 'form_covered'), 'the form-census row', log, 'row-arm64-form-census.sh')
+    measure(out, r'arm-row: (\d+) arm\(s\) observed', ('arm_arms',), 'the arm-row row', log, 'row-arm64-arm-row-reconciliation.sh')
     measure(out, r'object coverage: (\d+) word\(s\) of (\d+) covered, ([\d.]+)%, counted .*?(\d+) row\(s\)',
-            ('object_covered', 'object_words', 'object_percent', 'object_rows'), 'the object-coverage row', log)
+            ('object_covered', 'object_words', 'object_percent', 'object_rows'), 'the object-coverage row', log, 'row-arm64-object-coverage.sh')
     measure(out, r'(\d+) word\(s\) covered by the table, (\d+) accepted by the translator, (\d+) over-claimed, '
                  r'(\d+) under-claimed, net ([+-]\d+)',
-            ('drift_covered', 'translator_accepted', 'drift_over', 'drift_under', 'drift_net'), 'the drift row', log)
+            ('drift_covered', 'translator_accepted', 'drift_over', 'drift_under', 'drift_net'), 'the drift row', log,
+            DRIFT_ROW)
     # The crate test count is a per-host number: one test in the arm64 crate is gated by the platform, so this host counts
     # one more than a Windows host does, and a single key would have to be wrong on one of them. The row prints which host
     # ran it, and the key carries that word, so a reader on either host sees which number the entry is stating.
-    measure(out, r'crate tests: (\d+) passed on (\w+)', ('crate_tests_' + HOST,), 'the crate-tests row', log)
+    measure(out, r'crate tests: (\d+) passed on (\w+)', ('crate_tests_' + HOST,), 'the crate-tests row', log, 'row-crate-tests.sh')
     return out
 
 
@@ -228,6 +262,9 @@ def main():
             # Stated for another host, and this host cannot measure it: named, with the host, rather than silently skipped.
             skipped.append('%s (stated for %s)' % (key, host))
             continue
+        if ROWS.get(key) and row_skipped(LOG[0], ROWS[key]):
+            skipped.append('%s (its row, %s, skipped on %s)' % (key, ROWS[key], HOST))
+            continue
         print('entry-figures: FAILED: entry %s states %s = %s and this host printed no such figure, so the row cannot tell '
               'a figure from a key nothing produces' % (number, key, stated[key]))
         failures += 1
@@ -236,7 +273,7 @@ def main():
     print('entry-figures: entry %s states the %d figure(s) the rows print now%s'
           % (number, len(fresh),
              '' if not skipped else
-             '; %d figure(s) stated for another host and not compared here: %s'
+             '; %d figure(s) not compared here: %s'
              % (len(skipped), ', '.join(skipped))))
     return 0
 

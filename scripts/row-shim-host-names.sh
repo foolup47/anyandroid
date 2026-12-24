@@ -33,7 +33,12 @@ if [ "$failures" -ne 0 ]; then
   exit 1
 fi
 
-if [ "${OS:-}" != "Windows_NT" ] && [ "$(uname -s 2>/dev/null)" != "MINGW64_NT-10.0" ] && [ "$(uname -s 2>/dev/null)" != "MSYS_NT-10.0" ]; then
+# The same defect as row-p0-control-stops: `MINGW64_NT-10.0` was compared for equality against a runner that reports
+# `MINGW64_NT-10.0-26100`, so those two clauses were dead. This row still ran, because MSYS sets OS=Windows_NT and the first
+# clause saved it - a row that works by accident on the one host it runs on is a row that skips on the next one
+# (docs/DECISIONS.md entry 748).
+host=$(uname -s 2>/dev/null || echo unknown)
+if [ "${OS:-}" != "Windows_NT" ] && [ "${host%%_NT-*}" != "MINGW64" ] && [ "${host%%_NT-*}" != "MSYS" ]; then
   echo "shim host names: skipped, this row asks the Windows CRT and this host is $(uname -s 2>/dev/null || echo unknown), so a run here would answer a different question"
   exit 0
 fi

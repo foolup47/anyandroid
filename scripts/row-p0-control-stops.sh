@@ -38,7 +38,10 @@ if [ "$platform" = "Linux" ]; then
     sed 's/^/p0 control stops:   /' "$work/build.txt"
     exit 0
   fi
-elif [ "$platform" = "MINGW64_NT-10.0" ] || [ "$platform" = "MSYS_NT-10.0" ]; then
+elif [ "${platform%%_NT-*}" = "MINGW64" ] || [ "${platform%%_NT-*}" = "MSYS" ]; then
+  # A prefix, not an equality: the runner reports `MINGW64_NT-10.0-26100`, so an exact test against `MINGW64_NT-10.0` never
+  # matched and this row has never taken its Windows branch on any host it has run on - it left 745's failing list by
+  # skipping, which is why that gate went from five failures to four (docs/DECISIONS.md entry 748).
   # Windows loads the DLL, not the ELF .so: build-shim.sh makes a Linux object and nothing on MINGW64, which is exactly what
   # the failed run reported (docs/DECISIONS.md entry 745).
   # Both streams into one capture, and the path taken from the last line only on success: build-shim-dll.sh reports its two
