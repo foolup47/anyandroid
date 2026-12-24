@@ -245,6 +245,21 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
         # The row that reproduces the correction has to have run here. Gate-windows is a log pass whose producing row is
         # Linux-only: it skips there, so its log cannot hold the correction and the absence is not a defect. Judging it
         # anyway is what made gate-windows red on 502 (docs/DECISIONS.md entry 503).
+        # The row named has to be a row this log has at all. A declaration whose third field is a command path for a row
+        # the gate names by its own printed name resolves to nothing here, and the checks below would then report the
+        # correction as not reproduced - a different diagnosis from the one that is true, which is how a one-word mistake
+        # in a declaration cost a Windows cycle (docs/DECISIONS.md entry 775).
+        # Only a field written as a command path is held to appearing in a row header. A field written as the name the row
+        # prints in its skip line never appears as a header on a host where the row runs, so demanding a header for it would
+        # refuse the declaration this format asks for (docs/DECISIONS.md entry 775).
+        path_shaped = row_name.startswith("bash scripts/") or row_name.startswith("python3 scripts/")
+        if path_shaped and not any(row_name in one for one in log_lines):
+            print(
+                "entry block supersessions: the row named {} is not a row in this log, so the correction entry {} names "
+                "for entry {} cannot be judged here and the declaration is refused".format(row_name, new_n, old_n)
+            )
+            defects += 1
+            continue
         skip_line = next((one for one in log_lines if one.startswith(row_name + ": skipped,")), None)
         if skip_line is not None:
             not_judged += 1

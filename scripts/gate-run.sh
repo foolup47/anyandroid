@@ -1,0 +1,146 @@
+#!/bin/bash
+# Run the gate with chunks derived from measured row times, recording what each chunk took.
+#
+# Why: three runs in a row were lost to the fixed chunk list rather than to the tree (docs/DECISIONS.md entry 775). This
+# script asks scripts/gate-schedule.py for the chunks, runs each under a timeout, records the measured time back into the
+# store, and halves a chunk that is killed - so the schedule improves every run instead of being rediscovered by hand.
+#
+# It never truncates the log and never re-runs a range already in it: after a killed chunk it resumes at the row after the last
+# complete marker, which is the one rule this evening cost three runs to learn.
+set -Eeuo pipefail
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+log=target/gate.log
+store=target/gate-row-times.txt
+budget=${GATE_BUDGET:-100}
+limit=$((budget + 15))
+
+once=0
+detach=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --fresh) rm -f "$log" ;;
+    # One chunk per invocation, so a caller with its own time limit can drive this script instead of being killed inside it.
+    --once) once=1 ;;
+    # A chunk of one row that cannot finish inside one command cannot be halved any further. Detaching is the answer at that
+    # floor: the run continues on its own, appends to the log when the chunk finishes, and a later invocation polls the log
+    # and carries on from the resume point - a detached run and a polled run are the same thing from the log's point of view
+    # (docs/DECISIONS.md entry 775).
+    --detach) detach=1 ;;
+    *) echo "gate-run: unknown argument $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+touch "$log"
+
+last_complete() {
+  # The highest row number that FINISHED, or 0 when none has. A marker is not a completion: a chunk killed mid-row leaves
+  # the next row's header in the log with no output under it, and a resume that trusts markers skips that row - the log then
+  # records a row that never ran, which is the gate lying about the tree (docs/DECISIONS.md entry 775). A row finished when
+  # its `row elapsed` line or its skip line follows its header.
+  python3 - "$log" <<'PY'
+import sys
+try:
+    lines = open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines()
+except OSError:
+    print(0)
+    raise SystemExit
+last = 0
+for i, line in enumerate(lines):
+    if not line.startswith("==== ["):
+        continue
+    try:
+        n = int(line[6:].split("/")[0])
+    except ValueError:
+        continue
+    rest = lines[i + 1:]
+    stop = next((j for j, one in enumerate(rest) if one.startswith("==== [")), len(rest))
+    if any(one.startswith("row elapsed") or ": skipped," in one for one in rest[:stop]):
+        last = max(last, n)
+print(last)
+PY
+}
+
+run_chunk() {
+  local a=$1 b=$2 start elapsed rc attempt
+  start=$(date +%s)
+  rc=0
+  # The chunk writes to a file of its own and the log gets the result in one append, only when the chunk exits normally. A
+  # killed attempt therefore leaves the log exactly as it was: no header for a row that did not finish, and a resume point
+  # that is always the last row that genuinely finished. Before this, four killed attempts at row 55 left five identical
+  # headers in the log, and the ordinal check could not see it because the duplicates were identical
+  # (docs/DECISIONS.md entry 775).
+  # The attempt starts as a copy of the log, because the rows that read the gate's log by GATE_LOG must see everything that
+  # ran before this chunk and not only this chunk: an empty file made the figures row report that it had measured nothing.
+  # The copy is the child's log; the real log is replaced by it only when the chunk exits normally.
+  attempt=$(mktemp)
+  if [ -f "$log" ]; then cp "$log" "$attempt"; fi
+  GATE_LOG="$attempt" timeout "$limit" bash scripts/gate.sh --rows "$a:$b" >/dev/null 2>&1 || rc=$?
+  elapsed=$(( $(date +%s) - start ))
+  if [ "$rc" -eq 0 ]; then
+    mv "$attempt" "$log"
+    python3 scripts/gate-schedule.py --record "$a" "$elapsed" >/dev/null 2>&1 || true
+    # A chunk's time is shared across its rows: an approximation that converges as the chunks shrink.
+    python3 - "$a" "$b" "$elapsed" "$store" <<'PY' || true
+import sys
+a, b, elapsed, store = int(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3]), sys.argv[4]
+per = elapsed / max(1, b - a + 1)
+import subprocess
+for row in range(a, b + 1):
+    subprocess.run(['python3', 'scripts/gate-schedule.py', '--record', str(row), '%.2f' % per,
+                    '--store', store], capture_output=True)
+PY
+    echo "gate-run: rows $a-$b passed in ${elapsed}s"
+    return 0
+  fi
+  if [ "$rc" -eq 124 ] && [ "$a" -lt "$b" ]; then
+    # Every row in the killed chunk gets the limit as its time, an upper bound, and the chunk is halved.
+    python3 - "$a" "$b" "$limit" "$store" <<'PY' || true
+import sys, subprocess
+a, b, limit, store = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4]
+for row in range(a, b + 1):
+    subprocess.run(['python3', 'scripts/gate-schedule.py', '--record', str(row), limit, '--store', store],
+                   capture_output=True)
+PY
+    rm -f "$attempt"
+    local mid=$(( (a + b) / 2 ))
+    echo "gate-run: rows $a-$b hit the ${limit}s limit after ${elapsed}s, halving"
+    run_chunk "$a" "$mid"
+    run_chunk "$((mid + 1))" "$b"
+    return 0
+  fi
+  # A failure that hides its reason is the class this tree keeps removing, so the chunk's own log is kept and named rather
+  # than deleted (docs/DECISIONS.md entry 775).
+  cp "$attempt" target/gate-failed-chunk.log 2>/dev/null || true
+  rm -f "$attempt"
+  echo "gate-run: rows $a-$b did not pass (exit $rc) after ${elapsed}s; the chunk's log is target/gate-failed-chunk.log" >&2
+  return 1
+}
+
+if [ "$detach" -eq 1 ]; then
+  nohup bash "$0" >/tmp/gate-run-detached.out 2>&1 &
+  echo "gate-run: detached as $!, writing /tmp/gate-run-detached.out and $log"
+  exit 0
+fi
+
+while :; do
+  done_row=$(last_complete)
+  done_row=${done_row:-0}
+  total=$(bash scripts/gate.sh --count 2>/dev/null | sed -n 's/^gate: \([0-9][0-9]*\) rows$/\1/p')
+  total=${total:-0}
+  [ "$done_row" -ge "$total" ] && break
+  next=$(( done_row + 1 ))
+  plan=$(python3 scripts/gate-schedule.py --from "$next" --budget "$budget" 2>/dev/null | head -1)
+  [ -z "$plan" ] && break
+  run_chunk "${plan%%:*}" "${plan##*:}"
+  [ "$once" -eq 1 ] && exit 0
+done
+
+done_row=$(last_complete); done_row=${done_row:-0}
+if [ "$done_row" -lt "$total" ]; then
+  echo "gate-run: rows 1-$done_row are measured and $total are due, so this run is not finished; run it again to continue" >&2
+  exit 1
+fi
+bash scripts/gate.sh --merge "$log" > /tmp/gate-merge.log 2>&1 || { cat /tmp/gate-merge.log; exit 1; }
+cat /tmp/gate-merge.log

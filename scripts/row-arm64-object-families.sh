@@ -21,7 +21,14 @@ cd "$(dirname "$0")/.."
 failures=0
 fail() { echo "object families: FAILED: $1"; failures=$((failures + 1)); }
 
+row_started=$(date +%s)
+coverage_started=$(date +%s)
 clean=$(bash scripts/row-arm64-object-coverage.sh 2>&1) || fail "the coverage row exited non-zero, so the pass this row checks did not complete"
+coverage_seconds=$(( $(date +%s) - coverage_started ))
+# Where the time goes, because this row stopped finishing inside one command and "the row does more work" and "the host got
+# slower" are different problems: the coverage row is the heavy half, and the line says how much of this row's time is its
+# (docs/DECISIONS.md entry 775).
+echo "object families: the coverage row it reads took ${coverage_seconds}s"
 
 coverage_line=$(printf '%s\n' "$clean" | grep -m1 '^object coverage: [0-9]* word(s) of [0-9]* covered,' || true)
 [ -n "$coverage_line" ] || fail "the coverage row printed no coverage line, so there is no population to partition"
@@ -145,3 +152,4 @@ if [ "$failures" -ne 0 ]; then
   exit 1
 fi
 echo "object families: verdict - the refused words are one partition of the coverage row's population, the families add up to it, and a word forced into the wrong family is caught"
+echo "object families: this row took $(( $(date +%s) - row_started ))s, of which the coverage row was ${coverage_seconds}s"

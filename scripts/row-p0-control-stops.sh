@@ -138,6 +138,11 @@ if [ -f "$work/fault.log" ]; then
   fault_file_lines=$(grep -c . "$work/fault.log" || true)
   echo "p0 control stops: the fault handler wrote $fault_file_lines line(s) to its own file, and they are:"
   sed 's/^/p0 control stops:   /' "$work/fault.log"
+  # A file with no lines is right for a load that did not fault and wrong for one that did: a child that died with an empty
+  # fault file is a handler that was installed and saw nothing, which is the case this row exists to catch (entry 775).
+  if [ "$fault_file_lines" -eq 0 ] && [ "${trace_rc:-0}" -ne 0 ]; then
+    fail "the traced load exited ${trace_rc} and the fault handler wrote no line, so the handler did not see the exception that ended it"
+  fi
 elif [ "$platform" = "Linux" ]; then
   echo "p0 control stops: the fault log file was not created, which is what a host without the handler produces"
 else

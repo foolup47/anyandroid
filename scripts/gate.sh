@@ -596,6 +596,7 @@ step bash scripts/row-python-encoding.sh
 # entry 679).
 step bash scripts/row-shell-identity.sh
 step bash scripts/row-gate-row-budget.sh
+step bash scripts/row-gate-schedule.sh
 step bash scripts/row-unsafe-safety-docs.sh
 step bash scripts/row-gate-skip-count.sh
 # The chunked instrument itself (docs/DECISIONS.md entry 466): the row-range selector runs its rows and only its rows, the

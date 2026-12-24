@@ -134,6 +134,19 @@ grep -q "is not in the log" <<<"$out" \
   && echo "entry block supersessions: a correction the log does not print is refused" \
   || fail "a supersession whose correction is not in the log was accepted: $out"
 
+# 4b. A declaration whose third field names no row this log has is refused by that name, not as a correction that is not
+# reproduced. Those are two different diagnoses and only one of them is true when the field is a command path where the gate
+# prints the row's own name: on the Windows fixture host the row skips as `chain narrowing: skipped,`, so a path there
+# resolves to nothing and the old code reported the correction as absent (docs/DECISIONS.md entry 775).
+printf '147\t497\t%s\t%s\t%s\n' "bash scripts/no-such-row.sh" "$old_line" "$new_line" > "$work/norow.txt"
+out=$(run "$work/norow.txt" "$logic" 147) || true
+if grep -q "the row named bash scripts/no-such-row.sh is not a row in this log" <<<"$out" \
+  && ! grep -q "is not in the log, so it is not reproduced" <<<"$out"; then
+  echo "entry block supersessions: a declaration whose row names nothing in the log is refused by that name, not as an unreproduced correction"
+else
+  fail "a declaration naming a row the log does not have was not refused by that name: $out"
+fi
+
 # 5. A supersession excuses one line, not the block: take another line of the same block out of the log.
 grep -v "^  | imports: 348, the shim provides 326" "$log" | grep -v "^  | .*imports: 348" > "$work/thin.txt" || true
 out=$(run scripts/entry-block-supersessions.txt "$work/thin.txt" 147) || true
