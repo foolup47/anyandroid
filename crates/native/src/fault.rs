@@ -190,6 +190,7 @@ mod tests {
 /// bundle is cut, which is not where the handler runs.
 pub mod load {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::OnceLock;
 
     /// Modules the handler can name. Fixed, because the handler cannot allocate: a load past this count is counted as dropped
     /// and the line says so rather than pretending the table is complete.
@@ -336,38 +337,112 @@ pub mod load {
     /// says so, rather than falling back to a stream someone else is reading.
     pub fn destination() -> String {
         match std::env::var_os("ANYANDROID_FAULT_LOG") {
-            Some(path) => format!("the file {}", path.to_string_lossy()),
             None => {
                 "nowhere: ANYANDROID_FAULT_LOG is unset, so the handler prints nothing".to_string()
             }
+            // The state the open actually reached, not the destination it was asked for. Until entry 774 this returned
+            // the path whatever had happened to it, so the load line was a claim about a file nothing had opened.
+            Some(path) => match OPEN_STATE.get() {
+                Some(state) => state.clone(),
+                None => format!(
+                    "the file {}, not opened: the handler has not been installed on this host",
+                    path.to_string_lossy()
+                ),
+            },
+        }
+    }
+
+    /// What the open reached, written once by `install` and read by `destination`.
+    static OPEN_STATE: OnceLock<String> = OnceLock::new();
+
+    /// Open the file the handler writes to, creating or truncating it.
+    ///
+    /// Called once by `install`, never by the handler: a fault path may hold a lock the file system needs. It takes a path
+    /// and returns the file or the error, which is what lets the wiring be exercised on a host with no handler at all -
+    /// every host this bundle is cut on. Before entry 774 the open existed and was called from nowhere, so the handle was
+    /// null on every host, the handler's write was skipped on every fault, and the file could not exist.
+    pub fn open_file(path: &str) -> std::io::Result<std::fs::File> {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(path)
+    }
+
+    /// Write one line through the handle the handler holds, so the unit test drives the same path and reads the bytes back.
+    pub fn write_line(file: &std::fs::File, line: &str) {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            let handle = file.as_raw_handle();
+            unsafe {
+                let mut written = 0u32;
+                let _ = super::win::WriteFile(
+                    handle,
+                    line.as_ptr(),
+                    line.len() as u32,
+                    &mut written,
+                    core::ptr::null_mut(),
+                );
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            use std::io::Write;
+            let mut handle = file;
+            let _ = handle.write_all(line.as_bytes());
         }
     }
 
     /// Install the handler. Idempotent, and a no-op off Windows, where the host's own debugger names a fault and there is no
     /// exception record to read here.
-    pub fn install() -> &'static str {
+    pub fn install() -> String {
         #[cfg(windows)]
         {
             static STATE: AtomicUsize = AtomicUsize::new(0);
             if STATE.load(Ordering::Relaxed) == 2 {
-                return "installed";
+                return "installed".to_string();
             }
             if STATE.swap(1, Ordering::Relaxed) == 2 {
-                return "installed";
+                return "installed".to_string();
             }
             let handle =
                 unsafe { super::win::AddVectoredExceptionHandler(1, Some(super::win::handler)) };
             if handle.is_null() {
                 STATE.store(0, Ordering::Relaxed);
-                "not installed: AddVectoredExceptionHandler returned null"
-            } else {
-                STATE.store(2, Ordering::Relaxed);
-                "installed"
+                return "not installed: AddVectoredExceptionHandler returned null".to_string();
             }
+            // The handler is registered, so the file it writes to has to be open before any fault can happen. This is the
+            // call entry 772 never made (docs/DECISIONS.md entry 774).
+            if let Some(path) = std::env::var_os("ANYANDROID_FAULT_LOG") {
+                let path = path.to_string_lossy().into_owned();
+                match open_file(&path) {
+                    Ok(file) => {
+                        use std::os::windows::io::AsRawHandle;
+                        super::win::LOG.store(file.as_raw_handle() as usize, Ordering::Relaxed);
+                        let _ = super::win::LOG_FILE.set(file);
+                        let _ = OPEN_STATE.set(format!("the file {path}, open ok"));
+                    }
+                    Err(error) => {
+                        let _ = OPEN_STATE.set(format!("the file {path}, open failed: {error}"));
+                    }
+                }
+            }
+            STATE.store(2, Ordering::Relaxed);
+            "installed".to_string()
         }
         #[cfg(not(windows))]
         {
+            // Nothing is opened here because there is no handler here, and the load line says that rather than naming a
+            // destination this host never touched (docs/DECISIONS.md entry 774).
+            if let Some(path) = std::env::var_os("ANYANDROID_FAULT_LOG") {
+                let _ = OPEN_STATE.set(format!(
+                    "the file {}, not opened because this host has no handler",
+                    path.to_string_lossy()
+                ));
+            }
             "not this host: the handler is Windows-only, and the table is what this host measures"
+                .to_string()
         }
     }
 
@@ -375,6 +450,48 @@ pub mod load {
     mod tests {
         use super::super::Buffer;
         use super::*;
+
+        // The wiring entry 772 was missing, exercised on the host that cuts the bundle: the destination is resolved to a
+        // path, opened, written through the handle the handler holds, and read back. A unit test on Linux is the only place
+        // this can be measured on every run instead of only on the host where it is hardest to check (entry 774).
+        #[test]
+        fn the_fault_log_is_opened_written_through_and_read_back() {
+            let dir = std::env::temp_dir().join(format!(
+                "anyandroid-fault-log-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
+            std::fs::create_dir_all(&dir).expect("a temp directory for the fault log");
+            let path = dir.join("fault.log");
+            let path = path.to_str().expect("a utf-8 temp path");
+            let file = open_file(path).expect("the fault log opens");
+            write_line(
+                &file,
+                "loader fault: exception code 0xc0000005 at 0x7ff61234\n",
+            );
+            drop(file);
+            let read = std::fs::read_to_string(path).expect("the fault log reads back");
+            assert_eq!(
+                read, "loader fault: exception code 0xc0000005 at 0x7ff61234\n",
+                "the bytes the handler's write path puts in the file are the bytes the row reads"
+            );
+            std::fs::remove_dir_all(&dir).expect("the temp directory is removed");
+        }
+
+        // The failure path has to exist for the load line to be able to report it: an open that cannot happen returns an
+        // error, and the load line names that error instead of the path it was given (entry 774).
+        #[test]
+        fn a_destination_that_cannot_be_opened_returns_the_error() {
+            let missing = std::env::temp_dir()
+                .join("anyandroid-no-such-directory-774")
+                .join("fault.log");
+            let error = open_file(missing.to_str().expect("a utf-8 temp path"))
+                .expect_err("a path in a directory that does not exist cannot be opened");
+            assert!(
+                !error.to_string().is_empty(),
+                "the error carries a reason, so the load line can print it"
+            );
+        }
 
         #[test]
         fn the_load_fault_line_names_the_code_the_address_and_the_module_offset() {
@@ -444,49 +561,18 @@ pub mod win {
 
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    static LOG: AtomicUsize = AtomicUsize::new(0);
+    pub static LOG: AtomicUsize = AtomicUsize::new(0);
 
-    /// Open the file the handler writes to. Called once, from `install`, before the handler can run: the handler itself never
-    /// opens anything, because a fault path may hold a lock the file system needs.
-    pub fn open_log(path: &str) {
-        use std::ffi::CString;
-        extern "system" {
-            fn CreateFileA(
-                name: *const i8,
-                access: u32,
-                share: u32,
-                security: *mut core::ffi::c_void,
-                disposition: u32,
-                flags: u32,
-                template: *mut core::ffi::c_void,
-            ) -> *mut core::ffi::c_void;
-        }
-        let Ok(name) = CString::new(path) else {
-            return;
-        };
-        // GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, CREATE_ALWAYS
-        let handle = unsafe {
-            CreateFileA(
-                name.as_ptr(),
-                0x4000_0000,
-                0x1 | 0x2,
-                core::ptr::null_mut(),
-                2,
-                0,
-                core::ptr::null_mut(),
-            )
-        };
-        if handle as isize != -1 {
-            LOG.store(handle as usize, Ordering::Relaxed);
-        }
-    }
+    /// The file the handle above belongs to, kept alive for the life of the process: a handle whose `File` is dropped is a
+    /// closed handle, and the handler would write to nothing again (docs/DECISIONS.md entry 774).
+    pub static LOG_FILE: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
 
     extern "system" {
         pub fn AddVectoredExceptionHandler(
             first: u32,
             handler: Option<unsafe extern "system" fn(*mut ExceptionPointers) -> i32>,
         ) -> *mut core::ffi::c_void;
-        fn WriteFile(
+        pub fn WriteFile(
             file: *mut core::ffi::c_void,
             buffer: *const u8,
             to_write: u32,

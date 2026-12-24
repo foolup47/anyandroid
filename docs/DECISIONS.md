@@ -37173,3 +37173,46 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `39b54b79c601b5c4` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 774. The handler's file is opened by the install path, and the load line reports the open rather than the path it was given
+
+**1. Why this cut exists: the file the handler writes to was never opened.** Entry 772 added the vectored handler and an `open_log` that calls `CreateFileA`, and `open_log` was called from nowhere: `install()` registered the handler and returned `installed` without reading `ANYANDROID_FAULT_LOG` or opening anything. The handle stayed 0 on every host, the handler's write was skipped on every fault, and the file could not exist. The row that redded on 772's Windows run caught it on the first host that could reach it, which is the red doing its job rather than the row being wrong; the reading that said the file was opened once in the install path had read the `CreateFileA` block and assumed a caller.
+
+**2. The install path opens the file, and the handle keeps its file alive.** `install()` now reads `ANYANDROID_FAULT_LOG` and calls `open_file`, which is `std::fs::OpenOptions` with create, write and truncate: the handle goes into `win::LOG` and the `File` into `win::LOG_FILE`, because a handle whose `File` is dropped is a closed handle and the handler would be writing to nothing again. An open that fails keeps its error instead of its path, and `open_log` and the comment describing it are gone rather than left beside the function that replaced them.
+
+**3. The load line is a measurement of the open, not a claim about the destination.** `destination()` returns the state the open reached, not the path it was given. On this host, with the variable set, the load line reads `loader fault: the handler is not this host: the handler is Windows-only, and the table is what this host measures; fault lines go to the file /tmp/fault-774.log, not opened because this host has no handler; 1 module(s) in the fault table, the last being target/android-object/libmain.so at 0x7f700195c000..0x7f700356c000, and 0 not recorded because the table was full`; with it unset the same line reads `fault lines go to nowhere: ANYANDROID_FAULT_LOG is unset, so the handler prints nothing`. On Windows the two states are `the file <path>, open ok` and `the file <path>, open failed: <error>`, so after this cut silence in the fault file means the handler saw no exception, and never that the wiring is missing.
+
+**4. The wiring is exercised on every host, not only on the one that is hardest to check.** The destination is resolved and opened by a function that takes a path and returns the file or the error, and the write goes through the handle the handler holds, so a unit test on this host drives the same path the handler drives and reads the bytes back: `fault::load::tests::the_fault_log_is_opened_written_through_and_read_back` opens a file in a temp directory, writes `loader fault: exception code 0xc0000005 at 0x7ff61234` through it, drops the handle and reads the file, and `fault::load::tests::a_destination_that_cannot_be_opened_returns_the_error` proves the failure path exists and carries a reason. `cargo test -p anyandroid-native --lib fault::` printed `test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 90 filtered out; finished in 0.00s`. Everything else in 772 is unchanged: the eight-line cap, the fixed buffer, the relaxed atomics, the discarded write result and `EXCEPTION_CONTINUE_SEARCH` on every path.
+
+**5. What this does not establish.** The Windows open itself has not run here: `std::fs::OpenOptions` replaces the raw `CreateFileA` call and its share flags, and the file it produces on Windows is the next Windows run's to report. The handler's raw `WriteFile` is unchanged and is not driven by the unit test, which writes through the `File` instead. And the load line's Windows form is written and reasoned here but not printed by any host this bundle was cut on.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against 2e05164, which is 772: `crates/native/src/fault.rs` 131 added, 45 deleted, `docs/DECISIONS.md` 43 added, 0 deleted. That is all 2 file(s) the cut touches: the handler and its wiring, and this entry. Entry 773 is a separate branch over the same base and touches none of these files.
+
+**What this entry does not establish.** The Windows open, the raw write the handler makes, and the Windows form of the load line have not run on a Windows host.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `923a842ef4d9a3da` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
