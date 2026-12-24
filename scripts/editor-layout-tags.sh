@@ -16,9 +16,19 @@ case "$MODE" in
 esac
 T=target/tools
 AV=8.13.2-14304508
+# The digest of the aapt2 jar at that version, and the version is checked against it: a pin that outlives the version it
+# belongs to fails for the wrong reason (docs/DECISIONS.md entry 763).
+aapt2_sha=839609d6d776d6dd60a02aa577d97193ce3e650cf1deaabf062321e23bbd6bf6
+# The guard, before any network call: the digest belongs to that one version, and a bumped version would otherwise be
+# downloaded first and refused afterwards, which is a pin that fails after doing the thing it was there to prevent
+# (docs/DECISIONS.md entry 763).
+[ "$AV" = 8.13.2-14304508 ] || { echo "editor-layout-tags: FAILED: AV is $AV and the pinned digest belongs to 8.13.2-14304508, so one of the two moved" >&2; exit 1; }
+. "$(dirname "$0")/fetch.sh"
 if [ ! -x "$T/aapt2" ]; then
   mkdir -p "$T"
-  curl -fsSL -o "$T/aapt2.jar" "https://dl.google.com/android/maven2/com/android/tools/build/aapt2/$AV/aapt2-$AV-linux.jar"
+  # Through scripts/fetch.sh, pinned, for the same reason as scripts/make-res-fixture.sh: a bare curl is a step a CDN can red
+  # (docs/DECISIONS.md entry 763).
+  fetch_pinned "aapt2" "https://dl.google.com/android/maven2/com/android/tools/build/aapt2/$AV/aapt2-$AV-linux.jar" "$T/aapt2.jar" "$aapt2_sha" || exit 1
   unzip -o -q "$T/aapt2.jar" aapt2 -d "$T"
   chmod +x "$T/aapt2"
 fi

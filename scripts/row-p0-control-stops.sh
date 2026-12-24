@@ -126,7 +126,11 @@ if [ "$trace_rc" -ne 0 ]; then
   # The relocation trace, last line first and then all of it: the last line before the death is the reading, and the whole
   # trace is what makes it checkable (docs/DECISIONS.md entry 762).
   if [ "$reloc_count" -gt 0 ]; then
-    echo "p0 control stops: the last relocation the loop printed before the death, then all $reloc_count line(s) of it:"
+    # The count is the number of lines printed, not the number of relocation lines: the capture also carries the relro sentence,
+    # the summary and the weak list, and a sentence that says "all N" and then prints N+4 is a sentence that cannot be true on
+    # the branch it prints on (docs/DECISIONS.md entry 763).
+    printed=$(printf '%s\n' "$relocs" | grep -c . || true)
+    echo "p0 control stops: the last line of the relocation trace before the death, then all $printed line(s) of it:"
     printf '%s\n' "$relocs" | tail -1 | sed 's/^/p0 control stops:   last: /'
     printf '%s\n' "$relocs" | sed 's/^/p0 control stops:   /'
   else

@@ -6,8 +6,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 T=target/tools; mkdir -p $T
 AV=8.13.2-14304508
-[ -x $T/aapt2 ] || { curl -fsSL -o $T/aapt2.jar https://dl.google.com/android/maven2/com/android/tools/build/aapt2/$AV/aapt2-$AV-linux.jar; unzip -o -q $T/aapt2.jar aapt2 -d $T; chmod +x $T/aapt2; }
-[ -f $T/android-34.jar ] || { curl -fsSL -o $T/plat.zip https://dl.google.com/android/repository/platform-34-ext7_r02.zip; unzip -o -q -j $T/plat.zip 'android-34/android.jar' -d $T; mv $T/android.jar $T/android-34.jar; }
+# The two vendor artefacts go through scripts/fetch.sh, which carries the budget, the backoff and the second-URL rule: a bare
+# curl here is a step that a CDN's 429 can red, and on 2026-12-24 a bare curl in another script skipped a whole Windows gate
+# (docs/DECISIONS.md entry 763). Each is pinned to its digest, and the version beside it is checked against the pin, because a
+# pin that outlives the version it belongs to is a check that fails for the wrong reason.
+. "$(dirname "$0")/fetch.sh"
+aapt2_sha=839609d6d776d6dd60a02aa577d97193ce3e650cf1deaabf062321e23bbd6bf6
+platform_sha=5323311cc3e4ad614f0b8053c72b651726f3422448cedd39e48f00737cda8ad0
+[ "$AV" = 8.13.2-14304508 ] || { echo "make-res-fixture: FAILED: AV is $AV and the pinned digests belong to 8.13.2-14304508, so one of the two moved" >&2; exit 1; }
+[ -x $T/aapt2 ] || { fetch_pinned "aapt2" "https://dl.google.com/android/maven2/com/android/tools/build/aapt2/$AV/aapt2-$AV-linux.jar" "$T/aapt2.jar" "$aapt2_sha" || exit 1; unzip -o -q $T/aapt2.jar aapt2 -d $T; chmod +x $T/aapt2; }
+[ -f $T/android-34.jar ] || { fetch_pinned "platform-34" "https://dl.google.com/android/repository/platform-34-ext7_r02.zip" "$T/plat.zip" "$platform_sha" || exit 1; unzip -o -q -j $T/plat.zip 'android-34/android.jar' -d $T; mv $T/android.jar $T/android-34.jar; }
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 
 # build <fixture dir under crates/apk/tests> <output stem>: hex is the checked-in artifact, never a binary.

@@ -1,19 +1,40 @@
 #!/usr/bin/env bash
-# Download the fonts AnyAndroid renders text with into assets/fonts (not stored in the repo: 3.3 MB).
-# Pinned to a google/fonts commit and verified by sha256. All three are SIL OFL 1.1 (texts in assets/fonts/OFL-*.txt).
-# Roboto has no Arabic and no emoji, so Noto Sans Arabic and Noto Emoji (monochrome) are the fallbacks.
+# The fonts AnyAndroid renders text with, checked rather than fetched.
+#
+# Why this is not a download any more: on 2026-12-24 a Windows gate died before it started because this script got a 429 from
+# a CDN and exited 22, which skipped the fonts step and every step after it, including the whole gate - so a rate limit
+# decided whether the loader was measured at all. The set is 3.5 MB of bytes that never move, pinned to a google/fonts commit
+# and a sha256 per file, which is a fixed cost in the repository and not accumulation. They are committed now, and this script
+# verifies them: the same length-and-sha256 shape the redzone fixture uses, with no network on the gate path
+# (docs/DECISIONS.md entry 763).
+#
+# The four are SIL OFL 1.1 (texts in assets/fonts/OFL-*.txt). Roboto has no Arabic and no emoji, so Noto Sans Arabic and Noto
+# Emoji (monochrome) are the fallbacks, and Roboto Mono is for android:typeface="monospace" (docs/DECISIONS.md entry 73).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-C=4662aa00aa3cbe69de11428b65ead922c2ab9683
-B=https://raw.githubusercontent.com/google/fonts/$C
-get() { # url-path file sha256
-  [ -f "assets/fonts/$2" ] && echo "$3  assets/fonts/$2" | sha256sum -c - >/dev/null 2>&1 && return 0
-  curl -fsSL -o "assets/fonts/$2" "$B/$1"
-  echo "$3  assets/fonts/$2" | sha256sum -c - >/dev/null || { echo "checksum mismatch: $2"; exit 1; }
+failures=0
+check() { # file sha256 bytes
+  local file=assets/fonts/$1 want=$2 size=$3 got_size got_sha
+  if [ ! -f "$file" ]; then
+    echo "fonts: FAILED: $file is not in the tree, and this script no longer fetches it - the bytes are committed" >&2
+    failures=$((failures + 1))
+    return
+  fi
+  got_size=$(wc -c <"$file" | tr -d ' ')
+  got_sha=$(sha256sum "$file" | cut -d' ' -f1)
+  if [ "$got_size" != "$size" ] || [ "$got_sha" != "$want" ]; then
+    echo "fonts: FAILED: $file is $got_size byte(s) sha256 $got_sha, and the pin is $size byte(s) sha256 $want" >&2
+    failures=$((failures + 1))
+    return
+  fi
+  echo "fonts: $file is $got_size byte(s) sha256 $got_sha, which is the pin"
 }
-get 'ofl/roboto/Roboto%5Bwdth%2Cwght%5D.ttf' Roboto.ttf d7598e12c5dbef095ff8272cfc55da0250bd07fbdecbac8a530b9b277872a134
-get 'ofl/notosansarabic/NotoSansArabic%5Bwdth%2Cwght%5D.ttf' NotoSansArabic.ttf 63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e
-get 'ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf' NotoEmoji.ttf de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551
-# Monospace, for android:typeface="monospace" (docs/DECISIONS.md entry 73).
-get 'ofl/robotomono/RobotoMono%5Bwght%5D.ttf' RobotoMono.ttf 66a80e79d17e4c7cabd162e2916578a4cc08fd19eef6e2a643305eae9c567b2b
-echo "fonts ok"
+check Roboto.ttf d7598e12c5dbef095ff8272cfc55da0250bd07fbdecbac8a530b9b277872a134 488584
+check NotoSansArabic.ttf 63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e 844676
+check NotoEmoji.ttf de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551 1982596
+check RobotoMono.ttf 66a80e79d17e4c7cabd162e2916578a4cc08fd19eef6e2a643305eae9c567b2b 183700
+if [ "$failures" -ne 0 ]; then
+  echo "fonts: $failures file(s) are not the pinned bytes" >&2
+  exit 1
+fi
+echo "fonts ok: four files, each its pinned length and digest, and nothing on this path reaches the network"

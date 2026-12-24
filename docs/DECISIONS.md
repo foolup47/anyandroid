@@ -36703,3 +36703,49 @@ Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are
 
 Executable tree: `24a229e66b90d1a6` over 1145 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
+## 763. The fonts are committed, and every other fetch on the tree goes through one implementation
+
+**1. A CDN's rate limit decided whether the loader was measured.** 761's gate-windows failed at its seventh step and skipped every step after it, including the whole gate: `scripts/fetch-fonts.sh` got a 429 from raw.githubusercontent.com and exited 22. So that run has no rows, no stage count and no trace, and the reason is not a defect in the loader - nothing ran. That is the second external fetch to red a job in one night, and the only one with no protection at all: one bare `curl -fsSL -o`, no retry, no budget, no second host.
+
+**2. The bytes never move, so they are in the tree.** The set is four TrueType files, 3.5 MB in total, pinned to a google/fonts commit and a sha256 each. They are committed now, `.gitignore` no longer ignores `assets/fonts/*.ttf`, and `scripts/fetch-fonts.sh` is a verifier with no curl in it: each file's length and digest are checked against the pin, a missing or wrong file is a failure, and the four workflow steps that call it keep working and can no longer be rate-limited. Driven here: `fonts ok: four files, each its pinned length and digest, and nothing on this path reaches the network`, with `assets/fonts/Roboto.ttf is 488584 byte(s) sha256 d7598e12...`, NotoSansArabic 844676, NotoEmoji 1982596 and RobotoMono 183700. A fixture that never moves should not be fetched; 3.5 MB once is a fixed cost and not accumulation.
+
+**3. The rest of the audit, per site, and every one of them now goes through one implementation.** `scripts/make-res-fixture.sh` and `scripts/editor-layout-tags.sh` both fetched the aapt2 jar from dl.google.com with a bare curl; both now source `scripts/fetch.sh` and use `fetch_pinned` with the digest of version 8.13.2-14304508 (`839609d6d776d6dd60a02aa577d97193ce3e650cf1deaabf062321e23bbd6bf6`, 2815427 bytes), and both refuse to run if the version variable has moved away from the one the digest belongs to, because a pin that outlives its version fails for the wrong reason. The guard is before any network call in both, and both were driven with a bumped version and a logging curl on PATH: exit 1, the named sentence, and not one call recorded. The first version had the guard only in `scripts/make-res-fixture.sh`, and `scripts/editor-layout-tags.sh` downloaded the bumped URL three times before its digest refused it, which is a pin that fails after doing the thing it exists to prevent. `make-res-fixture.sh` also fetched the platform-34 zip the same way and now fetches it through `fetch_pinned` with its own pin (`5323311cc3e4ad614f0b8053c72b651726f3422448cedd39e48f00737cda8ad0`, 63180079 bytes); its bytes are not in the tree at 60 MB, so the pin is the protection rather than the bytes. `scripts/row-skia-binaries.sh` is the fourth curl and needs nothing: its curl is a stub the row puts on `PATH` to drive the skia fetch, and it reaches no network. Driven here: `aapt2 drive: fetched /tmp/aapt2-drive.jar ... 2815427 bytes sha256 839609d6...` through `fetch_pinned` from the real vendor URL.
+
+**4. A count that did not match what it printed.** `scripts/row-p0-control-stops.sh` said "then all N line(s) of it" and printed a capture holding four more lines - the relro sentence, the summary and the weak list - because N counted relocation lines and the capture is the whole trace. The count is now the number of lines printed. It is the same class as everything else in this run of entries: a sentence that cannot be true on the branch it prints on.
+
+**5. What this entry does not establish.** Neither converted script is called by a gate row or a workflow step, so their conversion is not driven by anything the gate runs; it is driven by hand, as the transcript above shows. The digest is the check: `fetch_pinned` compares the digest, and the lengths beside the pins are prose - a wrong length fails through the digest rather than through a length test. The two vendor pins were re-downloaded by the verifier and both match what this entry states, aapt2 at 2815427 bytes and platform-34 at 63180079, so they are proven against the vendor rather than copied from a first download. And the platform zip's bytes are not in the tree, so a vendor that removes that file leaves the script with a pin and no bytes to check.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against d1614b4, which is 762: `.gitignore` 0 added, 1 deleted, `assets/fonts/NotoEmoji.ttf` binary at 1982596 bytes, `assets/fonts/NotoSansArabic.ttf` binary at 844676 bytes, `assets/fonts/Roboto.ttf` binary at 488584 bytes, `assets/fonts/RobotoMono.ttf` binary at 183700 bytes, each reported by git as `-` for both counts, `docs/DECISIONS.md` 46 added, 0 deleted, `scripts/editor-layout-tags.sh` 11 added, 1 deleted, `scripts/fetch-fonts.sh` 36 added, 15 deleted, `scripts/make-res-fixture.sh` 10 added, 2 deleted, `scripts/row-p0-control-stops.sh` 5 added, 1 deleted. That is all 10 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** Stated in section 5 and repeated here so the closer is not skipped: the two vendor fetches are driven by hand rather than by a row, their pins certify one download each, and the platform zip's bytes are not in the tree.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `d0e9c2b029c187bc` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
