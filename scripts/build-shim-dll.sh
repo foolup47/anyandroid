@@ -18,6 +18,37 @@ export PATH="$HOME/.cargo/bin:$PATH"
 . "$(dirname "$0")/shim-path.sh"
 . "$(dirname "$0")/shim-crt.sh"
 target=${SHIM_DLL_TARGET:-x86_64-pc-windows-msvc}
+# The link writes into a directory unique to this run. Two Windows hosts failed every attempt with LNK1104 on the linker's
+# own output file while a third host built the same DLL in nine lines, and a held file explains that better than a broken
+# link does: the fixed path under `target/<triple>/debug/build/anyandroid-shim/<hash>/out/` is one something else can be
+# holding, and retrying at the same path cannot help if the holder is not letting go. The shim crate has no dependencies of
+# its own, so a fresh directory costs one compile rather than a dependency tree (docs/DECISIONS.md entry 754).
+fresh_target=${TMPDIR:-/tmp}/anyandroid-shim-target-$$-$(date +%s)
+mkdir -p "$fresh_target"
+# Removed on any exit, because nothing else does: a fresh directory per run that is never deleted leaves one behind on every
+# host that builds, for good. `ANYANDROID_KEEP_SHIM_TARGET=1` keeps it for a debugging session, and it is the only way to
+# keep it (docs/DECISIONS.md entry 754).
+if [ "${ANYANDROID_KEEP_SHIM_TARGET:-0}" = 1 ]; then
+  echo "build-shim-dll: ANYANDROID_KEEP_SHIM_TARGET=1, so $fresh_target is kept after this run"
+else
+  trap 'rm -rf "$fresh_target"' EXIT
+fi
+export CARGO_TARGET_DIR="$fresh_target"
+echo "build-shim-dll: this run links into $fresh_target rather than the shared target directory, so nothing else can be holding its output"
+# The probe, before the build: an existing DLL at the fixed path is copied to a temp file and the copy reported. Readable and
+# not writable, and not readable at all, are different findings, and both are more than a bare LNK1104 leaves behind.
+existing=$(find target/"$target" -name 'anyandroid_shim*.dll' -type f 2>/dev/null | head -1)
+if [ -n "$existing" ]; then
+  probe=$fresh_target/probe.dll
+  if cp "$existing" "$probe" 2>"$fresh_target/probe.txt"; then
+    echo "build-shim-dll: probe: the DLL already at $existing was copied to $probe ($(wc -c < "$probe" | tr -d ' ') bytes), so that file is readable"
+  else
+    echo "build-shim-dll: probe: the DLL already at $existing could NOT be copied to $probe, which is the same shape as the link failure. The copy's own words:"
+    sed 's/^/build-shim-dll:   /' "$fresh_target/probe.txt"
+  fi
+else
+  echo "build-shim-dll: probe: there is no DLL at the fixed path under target/$target, so nothing was there to be held"
+fi
 guest=${SHIM_GUEST:-luanti}
 export SHIM_GUEST="$guest"
 # Where the linker lives is where its compiler lives: the Windows note prints link.exe under
@@ -320,18 +351,18 @@ if [ "$dll_rc" -ne 0 ]; then
   echo "build-shim-dll: the build itself failed (exit $dll_rc)"
   exit 1
 fi
-echo "build-shim-dll: every .dll under target/$target, with its size and its modification time:"
+echo "build-shim-dll: every .dll under ${CARGO_TARGET_DIR:-target}/$target, with its size and its modification time:"
 found=0
 while IFS= read -r file; do
   found=1
   printf '  %s %s bytes %s\n' "$file" "$(wc -c < "$file" | tr -d ' ')" "$(date -r "$file" '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || echo 'mtime not readable')"
-done < <(find "target/$target" -name '*.dll' -type f 2>/dev/null | head -20)
+done < <(find "${CARGO_TARGET_DIR:-target}/$target" -name '*.dll' -type f 2>/dev/null | head -20)
 if [ "$found" -eq 0 ]; then
-  echo "  none: no .dll exists anywhere under target/$target, so the override produced nothing"
+  echo "  none: no .dll exists anywhere under ${CARGO_TARGET_DIR:-target}/$target, so the override produced nothing"
 fi
 # "Linked but not exported" and "never linked" look identical in an export table, so the archive is asked separately: the
 # names the table lacks are looked for in the .lib, which is where a C object's symbols land (docs/DECISIONS.md entry 516).
-lib=$(find "target/$target" -name 'anyandroid_shim*.lib' -type f 2>/dev/null | head -1)
+lib=$(find "${CARGO_TARGET_DIR:-target}/$target" -name 'anyandroid_shim*.lib' -type f 2>/dev/null | head -1)
 echo "build-shim-dll: the archive is ${lib:-none found}, and these are the names the export table lacked:"
 for name in strlcpy wcslcpy wcslcat; do
   if [ -z "$lib" ]; then
@@ -349,7 +380,7 @@ for name in strlcpy wcslcpy wcslcat; do
   fi
 done
 
-dll=$(find "target/$target" -name 'anyandroid_shim*.dll' -type f 2>/dev/null | head -1)
+dll=$(find "${CARGO_TARGET_DIR:-target}/$target" -name 'anyandroid_shim*.dll' -type f 2>/dev/null | head -1)
 if [ -z "$dll" ]; then
   echo "build-shim-dll: no anyandroid_shim*.dll was produced, so there is nothing to point the row at"
   exit 1

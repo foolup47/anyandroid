@@ -59,9 +59,24 @@ for name in $names; do
 done
 
 # The alias has to be an export of the image the guest will load, or the guest's import of the plain name finds nothing.
-dll=$(ls target/x86_64-pc-windows-msvc/debug/build/anyandroid-shim/*/out/anyandroid_shim-*.dll 2>/dev/null | head -1)
-if [ -z "$dll" ]; then
-  echo "shim host names: no built DLL in target, so the alias exports are not checked in this pass; the row that builds it reports them"
+# The DLL comes from the build, by the same contract every other consumer uses: the script prints the path as its last line.
+# This row used to reconstruct the fixed path with a glob and, when the glob found nothing, pass while saying it had not
+# checked the aliases - a silent pass in the one row that exists to check them (docs/DECISIONS.md entry 754). There is no
+# fallback to the old fixed path either: a fallback would mean sometimes checking a DLL nobody knows the provenance of,
+# which is worse than refusing.
+dll_rc=0
+dll_capture=$(bash scripts/build-shim-dll.sh 2>&1) || dll_rc=$?
+# The path is taken from the last line only on success: on a failed build the last line is the compiler's sentence, and a
+# message that printed it as a path is the kind of line a reader learns to distrust.
+if [ "$dll_rc" -ne 0 ]; then
+  echo "shim host names: skipped unexpectedly: scripts/build-shim-dll.sh did not produce a DLL on this host (exit $dll_rc), so the twelve alias exports were not checked. Its own words:"
+  printf '%s\n' "$dll_capture" | sed 's/^/shim host names:   /'
+  exit 0
+fi
+dll=$(printf '%s\n' "$dll_capture" | tail -1)
+if [ ! -f "$dll" ]; then
+  echo "shim host names: skipped unexpectedly: the build named $dll, which is not a file, so the alias exports were not checked"
+  exit 0
 else
   printf '%s\n' "$names" > "${TMPDIR:-/tmp}/shim-alias-names.txt"
   if python3 scripts/pe-exports.py "$dll" "${TMPDIR:-/tmp}/shim-alias-names.txt" | tail -3; then

@@ -36280,3 +36280,51 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `2a6169480fdcbc10` over 1139 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 754. The DLL links into a directory unique to the run, and a probe says whether the old file was readable
+
+**1. The evidence, and why retrying was not the answer.** Two Windows hosts of one class failed every one of three link attempts with `LNK1104` on the linker's own output file; a host of another class built the same DLL in nine lines. The retry from 751 was exercised for the first time on those runs and did not save either, which says the file is held for longer than ten seconds rather than that the failure is transient. And the unexpected-skip rule from 751 did its job: the third failure was a named failure rather than a silent skip.
+
+**2. The link no longer writes where anything else can hold it.** `build-shim-dll.sh` points `CARGO_TARGET_DIR` at a directory unique to the run, so the linker links into a path nothing else has seen - `$TMPDIR/anyandroid-shim-target-<pid>-<epoch>` - and prints it, so the linker's output path is new every time. The DLL and the archive are then located under that directory rather than under the shared `target/<triple>`, and the path the script prints as its last line is still what every consumer takes, so nothing downstream changed. The shim crate has no dependencies of its own, so a fresh directory costs one compile rather than a dependency tree.
+
+**3. A probe, so a second failure is a finding rather than a blind retry.** Before the build, an existing DLL at the fixed path is copied to a temp file and the copy is reported: readable, with its byte count, or not readable with the copy's own words. Readable-but-not-writable and not-readable-at-all are different findings, and both are more than a bare `LNK1104` leaves behind.
+
+**4. Driven here.** The fresh directory is created and printed. With a DLL planted at the fixed path the probe reports it was copied and how many bytes it was; with that file made unreadable the probe reports it could NOT be copied and prints the copy's own words. The link itself cannot be driven on this host - there is no Windows compiler here, and the script refuses with its own sentence exactly as before.
+
+**5. What this entry does not establish.** It does not establish that a fresh directory sidesteps the holder; the next Windows run says that, and if the link still fails there then the old file was not what was held and the probe's line will say whether it was readable. The probe is a finding, not a fix.
+
+**6. The row that consumes the DLL no longer declines silently.** `row-shim-host-names.sh` reconstructed the fixed path with a glob and, when the glob found nothing, printed that the alias exports were not checked and passed - a silent pass in the one row that exists to check twelve aliases. It now calls `build-shim-dll.sh` and takes the path from the build's last line, the contract every other consumer uses, and a build that fails is an `skipped unexpectedly` the gate counts. There is no fallback to the old fixed path: a fallback would mean sometimes checking a DLL nobody knows the provenance of, which is worse than refusing to check. The path is read from the last line only on success, because on a failure that line is the compiler's sentence and not a path. The two labels in `build-shim-dll.sh` that still said `under target/$target` now name the directory the find actually reads, and the fresh directory is removed on any exit - `ANYANDROID_KEEP_SHIM_TARGET=1` is the only way to keep it, and it defaults to removing.
+
+**7. One observation, not a defect.** On the Windows host where three rows failed to build the DLL, the DLL at the fixed path existed anyway. Something other than `build-shim-dll.sh` writes there, which is why the consuming row passed silently on that host and would not have on another; it is also one more reason the fixed path was the wrong thing to read.
+
+**8. The diff, as files and line counts.** `git diff --numstat` against 4d6c3ab, which is 753: `docs/DECISIONS.md` 48 added, 0 deleted, `scripts/build-shim-dll.sh` 36 added, 5 deleted, `scripts/row-shim-host-names.sh` 18 added, 3 deleted. That is all 3 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** Stated in section 5 and repeated here so the closer is not skipped: whether the fresh directory avoids the held file is unproven until a Windows host builds, and the probe reports rather than repairs.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `dc7a885c84c31702` over 1139 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
