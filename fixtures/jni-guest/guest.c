@@ -26,6 +26,10 @@ typedef const void **JavaVM;
 #define THROW_NEW 14
 #define EXCEPTION_CHECK 228
 #define EXCEPTION_CLEAR 17
+#define NEW_LOCAL_REF 25
+#define DELETE_LOCAL_REF 23
+#define IS_SAME_OBJECT 24
+#define NEW_GLOBAL_REF 21
 
 typedef jclass (*find_class_t)(JNIEnv *, const char *);
 typedef jmethodID (*get_static_method_id_t)(JNIEnv *, jclass, const char *, const char *);
@@ -34,6 +38,10 @@ typedef void (*call_static_void_t)(JNIEnv *, jclass, jmethodID, ...);
 typedef int (*throw_new_t)(JNIEnv *, jclass, const char *);
 typedef unsigned char (*exception_check_t)(JNIEnv *);
 typedef void (*exception_clear_t)(JNIEnv *);
+typedef jobject (*new_local_ref_t)(JNIEnv *, jobject);
+typedef void (*delete_local_ref_t)(JNIEnv *, jobject);
+typedef unsigned char (*is_same_object_t)(JNIEnv *, jobject, jobject);
+typedef jobject (*new_global_ref_t)(JNIEnv *, jobject);
 
 static const unsigned short MESSAGE[] = {'c', 'a', 'l', 'l', 'e', 'd'};
 
@@ -103,6 +111,41 @@ int Java_anyandroid_fixture_Guest_raise_clear(JNIEnv *env, jclass ignored) {
   clear(env);
   if (check(env) != 0) return 3;
   return guest_callback(env);
+}
+
+/* Free a local reference correctly: a second local naming the same class is made and deleted, and the reference
+ * FindClass issued is deleted too. The call answers 0, and what the environment holds afterwards is the harness's
+ * count rather than this file's word for it (docs/DECISIONS.md entry 775). */
+int Java_anyandroid_fixture_Guest_free(JNIEnv *env, jclass ignored) {
+  (void)ignored;
+  find_class_t find_class = (find_class_t)ENTRY(env, FIND_CLASS);
+  new_local_ref_t new_local = (new_local_ref_t)ENTRY(env, NEW_LOCAL_REF);
+  delete_local_ref_t delete_local = (delete_local_ref_t)ENTRY(env, DELETE_LOCAL_REF);
+  jclass cls = find_class(env, "anyandroid/Fixture");
+  if (cls == 0) return 1;
+  jobject copy = new_local(env, cls);
+  if (copy == 0) return 2;
+  delete_local(env, copy);
+  delete_local(env, cls);
+  return 0;
+}
+
+/* Use a local reference after freeing it: the environment must refuse the use rather than answer it, and the process
+ * stops there. This is the half the interface leaves undefined, so the refusal is this environment's own decision and
+ * the row asserts it by name (docs/DECISIONS.md entry 775). */
+int Java_anyandroid_fixture_Guest_freed_use(JNIEnv *env, jclass ignored) {
+  (void)ignored;
+  find_class_t find_class = (find_class_t)ENTRY(env, FIND_CLASS);
+  delete_local_ref_t delete_local = (delete_local_ref_t)ENTRY(env, DELETE_LOCAL_REF);
+  new_global_ref_t new_global = (new_global_ref_t)ENTRY(env, NEW_GLOBAL_REF);
+  jclass cls = find_class(env, "anyandroid/Fixture");
+  if (cls == 0) return 1;
+  delete_local(env, cls);
+  /* Promoting a local that was deleted: the environment must refuse rather than answer a global for a handle whose
+   * reference is gone. IsSameObject would not do here: its NULL argument short-circuits before the dead handle is
+   * resolved, so the refusal has to come from an entry that resolves the argument itself. */
+  new_global(env, cls);
+  return 0;
 }
 
 /* The library's start-up entry point: ask the VM for the environment, then call back into Java through it. */

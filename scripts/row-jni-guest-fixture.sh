@@ -66,7 +66,32 @@ if ! grep -qF 'the guest made 2 static call(s)' <<<"$cleared"; then
   echo "jni guest fixture: a guest that cleared its own exception did not go on to make its call"
   fail=1
 fi
+# The local reference a guest frees itself, and the use of it afterwards (docs/DECISIONS.md entry 791). The positive run
+# issues two locals and deletes both, so the environment holds what it held; the negative run deletes one and promotes it,
+# which must be refused by name. The refusal is what proves the delete reached the table: an equal count alone would also
+# be printed by a guest that issued nothing.
+freed=$(run --free)
+printf '%s\n' "$freed" | grep -E 'jni-guest: (the exported call|references live)' | sed 's/^/  /'
+if ! grep -qF 'the exported call answered 0' <<<"$freed"; then
+  echo "jni guest fixture: a guest that frees its own local references did not complete"
+  fail=1
+fi
+before=$(sed -n 's/.*references live before the call: \([0-9]*\)$/\1/p' <<<"$freed" | tail -1)
+after=$(sed -n 's/.*references live after the call: \([0-9]*\)$/\1/p' <<<"$freed" | tail -1)
+if [ -z "$before" ] || [ -z "$after" ]; then
+  echo "jni guest fixture: the run that frees a local printed no reference count, so nothing says what it left behind"
+  fail=1
+elif [ "$before" != "$after" ]; then
+  echo "jni guest fixture: the guest issued and deleted the same number of references and the count moved from $before to $after"
+  fail=1
+fi
+freed_use=$(run --freed-use)
+printf '%s\n' "$freed_use" | grep -E 'jni: ' | sed 's/^/  /'
+if ! grep -qF 'was deleted or freed with its frame' <<<"$freed_use"; then
+  echo "jni guest fixture: a local reference used after the guest deleted it was not refused"
+  fail=1
+fi
 if [ "$fail" -ne 0 ]; then
   exit 1
 fi
-echo "jni guest fixture: a guest of our own calls back through the tables, raises and clears its own exception, and every failure side refuses"
+echo "jni guest fixture: a guest of our own calls back through the tables, raises and clears its own exception, frees a local reference and has the use of it refused, and every failure side refuses"

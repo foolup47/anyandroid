@@ -155,13 +155,28 @@ fn main() {
         "--mismatch" => "Java_anyandroid_fixture_Guest_mismatch",
         "--raise" => "Java_anyandroid_fixture_Guest_raise",
         "--raise-clear" => "Java_anyandroid_fixture_Guest_raise_clear",
+        "--free" => "Java_anyandroid_fixture_Guest_free",
+        "--freed-use" => "Java_anyandroid_fixture_Guest_freed_use",
         _ => "Java_anyandroid_fixture_Guest_call",
     };
     let exported: SysV2 = unsafe {
         std::mem::transmute::<usize, SysV2>(image.symbol(entry_point).expect("the exported call").0)
     };
+    // The reference count around the call, for the mode whose subject is a reference lifetime: a guest that issues a local
+    // and frees it leaves the environment holding what it held, and the pair of numbers is the environment's own count
+    // rather than the guest's word for it (docs/DECISIONS.md entry 791).
+    let before = if mode == "--free" {
+        anyandroid_native::threads::with_env(|env| env.live()).unwrap_or(0)
+    } else {
+        0
+    };
     let answered = unsafe { exported(env as i64, 0) };
     println!("jni-guest: the exported call answered {answered}");
+    if mode == "--free" {
+        let after = anyandroid_native::threads::with_env(|env| env.live()).unwrap_or(0);
+        println!("jni-guest: references live before the call: {before}");
+        println!("jni-guest: references live after the call: {after}");
+    }
 
     let recorded = calls.lock().map(|c| c.clone()).unwrap_or_default();
     println!(
