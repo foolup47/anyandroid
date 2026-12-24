@@ -42,7 +42,7 @@ else
   }
   object=$work/libredzone.so
   if ! "$cc" -O2 -shared -fPIC -o "$object" crates/native/tests/fixtures/redzone.c > "$work/cc.txt" 2>&1; then
-    echo "redzone call: skipped: the pinned fixture is absent and the source did not build. The compiler's own words:"
+    echo "redzone call: skipped unexpectedly: the pinned fixture is absent and the source did not build. The compiler's own words:"
     sed 's/^/redzone call:   /' "$work/cc.txt"
     exit 0
   fi

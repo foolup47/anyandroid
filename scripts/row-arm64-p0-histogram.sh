@@ -32,7 +32,7 @@ if [ ! -f "$work/image.bin" ]; then
   apk_rc=0
   bash scripts/a5-apk.sh > "$work/apk.txt" 2>&1 || apk_rc=$?
   if [ "$apk_rc" -eq 3 ]; then
-    echo "arm64 p0 histogram: skipped: the pinned APK could not be fetched, which is an environment; the fetch trace from $work/apk.txt follows:"
+    echo "arm64 p0 histogram: skipped unexpectedly: the pinned APK could not be fetched, which is an environment; the fetch trace from $work/apk.txt follows:"
     cat "$work/apk.txt"
     exit 0
   elif [ "$apk_rc" -ne 0 ]; then

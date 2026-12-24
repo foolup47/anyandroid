@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 # cargo is installed under the runner's home on every host this tree runs on, and the rows that call it set this the same way.
 export PATH="$HOME/.cargo/bin:$PATH"
 obj=$(bash scripts/arm64-object.sh 2>/dev/null) || {
-  echo "arm64 frontier: skipped: the pinned object could not be fetched, so no frontier was measured"
+  echo "arm64 frontier: skipped unexpectedly: the pinned object could not be fetched, so no frontier was measured"
   exit 0
 }
 out=$(cargo run -q -p anyandroid-arm64 --example frontier -- "$obj" JNI_OnLoad 20000 2>/dev/null) || {

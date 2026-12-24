@@ -131,13 +131,21 @@ step() {
   # here asks which program `timeout` is.
   local expired watchdog row_pid
   expired=$(mktemp)
-  "$@" > "$out" 2>&1 &
+  # The row runs in its own process group, and the watchdog kills the group rather than the pid: a row that times out
+  # otherwise leaves its own children running, and a child that outlives its budget can hold a file, a port or a DLL open
+  # for whatever row comes next. `setsid` is not on every host the gate runs on, so where it is missing the row runs as
+  # before and the watchdog's kill reaches only the row - stated rather than assumed (docs/DECISIONS.md entry 752).
+  if command -v setsid >/dev/null 2>&1; then
+    setsid "$@" > "$out" 2>&1 &
+  else
+    "$@" > "$out" 2>&1 &
+  fi
   row_pid=$!
   # The watchdog's own fds go to /dev/null. A watchdog that inherits the gate's stdout keeps that pipe open for the whole
   # budget after the gate has finished, so anything reading the gate's output - a `tail`, a CI step, a chunk log being
   # collected - waits out a sleep it has no interest in. That is the shape that made two rows look like 600-second hangs
   # (docs/DECISIONS.md entry 680).
-  ( sleep "$budget"; echo expired > "$expired"; kill -TERM "$row_pid" 2>/dev/null; sleep 5; kill -KILL "$row_pid" 2>/dev/null ) >/dev/null 2>&1 &
+  ( sleep "$budget"; echo expired > "$expired"; kill -TERM -- "-$row_pid" 2>/dev/null || kill -TERM "$row_pid" 2>/dev/null; sleep 5; kill -KILL -- "-$row_pid" 2>/dev/null || kill -KILL "$row_pid" 2>/dev/null ) >/dev/null 2>&1 &
   watchdog=$!
   rc=0
   wait "$row_pid" || rc=$?

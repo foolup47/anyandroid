@@ -34,7 +34,7 @@ if [ ! -f "$apk" ]; then
   fetch_rc=0
   fetch_pinned "a5 forwarded apk" "$url" "$apk" "$apk_sha" || fetch_rc=$?
   if [ "$fetch_rc" -eq 3 ]; then
-    echo "a5 forwarded apk: skipped: the pinned APK could not be fetched, which is an environment; the fetch's own reason is above"
+    echo "a5 forwarded apk: skipped unexpectedly: the pinned APK could not be fetched, which is an environment; the fetch's own reason is above"
     exit 0
   elif [ "$fetch_rc" -ne 0 ]; then
     echo "a5 forwarded apk: FAILED: the pinned APK came back as other bytes (exit $fetch_rc), so the pinned input changed under us; the fetch's own reason is above"

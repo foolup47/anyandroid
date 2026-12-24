@@ -31,7 +31,7 @@ if [ "$fetch_rc" -ne 0 ]; then
   # printed by nobody, which is the shape this step exists to remove (docs/DECISIONS.md entry 539).
   printf '%s\n' "$apk" >&2
   if [ "$fetch_rc" -eq 3 ]; then
-    echo "a5 luanti inputs: skipped: the pinned APK could not be fetched, which is an environment; the fetch's own reason is above" >&2
+    echo "a5 luanti inputs: skipped unexpectedly: the pinned APK could not be fetched, which is an environment; the fetch's own reason is above" >&2
     exit 0
   fi
   echo "a5 luanti inputs: FAILED: the pinned APK came back as other bytes (exit $fetch_rc), so the pinned input changed under us; the fetch's own reason is above" >&2

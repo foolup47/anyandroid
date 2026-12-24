@@ -85,7 +85,7 @@ STUB
     fail "a retry that succeeded was not reported as a success (exit $rc, $calls call(s)): $err"
   fi
 else
-  echo "arm64 object retry: skipped case 3, there is no pinned APK at $real_apk on this host to hand the second attempt"
+  echo "arm64 object retry: skipped unexpectedly, case 3: there is no pinned APK at $real_apk on this host to hand the second attempt"
 fi
 
 if [ "$failures" -ne 0 ]; then
