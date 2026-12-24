@@ -206,7 +206,9 @@ if grep -q "^$row_name: skipped," "$winlog" 2>/dev/null; then
   echo "entry block supersessions: the gate's own step function, told the host is Windows, printed: $(grep "^$row_name: skipped," "$winlog" | head -1)"
   # Only the declaration whose row this case is about: the checker judges every declaration it is given against the log,
   # and the other one's row does not appear in a Windows log at all (docs/DECISIONS.md entry 713).
-  grep -v '^#\|^$' scripts/entry-block-supersessions.txt | head -1 > "$work/one.txt"
+  # One declaration, read without a pipe: `grep ... | head -1` under `set -Eeuo pipefail` returns 141 when `head` exits and
+  # `grep` takes SIGPIPE, so the row could red on a pipe race rather than on a declaration (docs/DECISIONS.md entry 742).
+  awk '!/^#/ && !/^$/ { print; exit }' scripts/entry-block-supersessions.txt > "$work/one.txt"
   out=$(run "$work/one.txt" "$winlog" 147) || true
   if grep -q "not judged because the row that reproduces the correction ($row_name) skipped in this log" <<<"$out" \
     && grep -q "0 refused" <<<"$out"; then

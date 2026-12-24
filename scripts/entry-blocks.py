@@ -176,6 +176,7 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
     """
     by_entry = {}
     declared = 0
+    counterparts_absent = 0
     defects = 0
     not_judged = 0
     # Counted, not derived. The summary used to subtract the not-judged count from the number of superseded entries, which
@@ -225,6 +226,12 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
             print("entry block supersessions: {}: the two entry numbers have to be numbers, not {!r} and {!r}".format(path, old_entry, new_entry))
             defects += 1
             continue
+        # A fifth field of `none` says the old line has no counterpart in the successor, which is true of a figure that
+        # stopped being printed because the thing it measured stopped happening: pointing the cell at the nearest new line
+        # would tell a reader two lines are related when they are not (docs/DECISIONS.md entry 742).
+        no_counterpart = new_line.strip() == "none"
+        if no_counterpart:
+            new_line = ""
         declared += 1
         old_n, new_n = int(old_entry), int(new_entry)
         if new_n not in found:
@@ -254,6 +261,13 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
             print("entry block supersessions: the line declared superseded in entry {} is in the log, so the supersession is unnecessary".format(old_n))
             defects += 1
             continue
+        if no_counterpart:
+            # Applied, not excused: the declaration was judged and it holds - the old line is gone from the log and it says
+            # so itself. It is counted apart as well so the count of lines with no replacement is visible (entry 742).
+            by_entry.setdefault(old_n, {})[old_line] = new_line
+            counterparts_absent += 1
+            applied += 1
+            continue
         if new_line not in present:
             print("entry block supersessions: the correction entry {} names for entry {} is not in the log, so it is not reproduced by a row".format(new_n, old_n))
             defects += 1
@@ -264,6 +278,11 @@ def read_supersessions(path: str, found: dict, log_lines: list, kind: str, wante
             continue
         by_entry.setdefault(old_n, {})[old_line] = new_line
         applied += 1
+    if counterparts_absent:
+        print(
+            "entry block supersessions: {} declaration(s) say the superseded line has no counterpart, so no "
+            "correction is looked for".format(counterparts_absent)
+        )
     return by_entry, declared, defects, not_judged, applied
 
 

@@ -35734,3 +35734,54 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `7da765fd3cbac509` over 1133 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 742. The GetEnv refusal is answered as the product answers it, and the frontier's next stop is a pre-index store pair the translator refuses
+
+**1. The version the object asks for, corrected in the branch before this cut.** Entry 740's own correction was that the object asks for `0x00010004`, `JNI_VERSION_1_4`, and not `0x00010000`: at `0xffc5ec` the word is `0x52800082` (`movz w2,#4`) and at `0xffc5f8` it is `0x72a00022` (`movk w2,#1,lsl #16`). The work for this cut was saved on a branch that still carried the old constant in the comment above the stub, which is the second time tonight a stale value came back through a stash. It is fixed here in the same paragraph that gives the branch's reason, with the two object bytes cited beside it, so the number and its evidence are in one place rather than in a comment and a citation two screens apart.
+
+**2. The refusal is answered the way `javavm.rs` answers, and the object does not ignore the answer.** The stub at slot 6 is `str x2, [x0, #8]` (record the version asked for), `str xzr, [x1]` (a null environment), `movn w0, #2` (`JNI_EVERSION`, -3), `ret`, which is what `crates/native/src/javavm.rs`'s `get_env` returns for any version that is not `JNI_VERSION_1_6`. Whether the object treats that as fatal, retries, or proceeds regardless is a measurement, and the measurement is two runs that differ only in the answer. With `JNI_OK` in the same instruction the run faults after 4 block(s) at `0xffc634`, inside `JNI_OnLoad` itself, because the environment the harness hands back is null; with `JNI_EVERSION` it does not fault there, it leaves `JNI_OnLoad` for `0x1218eb0`. Two answers, two different stops, so the object branches on the return - its `cbz w0` at `0xffc614` is a real check and not decoration. It does not retry with another version either: the block trace shows the call site once, and a second `GetEnv` would have to come back through it.
+
+**3. The block trace, as the harness prints it.** With the block budget lowered so each run stops before the refusal, the starts are: 3 block(s) last started at `0xffc614`; 4 at `0xffc618`; 5 at `0x1218eb0`; 6 at `0x1217190`; and at 7 the translator refuses. The first three blocks are `JNI_OnLoad`'s own prologue and the `GetEnv` call; block 4 is the instruction after the `cbz`, which is where the refusal's answer sends control; block 5 is at `0x1218eb0`, which the symbol table does not name - the nearest symbol before it is `png_do_expand_palette_rgb8_neon` at `0x1211bac`, `0x7304` bytes earlier - so the error path calls or branches into code the object's symbol table has no name for. That is the first frontier figure in this run of cuts whose stop is inside code the object's own error path reaches, rather than at a slot of the harness's table.
+
+**4. What this says about the product, and it is not fixed here.** `crates/native/src/javavm.rs` answers a 1.4 request with `JNI_EVERSION`, and the object's `JNI_OnLoad` takes its error path when it gets that. A library that asks for 1.4 is a library this runtime cannot load, and `0x00010004` is what this object asks for. Whether the product should accept 1.4, or answer with the version it does support, is a decision for the cut that owns `javavm.rs`; this entry records the behaviour and does not change it, and the harness keeps answering `JNI_EVERSION` because that is what the product answers today.
+
+**5. The stop is a pre-index store pair, decoded from the object's own bytes.** The word the frontier reaches next is `0xa9bf7bf0` at `0x1217190`, and its fields are `stp` with `opc=10` (64-bit), pre-index (`001` with the index bit set), `Rt=16` (`x16`), `Rt2=30` (`x30`), `Rn=31` (`sp`), `imm7=-2` scaled by 8, so `stp x16, x30, [sp, #-16]!` - the ordinary prologue that saves the intra-procedure register and the link register. The word is whole at `0x1217190`: the address is 4-byte aligned, the word before it is `0x17f8ef9e` at `0x121718c` and the word after is `0xf0000390` at `0x1217194`, so the block boundary did not cut an instruction in half, and the translator's `Unsupported { pc: 18968976, word: 2847898608 }` names the same address and the same word.
+
+**6. General feature, not a narrow fix, and the count is why.** A pre-index `stp` in a prologue is not a one-off. Matching the four indexed forms against the object's read-execute segment (`0x0` to `0x1238b10`) counts 7,226 pre-index `stp`, 224 pre-index `ldp`, 180 post-index `stp` and 10,176 post-index `ldp`, 17,806 indexed forms in all. A translator that refuses the pre-index form refuses the prologue of nearly every function it reaches, so the fix is the addressing mode and not this instruction; the count is a match over the whole segment and so counts any data word that happens to have the same shape, which makes it an upper bound on instructions and no obstacle to the decision.
+
+**7. The row accepts a refusal as well as a fault, and asserts neither a block count nor a stop kind.** `scripts/row-arm64-frontier.sh` now matches either a fault line or a refusal line, and still requires at least one block, a guest address, a symbol and a plus-offset into it, because the frontier moves as the harness improves and a row pinned to one figure would have to be edited every time it did. The lines entry 735 and entry 740 quoted can no longer be printed: the table's slot 6 is GetEnv now and the run no longer faults at a trap. `scripts/entry-block-supersessions.txt` names this entry as their successor, and the fault detail that went with the fault has no counterpart at all - it described an access that does not happen any more - so its declaration says `none` rather than pointing at the nearest new line, which would tell a reader two lines are related when they are not. The lines that do replace the others are what the frontier prints today:
+
+```
+arm64 frontier: frontier: a JavaVM at 0x13aafe0 with a 16-slot function table at 0x13aaff0, every slot a trap at its own address except slot 6
+arm64 frontier: frontier: refused at 0x1217190 on word 0xa9bf7bf0 after 6 block(s) and Unsupported { pc: 18968976, word: 2847898608 }; the symbol before it is png_do_expand_palette_rgb8_neon at 0x1211bac plus 0x55e4
+```
+
+**8. The diff, as files and line counts.** `git diff --numstat` against 9be7f68, which is 741 and is main: `.github/workflows/ci.yml` 1 added, 1 deleted; `crates/arm64/examples/frontier.rs` 32 added, 1 deleted; `docs/DECISIONS.md` 51 added, 0 deleted; `scripts/entry-block-supersessions.txt` 4 added, 1 deleted; `scripts/entry-blocks.py` 19 added, 0 deleted; `scripts/gate.sh` 1 added, 1 deleted; `scripts/row-arm64-frontier.sh` 6 added, 4 deleted; `scripts/row-entry-block-supersessions.sh` 3 added, 1 deleted. That is all 8 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish what the object does when the answer is `JNI_OK` with a real environment: the harness hands back a null one, so the run faults at `0xffc634` and reaching the success path is the next cut's work. It does not establish that accepting 1.4 in the product is the right change - only that refusing it sends this object down its error path. It does not translate the pre-index form; it decides that the form is worth translating and gives the count that decided it. And it does not explain what the unnamed function at `0x1218eb0` is for, only that the object reaches it.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `10ce64621ed5a62a` over 1133 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

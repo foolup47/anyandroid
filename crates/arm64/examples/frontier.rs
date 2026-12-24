@@ -157,6 +157,23 @@ fn main() -> ExitCode {
         let slot = (tab + 8 * i) as usize;
         image[slot..slot + 8].copy_from_slice(&trap.to_le_bytes());
     }
+    // Slot 6 is `GetEnv`, and it answers the way `crates/native/src/javavm.rs` answers rather than with a second opinion:
+    // that function returns `JNI_EVERSION` (-3) and a null answer for any version that is not `JNI_VERSION_1_6`, and the
+    // object asks for 0x00010004 (`movz w2,#4` at 0xffc5ec, `movk w2,#1,lsl#16` at 0xffc5f8 in the object), so the `JNI_EVERSION` branch is the one this harness has to have. The stub is those three
+    // instructions - `str x2, [x0, #8]` (record the version asked for, in the word after the table pointer, because a later
+    // block reuses x2), `str xzr, [x1]` (a null answer), `mov w0, #-3` (JNI_EVERSION), `ret` - and the version the object
+    // asked for is read back from there and printed with the run, so which branch the product would take is checkable
+    // rather than asserted (docs/DECISIONS.md entry 742).
+    let get_env = traps + 8 * JVM_SLOTS;
+    let at = get_env as usize;
+    for (index, word) in [0xF9000402u32, 0xF900003F, 0x12800040, 0xD65F03C0]
+        .iter()
+        .enumerate()
+    {
+        image[at + index * 4..at + index * 4 + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    let slot6 = (tab + 8 * 6) as usize;
+    image[slot6..slot6 + 8].copy_from_slice(&get_env.to_le_bytes());
     let jvm_at = jvm as usize;
     image[jvm_at..jvm_at + 8].copy_from_slice(&tab.to_le_bytes());
 
@@ -194,6 +211,9 @@ fn main() -> ExitCode {
     }
     symbols.sort();
     let name_of = |pc: u64| -> String {
+        if pc >= get_env && pc < get_env + 16 {
+            return format!("jvm-get-env at 0x{get_env:x} plus 0x{:x}", pc - get_env);
+        }
         if pc >= traps && pc < traps + 8 * JVM_SLOTS {
             let slot = (pc - traps) / 8;
             let base = traps + 8 * slot;
@@ -234,7 +254,10 @@ fn main() -> ExitCode {
         top
     );
     println!(
-        "frontier: a JavaVM at 0x{jvm:x} with a {JVM_SLOTS}-slot function table at 0x{tab:x}, every slot a trap at its own address, so a slot the object reaches faults and the line names it"
+        "frontier: a JavaVM at 0x{jvm:x} with a {JVM_SLOTS}-slot function table at 0x{tab:x}, every slot a trap at its own address except slot 6"
+    );
+    println!(
+        "frontier: slot 6 is GetEnv and answers JNI_EVERSION with a null environment for any version that is not JNI 1.6, which is what crates/native/src/javavm.rs's get_env does; the version the object asks for is printed when the run stops"
     );
     while blocks < max_blocks {
         if pc == 0 {
@@ -252,6 +275,10 @@ fn main() -> ExitCode {
                 println!(
                     "frontier: refused at 0x{pc:x} on word 0x{word:08x} after {blocks} block(s) and {e:?}; the symbol before it is {}",
                     name_of(pc)
+                );
+                println!(
+                    "frontier: GetEnv was asked for version 0x{:x}, which is not JNI_VERSION_1_6 (0x00010006), so JNI_EVERSION is the answer crates/native/src/javavm.rs gives and the answer this harness gave",
+                    u64_at(&image, jvm_at + 8)
                 );
                 return ExitCode::from(0);
             }
@@ -271,6 +298,10 @@ fn main() -> ExitCode {
                     ctx.fault_len,
                     ctx.fault_addr,
                     image.len()
+                );
+                println!(
+                    "frontier: GetEnv was asked for version 0x{:x}, which is not JNI_VERSION_1_6 (0x00010006), so JNI_EVERSION is the answer crates/native/src/javavm.rs gives and the answer this harness gave",
+                    u64_at(&image, jvm_at + 8)
                 );
                 return ExitCode::from(0);
             }

@@ -27,13 +27,15 @@ printf '%s\n' "$out" | sed 's/^/arm64 frontier: /'
 
 # The assertion, and it is deliberately not a block count: the frontier moves as the harness improves, so a row pinned to one
 # block would have to be edited every time it did, and a row that has to be edited to stay green stops being evidence. What is
-# asserted is the shape of a measured frontier - at least one block ran, and the line names the guest address it faulted at,
-# the symbol before it and the plus-offset into that symbol (docs/DECISIONS.md entry 737).
+# asserted is the shape of a measured frontier - at least one block ran, and the line names the guest address it stopped at,
+# the symbol before it and the plus-offset into that symbol, whether the stop was a fault or a refusal: once the harness stops
+# being the obstacle the stop is the translator's own, and a row that only accepted a fault would red on progress
+# (docs/DECISIONS.md entries 737 and 742).
 frontier_assert() { # output, label
   local line
-  line=$(printf '%s\n' "$1" | grep -E '^frontier: faulted after [1-9][0-9]* block\(s\) at guest 0x[0-9a-f]+; the symbol before it is [^ ]+ at 0x[0-9a-f]+ plus 0x[0-9a-f]+$' | head -1)
+  line=$(printf '%s\n' "$1" | grep -E '^frontier: (faulted after [1-9][0-9]* block\(s\) at guest 0x[0-9a-f]+|refused at 0x[0-9a-f]+ on word 0x[0-9a-f]+ after [1-9][0-9]* block\(s\)[^;]*); the symbol before it is [^ ]+ at 0x[0-9a-f]+ plus 0x[0-9a-f]+$' | head -1)
   if [ -z "$line" ]; then
-    echo "arm64 frontier: FAILED: $2: no fault line carrying at least one block, a guest address, a symbol and a plus-offset into it" >&2
+    echo "arm64 frontier: FAILED: $2: no fault or refusal line carrying at least one block, a guest address, a symbol and a plus-offset into it" >&2
     printf '%s\n' "$1" | sed 's/^/arm64 frontier:   /' >&2
     return 1
   fi
