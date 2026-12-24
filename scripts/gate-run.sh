@@ -56,6 +56,23 @@ ship_merge() {
   echo "gate-run: the merge line is also at $target, where scripts/bundle.sh reads it"
 }
 
+# A row that is killed cannot clean up after itself: its `mktemp -d` trap does not run, so a night of killed chunks leaves
+# hundreds of directories behind - 772 of them holding 8.2 GB when this was found, and the box's rows drifting from 31s to
+# 73s as it filled (docs/DECISIONS.md entry 777). The sweep is the gate's job because it covers rows that do not exist yet
+# and rows that are already leaking. Only directories older than the threshold go, so a row running right now is never
+# touched, and the line says how many and how much (docs/DECISIONS.md entry 778).
+SWEEP_MINUTES=${GATE_SWEEP_MINUTES:-45}
+sweep_stale_temp() {
+  local root before after removed freed
+  root=${TMPDIR:-/tmp}
+  before=$(du -sk "$root" 2>/dev/null | cut -f1)
+  removed=$(find "$root" -maxdepth 1 -name 'tmp.*' -type d -mmin +"$SWEEP_MINUTES" -print 2>/dev/null | wc -l)
+  find "$root" -maxdepth 1 -name 'tmp.*' -type d -mmin +"$SWEEP_MINUTES" -exec rm -rf {} + 2>/dev/null || true
+  after=$(du -sk "$root" 2>/dev/null | cut -f1)
+  freed=$(( (${before:-0} - ${after:-0}) / 1024 ))
+  echo "gate-run: swept $removed temp director(ies) older than ${SWEEP_MINUTES} minute(s), freeing ${freed} MB"
+}
+
 once=0
 detach=0
 while [ $# -gt 0 ]; do
@@ -69,6 +86,7 @@ while [ $# -gt 0 ]; do
     # (docs/DECISIONS.md entry 775).
     --detach) detach=1 ;;
     --ship-merge) shift; ship_merge "$1" || exit 1; exit 0 ;;
+    --sweep) sweep_stale_temp; exit 0 ;;
     *) echo "gate-run: unknown argument $1" >&2; exit 2 ;;
   esac
   shift
@@ -105,6 +123,7 @@ PY
 
 run_chunk() {
   local a=$1 b=$2 start elapsed rc attempt
+  sweep_stale_temp
   start=$(date +%s)
   rc=0
   # The chunk writes to a file of its own and the log gets the result in one append, only when the chunk exits normally. A

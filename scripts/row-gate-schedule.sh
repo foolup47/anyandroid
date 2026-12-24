@@ -120,6 +120,18 @@ else
   fail "a record with no entry heading was not refused by name: $out"
 fi
 
+# 7. The sweep removes what a killed row left behind and leaves a directory that is still young alone. The threshold is the
+# thing that makes it safe, so the case proves both halves: one directory older than it goes, one younger stays (entry 778).
+sweepdir=$work/sweep
+mkdir -p "$sweepdir/tmp.old" "$sweepdir/tmp.young"
+touch -d '2 hours ago' "$sweepdir/tmp.old"
+out=$(TMPDIR="$sweepdir" GATE_SWEEP_MINUTES=45 bash scripts/gate-run.sh --sweep 2>&1) || true
+if [ ! -d "$sweepdir/tmp.old" ] && [ -d "$sweepdir/tmp.young" ] && grep -q 'swept 1 temp director(ies) older than 45 minute(s)' <<<"$out"; then
+  echo "gate schedule: a temp directory older than the threshold is swept, and one younger than it is left alone"
+else
+  fail "the sweep did not remove the old directory and keep the young one: $out"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "gate schedule: $failures case(s) failed" >&2
   exit 1
