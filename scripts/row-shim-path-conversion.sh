@@ -60,10 +60,14 @@ listing() { # directory
       # The size is asked for in a way that cannot end this row: a listing that runs `wc -c` under `set -Eeuo pipefail` exits
       # on the first entry it cannot read, which is the exec attempt this listing exists to explain, so an unreadable file
       # prints as unreadable and the row carries on (docs/DECISIONS.md entry 760).
+      # The mode is printed as well as the size, and whether the file is executable: a copy that lost its execute bit
+      # refuses silently, and a listing without the mode cannot tell that from a missing DLL (docs/DECISIONS.md entry 761).
+      mode=$(ls -ld "$entry" 2>/dev/null | cut -c1-10) || mode="a mode this host will not report"
+      if [ -x "$entry" ]; then executable=", executable"; else executable=", not executable"; fi
       if size=$(wc -c <"$entry" 2>/dev/null); then
-        kind="a file of $(printf '%s' "$size" | tr -d ' ') byte(s)"
+        kind="a file of $(printf '%s' "$size" | tr -d ' ') byte(s), mode ${mode:-unknown}$executable"
       else
-        kind="a file whose size cannot be read here"
+        kind="a file whose size cannot be read here, mode ${mode:-unknown}$executable"
       fi
     else
       kind="neither a file nor a link"

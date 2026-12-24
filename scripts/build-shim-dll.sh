@@ -360,34 +360,18 @@ done < <(find "${CARGO_TARGET_DIR:-target}/$target" -name '*.dll' -type f 2>/dev
 if [ "$found" -eq 0 ]; then
   echo "  none: no .dll exists anywhere under ${CARGO_TARGET_DIR:-target}/$target, so the override produced nothing"
 fi
-# "Linked but not exported" and "never linked" look identical in an export table, so the archive is asked separately: the
-# names the table lacks are looked for in the .lib, which is where a C object's symbols land (docs/DECISIONS.md entry 516).
-# The table the archive check is compared against, printed before the comparison: a Windows run reported two of the three
-# names missing from the .lib while the third, from the same C file by the same route, was found, and the export table of the
-# image that was actually produced tells the two explanations apart in one line - the image lacks them, or the check reads an
-# artefact that cannot hold them (docs/DECISIONS.md entry 759). Diagnostic only: it never changes this build's status.
+# The table the archive check used to be compared against, printed here because it is now the only answer: a Windows run
+# reported all three names missing from the .lib while this table listed all three, and the table is the image that ships
+# (docs/DECISIONS.md entry 761). Diagnostic only: it never changes this build's status.
 dll_for_table=$(find "${CARGO_TARGET_DIR:-target}/$target" -name 'anyandroid_shim*.dll' -type f 2>/dev/null | head -1)
 table_rc=0
 bash scripts/shim-export-table.sh "$dll_for_table" strlcpy wcslcpy wcslcat || table_rc=$?
 echo "build-shim-dll: the export table was read with exit $table_rc, which does not change this build's status"
-lib=$(find "${CARGO_TARGET_DIR:-target}/$target" -name 'anyandroid_shim*.lib' -type f 2>/dev/null | head -1)
-echo "build-shim-dll: the archive is ${lib:-none found}, and these are the names the export table lacked:"
-for name in strlcpy wcslcpy wcslcat; do
-  if [ -z "$lib" ]; then
-    echo "  $name: no .lib to ask"
-  elif command -v llvm-nm >/dev/null 2>&1; then
-    # The symbol dump is captured and the name tested with a here-string: piping into `grep -q` lets the reader exit early and
-    # the writer die of SIGPIPE, which is the shape scripts/row-pipe-closure.sh refuses (docs/DECISIONS.md entry 516).
-    syms=$(llvm-nm --defined-only "$lib" 2>/dev/null || true)
-    if grep -qw "$name" <<<"$syms"; then echo "  $name: in the .lib"; else echo "  $name: not in the .lib"; fi
-  elif command -v dumpbin >/dev/null 2>&1; then
-    syms=$(dumpbin //symbols "$lib" 2>/dev/null || true)
-    if grep -qw "$name" <<<"$syms"; then echo "  $name: in the .lib"; else echo "  $name: not in the .lib"; fi
-  else
-    echo "  $name: neither llvm-nm nor dumpbin on PATH, so the archive was not read"
-  fi
-done
-
+# The archive check that used to sit here is gone rather than corrected. It asked the cdylib's import library whether
+# strlcpy, wcslcpy and wcslcat were present, and a Windows run answered "not in the .lib" for all three while the export
+# table of the DLL that same build produced listed all three: the image exports them and the archive cannot carry them, so
+# the check could not be right and taught readers to ignore its line (docs/DECISIONS.md entry 761). The question is asked of
+# the export table, which is printed above by scripts/shim-export-table.sh and names each of the three.
 dll=$(find "${CARGO_TARGET_DIR:-target}/$target" -name 'anyandroid_shim*.dll' -type f 2>/dev/null | head -1)
 if [ -z "$dll" ]; then
   echo "build-shim-dll: no anyandroid_shim*.dll was produced, so there is nothing to point the row at"

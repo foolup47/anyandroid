@@ -36605,3 +36605,53 @@ Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are
 
 Executable tree: `fc940a36593212cb` over 1145 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
+## 761. The relocation loop prints every relocation it applies, and the fetch budget bounds a host that hangs
+
+**1. Where the fault is, and what this cut does about it.** 758's gate-windows closed the DLL trap and then gave the object's own stage count: `libluanti-x86_64.so` completed four of its six stages - header, reserved, segments_committed, described - and died between `described` and `relocations_done`. The other six stages in that trace belong to `libc++_shared.so`, which completed all six including `tls_done`. So the dependency loads, the object maps and reads its dynamic section, and the fault is in applying the object's relocations. This cut does not guess which relocation: it prints every one the loop applies and lets the run die.
+
+**2. One instrument, in the loop, behind its own variable.** `ANYANDROID_TRACE_RELOC` makes `Image::apply_relocations` print, per relocation: a running index across both tables, the type spelled rather than numbered, the symbol it names when it names one, the absolute address it writes and the offset that address came from, and the value written. A relocation that names no symbol prints its index and type only, so the log stays readable without a line of it being elided. The write itself moved to one place: every arm now computes its value and the loop writes once, because the only way to print what a relocation wrote used to be to write it twice.
+
+**3. The two questions, answered by the instrument rather than by a later run.** The relro range is printed as not yet protected when the loop starts, and that is true of the code rather than an assumption about it: `apply_relro` runs after `relocate`, so every slot the loop writes inside the relro range is still writable at the time it is written. And the resolution policy prints itself: a weak name that nothing answers is written as zero and listed by name, and a global name that resolves to nothing refuses the load rather than binding zero. Driven on this host against the committed redzone fixture: seven relocations, `#4 R_X86_64_GLOB_DAT sym __cxa_finalize writes 0x0000000000000000 at 0x7f8f79c65fe0 = base + 0x3fe0`, then `7 relocation(s) applied; 4 weak name(s) resolved to zero and are listed next, and a global name that resolves to nothing refuses this load rather than binding zero`. Sixty-six names unresolved in that Windows load is therefore either sixty-six weak references, which are zero slots the object said it could do without, or the load refused on a global one and the fault is elsewhere in the trace.
+
+**4. The attribution this supersedes.** The `mbedtls_des3_crypt_ecb` fault at `0x11a0e80` is superseded as a reading, and the entry says so plainly so that no later reader chases DES tables: the load dies before any called function is reached, so that name is where an earlier harness stopped rather than where the object breaks.
+
+**5. The two fetch riders, because both are two-line corrections of 760.** The budget line said it stopped and then printed on every remaining attempt while the loop kept trying: it stops waiting, not attempting, and it now says that and prints once. And the per-attempt ceiling was the only bound, so a host that hangs rather than refuses could cost twelve attempts of ten minutes - a row that hangs for two hours is a red that looks like a defect in the tree. `ANYANDROID_FETCH_TOTAL` bounds one URL's whole wall clock, and each attempt's ceiling is clamped to what is left of it. Both are driven in `scripts/row-fetch-loop.sh`: a 502 host with a one-second wait budget prints the budget line once and is then attempted four times, and a host that hangs costs four seconds against a three-second budget instead of minutes.
+
+**6. Three corrections the same Windows run produced, all in this cut because each is a line or two.** The archive check in `scripts/build-shim-dll.sh` is deleted rather than corrected: the run printed the export table of the DLL it had just built, all three names in it, and then the archive check said all three were not in the .lib - the image exports them and the archive cannot carry them, so the check could not be right, and a check that cannot be right teaches people to ignore the line. `scripts/shim-publish.sh` now prints the copy's own words on failure, because its `cp ... 2>&1` inside the if sent them to stdout, the caller captured stdout into the path it prints, and a permission error landed in a variable the log never showed; and a failed copy is retried once onto a name carrying this process's id, because one fixed name in a directory several rows write is a lock waiting for a bad day - the run that produced this had a row killed at its budget holding that name, and the two rows after it failed to publish while a later row found one that had been published earlier. And `scripts/row-shim-path-conversion.sh` prints each entry's mode and whether it is executable, because its listing showed 76 entries with bash present as a file of 2449886 bytes and msys-2.0.dll beside it, and still exited 127 with an empty message: a copy that lost its execute bit refuses silently, and a listing without the mode cannot tell that from a missing DLL.
+
+**7. What this entry does not establish.** The trace is hand-driven and not a row: a regression in it would be invisible to the gate until one exists, and that is owed. Whether the faulting relocation is a type or a symbol this instrument will name is the next Windows run's to say; this cut produces the line, not the diagnosis. And the DES attribution is superseded as a reading of that trace, not disproved by anything measured here.
+
+**8. The diff, as files and line counts.** `git diff --numstat` against 0c355c1, which is 760: `crates/native/src/lib.rs` 90 added, 23 deleted, `docs/DECISIONS.md` 50 added, 0 deleted, `scripts/build-shim-dll.sh` 8 added, 24 deleted, `scripts/fetch.sh` 24 added, 5 deleted, `scripts/row-fetch-loop.sh` 51 added, 1 deleted, `scripts/row-shim-path-conversion.sh` 6 added, 2 deleted, `scripts/shim-publish.sh` 16 added, 3 deleted. That is all 7 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** Stated in section 6 and repeated here so the closer is not skipped: the trace is hand-driven rather than a row, the faulting relocation is still unnamed until a Windows run prints it, and the DES attribution is superseded as a reading and not as a measurement.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `d866275cdc0a637a` over 1145 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+

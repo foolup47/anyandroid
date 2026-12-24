@@ -29,9 +29,22 @@ fi
 # The copy is what the caller's next line opens, so a failure here is a failure of the build and never a skip: a skip would
 # let a row that cannot open the DLL read as a host fact. The directory is made here and its failure takes the same sentence,
 # because an unwritable destination and an unreadable source are the same finding to the caller.
-if ! mkdir -p "$(dirname "$dest")" 2>&1 || ! cp "$built" "$dest" 2>&1; then
-  echo "shim publish: FAILED: the built DLL at $built could not be copied to $dest, so the path this script would print is not a file" >&2
-  exit 1
+# The copy's own words are kept and printed on failure. The first version sent them to stdout inside the if, the caller
+# captured stdout into its path variable, and the failure printed this script's sentence and never the reason - a failure
+# that hides its reason is the defect this tree has spent the night removing (docs/DECISIONS.md entry 761).
+copy_why=""
+if ! copy_why=$( { mkdir -p "$(dirname "$dest")" && cp "$built" "$dest"; } 2>&1 ); then
+  echo "shim publish: the copy to $dest failed; its own words: $copy_why" >&2
+  # One name in one directory that several rows write is a lock waiting for a bad day: a row killed while it held the file
+  # leaves the name locked for the rest of the job, and every later row fails on a name it cannot open. So a failed copy is
+  # retried once onto a name no other row can be holding (docs/DECISIONS.md entry 761).
+  dest="${dest%.dll}-$$.dll"
+  echo "shim publish: retrying onto a name this process alone can be holding: $dest" >&2
+  if ! copy_why=$( { mkdir -p "$(dirname "$dest")" && cp "$built" "$dest"; } 2>&1 ); then
+    echo "shim publish: FAILED: the built DLL at $built could not be copied to $dest either; its own words: $copy_why" >&2
+    exit 1
+  fi
+  echo "shim publish: the second name worked, so the first was held rather than unwritable" >&2
 fi
 echo "shim publish: $built was copied to $dest ($(wc -c < "$dest" | tr -d ' ') bytes), which the trap that removes the build directory does not touch" >&2
 echo "$dest"

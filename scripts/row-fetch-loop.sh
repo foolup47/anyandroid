@@ -61,6 +61,10 @@ with open(sys.argv[1], "wb") as f:
 PY
 cat > "$work/serv.py" <<'PY'
 import http.server, os, sys, time
+# The client gives up on a hanging path while the handler is still writing, and the handler's own traceback is noise in a
+# row's output rather than a finding. The server's stderr goes nowhere; every assertion this row makes is about the fetch's
+# own log.
+sys.stderr = open(os.devnull, "w")
 PATH, PORT, SLEEP = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
 LOG, COUNT, SMALL = sys.argv[4], sys.argv[5], sys.argv[6]
 class H(http.server.BaseHTTPRequestHandler):
@@ -85,6 +89,10 @@ class H(http.server.BaseHTTPRequestHandler):
             self.path = "/small.bin"
         if self.path == "/always502.bin":
             self.send_error(502); return
+        if self.path == "/hang.bin":
+            # A host that hangs rather than refuses: no status line, no bytes, nothing until the client gives up.
+            time.sleep(30)
+            return
         if self.path == "/drip.bin":
             # Some bytes and then nothing: the shape that made the second URL get asked onto the first server's partial.
             self.send_response(200)
@@ -320,8 +328,50 @@ else
       ;;
   esac
 fi
+# 11 and 12: the two ways a hanging host could cost the job. The budget line must say it stops WAITING rather than
+# attempting, and print once; and the URL's whole wall clock must be bounded by the budget, not by attempts times the
+# per-attempt ceiling - twelve attempts of ten minutes is two hours of a job budget for one row.
+# 11: a 502 host whose wait budget is one second, with four attempts allowed. The budget line must print once and the loop
+# must keep attempting after it: the sentence says it stops waiting, and the attempts are what make a blip survivable.
+export ANYANDROID_FETCH_CACHE="$work/cachebudget"
+export ANYANDROID_FETCH_ATTEMPTS=4
+export ANYANDROID_FETCH_BACKOFF_MAX=1
+export ANYANDROID_FETCH_MAX_TIME=10
+export ANYANDROID_FETCH_WAIT_TOTAL=1
+export ANYANDROID_FETCH_TOTAL=30
+: > "$work/log11.txt"
+if fetch_pinned "rowbudget" "http://127.0.0.1:$port/always502.bin" "$work/ob.bin" "$smallpin" > "$work/log11.txt" 2>&1; then
+  fail "a host answering 502 was reported as a successful fetch"
+else
+  budget_lines=$(grep -c 'whole budget of' "$work/log11.txt" || true)
+  attempts=$(grep -c 'attempt [0-9]* from' "$work/log11.txt" || true)
+  if [ "$budget_lines" = 1 ] && [ "$attempts" = 4 ] && grep -q 'no further attempt on it waits - the loop keeps trying until its attempt ceiling' "$work/log11.txt"; then
+    ok "the budget line printed once, said it stops waiting rather than attempting, and $attempts attempts followed it"
+  else
+    fail "the budget line printed $budget_lines time(s) over $attempts attempt(s), or does not say what it stops"
+  fi
+fi
+
+# 12: a host that hangs rather than refuses, with a three-second budget and a ten-second per-attempt ceiling.
+export ANYANDROID_FETCH_CACHE="$work/cachehang"
+export ANYANDROID_FETCH_ATTEMPTS=12
+export ANYANDROID_FETCH_MAX_TIME=10
+export ANYANDROID_FETCH_WAIT_TOTAL=1
+export ANYANDROID_FETCH_TOTAL=3
+: > "$work/log12.txt"
+hang_started=$(date +%s)
+if fetch_pinned "rowhang" "http://127.0.0.1:$port/hang.bin" "$work/oh.bin" "$smallpin" > "$work/log12.txt" 2>&1; then
+  fail "a host that hangs was reported as a successful fetch"
+else
+  hang_elapsed=$(( $(date +%s) - hang_started ))
+  if [ "$hang_elapsed" -le 8 ]; then
+    ok "a hanging host cost ${hang_elapsed}s against a 3s budget, so the budget bounds the wall clock and not the attempt ceiling"
+  else
+    fail "a hanging host cost ${hang_elapsed}s against a 3s budget, so the attempt ceiling is still what bounds it"
+  fi
+fi
 unset ANYANDROID_FETCH_ATTEMPTS ANYANDROID_FETCH_BACKOFF_MAX
-unset ANYANDROID_FETCH_MAX_TIME
+unset ANYANDROID_FETCH_MAX_TIME ANYANDROID_FETCH_WAIT_TOTAL ANYANDROID_FETCH_TOTAL
 
 if [ "$failures" -ne 0 ]; then echo "fetch loop: $failures failure(s)"; exit 1; fi
 echo "fetch loop: the retry loop resumes, stops on no progress, refuses wrong bytes, reuses the cache, waits in order on a 502, asks a second URL only when the first gave no bytes, and never lets a wrong digest reach it"

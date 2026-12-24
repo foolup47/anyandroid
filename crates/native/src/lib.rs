@@ -987,6 +987,27 @@ impl Image {
         Ok(())
     }
 
+    /// The relocation type, spelled. The instrument prints this rather than the number, because the number is what a reader
+    /// would have to look up while the type is what names the defect (docs/DECISIONS.md entry 761).
+    fn reloc_kind_name(kind: u32) -> &'static str {
+        match kind {
+            R_X86_64_NONE => "R_X86_64_NONE",
+            R_X86_64_64 => "R_X86_64_64",
+            R_X86_64_GLOB_DAT => "R_X86_64_GLOB_DAT",
+            R_X86_64_JUMP_SLOT => "R_X86_64_JUMP_SLOT",
+            R_X86_64_RELATIVE => "R_X86_64_RELATIVE",
+            R_X86_64_DTPMOD64 => "R_X86_64_DTPMOD64",
+            R_X86_64_DTPOFF64 => "R_X86_64_DTPOFF64",
+            R_X86_64_TPOFF64 => "R_X86_64_TPOFF64",
+            other => {
+                // A type this build has no name for is still printed: the instrument is for the run that dies, and a run that
+                // died on an unnamed type would print nothing at all.
+                let _ = other;
+                "an unnamed relocation type"
+            }
+        }
+    }
+
     /// Apply the relocations the object carries, and refuse every type this loader does not handle.
     ///
     /// Two tables: `DT_RELA` (the object's own relocations) and `DT_JMPREL` (the slots behind its PLT,
@@ -1005,8 +1026,31 @@ impl Image {
         ) {
             tables.push((at, sz));
         }
+        let trace = std::env::var_os("ANYANDROID_TRACE_RELOC").is_some();
+        if trace {
+            // The answer to the second question, printed where it is true rather than inferred later: `apply_relro` runs
+            // after this loop, so every slot this loop writes is still writable, including the ones inside the relro range
+            // (docs/DECISIONS.md entry 761).
+            eprintln!(
+                "loader reloc: the relro segment is not protected yet - it is made read-only after this loop, so a slot this loop writes inside it is still writable"
+            );
+        }
+        let mut index: u64 = 0;
         for (at, size) in tables {
-            self.apply_relocations(at, size, host, module)?;
+            self.apply_relocations(at, size, host, module, &mut index)?;
+        }
+        if trace {
+            // The answer to the first question, and the one that decides where the fault is: this loader refuses a global
+            // name that nothing answers and resolves a weak one to zero, so a zero slot is a weak reference the object said
+            // it could do without rather than an unresolved global quietly bound to nothing (docs/DECISIONS.md entry 126).
+            let weak: Vec<String> = self.weak_unresolved.clone();
+            eprintln!(
+                "loader reloc: {index} relocation(s) applied; {} weak name(s) resolved to zero and are listed next, and a global name that resolves to nothing refuses this load rather than binding zero",
+                weak.len()
+            );
+            for name in &weak {
+                eprintln!("loader reloc: weak unresolved, slot written as zero: {name}");
+            }
         }
         // Every unresolved name, together, after the whole table has been read: one load reports the reached set instead of
         // the first name in it (docs/DECISIONS.md entry 533).
@@ -1022,7 +1066,14 @@ impl Image {
         size: u64,
         host: &Host,
         module: u64,
+        index: &mut u64,
     ) -> Result<(), LoadError> {
+        // The instrument, behind its own variable: a Windows run died between `described` and `relocations_done` with
+        // sixty-six names unresolved, so the loop that applies the relocations is printed as it runs - index, type, the
+        // symbol it names, the offset it writes and the value it writes - and then it is allowed to die. Every relocation
+        // that names a symbol prints in full and the rest print their index and type, so the log is readable without a
+        // line of it being elided (docs/DECISIONS.md entry 761).
+        let trace = std::env::var_os("ANYANDROID_TRACE_RELOC").is_some();
         let relaent = self.dynamic_value(DT_RELAENT).unwrap_or(24) as usize;
         let tls_size = match self.tls {
             Some(t) => sys::align_up(t.memsz as usize, (t.align as usize).max(1)),
@@ -1035,6 +1086,7 @@ impl Image {
         }
         let count = (size as usize) / relaent;
         for i in 0..count {
+            *index += 1;
             let at = self.base + table as usize + i * relaent;
             let r_offset = unsafe { std::ptr::read_unaligned(at as *const u64) };
             let r_info = unsafe { std::ptr::read_unaligned((at as *const u64).add(1)) };
@@ -1043,14 +1095,11 @@ impl Image {
             let sym = (r_info >> 32) as usize;
             let where_ = (self.base + r_offset as usize) as *mut u64;
             self.relocations.push((kind, r_offset));
-            match kind {
-                R_X86_64_NONE => {}
-                R_X86_64_RELATIVE => unsafe {
-                    std::ptr::write_unaligned(
-                        where_,
-                        (self.base as u64).wrapping_add(r_addend as u64),
-                    )
-                },
+            // The value each arm writes, computed here and written once below: the write used to live in every arm, which
+            // meant the only way to print what a relocation wrote was to write it twice (docs/DECISIONS.md entry 761).
+            let value: Option<u64> = match kind {
+                R_X86_64_NONE => None,
+                R_X86_64_RELATIVE => Some((self.base as u64).wrapping_add(r_addend as u64)),
                 R_X86_64_TPOFF64 => {
                     let s = self.info.sym(sym);
                     self.require_tls(r_offset, &s.name, s.ty)?;
@@ -1058,9 +1107,7 @@ impl Image {
                     // not a virtual address (ELF gABI, "Symbol Values"). Variant II puts the block
                     // below the thread pointer, so the offset the code uses is negative.
                     let tpoff = s.value as i64 - tls_size as i64;
-                    unsafe {
-                        std::ptr::write_unaligned(where_, (tpoff.wrapping_add(r_addend)) as u64)
-                    };
+                    Some(tpoff.wrapping_add(r_addend) as u64)
                 }
                 R_X86_64_64 => {
                     // S + A: an absolute address of a symbol plus the addend, which is what a real
@@ -1068,18 +1115,13 @@ impl Image {
                     let s = self.info.sym(sym);
                     let version = self.info.needed_version(sym);
                     let addr = self.resolve(host, &s.name, version.as_deref(), s.bind, r_offset)?;
-                    unsafe {
-                        std::ptr::write_unaligned(
-                            where_,
-                            (addr as u64).wrapping_add(r_addend as u64),
-                        )
-                    };
+                    Some((addr as u64).wrapping_add(r_addend as u64))
                 }
                 R_X86_64_GLOB_DAT | R_X86_64_JUMP_SLOT => {
                     let s = self.info.sym(sym);
                     let version = self.info.needed_version(sym);
                     let addr = self.resolve(host, &s.name, version.as_deref(), s.bind, r_offset)?;
-                    unsafe { std::ptr::write_unaligned(where_, addr as u64) };
+                    Some(addr as u64)
                 }
                 R_X86_64_DTPMOD64 => {
                     // No TLS symbol is required here, and demanding one was wrong: a DTPMOD64 relocation names the
@@ -1094,20 +1136,45 @@ impl Image {
                     self.require_tls_segment(r_offset, &self.info.sym(sym).name)?;
                     // The id this load registered, which is what the loader's own `__tls_get_addr`
                     // answers from. There is no other module to name.
-                    unsafe { std::ptr::write_unaligned(where_, module) };
+                    Some(module)
                 }
                 R_X86_64_DTPOFF64 => {
                     let s = self.info.sym(sym);
                     self.require_tls(r_offset, &s.name, s.ty)?;
-                    unsafe {
-                        std::ptr::write_unaligned(where_, s.value.wrapping_add(r_addend as u64))
-                    };
+                    Some(s.value.wrapping_add(r_addend as u64))
                 }
                 other => {
                     return Err(LoadError::Relocation {
                         kind: other,
                         offset: r_offset,
                     })
+                }
+            };
+            if let Some(v) = value {
+                unsafe { std::ptr::write_unaligned(where_, v) };
+            }
+            if trace {
+                // The last line this prints before the fault is the relocation that faulted, and the type on that line
+                // names the defect: a GLOB_DAT against a name that resolved to nothing, an addend into a page that is not
+                // mapped, a RELRO slot written after it was protected. The type is spelled rather than numbered, because
+                // a reader with the ABI in front of them and a 6 in the log is a reader doing arithmetic
+                // (docs/DECISIONS.md entry 761).
+                let name = if sym == 0 {
+                    None
+                } else {
+                    Some(self.info.sym(sym).name)
+                };
+                match (name, value) {
+                    (Some(n), Some(v)) => eprintln!(
+                        "loader reloc: #{index} {} sym {n} writes {v:#018x} at {:#x} = base + {r_offset:#x}",
+                        Self::reloc_kind_name(kind),
+                        where_ as usize
+                    ),
+                    (Some(n), None) => eprintln!(
+                        "loader reloc: #{index} {} sym {n} writes nothing",
+                        Self::reloc_kind_name(kind)
+                    ),
+                    (None, _) => eprintln!("loader reloc: #{index} {}", Self::reloc_kind_name(kind)),
                 }
             }
         }

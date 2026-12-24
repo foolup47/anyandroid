@@ -40,6 +40,10 @@ fetch_pinned() {
   # (docs/DECISIONS.md entry 759).
   local attempts_max=${ANYANDROID_FETCH_ATTEMPTS:-12} backoff_max=${ANYANDROID_FETCH_BACKOFF_MAX:-8}
   local wait_total=${ANYANDROID_FETCH_WAIT_TOTAL:-15} stalled=0
+  # The worst case for one URL is its whole budget, not its attempts times the per-attempt ceiling: a host that hangs
+  # rather than refuses would otherwise cost twelve attempts of ten minutes each, and the Windows gate has a job budget, so
+  # a row that hangs for two hours is a red that looks like a defect in the tree (docs/DECISIONS.md entry 761).
+  local total_budget=${ANYANDROID_FETCH_TOTAL:-120}
   cached=$(fetch_cache_dir)/$want
   # The partial is keyed by the pin, not by the caller's output path, so a later run on a later runner resumes the same
   # bytes rather than starting the 14 MB over (docs/DECISIONS.md entry 675). Its name cannot be mistaken for the finished
@@ -79,16 +83,26 @@ fetch_pinned() {
   # that redded three rows on f-droid 502s did exactly one try per URL, back to back, because the first attempt that added
   # no bytes ended the loop (docs/DECISIONS.md entry 759).
   fetch_loop() { # url
-    local loop_url=$1 sleep_for=0 waited=0
+    local loop_url=$1 sleep_for=0 waited=0 budget_said=0 started_at per_attempt remaining
+    started_at=$(date +%s)
   while [ "$attempt" -lt "$attempts_max" ]; do
     attempt=$((attempt + 1))
     before=$(fetch_bytes "$part")
     err=$out.curl-$attempt.log
+    # Each attempt is capped by what is left of the URL's budget, so the loop cannot outlive it by one long attempt.
+    remaining=$(( total_budget - ( $(date +%s) - started_at ) ))
+    if [ "$remaining" -le 0 ]; then
+      echo "$label: this URL has used its whole ${total_budget}s budget across $(( attempt - 1 )) attempt(s), so it stops" >&2
+      attempt=$(( attempt - 1 ))
+      break
+    fi
+    per_attempt=$max_time
+    [ "$per_attempt" -gt "$remaining" ] && per_attempt=$remaining
     started=$(date +%s)
     if [ "$before" -gt 0 ]; then
-      curl -fsSL --max-time "$max_time" -C - -o "$part" "$loop_url" 2>"$err"
+      curl -fsSL --max-time "$per_attempt" -C - -o "$part" "$loop_url" 2>"$err"
     else
-      curl -fsSL --max-time "$max_time" -o "$part" "$loop_url" 2>"$err"
+      curl -fsSL --max-time "$per_attempt" -o "$part" "$loop_url" 2>"$err"
     fi
     rc=$?
     elapsed=$(( $(date +%s) - started ))
@@ -145,8 +159,13 @@ fetch_pinned() {
           sleep "$sleep_for"
           waited=$((waited + sleep_for))
         fi
-      elif [ "$waited" -ge "$wait_total" ]; then
-        echo "$label: the waits have used this URL's whole budget of ${wait_total}s, so it stops here rather than waiting out an outage" >&2
+      elif [ "$waited" -ge "$wait_total" ] && [ "$budget_said" = 0 ]; then
+        # It stops WAITING, not attempting: the loop keeps trying until its attempt ceiling, which is what makes a blip
+        # survivable after the budget is gone. The first version said it stopped here and then printed again on every
+        # remaining attempt, which is a sentence that cannot be true on the branch it prints on (docs/DECISIONS.md entry
+        # 761).
+        budget_said=1
+        echo "$label: the waits have used this URL's whole budget of ${wait_total}s, so no further attempt on it waits - the loop keeps trying until its attempt ceiling and this is said once" >&2
       fi
     fi
   done
