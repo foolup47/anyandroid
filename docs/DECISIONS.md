@@ -36984,3 +36984,49 @@ Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are
 
 Executable tree: `f0ac628137de388b` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
+## 769. The initialiser subtree reads the stack guard and touches names the loader refuses
+
+**1. A correction first, because it changes what the last two cuts were chasing.** The line that says sixty-six names could not be resolved, with `vasprintf@LIBC` in it, is not from the load that dies: it is the luanti-value-host row's guest-only load, which loads the object without the shim. The object never reaches its own `relocate` on the host that dies, so that run has no unresolved line for the object at all, and the dependency's own line says it left zero names unresolved, zero weak and zero global, three times over. So a zero slot is not the explanation for this module, and `vasprintf` was never the lead it looked like. Saying that plainly here is worth more than the lead was.
+
+**2. What was read, and how far the reading went.** The dependency's single initialiser at 0xfbef0 calls `ios_base::Init::Init` at 0xface0, which calls an internal address at 0xfa540, the iostreams set-up, and from there the reachable subtree is 54 functions deep in the directions the constructor actually takes. Its second instruction is `mov %fs:0x28,%rax` at 0xfa551, the stack guard read, and the subtree holds 343 reads of that same address across those 54 functions, with `__stack_chk_fail` among the names it imports. That is the first thing a host that does not keep `%fs` for a guest has to survive, and the tree's answer to it is the canary patch, which rewrites each such read to a `%rip`-relative one before the module's own code runs.
+
+**3. The imported names the subtree touches.** Eighty-two, and they are: the C++ ABI's `__cxa_atexit`, `__cxa_throw`, `__cxa_begin_catch`, `__cxa_allocate_exception`, `__cxa_guard_acquire`, `__cxa_guard_release`, `__cxa_guard_abort`, `__dynamic_cast`, `_ZSt9terminatev`, `_ZSt17__throw_bad_allocv`, and the `D1`/`D0` destructors of the standard exception classes; the allocation pair `_Znwm`, `_Znam`, `_ZdlPv`, `_ZdlPvm`, `_ZdaPv` plus `malloc`, `free`, `realloc`, `posix_memalign`; the string and memory set `memcpy`, `memmove`, `memset`, `strlen`; the locale path `_ZNSt6__ndk16locale7classicEv`, its copy constructor and destructor, `_ZNKSt6__ndk16locale9use_facetERNS0_2idE`, and the two `collate` destructors; the pthread surface `pthread_once`, `pthread_mutex_lock`, `pthread_mutex_unlock`, `pthread_key_create`, `pthread_key_delete`, `pthread_getspecific`, `pthread_setspecific`, `pthread_cond_wait`, `pthread_cond_broadcast`, `pthread_rwlock_rdlock`, `pthread_rwlock_unlock`; the stream calls `fwrite`, `fputc`, `fputwc`, `fflush`, `getc`, `getwc`, `ungetc`, `ungetwc`, `fprintf`, `vfprintf`, `vasprintf`; the logging set `openlog`, `syslog`, `closelog`, `android_set_abort_message`, `abort`; and `syscall`, `dl_iterate_phdr`, `__emutls_get_address`, `__stack_chk_fail`.
+
+**4. Matched against what this tree answers with.** `malloc`, `free`, `realloc` and the memory set are the shim's bionic-versioned libc surface, which its version map lists by name. `__cxa_atexit` is in the loader's `DEFERRED` list. And four of the subtree's names are in the loader's refusal groups rather than its table: `syslog`, `openlog` and `closelog` sit in the variadic group, and `vasprintf` and `vfprintf` in the group whose reason is that the call takes a `va_list`, which is an array of register-save state on this host and a pointer on the other. A refused name is not left at zero: the shim answers it with a function that prints the name and never returns.
+
+**5. The shape that leaves.** Resolution on that module is proven, so the death is one of two things: a refused name reached on the constructor's path, in which case the process ends inside a call that never returns and the run's own log should carry the name the trap printed; or the `%fs:0x28` read in a site the canary patch did not rewrite, in which case the fault address is the guard's offset rather than a mapped page. The reading cannot choose between them, but it names both, and the first one is testable from the log that already exists rather than from another run.
+
+**6. What this does not establish.** It does not say which call ends the run, and it does not prove the constructor reaches `vasprintf` on its normal path rather than only on the throw path: the subtree is everything reachable, not everything executed. It does not measure the canary patch's coverage of this module either, and a site it missed would be invisible in a disassembly. The list in section 3 is every imported name the subtree touches, not every name that runs.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against cefbc55, which is 768: `docs/DECISIONS.md` 46 added, 0 deleted. That is all 1 file(s) the cut touches: the reading needed no code and no row, and the correction in section 1 is prose about an earlier attribution rather than a change to it.
+
+**What this entry does not establish.** Which call ends the run, whether the constructor reaches a refused name on its normal path, and whether the canary patch covers every `%fs:0x28` site in this module are all still open; the next reading is the run's own trap line or its fault address.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `f0ac628137de388b` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
