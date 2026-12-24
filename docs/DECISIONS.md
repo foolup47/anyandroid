@@ -37267,3 +37267,52 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `ed483b7b70b03e97` over 1152 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 776. The handler names an address the load never mapped, and the caller that led to it
+
+**1. Why this cut exists: the fault line could name the module and not the code.** The Windows run printed `loader fault: exception code 0xc0000005 at 0x7ffe09613a76, which is in no module the load recorded; flags 0x0; line 1 of at most 8, continued to the next handler`. The address is in the system-image range, and the table it was resolved against holds only what the load path mapped - `libc++_shared.so` at 0x1d635530000..0x1d635694000 and nothing else - so the handler was honest and useless at once: the initialiser reached a system DLL, died inside it, and nothing in the log said which one or who called into it.
+
+**2. A snapshot of the process's modules, taken once at install.** `win::snapshot_modules` asks the process for its module handles with `K32EnumProcessModules`, takes each one's base and size with `K32GetModuleInformation` and its path with `GetModuleFileNameA`, and writes them into a fixed table of 256 slots with 96 bytes of name each. The handler resolves a faulting address against the load table first and the snapshot second, through the same resolver, so an address the load never mapped is named instead of refused. Nothing is allocated, locked or fallible on the fault path: the snapshot is written once before any fault can reach it, and the handler only reads it. A process with more modules than the table holds reports how many were dropped rather than implying it saw them all, and the load line prints the count: `0 module(s) in the process snapshot, and this host takes no snapshot` on this host, which has no snapshot to take.
+
+**3. The caller, resolved the same way.** The faulting address says where the fault happened; the return address at the top of the stack says what called into it, and that is the fact that turns "a system DLL faulted" into "this guest function called into a system DLL". `caller_of` reads the stack pointer out of the CONTEXT the system filled (x64 puts Rsp at 0x98), reads the word it points at, and the handler resolves that address through the same two tables and writes a second line under the same cap: `loader fault: called from 0x7ffe09613a76, which is in no module the snapshot holds; line 2 of at most 8, continued to the next handler`. A zero stack pointer is refused rather than dereferenced, and the line is only written when the cap has one left.
+
+**4. The part that can be wrong is pure, and it is measured on this host.** `load::resolve` takes a table of (base, end) pairs and an address and returns the index and the offset, or nothing. Every case the handler can meet is a test here: an address inside a range, an address exactly at an end (exclusive), an address in the gap between two ranges, an address past the last one, an address below the lowest base, and a slot that was never filled. `cargo test -p anyandroid-native --lib fault::` printed `test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 90 filtered out; finished in 0.00s`, five of them new in this cut. The caller's line is a test too, both when the module is known and when it is not.
+
+**5. The merge line, and the third time an instrument reported an assumption instead of a fact.** The cause was not where I said it was: `scripts/gate-run.sh` merges to a fixed `/tmp/gate-merge.log`, and the copy lived in `scripts/bundle.sh`, which looked for `/tmp/$n-merge.log` - a name the runner never writes. The `-f` test therefore failed and the copy was skipped in silence on every bundle, and the only thing that spoke was the script's own `the shipment is missing: /downloads/<n>-merge.log`, which named the file and not the reason. It now copies `/tmp/gate-merge.log` and refuses by name when that file is not there, and the runner's own copy refuses by name in both directions - `no entry heading in <record>, so the merge line has nowhere named to go` and `could not write <path>, which is where scripts/bundle.sh reads the merge line` - with the entry number read from a record the caller can name, so `scripts/row-gate-schedule.sh` drives it against a record it writes rather than against the tree. Driven here: `gate schedule: the merge line is copied to /downloads/<entry>-merge.log, which is the path scripts/bundle.sh reads` and `gate schedule: a record with no entry heading is refused by name rather than copying nothing`. That is the third time tonight that an instrument reported what it assumed instead of what happened, and the three are one subject: the fault handler must name the module and the caller rather than saying it cannot, the bundle must say when a file it expects is missing rather than skipping past it, and the row must bound what it controls rather than how fast the host is.
+
+**6. The parent, printed rather than remembered.** 775's predecessor bundle required a parent that was ninety minutes stale, and nobody noticed until the push was refused: main had moved to 774 while that cut was being gated, and the bundle went on naming 772 because that is what its entry said. This cut's bundle prints the sha read from `git ls-remote origin refs/heads/main` immediately before it runs, beside the parent the bundle requires, so the two are compared by a reader instead of trusted from an entry written hours earlier. That is a check that now fails for the reason it names: a stale parent shows up as two different shas in one line, and the push that would have been refused is refused before it is attempted.
+
+**6b. Row 58 is named and not changed in this cut.** `row-fetch-loop.sh` redded once on this host with `the loop did not finish a throttled 512 KB fetch under a one-second ceiling` and passed on the retry, and the verifier's read is that it is the only row in the tree whose assertions ride a wall-clock ceiling - five places, lines 151, 242, 311, 339 and 358, with ceilings of one second and ten seconds - and that its second red is a cascade of the first, because the cache is only populated when the first case finishes. The fix is to bound attempts or bytes rather than seconds while keeping the assertions that the loop finished the file and needed more than one attempt. That is five cases in a 360-line row, each of which is a subject of its own, and changing them in the last minutes of a gate cycle is how a row comes to measure nothing; it gets its own cut, with those line numbers, rather than a hurried edit here.
+
+**7. What this does not establish.** The snapshot itself has not run: `K32EnumProcessModules`, `K32GetModuleInformation`, `GetModuleFileNameA` and the CONTEXT offset 0x98 are reasoned from the x64 ABI and the documented signatures, not printed by a Windows host, and the first Windows run is what will say whether the snapshot fills and whether the caller line appears. No run has yet produced a caller line, so the sentence that this cut exists to make possible - which guest function called into which system DLL - is still owed by that run. And this cut does not explain the fault at 0x7ffe09613a76; it only makes the next run able to name the code on both sides of it.
+
+**8. The diff, as files and line counts.** `git diff --numstat` against a632f8e, which is 775: `crates/native/src/fault.rs` 296 added, 23 deleted, `crates/native/src/lib.rs` 3 added, 2 deleted, `docs/DECISIONS.md` 49 added, 0 deleted, `scripts/bundle.sh` 9 added, 1 deleted, `scripts/gate-run.sh` 27 added, 0 deleted, `scripts/row-gate-schedule.sh` 20 added, 0 deleted. That is all 6 file(s) the cut touches: the handler, its resolver, the load line that prints the snapshot, the runner and the bundle whose merge line now lands where it is read, the row that proves that copy, and this entry.
+
+**What this entry does not establish.** The snapshot, the caller line and the CONTEXT offset have not run on Windows, and no run has yet named a caller.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `f21414117e261840` over 1152 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

@@ -58,7 +58,15 @@ if [ "$n" = "--git" ] || [ "${2-}" = "--git" ]; then
   python3 scripts/entry-extract.py "$n" "$entry" || exit 1
   git cat-file -p HEAD > "/downloads/commit-$n.txt"
   if [ -f target/gate.log ]; then cp target/gate.log "/downloads/$n-gate.log"; fi
-  if [ -f "/tmp/$n-merge.log" ]; then cp "/tmp/$n-merge.log" "/downloads/$n-merge.log"; fi
+  # The merge line the runner writes. The first form looked for /tmp/$n-merge.log, which nothing writes - the runner writes
+  # /tmp/gate-merge.log - so the test failed and the copy was skipped in silence every time, and the only thing that spoke was
+  # this script's own "the shipment is missing", which named the file and not the reason (docs/DECISIONS.md entry 776).
+  if [ -f /tmp/gate-merge.log ]; then
+    cp /tmp/gate-merge.log "/downloads/$n-merge.log"
+  else
+    echo "bundle: no /tmp/gate-merge.log, so /downloads/$n-merge.log cannot be written: run the gate that writes it before bundling"
+    exit 1
+  fi
   # The entry's counted numbers, checked against the diff this bundle carries: a restamp that went stale is the same class as a
   # missing file, and the row that catches it already exists - so the shipment refuses rather than shipping a wrong count
   # (docs/DECISIONS.md entry 734).

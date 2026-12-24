@@ -99,6 +99,26 @@ else
   echo "gate schedule: no store yet, so the next gate run measures every row from the default and writes one"
 fi
 
+# 6. The merge line goes where the bundle reads it. The first version of that copy printed nothing and copied nothing, and
+# the gate after it still needed the file copied by hand, so this case drives it against a record the row writes rather than
+# against whatever the tree happens to hold - a check that reads the tree cannot prove the extraction (entry 776).
+printf '## 42. A synthetic entry\n\nbody\n' > "$work/record.md"
+printf 'gate: all rows passed (1 rows)\n' > "$work/merge.log"
+out=$(GATE_RECORD="$work/record.md" bash scripts/gate-run.sh --ship-merge "$work/merge.log" 2>&1) || true
+if [ -f /downloads/42-merge.log ] && grep -q 'where scripts/bundle.sh reads it' <<<"$out"; then
+  echo "gate schedule: the merge line is copied to /downloads/<entry>-merge.log, which is the path scripts/bundle.sh reads"
+  rm -f /downloads/42-merge.log
+else
+  fail "the merge line was not copied to the path the bundle reads: $out"
+fi
+printf 'no headings here\n' > "$work/no-record.md"
+out=$(GATE_RECORD="$work/no-record.md" bash scripts/gate-run.sh --ship-merge "$work/merge.log" 2>&1) || true
+if grep -q 'no entry heading in' <<<"$out"; then
+  echo "gate schedule: a record with no entry heading is refused by name rather than copying nothing"
+else
+  fail "a record with no entry heading was not refused by name: $out"
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "gate schedule: $failures case(s) failed" >&2
   exit 1

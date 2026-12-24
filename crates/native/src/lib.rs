@@ -925,9 +925,10 @@ impl Image {
         let installed = fault::load::install();
         fault::load::note_module(image.base, image.reserved.1, image.path.as_str());
         println!(
-            "loader fault: the handler is {installed}; fault lines go to {}; {}",
+            "loader fault: the handler is {installed}; fault lines go to {}; {}; {}",
             fault::load::destination(),
-            fault::load::describe()
+            fault::load::describe(),
+            fault::load::describe_snapshot()
         );
 
         // The read-only part of the data segment, and then the object's own start-up code. A real

@@ -246,19 +246,59 @@ pub mod load {
     /// The module a faulting address falls in, as (path, offset). Reads the table only: no allocation, no lock.
     pub fn owner_of(addr: usize) -> Option<(String, usize)> {
         let count = COUNT.load(Ordering::Relaxed).min(SLOTS);
-        for i in 0..count {
-            let slot = unsafe { &(*core::ptr::addr_of!(TABLE))[i] };
-            let base = slot.base.load(Ordering::Relaxed);
-            let end = slot.end.load(Ordering::Relaxed);
-            if base != 0 && addr >= base && addr < end {
-                let len = slot.len.load(Ordering::Relaxed);
-                return Some((
-                    String::from_utf8_lossy(&slot.name[..len]).to_string(),
-                    addr - base,
-                ));
+        // A stack array, because the handler cannot allocate: the table is copied into ranges and one function decides what
+        // every case means - inside a range, outside all of them, in the gap between two, and below the lowest base
+        // (docs/DECISIONS.md entry 776).
+        let mut ranges = [(0usize, 0usize); SLOTS];
+        for (index, range) in ranges.iter_mut().enumerate().take(count) {
+            let slot = unsafe { &(*core::ptr::addr_of!(TABLE))[index] };
+            *range = (
+                slot.base.load(Ordering::Relaxed),
+                slot.end.load(Ordering::Relaxed),
+            );
+        }
+        let (index, offset) = resolve(&ranges[..count], addr)?;
+        let slot = unsafe { &(*core::ptr::addr_of!(TABLE))[index] };
+        let len = slot.len.load(Ordering::Relaxed);
+        Some((
+            String::from_utf8_lossy(&slot.name[..len]).to_string(),
+            offset,
+        ))
+    }
+
+    /// Which range an address falls in, as (index, offset). Pure over a table of (base, end) pairs, so the decision the
+    /// handler makes is measured on every host against a table this host can build (docs/DECISIONS.md entry 776).
+    pub fn resolve(ranges: &[(usize, usize)], addr: usize) -> Option<(usize, usize)> {
+        for (index, (base, end)) in ranges.iter().enumerate() {
+            if *base != 0 && addr >= *base && addr < *end {
+                return Some((index, addr - *base));
             }
         }
         None
+    }
+
+    /// The caller's line: the address the faulting function returns to, resolved the same way the faulting address is.
+    /// Naming the caller is what turns "a system DLL faulted" into "this guest function called into a system DLL".
+    pub fn load_caller_line(
+        out: &mut impl std::fmt::Write,
+        at: usize,
+        owner: Option<(&str, usize)>,
+        line: usize,
+        cap: usize,
+    ) {
+        let _ = write!(out, "loader fault: called from 0x{at:x}, which is ");
+        match owner {
+            Some((path, offset)) => {
+                let _ = write!(out, "{path} + 0x{offset:x}");
+            }
+            None => {
+                let _ = write!(out, "in no module the snapshot holds");
+            }
+        }
+        let _ = writeln!(
+            out,
+            "; line {line} of at most {cap}, continued to the next handler"
+        );
     }
 
     /// What the table holds, as one sentence for the load line and for a row.
@@ -281,6 +321,19 @@ pub mod load {
             None => format!(
                 "0 module(s) in the fault table, and {dropped} not recorded because the table was full"
             ),
+        }
+    }
+
+    /// What the process snapshot holds. The snapshot is Windows-only, so this host says that rather than reporting zero
+    /// modules as if it had looked (docs/DECISIONS.md entry 776).
+    pub fn describe_snapshot() -> String {
+        #[cfg(windows)]
+        {
+            super::win::describe_snapshot()
+        }
+        #[cfg(not(windows))]
+        {
+            "0 module(s) in the process snapshot, and this host takes no snapshot".to_string()
         }
     }
 
@@ -412,6 +465,9 @@ pub mod load {
                 STATE.store(0, Ordering::Relaxed);
                 return "not installed: AddVectoredExceptionHandler returned null".to_string();
             }
+            // The process's own modules, taken once, so an address the load never mapped can still be named
+            // (docs/DECISIONS.md entry 776).
+            super::win::snapshot_modules();
             // The handler is registered, so the file it writes to has to be open before any fault can happen. This is the
             // call entry 772 never made (docs/DECISIONS.md entry 774).
             if let Some(path) = std::env::var_os("ANYANDROID_FAULT_LOG") {
@@ -511,6 +567,60 @@ pub mod load {
             );
         }
 
+        // The resolver is the part that can be wrong, and it is pure, so it is measured here on a table this host builds:
+        // inside a range, outside every range, in the gap between two, and below the lowest base (entry 776).
+        #[test]
+        fn the_resolver_names_a_range_an_address_is_inside() {
+            let table = [(0x1000usize, 0x2000usize), (0x3000, 0x4000)];
+            assert_eq!(resolve(&table, 0x1000), Some((0, 0)));
+            assert_eq!(resolve(&table, 0x1ff8), Some((0, 0xff8)));
+            assert_eq!(resolve(&table, 0x3004), Some((1, 4)));
+        }
+
+        #[test]
+        fn the_resolver_refuses_an_address_outside_every_range() {
+            let table = [(0x1000usize, 0x2000usize), (0x3000, 0x4000)];
+            assert_eq!(resolve(&table, 0x2000), None, "an end is exclusive");
+            assert_eq!(resolve(&table, 0x2fff), None, "the gap between two ranges");
+            assert_eq!(resolve(&table, 0x4000), None, "past the last range");
+        }
+
+        #[test]
+        fn the_resolver_refuses_an_address_below_the_lowest_base() {
+            let table = [(0x1000usize, 0x2000usize)];
+            assert_eq!(resolve(&table, 0xfff), None);
+            assert_eq!(resolve(&table, 0), None);
+        }
+
+        #[test]
+        fn the_resolver_skips_a_slot_that_was_never_filled() {
+            let table = [(0usize, 0usize), (0x1000, 0x2000)];
+            assert_eq!(resolve(&table, 0x1000), Some((1, 0)));
+            assert_eq!(resolve(&table, 0), None);
+        }
+
+        #[test]
+        fn the_caller_line_names_the_address_and_the_module_it_is_in() {
+            let mut out = Buffer::new();
+            load_caller_line(&mut out, 0x7ffe_0961_3a76, None, 2, MAX_LINES);
+            assert_eq!(
+                String::from_utf8_lossy(out.as_bytes()),
+                "loader fault: called from 0x7ffe09613a76, which is in no module the snapshot holds; line 2 of at most 8, continued to the next handler\n"
+            );
+            let mut out = Buffer::new();
+            load_caller_line(
+                &mut out,
+                0x1004,
+                Some(("libc++_shared.so", 0x10)),
+                2,
+                MAX_LINES,
+            );
+            assert_eq!(
+                String::from_utf8_lossy(out.as_bytes()),
+                "loader fault: called from 0x1004, which is libc++_shared.so + 0x10; line 2 of at most 8, continued to the next handler\n"
+            );
+        }
+
         #[test]
         fn the_load_fault_line_says_so_when_no_module_holds_the_address() {
             let mut out = Buffer::new();
@@ -567,6 +677,147 @@ pub mod win {
     /// closed handle, and the handler would write to nothing again (docs/DECISIONS.md entry 774).
     pub static LOG_FILE: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
 
+    /// Modules the whole process has loaded, taken once at install. The load table holds only what the load path mapped, so
+    /// an address inside a system DLL lands in no range there; this snapshot is what names it. Taken at install rather than on
+    /// the fault path, because a snapshot is read-only memory in the handler and cannot fault, while walking the loader list
+    /// there could (docs/DECISIONS.md entry 776).
+    pub const SNAP_SLOTS: usize = 256;
+    static SNAP_BASE: [AtomicUsize; SNAP_SLOTS] = [const { AtomicUsize::new(0) }; SNAP_SLOTS];
+    static SNAP_END: [AtomicUsize; SNAP_SLOTS] = [const { AtomicUsize::new(0) }; SNAP_SLOTS];
+    static SNAP_COUNT: AtomicUsize = AtomicUsize::new(0);
+    static SNAP_DROPPED: AtomicUsize = AtomicUsize::new(0);
+    static mut SNAP_NAMES: [[u8; 96]; SNAP_SLOTS] = [[0u8; 96]; SNAP_SLOTS];
+
+    #[repr(C)]
+    struct ModuleInformation {
+        base: *mut core::ffi::c_void,
+        size: u32,
+        entry: *mut core::ffi::c_void,
+    }
+
+    extern "system" {
+        fn GetCurrentProcess() -> *mut core::ffi::c_void;
+        fn K32EnumProcessModules(
+            process: *mut core::ffi::c_void,
+            modules: *mut *mut core::ffi::c_void,
+            size: u32,
+            needed: *mut u32,
+        ) -> i32;
+        fn K32GetModuleInformation(
+            process: *mut core::ffi::c_void,
+            module: *mut core::ffi::c_void,
+            info: *mut ModuleInformation,
+            size: u32,
+        ) -> i32;
+        fn GetModuleFileNameA(module: *mut core::ffi::c_void, name: *mut u8, size: u32) -> u32;
+    }
+
+    /// Take the snapshot. Called once from `install`, after the handler is registered and before any fault can reach it.
+    pub fn snapshot_modules() {
+        let process = unsafe { GetCurrentProcess() };
+        let mut handles = [core::ptr::null_mut::<core::ffi::c_void>(); SNAP_SLOTS];
+        let mut needed = 0u32;
+        let width = core::mem::size_of::<*mut core::ffi::c_void>() as u32;
+        let ok = unsafe {
+            K32EnumProcessModules(
+                process,
+                handles.as_mut_ptr(),
+                SNAP_SLOTS as u32 * width,
+                &mut needed,
+            )
+        };
+        if ok == 0 {
+            return;
+        }
+        let total = needed as usize / width as usize;
+        let count = total.min(SNAP_SLOTS);
+        if total > SNAP_SLOTS {
+            SNAP_DROPPED.store(total - SNAP_SLOTS, Ordering::Relaxed);
+        }
+        for (index, handle) in handles.iter().enumerate().take(count) {
+            let mut info = ModuleInformation {
+                base: core::ptr::null_mut(),
+                size: 0,
+                entry: core::ptr::null_mut(),
+            };
+            let ok = unsafe {
+                K32GetModuleInformation(
+                    process,
+                    *handle,
+                    &mut info,
+                    core::mem::size_of::<ModuleInformation>() as u32,
+                )
+            };
+            if ok == 0 || info.base.is_null() || info.size == 0 {
+                continue;
+            }
+            let mut name = [0u8; 96];
+            let len = unsafe { GetModuleFileNameA(*handle, name.as_mut_ptr(), 96) } as usize;
+            let len = len.min(95);
+            unsafe {
+                let names = &mut *core::ptr::addr_of_mut!(SNAP_NAMES);
+                names[index][..len].copy_from_slice(&name[..len]);
+            }
+            SNAP_BASE[index].store(info.base as usize, Ordering::Relaxed);
+            SNAP_END[index].store(info.base as usize + info.size as usize, Ordering::Relaxed);
+            SNAP_COUNT.store(index + 1, Ordering::Relaxed);
+        }
+    }
+
+    /// The module a snapshot address falls in, as (path, offset), through the same resolver the load table uses.
+    pub fn owner_in_snapshot(addr: usize) -> Option<(String, usize)> {
+        let count = SNAP_COUNT.load(Ordering::Relaxed).min(SNAP_SLOTS);
+        let mut ranges = [(0usize, 0usize); SNAP_SLOTS];
+        for (index, range) in ranges.iter_mut().enumerate().take(count) {
+            *range = (
+                SNAP_BASE[index].load(Ordering::Relaxed),
+                SNAP_END[index].load(Ordering::Relaxed),
+            );
+        }
+        let (index, offset) = super::load::resolve(&ranges[..count], addr)?;
+        let names = unsafe { &*core::ptr::addr_of!(SNAP_NAMES) };
+        let len = names[index]
+            .iter()
+            .position(|byte| *byte == 0)
+            .unwrap_or(96);
+        Some((
+            String::from_utf8_lossy(&names[index][..len]).to_string(),
+            offset,
+        ))
+    }
+
+    /// What the snapshot holds, as one sentence for the load line and for a row.
+    pub fn describe_snapshot() -> String {
+        let count = SNAP_COUNT.load(Ordering::Relaxed).min(SNAP_SLOTS);
+        let dropped = SNAP_DROPPED.load(Ordering::Relaxed);
+        format!("{count} module(s) in the process snapshot, and {dropped} not recorded because the snapshot was full")
+    }
+
+    /// The address the faulting function returns to: the CONTEXT's stack pointer, and the word it points at.
+    ///
+    /// # Safety
+    ///
+    /// The caller is the operating system's exception dispatch: `info` is the pointer it passed, `context` is the CONTEXT it
+    /// filled, and the word at the stack pointer is this thread's own return address. A stack pointer of zero is refused
+    /// rather than dereferenced.
+    unsafe fn caller_of(info: *mut ExceptionPointers) -> Option<usize> {
+        let context = unsafe { (*info).context } as *const u8;
+        if context.is_null() {
+            return None;
+        }
+        // x64 CONTEXT: Rsp at 0x98.
+        let rsp = unsafe { *(context.add(0x98) as *const usize) };
+        if rsp == 0 {
+            return None;
+        }
+        let caller = unsafe { *(rsp as *const usize) };
+        if caller == 0 {
+            None
+        } else {
+            Some(caller)
+        }
+    }
+
     extern "system" {
         pub fn AddVectoredExceptionHandler(
             first: u32,
@@ -603,7 +854,7 @@ pub mod win {
         }
         let (code, address, flags) =
             unsafe { ((*record).code, (*record).address as usize, (*record).flags) };
-        let owner = owner_of(address);
+        let owner = owner_of(address).or_else(|| owner_in_snapshot(address));
         let mut out = Buffer::new();
         load_fault_line(
             &mut out,
@@ -616,19 +867,41 @@ pub mod win {
             line,
             MAX_LINES,
         );
-        let handle = LOG.load(Ordering::Relaxed) as *mut core::ffi::c_void;
-        if !handle.is_null() {
-            unsafe {
-                let mut written = 0u32;
-                let _ = WriteFile(
-                    handle,
-                    out.as_bytes().as_ptr(),
-                    out.as_bytes().len() as u32,
-                    &mut written,
-                    core::ptr::null_mut(),
-                );
-            }
+        write_line_to_log(&out);
+        // The caller, resolved the same way, when there is a line left in the cap and a stack pointer to read.
+        if let (Some(at), Some(next)) = (unsafe { caller_of(info) }, claim_line()) {
+            let owner = owner_of(at).or_else(|| owner_in_snapshot(at));
+            let mut out = Buffer::new();
+            super::load::load_caller_line(
+                &mut out,
+                at,
+                owner
+                    .as_ref()
+                    .map(|(path, offset)| (path.as_str(), *offset)),
+                next,
+                MAX_LINES,
+            );
+            write_line_to_log(&out);
         }
         CONTINUE_SEARCH
+    }
+
+    /// Write one buffer to the log the install path opened. The result is discarded: a handler that fails while reporting a
+    /// fault must not turn the report into a second fault.
+    fn write_line_to_log(out: &Buffer) {
+        let handle = LOG.load(Ordering::Relaxed) as *mut core::ffi::c_void;
+        if handle.is_null() {
+            return;
+        }
+        unsafe {
+            let mut written = 0u32;
+            let _ = WriteFile(
+                handle,
+                out.as_bytes().as_ptr(),
+                out.as_bytes().len() as u32,
+                &mut written,
+                core::ptr::null_mut(),
+            );
+        }
     }
 }

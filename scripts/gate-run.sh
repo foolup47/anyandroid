@@ -16,6 +16,31 @@ store=target/gate-row-times.txt
 budget=${GATE_BUDGET:-100}
 limit=$((budget + 15))
 
+# The newest entry number in the record, read by heading. `GATE_RECORD` is overridable so a row can prove this against a
+# record it wrote, which is the difference between a check that names its reason and one that reads whatever the tree holds
+# (docs/DECISIONS.md entry 776).
+newest_entry() {
+  grep -o '^## [0-9][0-9]*\.' "${GATE_RECORD:-docs/DECISIONS.md}" 2>/dev/null | tail -1 | tr -dc '0-9'
+}
+
+# Put the merge line where `scripts/bundle.sh` reads it: `/downloads/<entry>-merge.log`. The first version of this printed
+# nothing and copied nothing, and the gate after it still needed the file copied by hand - a check that cannot fail for the
+# reason it names. This one refuses by name when the record yields no entry and when the copy fails.
+ship_merge() {
+  local source=$1 entry target
+  entry=$(newest_entry)
+  if [ -z "$entry" ]; then
+    echo "gate-run: FAILED: no entry heading in ${GATE_RECORD:-docs/DECISIONS.md}, so the merge line has nowhere named to go" >&2
+    return 1
+  fi
+  target="/downloads/${entry}-merge.log"
+  if ! cp "$source" "$target"; then
+    echo "gate-run: FAILED: could not write $target, which is where scripts/bundle.sh reads the merge line" >&2
+    return 1
+  fi
+  echo "gate-run: the merge line is also at $target, where scripts/bundle.sh reads it"
+}
+
 once=0
 detach=0
 while [ $# -gt 0 ]; do
@@ -28,6 +53,7 @@ while [ $# -gt 0 ]; do
     # and carries on from the resume point - a detached run and a polled run are the same thing from the log's point of view
     # (docs/DECISIONS.md entry 775).
     --detach) detach=1 ;;
+    --ship-merge) shift; ship_merge "$1" || exit 1; exit 0 ;;
     *) echo "gate-run: unknown argument $1" >&2; exit 2 ;;
   esac
   shift
@@ -143,4 +169,5 @@ if [ "$done_row" -lt "$total" ]; then
   exit 1
 fi
 bash scripts/gate.sh --merge "$log" > /tmp/gate-merge.log 2>&1 || { cat /tmp/gate-merge.log; exit 1; }
+ship_merge /tmp/gate-merge.log || exit 1
 cat /tmp/gate-merge.log
