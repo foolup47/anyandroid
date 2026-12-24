@@ -362,6 +362,14 @@ if [ "$found" -eq 0 ]; then
 fi
 # "Linked but not exported" and "never linked" look identical in an export table, so the archive is asked separately: the
 # names the table lacks are looked for in the .lib, which is where a C object's symbols land (docs/DECISIONS.md entry 516).
+# The table the archive check is compared against, printed before the comparison: a Windows run reported two of the three
+# names missing from the .lib while the third, from the same C file by the same route, was found, and the export table of the
+# image that was actually produced tells the two explanations apart in one line - the image lacks them, or the check reads an
+# artefact that cannot hold them (docs/DECISIONS.md entry 759). Diagnostic only: it never changes this build's status.
+dll_for_table=$(find "${CARGO_TARGET_DIR:-target}/$target" -name 'anyandroid_shim*.dll' -type f 2>/dev/null | head -1)
+table_rc=0
+bash scripts/shim-export-table.sh "$dll_for_table" strlcpy wcslcpy wcslcat || table_rc=$?
+echo "build-shim-dll: the export table was read with exit $table_rc, which does not change this build's status"
 lib=$(find "${CARGO_TARGET_DIR:-target}/$target" -name 'anyandroid_shim*.lib' -type f 2>/dev/null | head -1)
 echo "build-shim-dll: the archive is ${lib:-none found}, and these are the names the export table lacked:"
 for name in strlcpy wcslcpy wcslcat; do

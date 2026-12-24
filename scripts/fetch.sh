@@ -66,17 +66,24 @@ fetch_pinned() {
   attempt=0
   # Progress-based, not attempt-count-based: a runner that adds bytes is not a runner that has failed, and a fixed count of
   # four ended a download that was moving at 10 KB/s with 12.6 MB of 14.5 MB on disk (docs/DECISIONS.md entry 675). The
-  # loop stops when an attempt adds nothing, when the server refuses without progress, or at a hard ceiling that exists
-  # only so a pathological loop cannot outlive the job's own timeout.
+  # loop stops when an attempt adds nothing and the server named a 4xx, when the attempt ceiling is reached, or when the
+  # bytes are complete and hash wrong.
+  #
+  # One URL at a time, because a second one is a different question: a 502 from one host says nothing about another, and a
+  # no-progress attempt against a host that answered 502 is worth waiting out rather than abandoning after one try. The run
+  # that redded three rows on f-droid 502s did exactly one try per URL, back to back, because the first attempt that added
+  # no bytes ended the loop (docs/DECISIONS.md entry 759).
+  fetch_loop() { # url
+    local loop_url=$1 sleep_for=0
   while [ "$attempt" -lt 12 ]; do
     attempt=$((attempt + 1))
     before=$(fetch_bytes "$part")
     err=$out.curl-$attempt.log
     started=$(date +%s)
     if [ "$before" -gt 0 ]; then
-      curl -fsSL --max-time "$max_time" -C - -o "$part" "$url" 2>"$err"
+      curl -fsSL --max-time "$max_time" -C - -o "$part" "$loop_url" 2>"$err"
     else
-      curl -fsSL --max-time "$max_time" -o "$part" "$url" 2>"$err"
+      curl -fsSL --max-time "$max_time" -o "$part" "$loop_url" 2>"$err"
     fi
     rc=$?
     elapsed=$(( $(date +%s) - started ))
@@ -85,14 +92,15 @@ fetch_pinned() {
     if [ "$elapsed" -gt 0 ]; then rate=$(( added / elapsed )); else rate=0; fi
     # Every attempt prints its own numbers, so the next failure is diagnosed from the log rather than from arithmetic
     # done afterwards on somebody else's summary.
-    echo "$label: attempt $attempt from $url: curl exit $rc, $added byte(s) added, $after on disk, ${elapsed}s, ${rate} B/s, curl said: $(tr '\n' ' ' <"$err" | sed 's/  */ /g' | sed 's/ $//')" >&2
+    curl_why=$(tr '\n' ' ' <"$err" 2>/dev/null || true)
+    echo "$label: attempt $attempt from $loop_url: curl exit $rc, $added byte(s) added, $after on disk, ${elapsed}s, ${rate} B/s, curl said: $(printf '%s' "$curl_why" | sed 's/  */ /g' | sed 's/ $//')" >&2
     rm -f "$err"
     if [ "$rc" = 0 ]; then
       got=$(sha256sum "$part" | cut -d' ' -f1)
       if [ "$got" = "$want" ]; then
         mv "$part" "$cached"
         cp "$cached" "$out"
-        echo "$label: fetched $out from $url, $(wc -c <"$out") bytes sha256 $got" >&2
+        echo "$label: fetched $out from $loop_url, $(wc -c <"$out") bytes sha256 $got" >&2
         return 0
       fi
       # Complete bytes that hash wrong are a pin or mirror problem, not a network one: retrying the same URL would fetch
@@ -108,11 +116,44 @@ fetch_pinned() {
     # 22 is curl's HTTP error; 404 and 416 are the two that mean the bytes are not there to be had, and 416 with no
     # progress means the partial is past the end of what the server will serve.
     if [ "$added" -le 0 ]; then
-      echo "$label: attempt $attempt added no bytes, so the loop stops here rather than spending the job's remaining time" >&2
-      echo "$label: could not fetch the pinned bytes from $url after $attempt attempt(s); the partial $part holds $after byte(s) and the next run resumes it" >&2
-      return 3
+      # A 4xx is the server saying the bytes are not here, so this URL is done and the caller may try another. Anything else -
+      # a 502, a 503, a reset, a timeout - is the host failing to answer, and two of those a second apart are one attempt:
+      # the wait doubles up to eight seconds and the attempt ceiling still ends it (docs/DECISIONS.md entry 759).
+      case "$curl_why" in
+        *"error: 4"*)
+          echo "$label: attempt $attempt added no bytes and the server named a 4xx, so the loop stops here rather than spending the job's remaining time" >&2
+          echo "$label: could not fetch the pinned bytes from $loop_url after $attempt attempt(s); the partial $part holds $after byte(s) and the next run resumes it" >&2
+          return 3
+          ;;
+      esac
+      if [ "$attempt" -lt 12 ]; then
+        sleep_for=$(( 1 << (attempt - 1) ))
+        [ "$sleep_for" -gt 8 ] && sleep_for=8
+        echo "$label: attempt $attempt added no bytes and named no 4xx, so it waits ${sleep_for}s and tries $loop_url again" >&2
+        sleep "$sleep_for"
+      fi
     fi
   done
-  echo "$label: could not fetch the pinned bytes from $url in $attempt attempts; the partial $part holds $(fetch_bytes "$part") byte(s) and the next run resumes it" >&2
+  echo "$label: could not fetch the pinned bytes from $loop_url in $attempt attempts; the partial $part holds $(fetch_bytes "$part") byte(s) and the next run resumes it" >&2
+  return 3
+  }
+  local loop_rc=0
+  fetch_loop "$url" || loop_rc=$?
+  if [ "$loop_rc" -eq 0 ]; then
+    return 0
+  fi
+  if [ "$loop_rc" -eq 1 ]; then
+    return 1
+  fi
+  if [ -n "${5:-}" ]; then
+    # The second URL is tried only when the first gave back no bytes at all: bytes that came back and hashed wrong are the
+    # pinned input changing, and another host would fetch the same wrong file (docs/DECISIONS.md entry 759). It is not a
+    # fallback that proves the pin is fine - the run that redded three rows got 502 from both - it is a second host asked
+    # the same question before the row reds.
+    echo "$label: $url gave no bytes, so the second URL is asked before this fails: ${5}" >&2
+    attempt=0
+    fetch_loop "${5}" || return $?
+    return 0
+  fi
   return 3
 }

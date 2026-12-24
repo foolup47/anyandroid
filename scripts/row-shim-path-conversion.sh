@@ -40,8 +40,34 @@ done
 # The pre-flight's own words: it must print the exec attempt's status and whatever the attempt said, including when it said
 # nothing. On the runner the row red for the right reason and printed an empty field after the colon, so the loader's own
 # words were lost and the next run had nothing to read (docs/DECISIONS.md entry 736).
+# What the directory holds, entry by entry, printed before the attempt: on the runner the pre-flight printed status 127 with
+# an empty message, so the loader said nothing and the next run needs the state instead of a guess - whether the DLLs were
+# copied in, and whether the interpreter there is a link or a copy (docs/DECISIONS.md entry 759).
+listing() { # directory
+  local dir=$1 entry target kind count=0
+  if [ ! -d "$dir" ]; then
+    echo "shim path:   $dir is not a directory on this host, so there is nothing in it to hand over"
+    return 0
+  fi
+  for entry in "$dir"/*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    count=$((count + 1))
+    if [ -L "$entry" ]; then
+      target=$(readlink "$entry" 2>/dev/null || echo 'a link whose target cannot be read')
+      kind="a link to $target"
+      [ -e "$entry" ] || kind="$kind, which does not resolve here"
+    elif [ -f "$entry" ]; then
+      kind="a file of $(wc -c <"$entry" | tr -d ' ') byte(s)"
+    else
+      kind="neither a file nor a link"
+    fi
+    echo "shim path:   in $dir: $(basename "$entry") is $kind"
+  done
+  echo "shim path:   $dir holds $count entr(y/ies) in total"
+}
 preflight() { # directory to put on PATH for the attempt; prints the status and the words, returns the status
   local rc=0
+  listing "$1"
   PATH="$1" bash -c 'exit 0' 2>"$scratch/load.err" || rc=$?
   load_why=$(cat "$scratch/load.err" 2>/dev/null || true)
   echo "shim path:   the exec attempt with PATH=$1: status $rc"

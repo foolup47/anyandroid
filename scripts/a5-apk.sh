@@ -15,6 +15,10 @@ cd "$(dirname "$0")/.."
 . "$(dirname "$0")/fetch.sh"
 
 url=${A5_LUANTI_URL:-https://f-droid.org/repo/net.minetest.minetest_5180001.apk}
+# The archive host is the second URL, the same pair scripts/android-object.sh asks. A 502 on both is very likely one outage
+# and this does not claim otherwise: it is a second host asked the same question before the row reds (docs/DECISIONS.md
+# entry 759).
+mirror=${A5_LUANTI_MIRROR:-https://f-droid.org/archive/net.minetest.minetest_5180001.apk}
 sha=6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac
 # 43564723, measured on the cached file whose sha256 is the pin. 39458110 is a real pinned size in this tree
 # and it belongs to a different file - `de.blinkt.openvpn_225.apk`, which row-a5-forwarded.sh pins and is right to
@@ -47,7 +51,7 @@ if [ -f "$apk" ]; then
   rm -f "$apk"
 fi
 rc=0
-fetch_pinned "a5 apk" "$url" "$apk" "$sha" || rc=$?
+fetch_pinned "a5 apk" "$url" "$apk" "$sha" "$mirror" || rc=$?
 if [ "$rc" -eq 1 ]; then
   # Bytes came back and are not the pinned APK. That is the pinned input changing under us, not a runner without a network,
   # and it is the one of the two that must red (docs/DECISIONS.md entry 688).

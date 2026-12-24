@@ -36511,3 +36511,51 @@ Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are
 
 Executable tree: `1d9eb066a31232c1` over 1143 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
+## 759. The fetch waits and asks a second host, and two rows print the state they decide on
+
+**1. What this cut is, and what it deliberately is not.** Three changes: the pinned fetch backs off and asks a second URL before it fails, the shim build prints the export table of the image it produced at the point where it decides about exports, and the path-conversion row prints what is in the directory it hands to its pre-flight. It contains no separator fix and no export-list fix. Both were the first diagnosis of a Windows run and both are wrong: the path row replaces `PATH` with one directory rather than prefixing the inherited one, so there is no drive-letter entry to split, and the arm64 row's failure was not the export list at all - the verifier found the same script green in the p0-ceiling row on the same host, printing the same three names as a note a successful build prints, so what failed was the row's own `[ ! -f "$shim" ]` on a path 754's trap had deleted. A cut that had "fixed" the export list would not have moved that row by a line.
+
+**2. The fetch was one attempt dressed as twelve.** `scripts/fetch.sh` loops up to twelve times, resumes a partial, and stops when an attempt adds no bytes - which is what a 502 does on its first attempt, so three rows redded on an f-droid outage after one try per URL, back to back, with no wait between them. A no-progress attempt that named a 4xx now ends that URL, and any other no-progress attempt waits before the next one, doubling from one second and capped at eight. A second URL is tried only when the first gave back no bytes at all: bytes that came back and hashed wrong are the pinned input changing, and another host would fetch the same wrong file. The second URL is not a fallback that proves the pin is fine - that run got 502 from both hosts - it is a second host asked the same question before the row reds, and the failure after both stays exit 3 and stays a red. `scripts/a5-apk.sh` passes the archive URL as that second URL, the pair `scripts/android-object.sh` already asks.
+
+**3. The export table is printed where the decision is made.** New `scripts/shim-export-table.sh` reads a PE image's export table with dumpbin, llvm-objdump or objdump, names the tool it used, and reports whether strlcpy, wcslcpy and wcslcat are in the table as whole words - the same question the archive check asks - then prints the table itself, bounded. `scripts/build-shim-dll.sh` calls it just before the archive check and prints its exit status without letting it change the build's. The point is that the next Windows run carries the answer: the archive lacks the two wide names and the image may or may not, and that is the difference between a check reading an artefact that cannot hold them and an image that is genuinely missing them.
+
+**4. The path row prints what it hands over, instead of a guess about why it failed.** `scripts/row-shim-path-conversion.sh` lists the directory it puts on `PATH` before the exec attempt: every entry, whether it is a file or a link, the target of each link, whether that target resolves, and the count. On the runner the attempt printed status 127 with an empty message, so the loader said nothing; whether the DLLs beside bash were copied in and whether bash there is a link or a copy is now in the log rather than in the next hypothesis.
+
+**5. Driven, by hand, because a Windows run is what the two prints are for.** A stub curl on `PATH` returning 502 twice and then the bytes: `drive: attempt 1 added no bytes and named no 4xx, so it waits 1s and tries ... again`, then `waits 2s`, then `drive: fetched ... 13 bytes sha256 ...`, three calls. The same stub failing every time on the primary and serving the archive URL: twelve attempts on the primary with waits of 1, 2, 4, 8, 8, 8, 8, 8, 8, 8, 8, then `drive: https://example.invalid/pinned gave no bytes, so the second URL is asked before this fails: https://example.invalid/archive/pinned`, then the archive's attempt 1 fetched it, and the URL log holds both. The export-table script on a non-PE image says `objdump printed no export region for /bin/ls` and exits 4, and with no image named it exits 2. `scripts/row-fetch-loop.sh` still passes, including its 404 case stopping after one attempt, which is the 4xx rule working.
+
+**6. What this entry does not establish.** The backoff, the second URL and the two prints are hand-driven and not rows: a regression in any of them would be invisible to the gate until one exists, and that is owed. Whether the produced DLL carries the two wide names is a Windows run's to say. Whether the arm64 row is green again is 758's gate-windows', not this cut's, and the two rows that print state are worth nothing until a Windows run reads them; they are why this cut wants a Windows run at all.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against 471223d, which is 758: `docs/DECISIONS.md` 48 added, 0 deleted, `scripts/a5-apk.sh` 5 added, 1 deleted, `scripts/build-shim-dll.sh` 8 added, 0 deleted, `scripts/fetch.sh` 51 added, 10 deleted, `scripts/row-shim-path-conversion.sh` 26 added, 0 deleted, `scripts/shim-export-table.sh` 51 added, 0 deleted. That is all 6 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** Stated in section 6 and repeated here so the closer is not skipped: the three new behaviours are hand-driven rather than rows, the export table and the path listing are for the next Windows run to read, and nothing here proves the DLL carries the two wide names.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `9418ebc6be711399` over 1144 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
