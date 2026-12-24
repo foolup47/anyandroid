@@ -36418,3 +36418,47 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `3892b05e5d986a93` over 1141 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 757. The glob filter asks what stopped the match, and a read-only object row knows whether a fetch was attempted
+
+**1. The filter was about the wrong thing, and it asks the right question now.** 756 dropped a path run whose last segment carried no dot, which also drops a real extensionless file - the verifier drove that and it dropped one. The rule is now what actually distinguishes a glob or a placeholder from a path: the character that stopped the match. A run stopped by `*`, `<` or `$` is not a claim and is skipped; anything else is. Driven by planting an extensionless file under `scripts/` and naming it: the claim is now collected and the row reds because HEAD does not have it, where before the file was dropped silently. And the row no longer asks what kind of object a path names. The first version treated a trailing slash as the only way to name a tree and asked every other path as a blob, so `crates/native`, which is a real directory, redded a claim that was true. A directory named in prose is a claim that the directory exists, which is what this row is about, so it asks only whether HEAD carries the path at all, blob or tree. Driven on this document rather than on a fixture: naming `crates/native` is green here and red in the version before this sentence, an extensionless path that HEAD does not have still reds, a placeholder run is still skipped, and a path that is not in HEAD still reds.
+
+**2. A sentence in 756 no longer holds, and it is corrected here rather than edited there.** Entry 756, section 5, says: "And a path with no extension that is a file rather than a directory would be dropped by the filter - no such path exists in this tree today, and the filter says so rather than pretending otherwise." That was true when it was written and is false now, and an entry that has shipped is a record rather than a draft, so the correction belongs here.
+
+**3. The object rows know whether a fetch was attempted.** A row that only reads an object could not tell "this host was never meant to have one" from "a fetch was attempted here and failed", and no reader of its skip line could tell either, because the row never knows which of the two it is. `scripts/arm64-object.sh` now writes `target/fetch-failed`, carrying the fetch's own reason, when both of its attempts fail, and removes it when an attempt succeeds; `scripts/row-arm64-object-coverage.sh`, `scripts/row-arm64-object-drift.sh` and `scripts/row-tls-surface.sh` red with `skipped unexpectedly` and quote that reason when the marker is there, and keep their plain skip when it is not. Three more rows that said the object could not be fetched, which is a fetch that failed, now say `skipped unexpectedly` as well. The marker is state for one run rather than for the workspace: `scripts/gate.sh` removes it where a run begins, and `scripts/row-arm64-object-retry.sh`, whose own stub makes a fetch fail, asserts that the marker carries that drive's own reason and then removes it.
+
+**4. Driven, and this time degraded-mode first.** `scripts/row-degraded-mode.sh` passes with the change in place: with a named object that is not there and no marker, both rows exit 0 and print the line that says what they did not measure. With the marker written and the same absent object, the coverage row reds with `skipped unexpectedly ... The fetch said: both attempts failed`, and the drift row keeps its plain skip once the marker is removed - so the two states are distinguishable and neither is silent. The full gate then redded `scripts/row-degraded-mode.sh` in the chunk that carries it, with both rows exiting 0 and printing no skip line: the retry row's stub had left `target/fetch-failed` in the tree, so the two read-only rows went down the unexpected-skip path where the correct answer was a plain skip. That is a row failing for a reason belonging to a different row's stub, which the first draft of this entry had already excused in section 5 as a red for a real reason. With the sweep and the retry row's removal in place the row passes, both read-only rows print their plain skip and name the absent object, and the marker assertion reds when the fetch's reason is changed so it no longer names the cache the drive used.
+
+**5. What this entry does not establish.** The marker is a file in `target/`, so it is state a run leaves in the workspace rather than state it carries: a row run outside the gate can still leave one, and a read-only row run by hand in a workspace whose last fetch failed reds until the next gate run starts or a fetch succeeds. The sweep is the gate's, so a row that dies before it removes its own marker is covered at the next run's start and not in the run that produced it. Nothing here makes a fetch reliable.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against f78ab3d, which is 756: `docs/DECISIONS.md` 44 added, 0 deleted, `scripts/arm64-object.sh` 5 added, 0 deleted, `scripts/entry-names-code.py` 13 added, 8 deleted, `scripts/gate.sh` 9 added, 1 deleted, `scripts/row-arm64-arm-row-reconciliation.sh` 1 added, 1 deleted, `scripts/row-arm64-object-coverage.sh` 9 added, 1 deleted, `scripts/row-arm64-object-drift.sh` 5 added, 1 deleted, `scripts/row-arm64-object-retry.sh` 13 added, 0 deleted, `scripts/row-tls-surface.sh` 4 added, 0 deleted. That is all 9 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** Stated in section 5 and repeated here so the closer is not skipped: the marker is a file the workspace keeps, so only a gate run's start and a successful fetch remove it, and nothing here makes a fetch reliable.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `fbffcc201ec5d59e` over 1141 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

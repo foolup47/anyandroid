@@ -25,7 +25,7 @@ else
   obj=$(bash scripts/arm64-object.sh 2>/dev/null) || fetch_rc=$?
   case "$fetch_rc" in
     0) ;;
-    3) echo "arm row reconciliation: skipped: the object could not be fetched, which is an environment, and a failed fetch is not a reason to measure the committed corpora instead"
+    3) echo "arm row reconciliation: skipped unexpectedly: the object could not be fetched, so a fetch was attempted here and failed, and a failed fetch is not a reason to measure the committed corpora instead"
        exit 0 ;;
     *) echo "arm row reconciliation: FAILED: the object fetch exited $fetch_rc - bytes came back that are not the pinned object, so the pinned input changed under us"
        exit 1 ;;

@@ -15,7 +15,7 @@ DOC = 'docs/DECISIONS.md'
 # the span to begin with the path, which hid both the bare ones and the ones inside a longer span, so a row that said it
 # checked every path an entry names checked some of them (docs/DECISIONS.md entries 755 and 756). The character class keeps
 # a placeholder out, since `*`, `<` and `$` are not path characters and a placeholder carries one of them.
-CLAIM = re.compile(r'((?:crates|scripts)/[A-Za-z0-9_./-]+)')
+CLAIM = re.compile(r'((?:crates|scripts)/[A-Za-z0-9_./-]+)(.)?')
 ROW_NAME = re.compile(r'`?(scripts/row-[A-Za-z0-9_.-]+\.sh)`?')
 
 
@@ -36,22 +36,27 @@ def main():
     # Trailing punctuation is not part of a path: a claim that ends a sentence carries the full stop with it. And a run that
     # stops at a glob character is not a path: `scripts/row-*.sh` yields `scripts/row-`, whose last segment carries no
     # extension, so it is dropped rather than reported as a missing file.
+    # What makes a run a glob or a placeholder rather than a path is the character that stopped it: a star, an angle bracket
+    # or a dollar. An earlier version dropped a run whose last segment had no dot, which also dropped a real extensionless
+    # file - the rule was about the wrong thing (docs/DECISIONS.md entry 757).
     claims = set()
     for m in CLAIM.finditer(entry):
-        path = m.group(1).rstrip('.,;:)')
-        last = path.rsplit('/', 1)[-1]
-        if last and ('.' in last or path.endswith('/')):
-            claims.add(path)
+        path, stopped_by = m.group(1), m.group(2) or ''
+        if stopped_by in '*<>$':
+            continue
+        claims.add(path.rstrip('.,;:)'))
     claims = sorted(claims)
     rows = sorted(set(ROW_NAME.findall(entry)))
-    # Trailing punctuation is stripped by the pattern; a claim ending in `/` is a directory and is asked as one.
+    # Trailing punctuation is stripped by the pattern, and the kind of object the path names is not asked: `crates/native` is
+    # a real directory and asking it as a blob redded a claim that was true, because the first version treated a trailing
+    # slash as the only way to name a tree. A directory named in prose is a claim that the directory exists, which is what
+    # this row is about, so it asks whether HEAD carries the path at all (docs/DECISIONS.md entry 757).
     failures = 0
     checked = 0
     for path in claims:
-        kind = 'tree' if path.endswith('/') else 'blob'
         target = 'HEAD:' + path.rstrip('/')
         out = subprocess.run(['git', 'cat-file', '-t', target], capture_output=True, text=True)
-        ok = out.returncode == 0 and (out.stdout.strip() == kind or (kind == 'tree' and out.stdout.strip() == 'tree'))
+        ok = out.returncode == 0 and out.stdout.strip() in ('blob', 'tree')
         checked += 1
         if not ok:
             print('entry-names-code: FAILED: the newest entry names `%s` and HEAD does not contain it' % path)

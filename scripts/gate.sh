@@ -108,7 +108,15 @@ if [ "$count_only" = 1 ]; then
   :
 else
   case "${GATE_ROWS:-}" in
-    ""|1:*) : > "$GATE_LOG";;
+    ""|1:*)
+      : > "$GATE_LOG"
+      # The fetch marker is state for one run, not for the workspace. `scripts/arm64-object.sh` writes `target/fetch-failed`
+      # when both of its attempts fail, and the rows that read the object turn that marker into a failure rather than a
+      # skip; left in the tree it outlives the run that wrote it and reds a later run's rows for a reason that belongs to an
+      # earlier one, which is a measurement of the wrong thing (docs/DECISIONS.md entry 757). Swept here, once, where a run
+      # begins, so a marker a row reads inside a run was written inside that run.
+      rm -f target/fetch-failed
+      ;;
     *) [ -f "$GATE_LOG" ] || : > "$GATE_LOG";;
   esac
 fi

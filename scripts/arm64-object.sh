@@ -69,6 +69,7 @@ PYEXTRACT
 rc=0
 fetch_once || rc=$?
 if [ "$rc" -eq 0 ]; then
+  rm -f target/fetch-failed
   echo "arm64 object: attempt 1 of 1 succeeded: $reason" >&2
 elif [ "$rc" -eq 1 ]; then
   echo "arm64 object: attempt 1 of 1 failed and is not retried: $reason" >&2
@@ -85,6 +86,10 @@ else
   else
     echo "arm64 object: attempt 2 of 2 failed: $reason" >&2
     echo "arm64 object: both attempts failed and this is an environment, so the row that asked for the object skips rather than measuring something else" >&2
+    # The state is passed down rather than re-inferred: a row that only reads an object cannot tell "this host was never
+    # meant to have one" from "a fetch was attempted here and failed", and those are a skip and a failure respectively
+    # (docs/DECISIONS.md entry 757). Two attempts failed above, so this marker says a fetch was attempted.
+    mkdir -p target && printf '%s\n' "$reason" > target/fetch-failed
     exit 3
   fi
 fi

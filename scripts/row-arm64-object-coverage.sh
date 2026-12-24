@@ -21,6 +21,10 @@ if [ -n "${1:-}" ]; then
 elif [ -n "${LUANTI_OBJECT:-}" ]; then
   obj=$LUANTI_OBJECT
   if [ ! -f "$obj" ]; then
+    if [ -f target/fetch-failed ]; then
+      echo "object coverage: skipped unexpectedly: a fetch of the pinned object was attempted on this host and failed, so its absence is a failure rather than a host fact. The fetch said: $(head -1 target/fetch-failed)"
+      exit 0
+    fi
     echo "object coverage: skipped: LUANTI_OBJECT names $obj and it is not there, so nothing was measured"
     exit 0
   fi
@@ -32,13 +36,17 @@ else
   obj=$(bash scripts/arm64-object.sh) || fetch_rc=$?
   case "$fetch_rc" in
     0) ;;
-    3) echo "object coverage: skipped: the object could not be fetched, which is an environment; the fetch's own reason is above"
+    3) echo "object coverage: skipped unexpectedly: the object could not be fetched, so a fetch was attempted here and failed; the fetch's own reason is above"
        exit 0 ;;
     *) echo "object coverage: FAILED: the object fetch exited $fetch_rc, which is not an environment (3) - bytes came back that are not the pinned object, so the pinned input changed under us; the fetch's own reason is above"
        exit 1 ;;
   esac
 fi
 if [ ! -f "$obj" ]; then
+  if [ -f target/fetch-failed ]; then
+    echo "object coverage: skipped unexpectedly: a fetch of the pinned object was attempted on this host and failed, so its absence is a failure rather than a host fact. The fetch said: $(head -1 target/fetch-failed)"
+    exit 0
+  fi
   echo "object coverage: skipped: $obj is not on this host, so nothing was measured"
   exit 0
 fi

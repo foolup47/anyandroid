@@ -18,6 +18,10 @@ export PATH="$HOME/.cargo/bin:$PATH"
 if [ -n "${LUANTI_OBJECT:-}" ]; then
   object=$LUANTI_OBJECT
   if [ ! -f "$object" ]; then
+    if [ -f target/fetch-failed ]; then
+      echo "arm64 object drift: skipped unexpectedly: a fetch of the pinned object was attempted on this host and failed, so its absence is a failure rather than a host fact. The fetch said: $(head -1 target/fetch-failed)"
+      exit 0
+    fi
     echo "arm64 object drift: skipped: LUANTI_OBJECT names $object and it is not there, so nothing was measured"
     exit 0
   fi
@@ -29,7 +33,7 @@ else
   object=$(bash scripts/arm64-object.sh) || fetch_rc=$?
   case "$fetch_rc" in
     0) ;;
-    3) echo "arm64 object drift: skipped: the object could not be fetched, which is an environment; the fetch's own reason is above"
+    3) echo "arm64 object drift: skipped unexpectedly: the object could not be fetched, so a fetch was attempted here and failed; the fetch's own reason is above"
        exit 0 ;;
     *) echo "arm64 object drift: FAILED: the object fetch exited $fetch_rc, which is not an environment (3) - bytes came back that are not the pinned object, so the pinned input changed under us; the fetch's own reason is above"
        exit 1 ;;

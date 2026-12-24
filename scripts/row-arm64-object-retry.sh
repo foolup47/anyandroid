@@ -49,6 +49,19 @@ if [ "$rc" -eq 3 ] && [ "$calls" -eq 2 ] \
 else
   fail "an environment was not attempted twice and named (exit $rc, $calls call(s)): $err"
 fi
+# The exit-3 path also writes the marker the read-only rows quote, and the line it carries has to be this fetch's own reason:
+# a marker holding another run's words would be printed by three rows as the words of a fetch they did not see (docs/
+# DECISIONS.md entry 757). The drive removes it afterwards, because the failure it just made is its stub's and not a fact
+# about this workspace: left behind, it redded `scripts/row-degraded-mode.sh` later in the same gate run, where the correct
+# answer was a plain skip (docs/DECISIONS.md entry 757).
+marker=target/fetch-failed
+want="the pinned APK is not at $work/cache/net.minetest.minetest_5180001.apk, so the object could not be fetched, which is an environment"
+if [ -f "$marker" ] && case "$(head -1 "$marker")" in "$want"*) true;; *) false;; esac; then
+  echo "arm64 object retry: the failed fetch left $marker carrying that fetch's own reason, which the read-only rows quote"
+else
+  fail "the exit-3 path left no marker, or one whose first line is not this fetch's reason: $(head -1 "$marker" 2>/dev/null || echo 'no file')"
+fi
+rm -f "$marker"
 
 # 2. A changed pinned input is not transient: one attempt, named as not retried, and the red the rows turn into a failure.
 stub "$work/changed.sh" 1 2

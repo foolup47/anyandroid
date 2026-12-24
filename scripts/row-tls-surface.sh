@@ -53,6 +53,10 @@ if [ -z "$object" ]; then
   echo "tls surface: no object named, so the pinned APK is fetched from the cache and the object it carries is measured - the normal route for this row"
   apk=$cache/net.minetest.minetest_5180001.apk
   if [ ! -f "$apk" ] || [ "$(sha256sum "$apk" | cut -d' ' -f1)" != "$apk_sha" ]; then
+    if [ -f target/fetch-failed ]; then
+      echo "tls surface: skipped unexpectedly: a fetch of the pinned object was attempted on this host and failed, so its absence is a failure rather than a host fact. The fetch said: $(head -1 target/fetch-failed)"
+      exit 0
+    fi
     echo "tls surface: skipped, neither $object nor the pinned APK at $apk is there, and this row fetches nothing of its own, so it has nothing to measure"
     exit 0
   fi
