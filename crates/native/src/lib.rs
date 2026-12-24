@@ -987,6 +987,18 @@ impl Image {
         Ok(())
     }
 
+    /// What `sys::protect` is on this platform, printed by the relro instrument so that a fault at the call is told apart from a
+    /// wrong range without a second run: on Windows the call is `VirtualProtect` through the `extern "system"` block declared in
+    /// `sys.rs`, which this crate's own linker binds to the host's kernel32, and on Linux it is `mprotect` through a raw syscall
+    /// (docs/DECISIONS.md entry 764).
+    fn protect_how() -> &'static str {
+        if cfg!(target_os = "windows") {
+            "VirtualProtect through this crate's own extern \"system\" import, bound by its own linker to the host's kernel32"
+        } else {
+            "mprotect through syscall 10"
+        }
+    }
+
     /// The relocation type, spelled. The instrument prints this rather than the number, because the number is what a reader
     /// would have to look up while the type is what names the defect (docs/DECISIONS.md entry 761).
     fn reloc_kind_name(kind: u32) -> &'static str {
@@ -1625,21 +1637,93 @@ impl Image {
     /// is empty there is nothing to protect, and the note says so instead of claiming a protection that
     /// was never applied.
     fn apply_relro(&mut self) -> Result<(), LoadError> {
+        // The instrument, behind the same variable as the relocation trace: the load that produced this one applied every
+        // one of its 4357 relocations and then died before the stage print that follows this call, so this call is what is
+        // left, and nothing about it is printed by anything else (docs/DECISIONS.md entry 764).
+        let trace = std::env::var_os("ANYANDROID_TRACE_RELOC").is_some();
         let Some((vaddr, memsz)) = self.relro else {
             self.relro_note = "no PT_GNU_RELRO".to_string();
+            if trace {
+                eprintln!(
+                    "loader relro: the object has no PT_GNU_RELRO, so this call does nothing"
+                );
+            }
             return Ok(());
         };
         let page = 4096usize;
-        let start = (self.base + vaddr as usize) & !(page - 1);
-        let end = (self.base + vaddr as usize + memsz as usize) & !(page - 1);
+        let raw_start = self.base + vaddr as usize;
+        let raw_end = raw_start + memsz as usize;
+        let start = raw_start & !(page - 1);
+        let end = raw_end & !(page - 1);
+        if trace {
+            // Every number in the order it is computed, and the two the range is checked against: the header's own words,
+            // the base, the unaligned range, the aligned one, and the reservation it has to lie inside. The header is read as
+            // an ELF64 program header at a 56-byte stride with `p_vaddr` at +16 and `p_memsz` at +40, and the object's class
+            // is refused before this point if it is not 64-bit, so the width is the class the file declares rather than an
+            // assumption here (docs/DECISIONS.md entry 764).
+            eprintln!(
+                "loader relro: PT_GNU_RELRO p_vaddr {vaddr:#x} p_memsz {memsz:#x}, read as an ELF64 program header at a 56-byte stride"
+            );
+            eprintln!(
+                "loader relro: base {:#x}, range before alignment {raw_start:#x}..{raw_end:#x}, reservation {:#x}..{:#x}",
+                self.base, self.reserved.0, self.reserved.1
+            );
+            eprintln!(
+                "loader relro: start {start:#x} and end {end:#x} are both rounded DOWN to the page, so the protected range never extends past the segment's end and may leave its last partial page writable, and its start can extend below p_vaddr by up to one page"
+            );
+        }
         if end <= start {
             self.relro_note = format!(
                 "PT_GNU_RELRO [{}..{}] holds no whole page, so there is nothing to protect",
                 start, end
             );
+            if trace {
+                eprintln!(
+                    "loader relro: {end:#x} is not above {start:#x}, so the range holds no whole page and nothing is protected"
+                );
+            }
             return Ok(());
         }
-        sys::protect(start, end - start, sys::PROT_READ).map_err(LoadError::System)?;
+        // A range that is not inside the reservation is refused rather than handed to the platform: a protect call outside
+        // it would change the protection of a page this image never reserved, and the refusal names the side it fell
+        // outside on rather than leaving a reader to compare two ranges (docs/DECISIONS.md entry 764).
+        let (reserved_start, reserved_end) = self.reserved;
+        if start < reserved_start || end > reserved_end {
+            let side = if start < reserved_start {
+                "below the reservation's start"
+            } else {
+                "above the reservation's end"
+            };
+            let why = format!(
+                "PT_GNU_RELRO [{start:#x}..{end:#x}) falls {side}, so protecting it would change a page this image never reserved: the reservation is {reserved_start:#x}..{reserved_end:#x}"
+            );
+            if trace {
+                eprintln!("loader relro: refusing before the call: {why}");
+            }
+            return Err(LoadError::Unsupported(why));
+        }
+        if trace {
+            eprintln!(
+                "loader relro: about to protect {start:#x}..{end:#x}, {} byte(s), read-only, through {}",
+                end - start,
+                Self::protect_how()
+            );
+        }
+        match sys::protect(start, end - start, sys::PROT_READ) {
+            Ok(()) => {
+                if trace {
+                    eprintln!(
+                        "loader relro: the protect call returned 0, so {start:#x}..{end:#x} is read-only"
+                    );
+                }
+            }
+            Err(e) => {
+                if trace {
+                    eprintln!("loader relro: the protect call failed: {e}");
+                }
+                return Err(LoadError::System(e));
+            }
+        }
         self.relro_applied = Some((start, end));
         self.relro_note = format!("[{start:#x}..{end:#x}) made read-only");
         Ok(())

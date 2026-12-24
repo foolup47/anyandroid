@@ -36749,3 +36749,51 @@ Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are
 
 Executable tree: `d0e9c2b029c187bc` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
+## 764. apply_relro prints the range it protects, and the instrument that excluded the last two suspects earned its keep
+
+**1. The relocation loop was not the fault either.** 762's gate-windows applied every one of the object's 4357 relocations, printed the loop's own summary, and ended on `#4357 R_X86_64_JUMP_SLOT sym dl_iterate_phdr` writing a real address, with no name refused. The death is after the loop and before the stage print that follows it, which leaves `apply_relro`. So this cut instruments that call and nothing else: it changes no behaviour except to refuse a range it should never have been given.
+
+**2. What it prints, in the order the numbers are computed.** The `PT_GNU_RELRO` header's own `p_vaddr` and `p_memsz` as the loader read them, with the fact that they are read as an ELF64 program header at a 56-byte stride - `p_vaddr` at +16 and `p_memsz` at +40 - and that the object's class is refused before this point if it is not 64-bit, so the width is the class the file declares. Then the base, the unaligned range and the reservation it has to lie inside. Then the aligned range, with the direction of the rounding stated: both ends are rounded down to the page, so the protected range never extends past the segment's end and may leave its last partial page writable, while its start can extend below `p_vaddr` by up to one page. Then, immediately before the call, the range, its length and what the call is on this platform: on Windows `VirtualProtect` through the `extern "system"` block `crates/native/src/sys.rs` declares, which this crate's own linker binds against the host's kernel32 and which the shim is not part of - the shim has no such module and the call never passes through it - and on Linux `mprotect` through syscall 10. Immediately after it, the return.
+
+**3. The refusal, and which side it names.** A range that is not inside the reservation is refused rather than handed to the platform, because protecting a page outside it would change the protection of memory this image never reserved, and the message says which side it fell outside on and prints the reservation's own start and end beside it. Driven on this host against the committed redzone fixture: `PT_GNU_RELRO p_vaddr 0x3e80 p_memsz 0x180`, base `0x7f49c8bb1000`, `range before alignment 0x7f49c8bb4e80..0x7f49c8bb5000, reservation 0x7f49c8bb1000..0x7f49c8bb7000`, `about to protect 0x7f49c8bb4000..0x7f49c8bb5000, 4096 byte(s), read-only, through mprotect through syscall 10`, `the protect call returned 0`.
+
+**4. The row that runs the load counts the relro lines too.** `scripts/row-p0-control-stops.sh` sets the same variable, so the relro instrument is turned on wherever the relocation trace is, and it now refuses a completed load that printed no relro line - the same "an instrument nothing sets ships dead" rule that 762 applied to the relocation trace. Driven here: `the relro instrument printed 5 line(s), the last being: loader relro: the protect call returned 0, so 0x7efe5a5df000..0x7efe5a5e8000 is read-only`. On a load that dies it is a block too, because the Windows run is a dead load by definition and the branch that mattered most was the one where the instrument was not a block at all: the dead branch counts the relro lines, prints the last one before the death first and then all of them, which is the treatment 762 gave the relocation lines - and prints that block before the relocation dump rather than after it, so the relro numbers sit at the top of the red output instead of thousands of relocation lines below the row's header. Driven in that order by the same forced death: `the traced load exited 1 after 4 stage(s); libanyandroid_shim.so completed 4 of 6 of its own, the last being described`, then the 4 relro line(s), then `the last line of the relocation trace before the death, then all 2865 line(s) of it`. Driven by making this host's load die before the call: `the last line of the relro trace before the death, then all 4 line(s) of it`, the last being `loader relro: about to protect 0x7fecc4eeb000..0x7fecc4ef4000, 36864 byte(s), read-only, through mprotect through syscall 10`. A dead load that printed no relro line is a sentence rather than a red on that ground - it says the load died before `apply_relro` or the instrument is not reaching it and that this row cannot tell those apart from here - because a death earlier in the load is a legitimate zero and a red there would name a reason the row does not know.
+
+**5. This row has now twice named a stage that was not the fault, and both times the instrument excluded the two suspects and so earned its keep.** First `mbedtls_des3_crypt_ecb`, then the relocation loop: each was where an earlier harness stopped, and each instrument built for the named thing came back with everything it could see accounted for. That is not the instruments being wrong. It is the value of building one that can say "not here", and it is worth recording that the answer to a stage count is often the next stage rather than the one that was counted.
+
+**6. What this entry does not establish.** Nothing here says what is wrong with the protect call or the range on the Windows host: it prints what it read and refuses a range outside the reservation, and the reading is the next run's. The instrument is hand-driven on this host and driven by the row on any host that runs it, but whether the Windows call itself returns is exactly what the next run answers. And the alignment direction is printed as it is, not changed: an inward-rounded end leaving a partial page writable is a real property of this loader that no row here asserts.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against e62c856, which is 763: `crates/native/src/lib.rs` 87 added, 3 deleted, `docs/DECISIONS.md` 48 added, 0 deleted, `scripts/row-p0-control-stops.sh` 23 added, 0 deleted. That is all 3 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** Stated in section 6 and repeated here so the closer is not skipped: the Windows reading is the next run's, the refusal is a guard rather than a fix, and the inward-rounded end is a property this entry prints rather than measures.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `329b1a1e986fcc45` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+

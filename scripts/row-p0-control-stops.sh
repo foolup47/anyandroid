@@ -110,6 +110,10 @@ trace_rc=0
 trace=$(ANYANDROID_LOAD_TRACE=1 ANYANDROID_TRACE_RELOC=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || trace_rc=$?
 relocs=$(printf '%s\n' "$trace" | grep '^loader reloc: ' || true)
 reloc_count=$(printf '%s\n' "$relocs" | grep -c '^loader reloc: #' || true)
+# The relro instrument rides the same variable, and it is counted separately so that a load which relocates everything and
+# then dies in apply_relro carries the numbers of the range it was protecting (docs/DECISIONS.md entry 764).
+relro_lines=$(printf '%s\n' "$trace" | grep '^loader relro: ' || true)
+relro_count=$(printf '%s\n' "$relro_lines" | grep -c . || true)
 stages=$(printf '%s\n' "$trace" | grep -c '^p0 load stage: ' || true)
 last=$(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: //p' | tail -1)
 # The object's own stages, counted apart from its dependencies': the loader prints six per load, and a total that includes a
@@ -123,6 +127,20 @@ if [ "$trace_rc" -ne 0 ]; then
   # The whole trace, not its tail: a red row costs nothing to be verbose on, and the tail threw away the object's own stages
   # that would have said whether its load completed (docs/DECISIONS.md entry 753).
   echo "p0 control stops: the traced load exited $trace_rc after $stages stage(s); $(basename "$object") completed $own_stages of $expected_stages of its own, the last being ${own_last:-none}"
+  # The relro block comes before the relocation dump, not after it: a dead load can print thousands of relocation lines, and the
+  # relro numbers are the reading this instrument exists for, so they must not be below that dump (docs/DECISIONS.md entry 764).
+  # It is the branch that matters most as well: the Windows run is a dead load by definition.
+  # The relro lines get the same block on a dead load, and that is the branch that matters: the Windows run is a dead load by
+  # definition, so an instrument that only becomes a block on a load that completes is an instrument that is silent exactly where
+  # it is needed (docs/DECISIONS.md entry 764).
+  if [ "$relro_count" -gt 0 ]; then
+    relro_printed=$(printf '%s\n' "$relro_lines" | grep -c . || true)
+    echo "p0 control stops: the last line of the relro trace before the death, then all $relro_printed line(s) of it:"
+    printf '%s\n' "$relro_lines" | tail -1 | sed 's/^/p0 control stops:   last: /'
+    printf '%s\n' "$relro_lines" | sed 's/^/p0 control stops:   /'
+  else
+    echo "p0 control stops: the relro trace printed nothing, so the load died before apply_relro, or the relro instrument is not reaching it - and this row cannot tell those apart from here"
+  fi
   # The relocation trace, last line first and then all of it: the last line before the death is the reading, and the whole
   # trace is what makes it checkable (docs/DECISIONS.md entry 762).
   if [ "$reloc_count" -gt 0 ]; then
@@ -147,6 +165,11 @@ else
     fail "the load completed but printed no relocation line, so ANYANDROID_TRACE_RELOC is not reaching the loop this row is instrumenting"
   fi
   echo "p0 control stops: the relocation trace printed $reloc_count line(s) for this load"
+  if [ "$relro_count" -eq 0 ]; then
+    fail "the load completed but printed no relro line, so the relro instrument is not reaching apply_relro"
+  else
+    echo "p0 control stops: the relro instrument printed $relro_count line(s), the last being: $(printf '%s\n' "$relro_lines" | tail -1 | cut -c1-160)"
+  fi
   echo "p0 control stops: $(basename "$object") completes its $own_stages stage(s) on $platform, the last being $own_last, and the trace names $(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: [a-z_]* //p' | sort -u | wc -l | tr -d ' ') module(s)"
 fi
 
