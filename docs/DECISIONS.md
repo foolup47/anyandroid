@@ -35923,3 +35923,52 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `b9f353f8877d3541` over 1136 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 746. A callee that uses the red zone is called through the loader, so the boundary can fault or be excluded rather than argued about
+
+**1. The segfault is a call the harness makes, not one the guest makes.** `crates/native/examples/p0_control.rs` resolves the symbol with `image.symbol`, prints `p0 native symbol_address 0x...`, and calls through `unsafe extern "sysv64" fn(*mut u8, *const u8, *mut u8) -> i32` obtained by `std::mem::transmute`. So the guest-side call site is not in the path at all, and the two hypotheses that were standing are both gone: the DES tables in `mbedtls_des3_crypt_ecb` are read through RIP-relative `lea` at `0x4b01d0`, `0x4b02d0` and six more, all inside the object's first `PT_LOAD` (`0x0` to `0x132f930`, `R E`), so they need no relocation and they are in a segment the loader maps; and `readelf -r` shows no relocation anywhere in the function's range.
+
+**2. What is left is the boundary itself.** The control is a Windows binary calling an Android object's function under `sysv64`, and that ABI gives a callee the 128 bytes below `rsp` - the red zone - which it may write without moving `rsp`. Windows has no such area: the bytes below `rsp` belong to whatever is below, or to a guard page. The callee's prologue writes `-0x70(%rsp)` and below, inside a red zone. A callee that uses that area on a Windows stack writes into memory it was never given, and a guard page there is a segfault with no other symptom.
+
+**3. The fixture differs in that one thing, and the first version of it was a check that could not fail.** `crates/native/tests/fixtures/redzone.c` holds two callees that take the same three arguments and touch neither: `redzone_leaf` returns a constant, `redzone_user` writes 72 bytes below `rsp` and reads them back. The first version wrote `redzone_user` with a local array, and the compiler put the array in a frame - `sub $0x38,%rsp` then stores at `(%rsp)` - so the function never touched the red zone and the test would have passed on any host for a reason that had nothing to do with the question. It is written in inline asm now, and the row disassembles the built object and fails if `redzone_user` adjusts `rsp` or does not write at `-0x48(%rsp)`. That is the night's lesson in one place: the check has to look at what was produced rather than at what was written, and a fixture is the cheapest place to see the difference: `redzone call: redzone_user writes 72 bytes below rsp without moving rsp, read from the built object`.
+
+**4. What each outcome licenses, so the Windows log is read rather than interpreted.** If `redzone_leaf` survives and `redzone_user` does not, the boundary is the cause and the rest is engineering - a guest call from a Windows thread needs a stack the guest owns, or 128 bytes reserved below `rsp` before the call. If both survive, the boundary is excluded and the fault is in what `mbedtls_des3_crypt_ecb` reads, which is a different cut. If `redzone_leaf` also dies, the call path itself is broken for reasons that have nothing to do with the red zone, and the fault is in resolution or in the loader rather than in the ABI.
+
+**5. A moved fault is a finding, not a fix, and this is the part that cannot be argued.** Reserving 128 bytes below `rsp` and stopping when the fault moves would leave the cause unstated. If that reservation changes where the control dies, the entry that makes it says what moved and why, and does not call the segfault solved because it moved.
+
+**6. The fixture is checked in and pinned, so the row runs where the question exists.** The control loads ELF images through this tree's loader on both hosts - on Windows it loads `libluanti-x86_64.so`, which is ELF - and a Windows host has no compiler that produces an ELF without a cross toolchain. The fixture therefore travels with the tree: `crates/native/tests/fixtures/redzone-x86_64.so`, 15,176 bytes, sha256 `f290208d8f0e20b90437a7f741be83b53f7b7839183c9cad835c701567c471f7`, and the row verifies both before it calls anything. The source stays beside it and the row builds from source only when the pinned object is absent, so the fixture can be regenerated and compared rather than trusted. That is the pattern the ARM64 object already uses, and it means the Windows run needs no toolchain: it reads the object, resolves both symbols and calls them.
+
+**7. On this host both callees survive, and that says the instrument runs rather than that the boundary is sound.** This host has a red zone, so `redzone_user` writing below `rsp` is legal and the call completes. What the run establishes is that the fixture is an object this loader accepts, that both symbols resolve, and that the harness calls them - `redzone call: redzone_leaf survived the call` and `redzone call: redzone_user survived the call`. The discriminating reading is the Windows one.
+
+**8. A skipped step carries its ordinal, because a skip is a row.** `gate-step.sh`'s `step_linux` skip path printed `==== $*` with no ordinal. On Linux the gate runs those steps and every ordinal is in the log, so nothing failed here today; on a host where they skip - which is every Windows run - the log would carry fewer ordinals than the gate has rows and `bundle.sh` would refuse the shipment for a reason that is not a defect in the log. A guard that blocks work for the wrong reason gets disabled by whoever hits it, and then it is not a guard. The skip path now prints the same `==== [N/total]` header as a row that ran, on the same `GATE_ORDINALS` condition, and prints the step's name and reason under it exactly as before. What a skip line means does not change: it still counts as skipped, and a range that excludes the step still does not count it either way.
+
+**9. The refusal says what the log lacks rather than two numbers to compare.** `bundle.sh`'s ordinal check reads the printed ordinals with one awk. Its order arm exits on the first out-of-place ordinal, and its `END` arm then printed a second line, `the gate log holds 100 row ordinal(s) and the gate has 222 row(s)`, about a read that had already stopped - a sentence a reader has to learn to ignore, in the one place where the reader is deciding whether a shipment is sound. The count is now reported only when the sequence was in order as far as it went, and then it names what the log stops at and what it therefore does not carry, so both lines describe the log rather than one describing the log and the other describing the gate. When an earlier ordinal is out of place, the first line is the whole finding.
+
+**10. The diff, as files and line counts.** `git diff --numstat` against c1e353f, which is 745: `.github/workflows/ci.yml` 3 added, 0 deleted, `crates/native/tests/fixtures/redzone-x86_64.so` binary, counted as `-` in both columns, `crates/native/tests/fixtures/redzone.c` 29 added, 0 deleted, `docs/DECISIONS.md` 49 added, 0 deleted, `scripts/bundle.sh` 5 added, 1 deleted, `scripts/gate-step.sh` 9 added, 1 deleted, `scripts/gate.sh` 2 added, 0 deleted, `scripts/row-redzone-call.sh` 92 added, 0 deleted. That is all 8 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish that the red zone is the cause: that is the Windows run's to say, and this cut only makes the question askable. It does not change the control's call, the ABI it uses, or the loader. And it does not measure `mbedtls_des3_crypt_ecb` itself - the fixture is a stand-in chosen for one property, and a fault in the fixture's red-zone case would be evidence about the boundary rather than about that function.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `4379bf1d3d834aa3` over 1139 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

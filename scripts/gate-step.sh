@@ -213,7 +213,15 @@ step_linux() {
   rows=$((rows + 1))
   skipped=$((skipped + 1))
   skipped_names="${skipped_names:+$skipped_names, }$name"
-  { echo "==== $*"; echo "$name: skipped, $reason - this step needs Linux"; } | tee -a "$GATE_LOG"
+  # A skipped step is a row in the gate's order, so it carries its ordinal the same way a row that ran does. Without it a
+  # host where these steps skip prints fewer ordinals than the gate has rows, and the shipment check refuses the log for a
+  # reason that is not a defect in the log - a guard that blocks work for the wrong reason is a guard that gets disabled
+  # (docs/DECISIONS.md entry 746).
+  local header="==== $*"
+  if [ "${GATE_ORDINALS:-0}" = 1 ]; then
+    header="==== [${seen}/${gate_total_rows:-?}] $*"
+  fi
+  { echo "$header"; echo "$name: skipped, $reason - this step needs Linux"; } | tee -a "$GATE_LOG"
 }
 
 # The gate's last line: what did run, and what did not measure.

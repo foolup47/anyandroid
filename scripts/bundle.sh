@@ -79,7 +79,11 @@ if [ "$n" = "--git" ] || [ "${2-}" = "--git" ]; then
       echo "bundle: refusing: the gate log carries no row ordinals, so it was produced by a gate that does not print them"
       exit 1
     fi
-    if ! printf '%s\n' "$printed" | awk -v n="$total" 'NR != $1 { printf "bundle: refusing: the gate log has row %s where row %d was due (line %d of the ordinals)\n", $1, NR, NR; exit 1 } END { if (NR != n) { printf "bundle: refusing: the gate log holds %d row ordinal(s) and the gate has %d row(s)\n", NR, n; exit 1 } }'; then
+    # The count is reported only when the sequence was in order as far as it went, and then it says what the log lacks
+    # rather than comparing two numbers a reader has to sort out: when an earlier ordinal is already out of place, a second
+    # line about how many ordinals the log holds describes the truncated read, not a defect, and a reader has to learn to
+    # ignore it (docs/DECISIONS.md entry 746).
+    if ! printf '%s\n' "$printed" | awk -v n="$total" 'NR != $1 { printf "bundle: refusing: the gate log has row %s where row %d was due (line %d of the ordinals)\n", $1, NR, NR; bad = 1; exit 1 } END { if (!bad && NR != n) { printf "bundle: refusing: the gate log stops after row %d of the gate\047s %d rows, so it carries no ordinal for row %d\n", NR, n, NR + 1; exit 1 } }'; then
       exit 1
     fi
   fi

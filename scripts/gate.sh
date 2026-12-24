@@ -688,6 +688,8 @@ step bash scripts/row-p0-control-stops.sh
 step bash scripts/row-shim-host-names.sh
 # No row may discard a build's reason: the shapes that cost a Windows run are refused (entry 745).
 step bash scripts/row-build-output-capture.sh
+# Two callees that differ in whether they use the red zone, called through the loader (entry 746).
+step bash scripts/row-redzone-call.sh
 if [ "$count_only" = 1 ]; then
   echo "gate: $rows rows"
   exit 0

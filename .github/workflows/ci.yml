@@ -742,6 +742,9 @@ jobs:
       # No row may discard a build's reason (docs/DECISIONS.md entry 745).
       - name: No row discards a build's reason
         run: bash scripts/ci-log.sh bash scripts/row-build-output-capture.sh
+      # Two callees that differ in whether they use the red zone (docs/DECISIONS.md entry 746).
+      - name: The red-zone boundary, asked rather than argued
+        run: bash scripts/ci-log.sh bash scripts/row-redzone-call.sh
       # The newest entry's diff section against the commit's own diff (docs/DECISIONS.md entry 716).
       - name: The entry's stated diff against the commit's diff
         run: bash scripts/ci-log.sh python3 scripts/row-entry-numstat.py
