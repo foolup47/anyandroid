@@ -37398,3 +37398,44 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `993776bf5a2eb7d2` over 1152 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 779. The fetch row's readiness probe now fetches a file, because the loop was not retrying a permanent failure
+
+**1. The question, and why it had to be answered from the code.** The gate redded row 58 with two lines: `the loop did not finish a throttled 512 KB fetch under a one-second ceiling` and `a 404 ran 12 attempt(s) instead of stopping after the first`. The second is not a ceiling, it is a behavioural assertion, and if it were telling the truth then `scripts/fetch.sh` retries a permanent failure twelve times - a fast error turned into a slow one everywhere the loop is used. So the question was whether the loop retries a 404, and it had to be answered from the loop rather than from the row.
+
+**2. The loop stops on a 4xx, and the code says why.** In `scripts/fetch.sh` the loop's branch that runs when an attempt adds no bytes matches curl's own words: `case "$curl_why" in *"error: 4"*)` prints `attempt N added no bytes and the server named a 4xx, so the loop stops here rather than spending the job's remaining time`, and returns 3 when the partial holds nothing and 4 when it holds bytes. `curl -fsSL` reports a 404 on stderr as `curl: (22) The requested URL returned error: 404`, which that pattern matches, so the 404 path ends the loop at the first attempt when the partial holds no bytes. A 502, a 503, a reset or a timeout does not match, and those are the ones that wait and retry - which is the distinction the loop was built to make.
+
+**3. The third red is the one that explains the first two, and the row's own server is the cause.** The gate that finally got past the ceiling redded three cases in one run: `the loop did not finish a throttled 512 KB fetch under a one-second ceiling`, `a 404 ran 12 attempt(s) instead of stopping after the first`, and `a wrong digest did not stop the loop: ... could not fetch the pinned bytes ... in 12 attempt(s); the partial ... holds 0 byte(s)`. Every attempt added nothing, across three cases that ask the row's own local server for three different files. That is not the loop retrying a permanent failure and it is not three coincidences: it is the server not answering, and the loop doing the only thing it can with a host that fails to answer - waiting and retrying, twelve times. The row's readiness wait was the defect: `(exec 3<>/dev/tcp/127.0.0.1/$port)` proves that something accepts a connection, not that a request comes back, and on a loaded host the first case began against a server that had not yet answered anything. The wait now fetches a file: it is a real request - `curl -fsS --max-time 2 http://127.0.0.1:$port/small.bin -o /dev/null`, a hundred tries at a tenth of a second - and if it never succeeds the row says so by name: `the row's own server never answered a request for small.bin, so no case below would have been measuring the fetch loop`. Standalone the row still prints `fetch loop: ok: a 404 stopped after one attempt, naming that it added no bytes` and takes 23s.
+
+**4. What this cut does and does not do.** It fixes the row's readiness probe, because that is the thing the evidence names, and it changes nothing in `scripts/fetch.sh`: the loop is not retrying a permanent failure, and the three-case red is a host that never answered. The five wall-clock ceilings are left alone - they are a separate defect, and rewriting them in the same evening as the gate they block would replace a measurable row with a guessed one. The next occurrence gets those ceilings bounded by attempts and bytes rather than seconds, with the assertions that the loop finished the file and needed more than one attempt kept.
+
+**5. The diff, as files and line counts.** `git diff --numstat` against c6e06cd, which is 777: `docs/DECISIONS.md` 80 added, 0 deleted, `scripts/gate-run.sh` 19 added, 0 deleted, `scripts/row-fetch-loop.sh` 12 added, 1 deleted, `scripts/row-gate-schedule.sh` 12 added, 0 deleted. That is all 4 file(s) the cut touches, and it carries entry 778 with it: the sweep, the row that proves the threshold, the fetch row whose readiness probe now fetches a file, and this entry. 778 was cut and stamped but never gated on its own, and a bundle that lands one entry without the other would leave the record out of order, so the two land together.
+
+**What this entry does not establish.** That the new wait is enough. It removes the state the three-case red was taken in - a server that accepts a connection and has not answered - but the row still measures five things against wall-clock ceilings, and a host slow enough will red it for its own speed rather than for the loop's behaviour.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `7176c2b137eccc1f` over 1152 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

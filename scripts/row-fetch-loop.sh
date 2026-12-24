@@ -140,7 +140,18 @@ http.server.HTTPServer(("127.0.0.1", PORT), H).serve_forever()
 PY
 port=8937
 python3 "$work/serv.py" "$work/big.bin" "$port" 0.35 "$work/requests.txt" "$work/flaky.count" "$work/small.bin" & srv=$!
-for _ in $(seq 1 40); do (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null && break; sleep 0.1; done
+# Wait for the server to answer, not merely to accept. A TCP connect to a listening socket succeeds before the handler has
+# read a byte, and a probe that only connects proves nothing about whether a request comes back: on a loaded host this row
+# went on to three cases at once with every attempt adding 0 bytes and a 404 read as twelve attempts, which is the server
+# not answering rather than the loop retrying a permanent failure (docs/DECISIONS.md entry 779).
+served=0
+for _ in $(seq 1 100); do
+  if curl -fsS --max-time 2 "http://127.0.0.1:$port/small.bin" -o /dev/null 2>/dev/null; then served=1; break; fi
+  sleep 0.1
+done
+if [ "$served" -ne 1 ]; then
+  fail "the row's own server never answered a request for small.bin, so no case below would have been measuring the fetch loop"
+fi
 pin=$(sha256sum "$work/big.bin" | cut -d' ' -f1)
 url="http://127.0.0.1:$port/big.bin"
 # The small payload and its pin: cases 7 to 9 are about which host was asked and in what order, so they need a download that
