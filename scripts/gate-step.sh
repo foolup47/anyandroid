@@ -171,6 +171,18 @@ step() {
     skipped=$((skipped + 1))
     skipped_names="${skipped_names:+$skipped_names, }$names"
   fi
+  # A skip that removes a measurement is not a skip. A row that was meant to run on this host and did not, because something
+  # it depends on failed, says `skipped unexpectedly, <reason>`; that is a failure of the run, and it is counted as one. The
+  # enumerated skips - the row needs Windows and this host is Linux - keep saying `skipped,` and still pass, because making
+  # every skip a failure would red a Windows gate on its 83 legitimate ones and the signal would be worth nothing
+  # (docs/DECISIONS.md entries 748 and 751). This hole cost two readings in one night: control-stops left a failing list by
+  # skipping, and then skipped again on the one host where its measurement exists.
+  unexpected=$(sed -n 's/^\([a-z0-9][a-z0-9 _-]*\): skipped unexpectedly[,:].*/\1/p' "$out" | sort -u | paste -sd', ' -)
+  if [ -n "$unexpected" ]; then
+    echo "==== FAILED (unexpected skip): $* - $unexpected" | tee -a "$GATE_LOG"
+    failed=$((failed + 1))
+    failed_names="${failed_names:+$failed_names; }$unexpected (skipped unexpectedly)"
+  fi
   rm -f "$out"
   # Always zero: the row's exit status is recorded above and reported by gate_summary, so the next row still runs.
   return 0

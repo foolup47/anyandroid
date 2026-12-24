@@ -279,9 +279,26 @@ dll_rc=0
 # (docs/DECISIONS.md entry 739). The log gets everything the build said; the parser gets the same log and says what in it
 # it could not read.
 cargo_log=${TMPDIR:-/tmp}/anyandroid-shim-cargo.log
-bash scripts/bounded.sh "${SHIM_BUILD_TIMEOUT:-300}" "the shim DLL build and link" \
-  cargo rustc -q -p anyandroid-shim --target "$target" --message-format=json-render-diagnostics -- --crate-type cdylib $link_args \
-  >"$cargo_log" 2>&1 || dll_rc=$?
+# LNK1104 on the linker's own output file is the file being held, not a broken link: a runner's scanner or a stale handle
+# from the previous run's image produces exactly that, and it cost a Windows reading (the control-stops row skipped on the
+# one host where its measurement exists, docs/DECISIONS.md entry 751). So the link is retried, but only for that error and
+# only twice more: any other failure is the build failing and is reported at once.
+attempt=1
+while :; do
+  dll_rc=0
+  bash scripts/bounded.sh "${SHIM_BUILD_TIMEOUT:-300}" "the shim DLL build and link" \
+    cargo rustc -q -p anyandroid-shim --target "$target" --message-format=json-render-diagnostics -- --crate-type cdylib $link_args \
+    >"$cargo_log" 2>&1 || dll_rc=$?
+  if [ "$dll_rc" -eq 0 ]; then break; fi
+  if ! grep -q 'LNK1104' "$cargo_log"; then break; fi
+  if [ "$attempt" -ge 3 ]; then
+    echo "build-shim-dll: the link failed with LNK1104 on attempt $attempt of 3, so the output file stayed held and this is a failure rather than a skip"
+    break
+  fi
+  echo "build-shim-dll: attempt $attempt of 3 failed with LNK1104, which is the linker's own output file being held; retrying in 5 s"
+  sleep 5
+  attempt=$((attempt + 1))
+done
 echo "build-shim-dll: the build's own output, all of it, from $cargo_log:"
 cat "$cargo_log"
 list=$(python3 scripts/cargo-artifact.py --list --from "$cargo_log") || dll_rc=$?

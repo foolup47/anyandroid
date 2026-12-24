@@ -34,7 +34,7 @@ shim=""
 if [ "$platform" = "Linux" ]; then
   object=$work/libanyandroid_shim.so
   if ! bash scripts/build-shim.sh "$object" > "$work/build.txt" 2>&1; then
-    echo "p0 control stops: skipped: scripts/build-shim.sh did not build the shim on this host, so no stop can be measured here. Its own words:"
+    echo "p0 control stops: skipped unexpectedly: scripts/build-shim.sh did not build the shim on this host, so no stop can be measured here, and on a host that can build it that is a failure rather than a skip. Its own words:"
     sed 's/^/p0 control stops:   /' "$work/build.txt"
     exit 0
   fi
@@ -50,13 +50,13 @@ elif [ "${platform%%_NT-*}" = "MINGW64" ] || [ "${platform%%_NT-*}" = "MSYS" ]; 
   dll_capture=$(bash scripts/build-shim-dll.sh 2>&1) || dll_rc=$?
   dll_rc=${dll_rc:-0}
   if [ "$dll_rc" -ne 0 ]; then
-    echo "p0 control stops: skipped: scripts/build-shim-dll.sh did not build the DLL on this host (exit $dll_rc), so no stop can be measured here. Its own words:"
+    echo "p0 control stops: skipped unexpectedly: scripts/build-shim-dll.sh did not build the DLL on this host (exit $dll_rc), so no stop can be measured here, and on a host that can build it that is a failure rather than a skip. Its own words:"
     printf '%s\n' "$dll_capture" | sed 's/^/p0 control stops:   /'
     exit 0
   fi
   shim=$(printf '%s\n' "$dll_capture" | tail -1)
   if [ ! -f "$shim" ]; then
-    echo "p0 control stops: skipped: the DLL build exited 0 and named $shim, which is not a file, so no stop can be measured here. Its own words:"
+    echo "p0 control stops: skipped unexpectedly: the DLL build exited 0 and named $shim, which is not a file, so no stop can be measured here. Its own words:"
     printf '%s\n' "$dll_capture" | sed 's/^/p0 control stops:   /'
     exit 0
   fi
