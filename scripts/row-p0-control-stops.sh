@@ -1,0 +1,84 @@
+#!/bin/bash
+# Where the control stops, so a host that segfaults says which region the fault is in (docs/DECISIONS.md entry 743).
+#
+# The Windows control is one process that registers three modules, loads the object, resolves a symbol and then calls it,
+# and a segfault in that process says nothing about which of those it was. `ANYANDROID_CONTROL_STOP` makes the same binary
+# stop after the modules are registered (`modules`) or after the load and the symbol (`loaded`) and exit 0, so one run on
+# that host narrows the fault to a region instead of leaving it a guess.
+#
+# What this row asserts, and it runs wherever the gate runs: each stop prints its own marker, exits 0, and does not print a
+# line that only the later region can print; and a value that is neither stop does not stop anything, which is what says
+# the two markers are the two stops rather than a message printed on every run.
+set -Eeuo pipefail
+trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+failures=0
+fail() { echo "p0 control stops: FAILED: $1" >&2; failures=$((failures + 1)); }
+
+cargo build -q -p anyandroid-native --example p0_control 2>/dev/null || {
+  echo "p0 control stops: FAILED: the control example did not build" >&2
+  exit 1
+}
+# The shared object is built here, into this row's own scratch, rather than taken from whatever an earlier row left in
+# target: the crate declares `staticlib` and `rlib`, so `cargo build` produces no .so at all, and a row that loaded one from
+# target/ passed only because another row had already made it (docs/DECISIONS.md entry 743).
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+object=$work/libanyandroid_shim.so
+bash scripts/build-shim.sh "$object" >/dev/null 2>&1 || {
+  echo "p0 control stops: FAILED: scripts/build-shim.sh did not produce $object" >&2
+  exit 1
+}
+[ -f "$object" ] || { echo "p0 control stops: FAILED: $object is not there after build-shim.sh" >&2; exit 1; }
+# Read to the end of nm's output rather than exiting early: `awk ... exit` closes the pipe and nm takes SIGPIPE, which is the
+# 141 that reds a row on a race rather than on a fact (docs/DECISIONS.md entries 742 and 743).
+symbol=$(nm -D --defined-only "$object" | awk '$2 == "T" && !taken { print $3; taken = 1 }')
+[ -n "$symbol" ] || { echo "p0 control stops: FAILED: $object exports no text symbol to resolve" >&2; exit 1; }
+control=target/debug/examples/p0_control
+[ -x "$control" ] || { echo "p0 control stops: FAILED: $control is not executable after the build" >&2; exit 1; }
+
+# 1. After the modules, before the object is read: the marker, exit 0, and no line that a load prints.
+out=$(ANYANDROID_CONTROL_STOP=modules "$control" "$object" "$symbol" 1 2>&1)
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "the modules stop exited $rc rather than 0: $out"
+elif ! grep -q 'stopped after the modules, before the object is read' <<<"$out"; then
+  fail "the modules stop did not print its marker: $out"
+elif grep -q 'p0 native object ' <<<"$out"; then
+  fail "the modules stop printed a line only the object's load can print, so it stopped after the load: $out"
+else
+  echo "p0 control stops: the modules stop exits 0 after the modules and before the object is read"
+fi
+
+# 2. After the load and the symbol, before the call: the marker, exit 0, and no iteration line.
+out=$(ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1)
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  fail "the loaded stop exited $rc rather than 0: $out"
+elif ! grep -q 'stopped after the load and the symbol, before the call' <<<"$out"; then
+  fail "the loaded stop did not print its marker: $out"
+elif ! grep -q 'p0 native symbol_address 0x' <<<"$out"; then
+  fail "the loaded stop did not get as far as the symbol's address: $out"
+elif grep -q 'p0 native raw iteration' <<<"$out"; then
+  fail "the loaded stop printed an iteration line, so it stopped after the call: $out"
+else
+  echo "p0 control stops: the loaded stop exits 0 after the symbol and before the call"
+fi
+
+# 3. A value that is neither stop stops nothing. The object here cannot be read, so a run that honours an unknown value
+#    would exit 0 with a marker; the run that ignores it says the object could not be read, which is the read failing.
+rc=0
+out=$(ANYANDROID_CONTROL_STOP=modules-please "$control" /nonexistent-object.so "$symbol" 1 2>&1) || rc=$?
+if [ "$rc" -eq 0 ]; then
+  fail "a value that is neither stop exited 0, so the stop is not one of two named regions: $out"
+elif ! grep -q 'could not be read' <<<"$out"; then
+  fail "an unknown stop value did not reach the read that fails first: $out"
+else
+  echo "p0 control stops: a value that is neither stop stops nothing, and the run reaches the read that fails"
+fi
+
+if [ "$failures" -ne 0 ]; then
+  echo "p0 control stops: $failures case(s) failed" >&2
+  exit 1
+fi

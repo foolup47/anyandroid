@@ -675,6 +675,8 @@ step bash scripts/row-shim-versions-numbers.sh
 step bash scripts/row-ci-job-logs.sh
 # The arm64 rows' oracle install fails out loud instead of dying silently (docs/DECISIONS.md entry 487).
 step bash scripts/row-arm64-oracle-failure.sh
+# Where the control stops, so a host that cannot run the whole process says which region the fault is in (entry 743).
+step bash scripts/row-p0-control-stops.sh
 if [ "$count_only" = 1 ]; then
   echo "gate: $rows rows"
   exit 0

@@ -733,6 +733,9 @@ jobs:
       # The object fetch's one retry, both directions, with no network (docs/DECISIONS.md entry 715).
       - name: The object fetch retries once for an environment and never for a changed pinned input
         run: bash scripts/ci-log.sh bash scripts/row-arm64-object-retry.sh
+      # Where the control stops, on the host that cannot run the whole process (docs/DECISIONS.md entry 743).
+      - name: The control stops where it is told to, and nowhere else
+        run: bash scripts/ci-log.sh bash scripts/row-p0-control-stops.sh
       # The newest entry's diff section against the commit's own diff (docs/DECISIONS.md entry 716).
       - name: The entry's stated diff against the commit's diff
         run: bash scripts/ci-log.sh python3 scripts/row-entry-numstat.py

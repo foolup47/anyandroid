@@ -35785,3 +35785,51 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `10ce64621ed5a62a` over 1133 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 743. The control stops where it is told to, so a host that cannot run the whole process says which region the fault is in
+
+**1. The segfault says where it happened and not what it was.** The Windows control is one process, the whole process, that registers the shim and zlib as modules, loads the object, resolves a symbol and then calls it, and the run that failed printed `p0 native shim ... answering 8 sonames` and the zlib path before it died with no further line. A process that dies in that shape has four candidate regions and the log cannot tell them apart: the registration, the load, the symbol lookup, or the call. Every later reading of that crash - a missing host symbol, a CRT that differs between the DLL and the control, a measurement that printed its numbers before dying - needs that split first, or it is a guess with a log line attached.
+
+**2. The same binary now stops at two named points.** `ANYANDROID_CONTROL_STOP` takes `modules` or `loaded`, so the control stops where it is told to. With `modules` the control prints `p0 native stopped after the modules, before the object is read: ANYANDROID_CONTROL_STOP=modules` and returns before the object is read; with `loaded` it prints `p0 native stopped after the load and the symbol, before the call: ANYANDROID_CONTROL_STOP=loaded` after `p0 native symbol_address`, before the first call. One run on the host that segfaults then says which of the four regions it was, and the answer is a line in a log rather than an inference from where the last print happened to be.
+
+**3. Both stops are driven here, and each is placed by what it does not print.** Against the shared object the row builds in its own scratch (`$work/libanyandroid_shim.so`, from `scripts/build-shim.sh`) and that object's first exported text symbol, the `modules` run exits 0 with its marker and no `p0 native object ` line, which is the line only a load can print; the `loaded` run exits 0 with its marker, the symbol's address, and no `p0 native raw iteration` line, which is the line only the call loop prints. A third case says the two markers are the two stops rather than a message printed on every run: `ANYANDROID_CONTROL_STOP=modules-please` stops nothing, and the run reaches the read that fails, so an unknown value is not a stop.
+
+**4. The row builds what it loads, and the first version of it did not.** `scripts/row-p0-control-stops.sh` builds the control, then builds the shared object into its own scratch with `scripts/build-shim.sh "$work/libanyandroid_shim.so"`, finds an exported text symbol with `nm`, and checks each case. The first version took `target/debug/libanyandroid_shim.so` instead, and that file is not something the crate produces: `crates/shim/Cargo.toml` declares `crate-type = ["staticlib", "rlib"]`, so `cargo build` leaves a `.a` and no `.so`, and the row passed only because another row had already written one into `target`. On a clean tree it failed outright. The object is now made in the row's scratch and the tree's leftover is not consulted, which was checked by deleting `target/debug/libanyandroid_shim.so` and running the row: it builds its own and passes all three cases. Its assertion was driven: renaming the `modules` marker in the control makes the first case fail with `the modules stop did not print its marker`, so the row is not a check that passes because it only greps for output that any run produces.
+
+**5. The row's own first draft had the pipe defect this tree fixed an hour earlier.** It took its symbol with `nm ... | awk '$2 == "T" { print $3; exit }'`, and `awk`'s `exit` closes the pipe so `nm` takes SIGPIPE: under `set -Eeuo pipefail` the row died at 141 before it asserted anything. It reads to the end of `nm`'s output now and takes the first match without exiting. That is the same class as the fix in entry 742, written into new code minutes after the class was named elsewhere, which is why the class is worth a scan rather than a patch.
+
+**6. What this cut does not answer, and what the next Windows run will.** The three leads are untouched: the three names the host answers with nothing are printed by `host_symbols` under `luanti value:` and `answered by nobody (3):` and the next log carries them by name, because the example prints the list and the row prefixes it rather than summarising it; a control run with `ANYANDROID_CONTROL_STOP=modules` says whether the fault is in the registration before the object is read, which is where a mixed CRT between the DLL and the control would show first, since nothing of the shim's has been called yet; and a run with `loaded` says whether the dispatch numbers printed by `p0_translate` were before or inside the crash, because the marker sits between the symbol and the first call. None of those three is measured on this host, and none is claimed.
+
+**7. What each stop licenses, and no more than that.** Three states, three readings. `modules` exiting 0 says the control registered the modules and ran nothing after that, so the fault is past the registration - in reading or loading the object, or later. `loaded` exiting 0 says the modules, the object's load and the symbol's resolution all succeeded and the control stopped before the first call, so the fault is in the first iteration; it does not say the fault is in what the shim answers rather than in the control's own call setup or the ABI it calls through, because those are still in the frame when the first call is made, and section 8 says so. The third case - a value that is neither stop, so the run reaches the read that fails - licenses nothing about where a fault is: it exists to show that an unrecognised value is not a stop, and the read it fails on is a file read of a path that is not there, which is not the Windows shape at all, since on Windows the object does load.
+
+**8. The caution that goes with the instrument.** A stop that returns before the failing read cannot separate "the shim is wrong" from "the control's own setup is wrong". If both stops exit 0 on that host and the unstoppable run still segfaults, the reading is not "the shim answers wrongly" - it is that the fault is after the first call, and the control's own setup is still in the frame. That is the interesting outcome when it happens and it points at the control at least as much as the shim, so it will be said that way rather than assumed to be the shim's.
+**9. The row asserts the marker sentence, not the value.** Renaming the marker's text reds the row; changing only the trailing `ANYANDROID_CONTROL_STOP=modules` in the message does not, because the row greps for the sentence. That is what it was written to test - that the control stops where it says it stops - and it is said here so that the next person does not read a green run as a statement about the value in the message.
+
+**10. The diff, as files and line counts.** `git diff --numstat` against 875a558, which is 742: `.github/workflows/ci.yml` 3 added, 0 deleted, `crates/native/examples/p0_control.rs` 14 added, 0 deleted, `docs/DECISIONS.md` 48 added, 0 deleted, `scripts/gate.sh` 2 added, 0 deleted, `scripts/row-p0-control-stops.sh` 84 added, 0 deleted. That is all 5 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** It does not establish where the Windows segfault is: it establishes that the next run can say, in one line, which of four regions it is in. It does not touch the three unanswered names, the CRT question, or the dispatch numbers, and it does not run on Windows here - the stops are driven on this host against this tree's own shared object, which is where the placement can be checked and not where the fault is.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_forms 109
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `f1862aae4a97ad32` over 1134 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

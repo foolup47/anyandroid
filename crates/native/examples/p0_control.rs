@@ -115,6 +115,16 @@ fn main() {
         }
         _ => println!("p0 native zlib none: ANYANDROID_ZLIB is unset or empty, so libz.so must be answered by the shim or the load will name it as unresolved"),
     }
+    // Where the control stops, for a host that cannot run the whole thing (docs/DECISIONS.md entry 743). A segfault in a
+    // process that loads three modules, loads the object, resolves a symbol and then calls it says nothing about which of
+    // those four it was, and the Windows control is that process. `ANYANDROID_CONTROL_STOP` makes the same binary stop after
+    // the modules are registered, or after the object is loaded and its symbol resolved, and exit 0 - so one run on that
+    // host says which region the fault is in instead of a guess about which one it might be.
+    let stop_at = std::env::var("ANYANDROID_CONTROL_STOP").unwrap_or_default();
+    if stop_at == "modules" {
+        println!("p0 native stopped after the modules, before the object is read: ANYANDROID_CONTROL_STOP=modules");
+        return;
+    }
     let mut table = shim::table();
     table.with_guest_fallthrough();
     let image = match Image::load_with(&args[1], data, &table) {
@@ -145,6 +155,10 @@ fn main() {
         }
     };
     println!("p0 native symbol_address {address:#x}");
+    if stop_at == "loaded" {
+        println!("p0 native stopped after the load and the symbol, before the call: ANYANDROID_CONTROL_STOP=loaded");
+        return;
+    }
     let call: unsafe extern "sysv64" fn(*mut u8, *const u8, *mut u8) -> i32 =
         unsafe { std::mem::transmute(address) };
     // The same three zeroed scratch buffers the interpreter is given, zeroed once and reused, so the two sides differ in
