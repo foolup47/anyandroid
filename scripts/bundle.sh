@@ -67,6 +67,22 @@ if [ "$n" = "--git" ] || [ "${2-}" = "--git" ]; then
     tail -3 /tmp/bundle-numstat-$n.txt | sed 's/^/  /'
     exit 1
   fi
+  # Every row block carries its ordinal, so the shipment is refused unless the ordinals in the log are exactly 1, 2, ... N in
+  # that order. Compared as printed, with no dedupe and no sort: an earlier version kept only the first occurrence of each
+  # ordinal and sorted before testing order, which proved only that the distinct ordinals covered the range - a duplicated
+  # chunk, a duplicated cargo block and two swapped rows all passed it (docs/DECISIONS.md entry 745). A nested run prints no
+  # ordinal, so nothing has to be excluded by name.
+  if [ -f target/gate.log ]; then
+    total=$(grep -cE '^(step|step_linux) ' scripts/gate.sh)
+    printed=$(grep -o '^==== \[[0-9]*/[^]]*\]' target/gate.log | sed 's/^==== \[\([0-9]*\)\/.*/\1/')
+    if [ -z "$printed" ]; then
+      echo "bundle: refusing: the gate log carries no row ordinals, so it was produced by a gate that does not print them"
+      exit 1
+    fi
+    if ! printf '%s\n' "$printed" | awk -v n="$total" 'NR != $1 { printf "bundle: refusing: the gate log has row %s where row %d was due (line %d of the ordinals)\n", $1, NR, NR; exit 1 } END { if (NR != n) { printf "bundle: refusing: the gate log holds %d row ordinal(s) and the gate has %d row(s)\n", NR, n; exit 1 } }'; then
+      exit 1
+    fi
+  fi
   # Every one of them, checked rather than assumed: a shipment missing one costs the verifier a cross-check nothing else can do.
   missing=""
   for f in "/downloads/$n.bundle" "$manifest" "$entry" "/downloads/commit-$n.txt" "/downloads/$n-gate.log" "/downloads/$n-merge.log"; do

@@ -16,6 +16,9 @@ fail() { echo "gate row budget: FAILED: $1"; failures=$((failures + 1)); }
 (
   GATE_LOG=$log
   GATE_ROW_BUDGET=1
+  # This is a nested run, not one of the gate's rows: it prints no ordinal, so a shipment check that reads the log's
+  # ordinals sees only the gate's own rows (docs/DECISIONS.md entry 745).
+  unset GATE_ORDINALS
   . scripts/gate-step.sh
   step bash -c 'sleep 5'
   printf 'failed=%s\n' "$failed" > "$log.counts"

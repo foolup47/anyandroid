@@ -11,7 +11,14 @@ require_linux "shim trap" "compiles a C fixture against the shim and dlopens the
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
-bash scripts/build-shim.sh > /dev/null
+# The build's output is captured and printed when it fails: build-shim.sh reports its failures on stdout, so a
+# build sent to /dev/null reds with the reason gone (docs/DECISIONS.md entry 745).
+shim_build=${TMPDIR:-/tmp}/row-shim-trap-shim-build.log
+if ! bash scripts/build-shim.sh > "$shim_build" 2>&1; then
+  echo "row-shim-trap: the shim did not build, and its own words are:"
+  sed 's/^/  /' "$shim_build"
+  exit 1
+fi
 shim=target/debug/libanyandroid_shim.so
 [ -f "$shim" ] || { echo "shim trap: the shim was not built"; exit 1; }
 

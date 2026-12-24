@@ -61,7 +61,17 @@ if [ -z "$shim" ]; then
     shim=target/debug/libanyandroid_shim.so
     [ -f "$shim" ] || bash scripts/build-shim.sh > "$work/shim-build.txt" 2>&1 || { echo "p0 ceiling: the shim could not be built, so the native control cannot run:"; tail -3 "$work/shim-build.txt"; exit 1; }
   else
-    shim=$(bash scripts/build-shim-dll.sh 2>&1 | tail -1) || true
+    # Both streams into one capture and the path from the last line only on success: `| tail -1` discarded the status and
+    # every word but the last, so a broken DLL build made this row red later without saying why (docs/DECISIONS.md entry 745).
+    dll_capture=$(bash scripts/build-shim-dll.sh 2>&1) || dll_rc=$?
+    dll_rc=${dll_rc:-0}
+    if [ "$dll_rc" -ne 0 ]; then
+      echo "p0 ceiling: the DLL did not build (exit $dll_rc), so the native control cannot run. Its own words:"
+      printf '%s\n' "$dll_capture" | sed 's/^/p0 ceiling:   /'
+      exit 1
+    fi
+    shim=$(printf '%s\n' "$dll_capture" | tail -1)
+    [ -f "$shim" ] || { echo "p0 ceiling: the DLL build exited 0 and named $shim, which is not a file; its own words:"; printf '%s\n' "$dll_capture" | sed 's/^/p0 ceiling:   /'; exit 1; }
   fi
 fi
 # zlib by the same search the value row uses, on every platform: the P0 row used to guess a Linux path, so on Windows it

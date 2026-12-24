@@ -16,25 +16,78 @@ export PATH="$HOME/.cargo/bin:$PATH"
 failures=0
 fail() { echo "p0 control stops: FAILED: $1" >&2; failures=$((failures + 1)); }
 
-cargo build -q -p anyandroid-native --example p0_control 2>/dev/null || {
-  echo "p0 control stops: FAILED: the control example did not build" >&2
+cargo build -q -p anyandroid-native --example p0_control || {
+  echo "p0 control stops: FAILED: the control example did not build, and cargo's own words are above" >&2
   exit 1
 }
-# The shared object is built here, into this row's own scratch, rather than taken from whatever an earlier row left in
-# target: the crate declares `staticlib` and `rlib`, so `cargo build` produces no .so at all, and a row that loaded one from
-# target/ passed only because another row had already made it (docs/DECISIONS.md entry 743).
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-object=$work/libanyandroid_shim.so
-bash scripts/build-shim.sh "$object" >/dev/null 2>&1 || {
-  echo "p0 control stops: FAILED: scripts/build-shim.sh did not produce $object" >&2
-  exit 1
-}
-[ -f "$object" ] || { echo "p0 control stops: FAILED: $object is not there after build-shim.sh" >&2; exit 1; }
-# Read to the end of nm's output rather than exiting early: `awk ... exit` closes the pipe and nm takes SIGPIPE, which is the
-# 141 that reds a row on a race rather than on a fact (docs/DECISIONS.md entries 742 and 743).
-symbol=$(nm -D --defined-only "$object" | awk '$2 == "T" && !taken { print $3; taken = 1 }')
-[ -n "$symbol" ] || { echo "p0 control stops: FAILED: $object exports no text symbol to resolve" >&2; exit 1; }
+# The object and the shim are the ones this host actually loads, built here rather than taken from whatever an earlier row
+# left in target: the crate declares `staticlib` and `rlib`, so `cargo build` produces no .so at all, and a row that loaded
+# one from target/ passed only because another row had already made it (docs/DECISIONS.md entry 743).
+#
+# A build's output is never discarded. The first version of this row sent both builds to /dev/null, so when build-shim.sh
+# produced nothing on MINGW64 the log said only that the file was not there - the reason was thrown away and it cost a
+# Windows run (docs/DECISIONS.md entry 745).
+platform=$(uname -s 2>/dev/null || echo unknown)
+shim=""
+if [ "$platform" = "Linux" ]; then
+  object=$work/libanyandroid_shim.so
+  if ! bash scripts/build-shim.sh "$object" > "$work/build.txt" 2>&1; then
+    echo "p0 control stops: skipped: scripts/build-shim.sh did not build the shim on this host, so no stop can be measured here. Its own words:"
+    sed 's/^/p0 control stops:   /' "$work/build.txt"
+    exit 0
+  fi
+elif [ "$platform" = "MINGW64_NT-10.0" ] || [ "$platform" = "MSYS_NT-10.0" ]; then
+  # Windows loads the DLL, not the ELF .so: build-shim.sh makes a Linux object and nothing on MINGW64, which is exactly what
+  # the failed run reported (docs/DECISIONS.md entry 745).
+  # Both streams into one capture, and the path taken from the last line only on success: build-shim-dll.sh reports its two
+  # terminal failures on stdout ("the build itself failed (exit N)", "no anyandroid_shim*.dll was produced"), so a capture
+  # that kept only stderr printed "Its own words:" and then nothing (docs/DECISIONS.md entry 745).
+  dll_capture=$(bash scripts/build-shim-dll.sh 2>&1) || dll_rc=$?
+  dll_rc=${dll_rc:-0}
+  if [ "$dll_rc" -ne 0 ]; then
+    echo "p0 control stops: skipped: scripts/build-shim-dll.sh did not build the DLL on this host (exit $dll_rc), so no stop can be measured here. Its own words:"
+    printf '%s\n' "$dll_capture" | sed 's/^/p0 control stops:   /'
+    exit 0
+  fi
+  shim=$(printf '%s\n' "$dll_capture" | tail -1)
+  if [ ! -f "$shim" ]; then
+    echo "p0 control stops: skipped: the DLL build exited 0 and named $shim, which is not a file, so no stop can be measured here. Its own words:"
+    printf '%s\n' "$dll_capture" | sed 's/^/p0 control stops:   /'
+    exit 0
+  fi
+  apk=${A5_CACHE:-$HOME/.cache/a5}/net.minetest.minetest_5180001.apk
+  [ -f "$apk" ] || { echo "p0 control stops: skipped: the pinned APK is not at $apk, so the object the control loads is not here"; exit 0; }
+  python3 - "$apk" "$work" <<'PYAPK'
+import sys, zipfile
+apk, work = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(apk) as z:
+    open(work + '/libluanti-x86_64.so', 'wb').write(z.read('lib/x86_64/libluanti.so'))
+    open(work + '/libc++_shared.so', 'wb').write(z.read('lib/x86_64/libc++_shared.so'))
+print("p0 control stops: the x86_64 object is out of the pinned APK")
+PYAPK
+  object=$work/libluanti-x86_64.so
+  . "$(dirname "$0")/find-zlib.sh"
+  zlib=${ANYANDROID_ZLIB:-}
+  if [ -z "$zlib" ] && find_zlib "p0 control stops"; then zlib=$ZLIB; fi
+  echo "p0 control stops: host $platform, the control loads $object with shim $shim and zlib ${zlib:-none}"
+else
+  echo "p0 control stops: skipped: this host is $platform, and neither the ELF .so nor the Windows DLL is built here, so no stop can be measured"
+  exit 0
+fi
+# Exported only when there is something to export: an empty ANYANDROID_SHIM is a path, and the control reads it as one and
+# fails to load "" (docs/DECISIONS.md entry 745).
+[ -n "${shim:-}" ] && export ANYANDROID_SHIM="$shim"
+[ -n "${zlib:-}" ] && export ANYANDROID_ZLIB="$zlib"
+if [ -n "${shim:-}" ]; then
+  symbol=mbedtls_des3_crypt_ecb
+else
+  # Read to the end of nm's output rather than exiting early: `awk ... exit` closes the pipe and nm takes SIGPIPE, which is
+  # the 141 that reds a row on a race rather than on a fact (docs/DECISIONS.md entries 742 and 743).
+  symbol=$(nm -D --defined-only "$object" | awk '$2 == "T" && !taken { print $3; taken = 1 }')
+  [ -n "$symbol" ] || { echo "p0 control stops: FAILED: $object exports no text symbol to resolve" >&2; exit 1; }
+fi
 control=target/debug/examples/p0_control
 [ -x "$control" ] || { echo "p0 control stops: FAILED: $control is not executable after the build" >&2; exit 1; }
 

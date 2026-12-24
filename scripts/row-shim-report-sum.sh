@@ -15,7 +15,14 @@ trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 require_linux "shim report sum" "builds the shim as a Linux static library and sums a census whose host column comes from the host's own shared objects, so there is no host column to sum on Windows until the Windows census exists"
 cd "$(dirname "$0")/.."
 
-bash scripts/build-shim.sh >/dev/null
+# The build's output is captured and printed when it fails: build-shim.sh reports its failures on stdout, so a
+# build sent to /dev/null reds with the reason gone (docs/DECISIONS.md entry 745).
+shim_build=${TMPDIR:-/tmp}/row-shim-report-sum-shim-build.log
+if ! bash scripts/build-shim.sh > "$shim_build" 2>&1; then
+  echo "row-shim-report-sum: the shim did not build, and its own words are:"
+  sed 's/^/  /' "$shim_build"
+  exit 1
+fi
 # The report is written by the shim's build script into its OUT_DIR, and which hash directory that is is cargo's
 # answer, not a glob's (docs/DECISIONS.md entry 329).
 out_dir=$(python3 scripts/cargo-artifact.py --out-dir anyandroid-shim -- cargo build -p anyandroid-shim) || {

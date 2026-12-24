@@ -16,7 +16,14 @@ cd "$(dirname "$0")/.."
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 so=target/debug/libanyandroid_shim_osslspeedtest.so
-SHIM_GUEST=osslspeedtest bash scripts/build-shim.sh "$so" >/dev/null
+# The build's output is captured and printed when it fails: build-shim.sh reports its failures on stdout, so a
+# build sent to /dev/null reds with the reason gone (docs/DECISIONS.md entry 745).
+shim_build=${TMPDIR:-/tmp}/row-shim-fortify-shim-build.log
+if ! SHIM_GUEST=osslspeedtest bash scripts/build-shim.sh "$so" > "$shim_build" 2>&1; then
+  echo "row-shim-fortify: the shim did not build, and its own words are:"
+  sed 's/^/  /' "$shim_build"
+  exit 1
+fi
 [ -f "$so" ] || { echo "shim fortify: the osslspeedtest build produced no shared object"; exit 1; }
 
 cat > "$d/fixture.c" <<'C'

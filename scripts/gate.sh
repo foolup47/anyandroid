@@ -18,6 +18,13 @@ cd "$(dirname "$0")/.."
 #   scripts/gate.sh --merge a.log b.log  -> one line for the runs in a.log and b.log, or a failure that names the gap
 cold=0
 count_only=0
+# The ordinal each row's header carries, and the count it is measured against: the gate's own row list, read from this file,
+# so a row added here moves both together (docs/DECISIONS.md entry 745). A row that drives gate-step inside itself does not
+# set GATE_ORDINALS, so a nested run prints no ordinal and a shipment check needs to know nothing about nesting.
+GATE_ORDINALS=1
+export GATE_ORDINALS
+gate_total_rows=$(grep -cE '^(step|step_linux) ' "$0")
+export gate_total_rows
 GATE_ROWS_ARG=""
 merge_logs=()
 while [ $# -gt 0 ]; do
@@ -679,6 +686,8 @@ step bash scripts/row-arm64-oracle-failure.sh
 step bash scripts/row-p0-control-stops.sh
 # The names the shim aliases, asked of the Windows CRT in both forms, and checked as exports of the built DLL (entry 744).
 step bash scripts/row-shim-host-names.sh
+# No row may discard a build's reason: the shapes that cost a Windows run are refused (entry 745).
+step bash scripts/row-build-output-capture.sh
 if [ "$count_only" = 1 ]; then
   echo "gate: $rows rows"
   exit 0

@@ -59,7 +59,14 @@ got_sha=$(sha256sum "$obj" | awk '{print $1}')
 
 # The shim built for this guest's census, and the nine bionic sonames pointing at it.
 so=$cache/libanyandroid_shim_a5.so
-SHIM_GUEST=osslspeedtest bash scripts/build-shim.sh "$so" >/dev/null
+# The build's output is captured and printed when it fails: build-shim.sh reports its failures on stdout, so a
+# build sent to /dev/null reds with the reason gone (docs/DECISIONS.md entry 745).
+shim_build=${TMPDIR:-/tmp}/row-a5-sha256-shim-build.log
+if ! SHIM_GUEST=osslspeedtest bash scripts/build-shim.sh "$so" > "$shim_build" 2>&1; then
+  echo "row-a5-sha256: the shim did not build, and its own words are:"
+  sed 's/^/  /' "$shim_build"
+  exit 1
+fi
 so=$(cd "$(dirname "$so")" && pwd)/$(basename "$so")
 nine=$cache/nine
 rm -rf "$nine"; mkdir -p "$nine"

@@ -301,10 +301,14 @@ if [ -n "$shim_dll" ]; then
   # The Windows half built the DLL above; the Linux staticlib-and-version-script route does not exist on PE.
   shim=$shim_dll
 else
-  SHIM_GUEST=luanti bash scripts/build-shim.sh "$shim" >/dev/null 2>&1 || {
-    echo "luanti value: the shim for the luanti census could not be built, so the module path is not measured here"
+  # Both streams captured and printed on failure: build-shim.sh reports its failures on stdout, so discarding them left the
+  # message without the reason (docs/DECISIONS.md entry 745).
+  shim_build=${TMPDIR:-/tmp}/luanti-value-host-shim-build.log
+  if ! SHIM_GUEST=luanti bash scripts/build-shim.sh "$shim" > "$shim_build" 2>&1; then
+    echo "luanti value: the shim for the luanti census could not be built, so the module path is not measured here. Its own words:"
+    sed 's/^/  /' "$shim_build"
     exit 1
-  }
+  fi
 fi
 
 # The shim's own undefined names, listed in full rather than discovered one refusal at a time: the loader's answer is

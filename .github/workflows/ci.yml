@@ -739,6 +739,9 @@ jobs:
       # The names the shim aliases, asked of the Windows CRT in both forms (docs/DECISIONS.md entry 744).
       - name: The aliased names, asked of the host CRT and checked in the image
         run: bash scripts/ci-log.sh bash scripts/row-shim-host-names.sh
+      # No row may discard a build's reason (docs/DECISIONS.md entry 745).
+      - name: No row discards a build's reason
+        run: bash scripts/ci-log.sh bash scripts/row-build-output-capture.sh
       # The newest entry's diff section against the commit's own diff (docs/DECISIONS.md entry 716).
       - name: The entry's stated diff against the commit's diff
         run: bash scripts/ci-log.sh python3 scripts/row-entry-numstat.py

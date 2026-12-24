@@ -60,7 +60,14 @@ luanti=$objdir/lib/x86_64/libluanti.so
 [ "$(sha256sum "$luanti" | cut -d' ' -f1)" = "$luanti_sha" ] || { echo "a5 luanti own bytes: libluanti.so does not match its pin"; exit 1; }
 
 so=$work/libanyandroid_shim_luanti.so
-SHIM_GUEST=luanti bash scripts/build-shim.sh "$so" >/dev/null
+# The build's output is captured and printed when it fails: build-shim.sh reports its failures on stdout, so a
+# build sent to /dev/null reds with the reason gone (docs/DECISIONS.md entry 745).
+shim_build=${TMPDIR:-/tmp}/row-a5-luanti-own-bytes-shim-build.log
+if ! SHIM_GUEST=luanti bash scripts/build-shim.sh "$so" > "$shim_build" 2>&1; then
+  echo "row-a5-luanti-own-bytes: the shim did not build, and its own words are:"
+  sed 's/^/  /' "$shim_build"
+  exit 1
+fi
 nine=$work/nine
 mkdir -p "$nine"
 for n in libOpenSLES libdl libm libandroid liblog libGLESv2 libGLESv1_CM libc; do ln -s "$so" "$nine/$n.so"; done

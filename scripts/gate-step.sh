@@ -85,7 +85,17 @@ step() {
     return 0
   fi
   rows=$((rows + 1))
-  echo "==== $*" | tee -a "$GATE_LOG"
+  # The row's ordinal in the gate's whole order, printed with its header: the log then carries which row of how many ran,
+  # so a shipment can be refused for a missing or repeated index without knowing anything about nesting or names
+  # (docs/DECISIONS.md entry 745).
+  # The ordinal is printed only when the gate itself asks for it. A row that drives this function inside itself - the row
+  # budget row does - would otherwise print a second `[1/...]` header into the same log, and a shipment check that reads the
+  # ordinals has to be able to tell the gate's rows from a nested run's (docs/DECISIONS.md entry 745).
+  if [ "${GATE_ORDINALS:-0}" = 1 ]; then
+    echo "==== [${seen}/${gate_total_rows:-?}] $*" | tee -a "$GATE_LOG"
+  else
+    echo "==== $*" | tee -a "$GATE_LOG"
+  fi
   local out rc names
   out=$(mktemp)
   set +e

@@ -70,7 +70,14 @@ cxx=$objdir/lib/x86_64/libc++_shared.so
 echo "a5 luanti sha1: libluanti.so $luanti_size bytes sha256 $luanti_sha, from the pinned APK"
 
 so=$work/libanyandroid_shim_luanti.so
-SHIM_GUEST=luanti bash scripts/build-shim.sh "$so" >/dev/null
+# The build's output is captured and printed when it fails: build-shim.sh reports its failures on stdout, so a
+# build sent to /dev/null reds with the reason gone (docs/DECISIONS.md entry 745).
+shim_build=${TMPDIR:-/tmp}/row-a5-luanti-sha1-shim-build.log
+if ! SHIM_GUEST=luanti bash scripts/build-shim.sh "$so" > "$shim_build" 2>&1; then
+  echo "row-a5-luanti-sha1: the shim did not build, and its own words are:"
+  sed 's/^/  /' "$shim_build"
+  exit 1
+fi
 nine=$work/nine
 mkdir -p "$nine"
 for n in libOpenSLES libdl libm libandroid liblog libGLESv2 libGLESv1_CM libc; do ln -s "$so" "$nine/$n.so"; done

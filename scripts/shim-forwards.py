@@ -31,8 +31,12 @@ OUT = os.path.join(ROOT, "crates/native/src/shim/hostforwards_gen.rs")
 def build_report() -> str:
     """The shim's exports report, from a build for the luanti census."""
     env = dict(os.environ, SHIM_GUEST="luanti", PATH=os.path.expanduser("~/.cargo/bin") + ":" + os.environ.get("PATH", ""))
-    subprocess.run(["bash", os.path.join(ROOT, "scripts/build-shim.sh"), "/tmp/shim-forwards.so"],
-                   cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
+    # The build's output is captured and printed when it fails: build-shim.sh reports its failures on stdout, and a helper
+    # that sent it to DEVNULL reported a CalledProcessError with the reason gone (docs/DECISIONS.md entry 745).
+    built = subprocess.run(["bash", os.path.join(ROOT, "scripts/build-shim.sh"), "/tmp/shim-forwards.so"],
+                           cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if built.returncode != 0:
+        sys.exit("shim-forwards: the shim did not build (exit %d), and its own words are:\n%s" % (built.returncode, built.stdout))
     reports = sorted(glob.glob(os.path.join(ROOT, "target/debug/build/anyandroid-shim/*/out/exports-report.txt")),
                      key=os.path.getmtime)
     if not reports:
