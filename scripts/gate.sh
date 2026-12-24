@@ -575,6 +575,7 @@ step bash scripts/row-degraded-mode.sh
 # The newest entry holds together as an entry: numbering, a supported title, a closer that agrees with its figures, and
 # no paragraph that belongs to another entry (docs/DECISIONS.md entry 617).
 step bash scripts/row-entry-structure.sh
+step bash scripts/row-entry-names-code.sh
 step bash scripts/row-entry-tree-corrections.sh
 step bash scripts/row-python-encoding.sh
 # Is each command the gate passes arguments to the program it means? `timeout` resolves to a different program on Windows,

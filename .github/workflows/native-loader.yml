@@ -696,6 +696,7 @@ jobs:
           bash scripts/ci-log.sh bash scripts/row-entry-numbers.sh
           bash scripts/ci-log.sh bash scripts/row-degraded-mode.sh
           bash scripts/ci-log.sh bash scripts/row-entry-structure.sh
+          bash scripts/ci-log.sh bash scripts/row-entry-names-code.sh
           bash scripts/ci-log.sh bash scripts/row-entry-tree-corrections.sh
           bash scripts/ci-log.sh bash scripts/row-python-encoding.sh
           bash scripts/ci-log.sh bash scripts/row-shell-identity.sh
