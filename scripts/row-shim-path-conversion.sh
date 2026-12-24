@@ -57,7 +57,14 @@ listing() { # directory
       kind="a link to $target"
       [ -e "$entry" ] || kind="$kind, which does not resolve here"
     elif [ -f "$entry" ]; then
-      kind="a file of $(wc -c <"$entry" | tr -d ' ') byte(s)"
+      # The size is asked for in a way that cannot end this row: a listing that runs `wc -c` under `set -Eeuo pipefail` exits
+      # on the first entry it cannot read, which is the exec attempt this listing exists to explain, so an unreadable file
+      # prints as unreadable and the row carries on (docs/DECISIONS.md entry 760).
+      if size=$(wc -c <"$entry" 2>/dev/null); then
+        kind="a file of $(printf '%s' "$size" | tr -d ' ') byte(s)"
+      else
+        kind="a file whose size cannot be read here"
+      fi
     else
       kind="neither a file nor a link"
     fi

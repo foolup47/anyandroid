@@ -36559,3 +36559,49 @@ Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are
 
 Executable tree: `9418ebc6be711399` over 1144 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
+## 760. The fetch row drives the waits in order and the second URL's rule, and the two prints are asserted rather than hoped for
+
+**1. The behaviour that shipped in 759 was hand-driven, and this is the row for it.** Entry 759 said plainly that the backoff, the second URL and the two diagnostic prints were driven by hand and not by rows, so a regression in any of them would have been invisible to the gate. `scripts/row-fetch-loop.sh` already drove the fetch against a server it controls, so it is extended rather than duplicated: three cases are added to its existing six and one server path is added to the server they run against.
+
+**2. The waits are asserted in order, not merely as having happened.** A host that answers 502 twice now has its sequence checked: the row reads the waits out of the log, `1` then `2`, and requires three attempts and the bytes. The attempt ceiling and the wait cap became `ANYANDROID_FETCH_ATTEMPTS` and `ANYANDROID_FETCH_BACKOFF_MAX` for exactly this, on the same reasoning as the per-attempt ceiling that was already overridable: a row that drives the order of the waits must spend three seconds rather than eighty, and the shipped values stay what a real fetch needs. And the wait is budgeted in total, `ANYANDROID_FETCH_WAIT_TOTAL` at fifteen seconds per URL, because twelve attempts of eight seconds is seventy-one seconds per URL and nine rows reach this: a total outage would have added twenty minutes to a gate. The retry is here to ride out a blip, not to wait out an outage, so the budget ends the waiting and says so.
+
+**3. The second URL is asked only after the first gave no bytes, and the case that matters is the one where it must not be.** Two cases, and the second is the one worth the row: a primary that never yields and a second URL that does, where the row requires both paths in the server's request log and the file to hash to the pin; and a primary that serves complete bytes under a pin that disagrees, with a second URL that would serve the right bytes - where the row requires the loop to stop with its own sentence and requires the second URL to appear nowhere in the request log. Without that second case, a corrupted download would look like a network failure a mirror fixed, which is the one failure mode this change could have introduced. And a third case, because the verifier found the first version asking the second URL when bytes were already on disk: the loop returned 3 both for "gave nothing" and for "gave some bytes and stalled", the caller asked the second host on any 3, and the line said "gave no bytes" with five bytes on disk. The mirror then resumed onto the first server's partial, and a prefix of a different object that hashes wrong comes back as "the pinned input changed under us", which blames the pin for a network fault. The loop now returns 4 for that state, the caller asks the second URL only on 3, and the failure line names the bytes it actually holds. The row drives it against a server that sends five bytes and then sleeps past the ceiling: the second URL appears nowhere in the request log and the line says `holds 5 byte(s)`.
+
+**4. Both prints are asserted, and the export-table read is asserted not to be able to fail a build.** New row `scripts/row-shim-diagnostic-prints.sh`: an image with no readable export region exits 4 and says which tool printed nothing, no image named exits 2, the path row's listing is asserted from the row's own output as it runs on this host (entries, links, count), and `scripts/build-shim-dll.sh` is asserted to capture the table read's status and say that it does not change the build - with a mutation that strips the guard and reds the check, because under `set -e` a bare call would end the build it is describing. The path listing itself had a defect worth naming: it ran `wc -c` on every entry under `set -Eeuo pipefail`, so a file that exists and cannot be read ended the row before the exec attempt the listing exists to explain - a diagnostic that kills the thing it diagnoses. An unreadable entry now prints as a file whose size cannot be read here, and the row carries on. The row does not assert the content of an export table: no host here has a PE image to read, and a row that asserted it would be asserting a fixture rather than a build. What it asserts is the part that was hoped for in 759 and is now checked: that both prints happen, and that the table read cannot end the build it describes.
+
+**5. What this entry does not establish.** Whether the produced DLL carries wcslcpy and wcslcat, and whether the path row's listing shows a link or a copy on the runner, are the next Windows run's to say. The row for the prints proves they print and that one of them cannot fail a build; it does not prove either is read by anyone. The fetch row drives a server on this host, so a Windows-only difference in curl's own words - which the 4xx rule depends on - is not covered by it.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against e86810a, which is 759: `docs/DECISIONS.md` 46 added, 0 deleted, `.github/workflows/ci.yml` 3 added, 0 deleted, `scripts/fetch.sh` 37 added, 12 deleted, `scripts/gate.sh` 1 added, 0 deleted, `scripts/row-fetch-loop.sh` 152 added, 3 deleted, `scripts/row-shim-diagnostic-prints.sh` 72 added, 0 deleted, `scripts/row-shim-path-conversion.sh` 8 added, 1 deleted. That is all 7 file(s) the cut touches, this entry included, and the gate is 226 rows now.
+
+**What this entry does not establish.** Stated in section 5 and repeated here so the closer is not skipped: the Windows answers are still the next run's, and the export-table row asserts that the print happens and cannot fail a build, not what a table says.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `fc940a36593212cb` over 1145 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+

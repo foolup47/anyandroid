@@ -35,6 +35,11 @@ fetch_pinned() {
   # The per-attempt ceiling is overridable so the loop's own behaviour can be tested without a ten-minute test: the row
   # that proves it runs a throttled server and a one-second ceiling (docs/DECISIONS.md entry 675).
   local max_time=${ANYANDROID_FETCH_MAX_TIME:-600}
+  # The attempt ceiling and the wait cap are overridable for the same reason the per-attempt ceiling is: a row that drives
+  # the waits in order must not spend eighty seconds doing it, and the shipped values stay what a real fetch needs
+  # (docs/DECISIONS.md entry 759).
+  local attempts_max=${ANYANDROID_FETCH_ATTEMPTS:-12} backoff_max=${ANYANDROID_FETCH_BACKOFF_MAX:-8}
+  local wait_total=${ANYANDROID_FETCH_WAIT_TOTAL:-15} stalled=0
   cached=$(fetch_cache_dir)/$want
   # The partial is keyed by the pin, not by the caller's output path, so a later run on a later runner resumes the same
   # bytes rather than starting the 14 MB over (docs/DECISIONS.md entry 675). Its name cannot be mistaken for the finished
@@ -74,8 +79,8 @@ fetch_pinned() {
   # that redded three rows on f-droid 502s did exactly one try per URL, back to back, because the first attempt that added
   # no bytes ended the loop (docs/DECISIONS.md entry 759).
   fetch_loop() { # url
-    local loop_url=$1 sleep_for=0
-  while [ "$attempt" -lt 12 ]; do
+    local loop_url=$1 sleep_for=0 waited=0
+  while [ "$attempt" -lt "$attempts_max" ]; do
     attempt=$((attempt + 1))
     before=$(fetch_bytes "$part")
     err=$out.curl-$attempt.log
@@ -123,18 +128,31 @@ fetch_pinned() {
         *"error: 4"*)
           echo "$label: attempt $attempt added no bytes and the server named a 4xx, so the loop stops here rather than spending the job's remaining time" >&2
           echo "$label: could not fetch the pinned bytes from $loop_url after $attempt attempt(s); the partial $part holds $after byte(s) and the next run resumes it" >&2
+          if [ "$after" -gt 0 ]; then return 4; fi
           return 3
           ;;
       esac
-      if [ "$attempt" -lt 12 ]; then
+      # The wait is capped in total as well as per attempt: twelve attempts of eight seconds is seventy-one seconds per URL,
+      # and nine rows reach this, so a total outage would add twenty minutes to a gate. The retry is here to ride out a blip,
+      # not to wait out an outage, so the budget is the cap and the attempt ceiling is only a backstop
+      # (docs/DECISIONS.md entry 760).
+      if [ "$attempt" -lt "$attempts_max" ] && [ "$waited" -lt "$wait_total" ]; then
         sleep_for=$(( 1 << (attempt - 1) ))
-        [ "$sleep_for" -gt 8 ] && sleep_for=8
-        echo "$label: attempt $attempt added no bytes and named no 4xx, so it waits ${sleep_for}s and tries $loop_url again" >&2
-        sleep "$sleep_for"
+        [ "$sleep_for" -gt "$backoff_max" ] && sleep_for=$backoff_max
+        [ "$sleep_for" -gt $(( wait_total - waited )) ] && sleep_for=$(( wait_total - waited ))
+        if [ "$sleep_for" -gt 0 ]; then
+          echo "$label: attempt $attempt added no bytes and named no 4xx, so it waits ${sleep_for}s and tries $loop_url again" >&2
+          sleep "$sleep_for"
+          waited=$((waited + sleep_for))
+        fi
+      elif [ "$waited" -ge "$wait_total" ]; then
+        echo "$label: the waits have used this URL's whole budget of ${wait_total}s, so it stops here rather than waiting out an outage" >&2
       fi
     fi
   done
-  echo "$label: could not fetch the pinned bytes from $loop_url in $attempt attempts; the partial $part holds $(fetch_bytes "$part") byte(s) and the next run resumes it" >&2
+  stalled=$(fetch_bytes "$part")
+  echo "$label: could not fetch the pinned bytes from $loop_url in $attempt attempt(s); the partial $part holds $stalled byte(s) and the next run resumes it" >&2
+  if [ "$stalled" -gt 0 ]; then return 4; fi
   return 3
   }
   local loop_rc=0
@@ -145,13 +163,20 @@ fetch_pinned() {
   if [ "$loop_rc" -eq 1 ]; then
     return 1
   fi
+  if [ "$loop_rc" -eq 4 ]; then
+    # Bytes arrived from this URL and the transfer stalled. The second URL is NOT asked: its bytes would be resumed onto this
+    # one's partial, and a prefix of a different object that then hashes wrong comes back as "the pinned input changed under
+    # us" - blaming the pin for a network fault (docs/DECISIONS.md entry 760). The failure stands, and it says how many bytes
+    # are on disk rather than claiming there are none.
+    echo "$label: $url gave $(fetch_bytes "$part") byte(s) and then stalled, so the second URL is not asked and this fails with those bytes on disk" >&2
+    return 4
+  fi
   if [ -n "${5:-}" ]; then
-    # The second URL is tried only when the first gave back no bytes at all: bytes that came back and hashed wrong are the
-    # pinned input changing, and another host would fetch the same wrong file (docs/DECISIONS.md entry 759). It is not a
-    # fallback that proves the pin is fine - the run that redded three rows got 502 from both - it is a second host asked
-    # the same question before the row reds.
-    echo "$label: $url gave no bytes, so the second URL is asked before this fails: ${5}" >&2
+    # The second URL is asked only when the first produced nothing at all: zero bytes on disk is the one state in which
+    # another host is asked the same question with no chance of mixing two servers' bytes (docs/DECISIONS.md entry 760).
+    echo "$label: $url gave no bytes at all, so the second URL is asked before this fails: ${5}" >&2
     attempt=0
+    waited=0
     fetch_loop "${5}" || return $?
     return 0
   fi

@@ -54,13 +54,60 @@ import os, sys
 with open(sys.argv[1], "wb") as f:
     f.write(os.urandom(512 * 1024))
 PY
+python3 - "$work/small.bin" <<'PY'
+import os, sys
+with open(sys.argv[1], "wb") as f:
+    f.write(os.urandom(2 * 1024))
+PY
 cat > "$work/serv.py" <<'PY'
 import http.server, os, sys, time
 PATH, PORT, SLEEP = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
+LOG, COUNT, SMALL = sys.argv[4], sys.argv[5], sys.argv[6]
 class H(http.server.BaseHTTPRequestHandler):
+    # Every request is written down, because the second-URL cases are about which host was asked rather than only about what
+    # came back: a fetch that asked the second host after bytes had arrived and hashed wrong would look identical in its own
+    # output (docs/DECISIONS.md entry 759).
     def log_message(self, *a): pass
+    def note(self):
+        with open(LOG, "a") as f:
+            f.write(self.path + "\n")
     def do_GET(self):
-        if self.path != "/big.bin":
+        self.note()
+        if self.path == "/flaky.bin":
+            # 502 for the first two requests, then the bytes: the shape a host answers with during an outage.
+            n = 0
+            if os.path.exists(COUNT):
+                n = int(open(COUNT).read().strip() or "0")
+            n += 1
+            open(COUNT, "w").write(str(n))
+            if n <= 2:
+                self.send_error(502); return
+            self.path = "/small.bin"
+        if self.path == "/always502.bin":
+            self.send_error(502); return
+        if self.path == "/drip.bin":
+            # Some bytes and then nothing: the shape that made the second URL get asked onto the first server's partial.
+            self.send_response(200)
+            self.send_header("Content-Length", str(os.path.getsize(SMALL)))
+            self.end_headers()
+            with open(SMALL, "rb") as f:
+                self.wfile.write(f.read(5))
+            try:
+                self.wfile.flush()
+            except Exception:
+                return
+            time.sleep(3)
+            return
+        if self.path in ("/small.bin", "/archive/small.bin"):
+            # A payload that finishes inside one attempt, for the cases about which host was asked rather than about resuming.
+            size = os.path.getsize(SMALL)
+            self.send_response(200)
+            self.send_header("Content-Length", str(size))
+            self.end_headers()
+            with open(SMALL, "rb") as f:
+                self.wfile.write(f.read())
+            return
+        if self.path not in ("/big.bin", "/archive/big.bin"):
             self.send_error(404); return
         size = os.path.getsize(PATH)
         rng = self.headers.get("Range"); start = 0
@@ -84,10 +131,14 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.HTTPServer(("127.0.0.1", PORT), H).serve_forever()
 PY
 port=8937
-python3 "$work/serv.py" "$work/big.bin" "$port" 0.35 & srv=$!
+python3 "$work/serv.py" "$work/big.bin" "$port" 0.35 "$work/requests.txt" "$work/flaky.count" "$work/small.bin" & srv=$!
 for _ in $(seq 1 40); do (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null && break; sleep 0.1; done
 pin=$(sha256sum "$work/big.bin" | cut -d' ' -f1)
 url="http://127.0.0.1:$port/big.bin"
+# The small payload and its pin: cases 7 to 9 are about which host was asked and in what order, so they need a download that
+# finishes inside one attempt rather than one that has to resume.
+smallurl="http://127.0.0.1:$port/small.bin"
+smallpin=$(sha256sum "$work/small.bin" | cut -d' ' -f1)
 export ANYANDROID_FETCH_CACHE="$work/cache"
 export ANYANDROID_FETCH_MAX_TIME=1
 . scripts/fetch.sh
@@ -174,5 +225,103 @@ else
   fail "a fetch with an older pin's partial in the cache did not finish: $(tail -1 "$work/log6.txt")"
 fi
 
+# 7: a host that answers 502 waits before the next attempt, and the waits come in order. The attempt ceiling and the wait cap
+# are lowered here so the row spends three seconds rather than eighty: the shipped values are what a real fetch needs, and the
+# sequence is the claim, not the size of the numbers.
+export ANYANDROID_FETCH_CACHE="$work/cacheflaky"
+export ANYANDROID_FETCH_ATTEMPTS=4
+export ANYANDROID_FETCH_BACKOFF_MAX=2
+export ANYANDROID_FETCH_MAX_TIME=10
+: > "$work/log7.txt"
+if fetch_pinned "rowflaky" "http://127.0.0.1:$port/flaky.bin" "$work/of.bin" "$smallpin" > "$work/log7.txt" 2>&1; then
+  waits=$(sed -n 's/.*so it waits \([0-9]*\)s and tries.*/\1/p' "$work/log7.txt" | tr '\n' ' ' | sed 's/ $//')
+  n=$(grep -c 'attempt [0-9]* from' "$work/log7.txt" || true)
+  if [ "$waits" = "1 2" ] && [ "$n" = 3 ] && [ "$(sha256sum "$work/of.bin" | cut -d' ' -f1)" = "$smallpin" ]; then
+    ok "a 502 waited ${waits} seconds in that order across $n attempts and the third attempt fetched the bytes"
+  else
+    fail "a 502 did not wait in order: waits '$waits' over $n attempt(s)"
+  fi
+else
+  fail "a 502 that clears on the third attempt was reported as a failure: $(tail -1 "$work/log7.txt")"
+fi
+
+# 8: the second URL is asked only after the first gave no bytes at all, and its answer is the one used.
+export ANYANDROID_FETCH_CACHE="$work/cachemirror"
+export ANYANDROID_FETCH_ATTEMPTS=2
+export ANYANDROID_FETCH_BACKOFF_MAX=0
+before=$(grep -c '' "$work/requests.txt" 2>/dev/null || echo 0)
+: > "$work/log8.txt"
+if fetch_pinned "rowmirror" "http://127.0.0.1:$port/always502.bin" "$work/om.bin" "$smallpin" "http://127.0.0.1:$port/archive/small.bin" > "$work/log8.txt" 2>&1; then
+  asked=$(tail -n +$((before + 1)) "$work/requests.txt" 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ $//')
+  case "$asked" in
+    *"/always502.bin"*"/archive/small.bin"*)
+      if [ "$(sha256sum "$work/om.bin" | cut -d' ' -f1)" = "$smallpin" ] && grep -q 'gave no bytes at all, so the second URL is asked' "$work/log8.txt"; then
+        ok "the second URL was asked after the first gave no bytes, and its bytes hashed to the pin: $asked"
+      else
+        fail "the second URL was asked but the file does not hash to the pin, or the reason was not named"
+      fi
+      ;;
+    *)
+      fail "the second URL was not asked after the first gave no bytes; the requests were: $asked"
+      ;;
+  esac
+else
+  fail "a fetch whose first URL never yields and whose second does was reported as a failure: $(tail -1 "$work/log8.txt")"
+fi
+
+# 9: bytes that arrive and hash wrong must NOT fall through to the second URL. This is the case that would turn a corrupted
+# download into a successful-looking one: the first host served a complete file, the pin disagrees, and a second host that
+# happens to serve the right bytes would make the fetch look like a network problem that a mirror fixed.
+export ANYANDROID_FETCH_CACHE="$work/cachecorrupt"
+before=$(grep -c '' "$work/requests.txt" 2>/dev/null || echo 0)
+: > "$work/log9.txt"
+if fetch_pinned "rowcorrupt" "$smallurl" "$work/oc2.bin" 3333333333333333333333333333333333333333333333333333333333333333 "http://127.0.0.1:$port/archive/small.bin" > "$work/log9.txt" 2>&1; then
+  fail "a download that hashed wrong was reported as a success"
+else
+  asked=$(tail -n +$((before + 1)) "$work/requests.txt" 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ $//')
+  last=$(tail -1 "$work/log9.txt")
+  case "$asked:$last" in
+    *"/archive/small.bin"*)
+      fail "bytes that hashed wrong fell through to the second URL, which makes a corrupted download look like a network failure: $asked"
+      ;;
+    *"is not a slow runner"*)
+      ok "bytes that hashed wrong stopped at the first URL and the second was never asked: $asked"
+      ;;
+    *)
+      fail "a wrong digest did not stop with its own sentence: $last"
+      ;;
+  esac
+fi
+# 10: bytes that arrive and then stall must NOT be handed to the second URL. The mirror would resume onto the first server's
+# partial, and a prefix of a different object that then hashes wrong comes back as "the pinned input changed under us" -
+# blaming the pin for a network fault. The failure has to stand, and its own line has to name the bytes it has.
+export ANYANDROID_FETCH_CACHE="$work/cachedrip"
+export ANYANDROID_FETCH_ATTEMPTS=2
+export ANYANDROID_FETCH_BACKOFF_MAX=0
+# A one-second ceiling with three seconds of silence: the transfer times out with bytes on disk, which is the state this case
+# is about, and it costs the row four seconds rather than twelve.
+export ANYANDROID_FETCH_MAX_TIME=1
+before=$(grep -c '' "$work/requests.txt" 2>/dev/null || echo 0)
+: > "$work/log10.txt"
+if fetch_pinned "rowdrip" "http://127.0.0.1:$port/drip.bin" "$work/od.bin" "$smallpin" "http://127.0.0.1:$port/archive/small.bin" > "$work/log10.txt" 2>&1; then
+  fail "a transfer that stalled after five bytes was reported as a success"
+else
+  asked=$(tail -n +$((before + 1)) "$work/requests.txt" 2>/dev/null | sort -u | tr '\n' ' ' | sed 's/ $//')
+  case "$asked" in
+    *"/archive/small.bin"*)
+      fail "bytes on disk were handed to the second URL, which would resume another server's bytes onto them: $asked"
+      ;;
+    *)
+      if grep -q 'then stalled, so the second URL is not asked' "$work/log10.txt" && grep -q 'holds 5 byte(s)' "$work/log10.txt"; then
+        ok "a stalled transfer was not handed to the second URL, and its own line names the 5 byte(s) on disk"
+      else
+        fail "a stalled transfer stopped without saying how many bytes it has: $(tail -2 "$work/log10.txt" | tr '\n' ' ')"
+      fi
+      ;;
+  esac
+fi
+unset ANYANDROID_FETCH_ATTEMPTS ANYANDROID_FETCH_BACKOFF_MAX
+unset ANYANDROID_FETCH_MAX_TIME
+
 if [ "$failures" -ne 0 ]; then echo "fetch loop: $failures failure(s)"; exit 1; fi
-echo "fetch loop: the retry loop resumes, stops on no progress, refuses wrong bytes, and reuses the cache"
+echo "fetch loop: the retry loop resumes, stops on no progress, refuses wrong bytes, reuses the cache, waits in order on a 502, asks a second URL only when the first gave no bytes, and never lets a wrong digest reach it"

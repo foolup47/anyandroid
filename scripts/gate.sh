@@ -705,6 +705,7 @@ step bash scripts/row-build-output-capture.sh
 # Two callees that differ in whether they use the red zone, called through the loader (entry 746).
 step bash scripts/row-redzone-call.sh
 step bash scripts/row-shim-publish.sh
+step bash scripts/row-shim-diagnostic-prints.sh
 if [ "$count_only" = 1 ]; then
   echo "gate: $rows rows"
   exit 0

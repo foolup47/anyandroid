@@ -748,6 +748,9 @@ jobs:
       # The shim DLL's path outlives the directory its build removes (docs/DECISIONS.md entry 758).
       - name: The shim DLL is published where a consumer can open it
         run: bash scripts/ci-log.sh bash scripts/row-shim-publish.sh
+      # The two prints that make the next Windows run answer instead of ask (docs/DECISIONS.md entry 759).
+      - name: The shim's diagnostic prints, and that neither can fail a build
+        run: bash scripts/ci-log.sh bash scripts/row-shim-diagnostic-prints.sh
       # The newest entry's diff section against the commit's own diff (docs/DECISIONS.md entry 716).
       - name: The entry's stated diff against the commit's diff
         run: bash scripts/ci-log.sh python3 scripts/row-entry-numstat.py
