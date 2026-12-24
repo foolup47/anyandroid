@@ -81,6 +81,10 @@ def measure(out, pattern, keys, what, text, row=None):
             ROWS[key] = row
     if m:
         out.update(zip(keys, m.groups()))
+    elif row and not any(row in line for line in text.splitlines() if line.startswith('==== ')):
+        # The row is not in this log at all, so it cannot have printed anything: a fragment says nothing about a row it
+        # never ran, and --check names that figure as not compared with the row that would produce it (entry 749).
+        return
     elif 'skipped' not in text:
         # "skipped" without requiring the colon: the gate's own skip lines are written `<name>: skipped, <reason>`, and a
         # checker that demanded `skipped:` exited 1 on both runners the first time a row used the gate's convention
@@ -88,6 +92,24 @@ def measure(out, pattern, keys, what, text, row=None):
         # signal.
         raise SystemExit('entry-figures: %s printed neither a count nor a skip line, so nothing says whether it measured'
                          % what)
+
+
+def rows_present(log):
+    """The row scripts whose blocks this log carries.
+
+    A log can be a fragment: CI runs rows one at a time through ci-log.sh into a job's own log, and such a log cannot carry
+    the figures of a row it never ran. That is a not-compared and it is named, not a defect - but a log that carries none of
+    the rows these figures come from measured nothing, and that is a failure rather than a quiet pass (docs/DECISIONS.md
+    entry 749).
+    """
+    names = set()
+    for line in log.splitlines():
+        if not line.startswith('==== '):
+            continue
+        m = re.search(r'(row-[A-Za-z0-9_.-]+\.(?:sh|py))', line)
+        if m:
+            names.add(m.group(1))
+    return names
 
 
 def row_skipped(log, row):
@@ -239,6 +261,11 @@ def main():
         stated[key] = value.strip()
     failures = 0
     skipped = []
+    present = rows_present(LOG[0])
+    if not (set(ROWS.values()) & present):
+        print('entry-figures: FAILED: this log carries none of the rows these figures come from (%s), so it measured '
+              'nothing and nothing here can be certified' % ', '.join(sorted(set(ROWS.values()))))
+        failures += 1
     for key, value in sorted(fresh.items()):
         if key not in stated:
             base, host = split_host(key)
@@ -262,8 +289,12 @@ def main():
             # Stated for another host, and this host cannot measure it: named, with the host, rather than silently skipped.
             skipped.append('%s (stated for %s)' % (key, host))
             continue
-        if ROWS.get(key) and row_skipped(LOG[0], ROWS[key]):
-            skipped.append('%s (its row, %s, skipped on %s)' % (key, ROWS[key], HOST))
+        row = ROWS.get(key)
+        if row and row not in rows_present(LOG[0]):
+            skipped.append('%s (its row, %s, is not in this log, so %s could not have printed it)' % (key, row, row))
+            continue
+        if row and row_skipped(LOG[0], row):
+            skipped.append('%s (its row, %s, skipped on %s)' % (key, row, HOST))
             continue
         print('entry-figures: FAILED: entry %s states %s = %s and this host printed no such figure, so the row cannot tell '
               'a figure from a key nothing produces' % (number, key, stated[key]))
