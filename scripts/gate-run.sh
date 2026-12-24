@@ -23,7 +23,22 @@ newest_entry() {
   grep -o '^## [0-9][0-9]*\.' "${GATE_RECORD:-docs/DECISIONS.md}" 2>/dev/null | tail -1 | tr -dc '0-9'
 }
 
-# Put the merge line where `scripts/bundle.sh` reads it: `/downloads/<entry>-merge.log`. The first version of this printed
+# Where the shipped files go. `/downloads` exists on the machine that writes the bundles and nowhere else, and a row that
+# copies into it can only ever pass on that machine: the CI runners have no such directory, so the copy failed there and the
+# row redded for the host rather than for the tree (docs/DECISIONS.md entry 777). The directory is a variable the caller can
+# set, and the default is `/downloads` where it exists and `target` where it does not, so the copy happens everywhere and the
+# line says where it went.
+ship_dir() {
+  if [ -n "${GATE_SHIP_DIR:-}" ]; then
+    printf '%s' "$GATE_SHIP_DIR"
+  elif [ -d /downloads ]; then
+    printf '%s' /downloads
+  else
+    printf '%s' target
+  fi
+}
+
+# Put the merge line where `scripts/bundle.sh` reads it: `<ship dir>/<entry>-merge.log`. The first version of this printed
 # nothing and copied nothing, and the gate after it still needed the file copied by hand - a check that cannot fail for the
 # reason it names. This one refuses by name when the record yields no entry and when the copy fails.
 ship_merge() {
@@ -33,7 +48,7 @@ ship_merge() {
     echo "gate-run: FAILED: no entry heading in ${GATE_RECORD:-docs/DECISIONS.md}, so the merge line has nowhere named to go" >&2
     return 1
   fi
-  target="/downloads/${entry}-merge.log"
+  target="$(ship_dir)/${entry}-merge.log"
   if ! cp "$source" "$target"; then
     echo "gate-run: FAILED: could not write $target, which is where scripts/bundle.sh reads the merge line" >&2
     return 1

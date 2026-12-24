@@ -104,10 +104,11 @@ fi
 # against whatever the tree happens to hold - a check that reads the tree cannot prove the extraction (entry 776).
 printf '## 42. A synthetic entry\n\nbody\n' > "$work/record.md"
 printf 'gate: all rows passed (1 rows)\n' > "$work/merge.log"
-out=$(GATE_RECORD="$work/record.md" bash scripts/gate-run.sh --ship-merge "$work/merge.log" 2>&1) || true
-if [ -f /downloads/42-merge.log ] && grep -q 'where scripts/bundle.sh reads it' <<<"$out"; then
-  echo "gate schedule: the merge line is copied to /downloads/<entry>-merge.log, which is the path scripts/bundle.sh reads"
-  rm -f /downloads/42-merge.log
+# The destination is the row's own directory, not the machine's: a row that copies into /downloads can only pass on the host
+# that has it, which is how this case redded two CI jobs while the gate here was green (docs/DECISIONS.md entry 777).
+out=$(GATE_RECORD="$work/record.md" GATE_SHIP_DIR="$work/ship" bash -c 'mkdir -p "$GATE_SHIP_DIR" && bash scripts/gate-run.sh --ship-merge "$1"' _ "$work/merge.log" 2>&1) || true
+if [ -f "$work/ship/42-merge.log" ] && grep -q "the merge line is also at $work/ship/42-merge.log" <<<"$out"; then
+  echo "gate schedule: the merge line is copied to the directory the caller names, and the line says where it went"
 else
   fail "the merge line was not copied to the path the bundle reads: $out"
 fi

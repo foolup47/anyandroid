@@ -23,7 +23,20 @@ fail() { echo "object families: FAILED: $1"; failures=$((failures + 1)); }
 
 row_started=$(date +%s)
 coverage_started=$(date +%s)
-clean=$(bash scripts/row-arm64-object-coverage.sh 2>&1) || fail "the coverage row exited non-zero, so the pass this row checks did not complete"
+# The coverage row is itself a gate row, so the same census ran twice per gate and this row's whole cost was that second
+# run. The result is cached under `target/`, keyed by a hash of the coverage row's own source and the object it measures, so
+# a changed input changes the key and the cache cannot go stale - and the line says which of the two happened, with the key
+# (docs/DECISIONS.md entry 777).
+coverage_key=$({ cat scripts/row-arm64-object-coverage.sh; bash scripts/arm64-object.sh 2>/dev/null | xargs -r sha256sum 2>/dev/null; } | sha256sum | cut -d' ' -f1)
+coverage_cache="target/coverage-${coverage_key}.txt"
+if [ -s "$coverage_cache" ]; then
+  clean=$(cat "$coverage_cache")
+  echo "object families: reused a cached coverage result, key ${coverage_key}"
+else
+  clean=$(bash scripts/row-arm64-object-coverage.sh 2>&1) || fail "the coverage row exited non-zero, so the pass this row checks did not complete"
+  printf '%s\n' "$clean" > "$coverage_cache" 2>/dev/null || true
+  echo "object families: computed the coverage row, key ${coverage_key}"
+fi
 coverage_seconds=$(( $(date +%s) - coverage_started ))
 # Where the time goes, because this row stopped finishing inside one command and "the row does more work" and "the host got
 # slower" are different problems: the coverage row is the heavy half, and the line says how much of this row's time is its

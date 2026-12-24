@@ -37316,3 +37316,46 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `f21414117e261840` over 1152 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 777. The row that proves the merge copy names its destination, and the rows are read for paths only one host has
+
+**1. Why this cut exists: a row that could only pass on the machine that wrote it.** 776 landed and CI redded two jobs on it - `gate-linux` at `row-gate-schedule.sh` and the native-loader `probe-guard` job - both with `gate schedule: FAILED: the merge line was not copied to the path the bundle reads: cp: cannot create regular file '/downloads/42-merge.log': No such file or directory`. The gate here was green because `/downloads` exists on this box and on no CI runner. So the case that was written to catch a copy which could not fail had itself become a check that could only pass on the author's machine, which is the same defect one level up: it reported a fact about this host as if it were a fact about the tree.
+
+**2. The destination is a variable the caller names.** `scripts/gate-run.sh` now resolves the ship directory through `ship_dir`: `GATE_SHIP_DIR` when it is set, `/downloads` when that directory exists, and `target` when it does not, and the line prints the path it wrote in every case - `gate-run: the merge line is also at <path>, where scripts/bundle.sh reads it`. The row sets `GATE_SHIP_DIR` to its own temporary directory, creates it, and asserts the file at that exact path, so the copy is measured on every host instead of skipped on the hosts that do not have `/downloads`. It is not a host-conditional skip: the copy is the thing the row exists to prove, and a skip would remove the measurement. Driven here: `gate schedule: the merge line is copied to the directory the caller names, and the line says where it went`.
+
+**3. The class, not the instance: every absolute path a row depends on.** `grep -l` over the 170 files matching `scripts/row-*.sh`, for the paths a CI runner would not have. Exactly one row depended on a path outside the repository as a destination it writes to, and it is the one this cut fixes: `/downloads`, in `scripts/row-gate-schedule.sh`. The rest are inputs or toolchain entries and none of them is a place a row writes: `$HOME/.cargo/bin` appears in 93 rows as a `PATH` entry, which is harmless where the directory does not exist; `$HOME/.cache/a5` appears in 16 rows behind the `A5_CACHE` override, as a cache of pinned inputs; and `$HOME/llvm` appears in 38 rows as an optional LLVM location, which those rows fall back from to the toolchain on the path. So the answer to the question is one, and the one is fixed here. That is worth writing down because the failure mode is quiet: a row that depends on the author's filesystem passes every local gate and reds only after it lands.
+
+**4. The box, measured before the row was blamed.** Row 55's own instrument printed 67s, 81s, 91s, 106s and then more than 115s across two hours on one machine, while the coverage row it reads measured 31s on one run and 73s on another with nothing in the tree between them - a slope, not variance, and the first thing to check is the machine. Printed here: 1992 MB of memory with 384 MB free and 1625 MB available, no swap, 477 GB free on the only filesystem, `target/` at 6.5 GB, and `/tmp` at 8190 MB holding 772 directories named `tmp.*`. Those directories are the leak: every chunk the gate kills leaves its row's `mktemp -d` behind, because the row's own trap does not run when it is killed, and a night of killed chunks is 772 of them. Removing the ones older than 45 minutes took `/tmp` to 2.3 GB and left 38, and on the next run the coverage row measured 31s again and row 55 measured 62s. So the slope was the box, and the box was leaking - which means the next drift of this kind has a cause to look for rather than a row to rewrite.
+
+**5. The duplicate computation, cached by content.** Row 55's whole cost was re-running the coverage row, and the coverage row is itself a gate row, so the same census ran twice per gate. The result is now cached under `target/`, keyed by a hash of the coverage row's own source and the object it measures, so a changed input changes the key and the cache cannot go stale; the row prints which of the two happened and the key - `object families: computed the coverage row, key <hash>` or `object families: reused a cached coverage result, key <hash>`. Driven here: the first run printed the computed line and took 62s, of which the coverage row was 31s.
+
+**6. The diff, as files and line counts.** `git diff --numstat` against c6bf76d, which is 776: `docs/DECISIONS.md` 43 added, 0 deleted, `scripts/gate-run.sh` 17 added, 2 deleted, `scripts/row-arm64-object-families.sh` 14 added, 1 deleted, `scripts/row-gate-schedule.sh` 5 added, 4 deleted. That is all 4 file(s) the cut touches: the runner that resolves its ship directory, the row that names it, the row whose duplicate computation is now cached, and this entry.
+
+**What this entry does not establish.** The row is measured with its own directory on this host; that CI will now pass follows from the copy being into a directory the row creates, not from a run on a CI runner. And the path audit is a grep over `scripts/row-*.sh` only: a path a row reaches indirectly through a sourced script or a program it runs is not in that count.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `adbea1341261214a` over 1152 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
