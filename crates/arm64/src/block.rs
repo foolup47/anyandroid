@@ -472,6 +472,47 @@ pub const COVERED: &[(&str, u32, u32, u8)] = &[
     ("ldur_d", 0xffe0_0c00, 0xfc40_0000, RD | RN | ZR_OK),
 ];
 
+/// The forms the builder classified while it ran, as the builder named them.
+///
+/// The coverage row used to ask this question of the case bytes with its own copy of the table's predicate, so it agreed
+/// with the builder by construction and could not tell a word the builder classified from a word that merely sits in a
+/// case file (docs/DECISIONS.md entry 747). The answer is recorded here instead, at the point the arm names itself, so the
+/// set a row compares to `COVERED` is the set the builder returned on the words it actually built.
+#[cfg(feature = "form-census")]
+pub mod form_census {
+    use super::COVERED;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// One bit per `COVERED` row, in table order.
+    const WORDS: usize = (COVERED.len() + 63) / 64;
+    static SEEN: [AtomicU64; WORDS] = [const { AtomicU64::new(0) }; WORDS];
+
+    /// Record that the builder classified a word as `name`. A name no row claims is dropped rather than counted: this is a
+    /// census of the published table, and an arm that names something else is the arm-row row's finding, not this one's.
+    pub fn note(name: &str) {
+        if let Some(i) = COVERED.iter().position(|(n, ..)| *n == name) {
+            SEEN[i / 64].fetch_or(1 << (i % 64), Ordering::Relaxed);
+        }
+    }
+
+    /// The names the builder returned, in table order.
+    pub fn seen() -> Vec<&'static str> {
+        let mut out = Vec::new();
+        for (i, (name, ..)) in COVERED.iter().enumerate() {
+            if SEEN[i / 64].load(Ordering::Relaxed) & (1 << (i % 64)) != 0 {
+                out.push(*name);
+            }
+        }
+        out
+    }
+
+    /// Every name in the table, in table order: the other side of the comparison, read from the builder's own list rather
+    /// than from a parser that could disagree with it.
+    pub fn covered() -> Vec<&'static str> {
+        COVERED.iter().map(|(name, ..)| *name).collect()
+    }
+}
+
 /// The form a word matches and the fields in which its register 31 is the stack pointer, or `None` when no form matches.
 /// First match wins, and the table is ordered so the narrower forms come first.
 /// Which row a word matches, and the fields it declares. Nothing in `translate` calls this any more - the guard that did is
@@ -743,6 +784,14 @@ pub fn build(mem: &[u8], pc: u64, max_insns: usize) -> Result<Block, BuildError>
         // (docs/DECISIONS.md entry 677).
         let named_so_far = a.arm;
         let translated = translate(&mut a, word, at);
+        // Recorded before the name is restored: a later word's arm sets its own name and the restore below clears it, so a
+        // census written after the restore would see only each block's first word (docs/DECISIONS.md entry 747).
+        #[cfg(feature = "form-census")]
+        if translated.is_ok() {
+            if let Some(name) = a.arm {
+                form_census::note(name);
+            }
+        }
         if insns > 0 {
             a.arm = named_so_far;
         }

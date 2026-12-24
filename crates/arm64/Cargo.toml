@@ -10,6 +10,11 @@ license.workspace = true
 # the native arm of the P0 case in the same process as the interpreter and the translator, so the
 # three medians come from one process on one host (docs/DECISIONS.md entry 707).
 
+[features]
+# A census of the forms the builder classified while it ran, recorded where it classifies rather than re-derived from the
+# case bytes by a reader. Off by default so the dispatch pays nothing for a row's question (docs/DECISIONS.md entry 747).
+form-census = []
+
 [dev-dependencies]
 anyandroid-native = { path = "../native" }
 

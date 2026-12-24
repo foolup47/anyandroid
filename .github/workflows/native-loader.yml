@@ -210,7 +210,7 @@ jobs:
       - name: The shim versions row's failure branches
         run: bash scripts/ci-log.sh bash scripts/row-shim-versions-numbers-mutations.sh
       - name: Every form the builder covers, against the committed cases
-        run: bash scripts/ci-log.sh bash scripts/row-arm64-form-coverage.sh
+        run: bash scripts/ci-log.sh bash scripts/row-arm64-form-census.sh
       - name: P0 through the translator, against the interpreter
         run: bash scripts/ci-log.sh bash scripts/row-arm64-translate-bench.sh
       - name: arm64 body call

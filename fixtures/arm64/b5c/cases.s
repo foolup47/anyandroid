@@ -638,7 +638,7 @@ vec:
     AA_DATA_END b5c_9
 
 // The 32-bit logical families and rev, which P0's executed stream refused 965 times before entry 716: one case per form, so
-// the form-coverage row has a committed case for each of them (docs/DECISIONS.md entry 716). Each case writes only the two
+// the form-census row has a committed case for each of them (docs/DECISIONS.md entry 716). Each case writes only the two
 // registers it declares for comparison, because a case that writes a third one is a register nothing checks.
 
 // compare: x0 x1

@@ -357,7 +357,7 @@ step bash scripts/row-fs-writers.sh
 step bash scripts/row-guard-null-repro.sh
 step bash scripts/row-guard-null-repro-detector.sh
 step bash scripts/row-shim-versions-numbers-mutations.sh
-step bash scripts/row-arm64-form-coverage.sh
+step bash scripts/row-arm64-form-census.sh
 step bash scripts/row-arm64-translate-bench.sh
 step bash scripts/row-arm64-body-call.sh
 step bash scripts/row-arm64-sp-sweep.sh

@@ -254,6 +254,20 @@ fn lanes_exercised(
 }
 
 fn main() -> ExitCode {
+    let code = run();
+    // On stderr, like every other line that is not a summary: the row reads stdout for the one summary line per fixture
+    // and a second line that looks like a statement about the run pushed its counts out of the parser (docs/DECISIONS.md
+    // entries 679 and 747). Printed on every exit path, including the ones that stop before any case runs, so a corpus the
+    // pair cannot drive still says what the builder built rather than saying nothing.
+    #[cfg(feature = "form-census")]
+    {
+        let seen = anyandroid_arm64::block::form_census::seen();
+        eprintln!("pair form census: {} {}", seen.len(), seen.join(" "));
+    }
+    code
+}
+
+fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 4 {
         eprintln!("usage: pair <blob> <base-hex> <symbols> [--self-check]");

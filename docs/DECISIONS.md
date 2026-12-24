@@ -35972,3 +35972,53 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `4379bf1d3d834aa3` over 1139 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 747. The builder's own census replaces a byte scan that called 109 forms exercised while the builder classified 26
+
+**1. What the old row said, and where the sentence came from.** `scripts/row-arm64-form-coverage.sh` printed `arm64 form coverage: 109 covered form(s), every one exercised by a committed case`. It reached that sentence without running the builder: it parsed `COVERED` out of `crates/arm64/src/block.rs`, scanned every 4-byte window of every committed case file, and called a form exercised when some window matched the table's mask and value. The number was a byte scan. The sentence was about execution.
+
+**2. Why it could not fail for the reason it named.** Three things, and the third is the strongest. The scan was a second implementation of the table's predicate, written in Python, so it agreed with the builder by construction and no change to the builder could make it disagree. It counted any window in the file, so a word that sits in a case and is never fed to the builder counted the same as one the builder built. And the function it mirrored, `covered_form`, is `#[cfg(test)]` and has no caller in the dispatch at all: the shipped path is `translate`, called from `build`, and each arm names itself there. The row was re-implementing a predicate the code that runs does not use.
+
+**3. What replaced it.** The builder records its own answer. `crates/arm64/Cargo.toml` gains a `form-census` feature, off by default so the dispatch pays nothing; `block.rs` gains a `form_census` module holding one bit per `COVERED` row, and `build()` notes the arm's own name for every word it accepts, before the name is restored for the block's later words - a census written after that restore would see only each block's first word. `pair.rs` prints `pair form census: N <names>` on stderr on every exit path, including the ones that stop before running a case, so a corpus the pair cannot drive still reports what the builder built rather than saying nothing. Nothing else in the builder changed.
+
+**4. What the census says.** Across the 24 corpora the gate drives through `pair`, the builder classifies 26 distinct forms. `COVERED` publishes 109. So 83 covered forms have no executed case in any committed corpus, and the old sentence was false for them. The mechanisms, each checked: sp-sweep has 187 agreed cases and a census of one name, `adr`, because the block starts at the case entry, `adr` is the first word, and the case's own `sub sp, ...` word is refused inside `build` by the stack-pointer guard, so the block ends there and the case word is never classified as a form, while the interpreter runs that same word as one. b5a's case words are refused outright - `Unsupported`, word 0x0e023c00 among them - so nothing is classified. And seven corpora - b6a, b6b, b6c, b6e, b6f, b6g, b7a - never reach the builder at all, because `pair` stops at "no `in` symbol" before any case runs; their words are exercised by their own rows through the interpreter.
+
+**5. What the row asserts now, and what it does not.** It asserts that no name the builder classified is outside `COVERED`, and that the census is not empty - a row that measured nothing would otherwise be green. It does not assert that every covered form has an executed case, because that is false today: it reports the count and prints the 83 names, one per line, under `no executed case:`, as a block rather than a sentence. And the row is renamed `scripts/row-arm64-form-census.sh`, with its log line changed from `form coverage` to `form census`, so the name of the row and the line it prints say what is measured. A row that changed its meaning and kept its name would be the same defect wearing a new assertion.
+
+**6. The refusals, driven.** One corpus alone - b1a - reports `movn_w` as having no executed case though the full drive classified it, so a form that loses its executed case is noticed rather than assumed. A census doctored with `not_a_covered_form` is refused by name, so a name outside the published list cannot enter silently. The parser that reads `COVERED` is tied to the code's own count, printed by the `covered_forms_count` test from `COVERED.len()`, so a parse that finds nothing is red rather than green. And the census build's own output is captured and printed on failure, so a build that did not run cannot read as a census of zero.
+
+**7. What this entry does not establish.** It does not raise the classified count: 83 covered forms still have no executed case, and this cut only makes that visible and counted where the gate reads it. It does not touch the seven corpora the pair never drives - giving them an `in` symbol is its own question - and it does not add cases. Nothing here is host-dependent: the census is recorded in the builder on every host the gate runs on, so no reading is owed to a host that has a property this one lacks.
+
+**8. The block this entry shipped with was malformed, and the row read it.** The first version of this entry carried two opening markers and two closing markers around its figures: the generator's output already carries its own marker lines, and the block was pasted in with a second pair. `entry-figures.py --check` read the second opening marker as a key, printed it among the figures not compared on this host, and exited 0 - a green line about a defect in the entry. The block is one pair now, and the check refuses what it cannot parse: more than one opening or closing marker is a malformed block named by count, a line that is not a `key value` pair is named as it stands, and a stated key this host prints no figure for is a failure that says so rather than a note about an absent object. All three refusals are driven: a doubled block reds naming the counts, a `ghost_figure` line reds naming the key, and a bare `<!--` line reds naming the line. The comment in `fixtures/arm64/b5c/cases.s` that named the old row is updated with it, and that fixture's `../cases.s` pin is updated to the file's new hash, because the pin covers the source text as well as the bytes built from it.
+
+**9. The diff, as files and line counts.** `git diff --numstat` against b841277, which is 746: `.github/workflows/native-loader.yml` 1 added, 1 deleted, `crates/arm64/Cargo.toml` 5 added, 0 deleted, `crates/arm64/examples/pair.rs` 14 added, 0 deleted, `crates/arm64/src/block.rs` 49 added, 0 deleted, `docs/DECISIONS.md` 50 added, 0 deleted, `fixtures/arm64/b5c/cases.s` 1 added, 1 deleted, `fixtures/arm64/b5c/prebuilt/pins.txt` 1 added, 1 deleted, `scripts/entry-figures.py` 37 added, 6 deleted, `scripts/gate.sh` 1 added, 1 deleted, `scripts/row-arm64-form-census.sh` 155 added, 0 deleted, `scripts/row-arm64-form-coverage.sh` 0 added, 164 deleted. That is all 11 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** Already stated in section 7 and repeated here so the closer is not skipped: the cut does not close the coverage gap, it measures it; 83 covered forms have no executed case; the seven corpora the pair never drives are untouched; and no case was added.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `64e15535c56c59ea` over 1139 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
