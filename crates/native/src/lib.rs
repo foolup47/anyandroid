@@ -873,7 +873,7 @@ impl Image {
         // read-only, and only then does anything of the object's run (entry 88).
         image.apply_relro()?;
         // The arrays, now that every slot holds what its relocation wrote, and only then the object's own code.
-        image.read_startup_arrays();
+        image.read_startup_arrays()?;
         // The guest's thread block, before the object's start-up code runs: the loader is what decides to call that code, so
         // it is what has to be able to support it (docs/DECISIONS.md entry 722). Idempotent, so an example that already
         // built one gets it back unchanged, and a host whose C library owns `%fs` gets a report and no write.
@@ -1736,36 +1736,104 @@ impl Image {
     /// object's constructors silently do not run. The pinned arm64 object carries 58 such slots and the x86_64 one 56, all
     /// zero in the file; the run that found this called `main` on the x86_64 object and died on the first static it touched
     /// (docs/DECISIONS.md entry 719).
-    fn read_startup_arrays(&mut self) {
+    fn read_startup_arrays(&mut self) -> Result<(), LoadError> {
         // The row that proves the ordering drives the old order through this hook: with `ANYANDROID_ARRAYS_EARLY` set,
         // `read_startup` reads the arrays before relocation and this does not read them again, which is exactly the
         // ordering the defect had. A row that only counted the entries afterwards could not tell the two apart
         // (docs/DECISIONS.md entry 719).
         if std::env::var_os("ANYANDROID_ARRAYS_EARLY").is_some() {
-            return;
+            return Ok(());
         }
         // Read as absolute addresses, not as offsets: `function_array` adds the base because the slots it was written for
         // hold offsets, and after relocation a slot holds the address itself - adding the base again lands in unmapped
         // memory, which is what the first version of this fix did and what the row's first run caught.
-        self.init_array = self.array_after_relocation(DT_INIT_ARRAY, DT_INIT_ARRAYSZ);
-        self.fini_array = self.array_after_relocation(DT_FINI_ARRAY, DT_FINI_ARRAYSZ);
+        self.init_array = self.array_after_relocation(DT_INIT_ARRAY, DT_INIT_ARRAYSZ)?;
+        self.fini_array = self.array_after_relocation(DT_FINI_ARRAY, DT_FINI_ARRAYSZ)?;
+        Ok(())
     }
 
     /// The slots of an array as the relocations left them: absolute addresses, zero entries skipped.
-    fn array_after_relocation(&self, tag: i64, size_tag: i64) -> Vec<usize> {
-        let (Some(at), Some(size)) = (self.dynamic_value(tag), self.dynamic_value(size_tag)) else {
-            return Vec::new();
+    ///
+    /// The instrument behind the same variable as the relocation trace, and it is the one the load that produced entry 765
+    /// needed: the object applied every relocation, returned from the relro protect, and died before the stage print that
+    /// follows this call, so this is the only call left between the two (docs/DECISIONS.md entry 765). It prints the pair
+    /// the dynamic section holds, the base, the absolute range, the reservation it has to lie inside, the units the size is
+    /// in - bytes, bytes per element and entries, with the remainder that would prove the units wrong - and every element as
+    /// it is read. A range outside the reservation is refused rather than read, naming the side it fell outside on, because
+    /// a read past the mapping is a fault with no address in the trace that says where it came from.
+    fn array_after_relocation(&self, tag: i64, size_tag: i64) -> Result<Vec<usize>, LoadError> {
+        let trace = std::env::var_os("ANYANDROID_TRACE_RELOC").is_some();
+        let name = match tag {
+            DT_INIT_ARRAY => "DT_INIT_ARRAY",
+            DT_FINI_ARRAY => "DT_FINI_ARRAY",
+            _ => "an array",
         };
-        let mut out = Vec::new();
-        for i in 0..(size as usize) / 8 {
-            let v = unsafe {
-                std::ptr::read_unaligned((self.base + at as usize + i * 8) as *const u64)
+        let (Some(at), Some(size)) = (self.dynamic_value(tag), self.dynamic_value(size_tag)) else {
+            if trace {
+                eprintln!(
+                    "loader arrays: {name} or its size is not in this object's dynamic section, so there is no array to read"
+                );
+            }
+            return Ok(Vec::new());
+        };
+        // The element width this loop uses, printed rather than assumed: the loop below divides the size by it, so a size
+        // that is not a whole number of elements is the case where the two disagree and the walk runs past the array
+        // (docs/DECISIONS.md entry 765).
+        let per = 8usize;
+        let bytes = size as usize;
+        let entries = bytes / per;
+        let remainder = bytes % per;
+        let start = self.base + at as usize;
+        let end = start + bytes;
+        let (reserved_start, reserved_end) = self.reserved;
+        let inside = start >= reserved_start && end <= reserved_end;
+        if trace {
+            eprintln!(
+                "loader arrays: {name} d_ptr {at:#x} and d_val {size:#x} as the dynamic section holds them, base {:#x}",
+                self.base
+            );
+            eprintln!(
+                "loader arrays: {name} absolute range {start:#x}..{end:#x}, reservation {reserved_start:#x}..{reserved_end:#x}, inside the reservation: {inside}"
+            );
+            eprintln!(
+                "loader arrays: {name} units: {bytes} byte(s) at {per} byte(s) per element, so {entries} element(s) and {remainder} byte(s) left over"
+            );
+        }
+        if !inside {
+            let side = if start < reserved_start {
+                "below the reservation's start"
+            } else {
+                "above the reservation's end"
             };
+            let why = format!(
+                "{name} [{start:#x}..{end:#x}) falls {side}, so reading it would read memory this image never reserved: the reservation is {reserved_start:#x}..{reserved_end:#x}"
+            );
+            if trace {
+                eprintln!("loader arrays: refusing before the read: {why}");
+            }
+            return Err(LoadError::Unsupported(why));
+        }
+        let mut out = Vec::new();
+        for i in 0..entries {
+            let slot = start + i * per;
+            let v = unsafe { std::ptr::read_unaligned(slot as *const u64) };
+            if trace {
+                eprintln!(
+                    "loader arrays: {name} entry {i} of {entries} at {slot:#x} holds {v:#x}{}",
+                    if v == 0 { ", skipped as empty" } else { "" }
+                );
+            }
             if v != 0 {
                 out.push(v as usize);
             }
         }
-        out
+        if trace {
+            eprintln!(
+                "loader arrays: {name} read all {entries} element(s), the last index being {}, so the array is done here",
+                entries.wrapping_sub(1)
+            );
+        }
+        Ok(out)
     }
 
     /// Run the object's own start-up code: `DT_INIT` first, then `DT_INIT_ARRAY` in ascending order,

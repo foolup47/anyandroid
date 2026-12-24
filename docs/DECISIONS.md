@@ -36797,3 +36797,52 @@ Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are
 
 Executable tree: `329b1a1e986fcc45` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
 
+
+## 765. read_startup_arrays prints the pair, the units and every element, and refuses a range outside the reservation
+
+**1. The relro call is excluded too, and one call is left.** The Windows run of 764 printed the relro block, the protect call returned 0 and the range was read-only, so `apply_relro` did what it was asked and the death is after it. Between that return and the stage print at line 880 there is exactly one call: `read_startup_arrays` at 876, which reads `DT_INIT_ARRAY` and `DT_FINI_ARRAY` after the relocations have filled their slots and before any of the object's own code runs. So this cut instruments that call and nothing else, in the shape of the last two: print the numbers, refuse the range that should never have been given, and change no behaviour otherwise. Three instruments, three exclusions, and each one earned its place by being able to say "not here" rather than by naming the fault.
+
+**2. What it prints, in the order the numbers are computed.** For each array in turn: the pair the dynamic section holds, `d_ptr` and `d_val`, with the base beside them; the absolute range those two compute to, the reservation, and whether the range lies inside it, printed as a word rather than left for a reader to compare two ranges; then the units, explicitly - bytes, bytes per element, elements, and the bytes left over. The last of those is the one that would prove the units wrong: the loop divides the size by 8, so a size that is not a whole number of elements prints a non-zero remainder, and the walk that follows would run past the array into whatever is mapped next. Then every element as it is read - index, address and value - with each zero marked as skipped rather than silently dropped, and a marker after the last element that names the last index. Driven on this host against the shim this row builds:
+ `loader arrays: DT_INIT_ARRAY d_ptr 0x174098 and d_val 0x10 as the dynamic section holds them, base 0x7f81e0441000`, `loader arrays: DT_INIT_ARRAY absolute range 0x7f81e05b5098..0x7f81e05b50a8, reservation 0x7f81e0441000..0x7f81e05c4000, inside the reservation: true`, `loader arrays: DT_INIT_ARRAY units: 16 byte(s) at 8 byte(s) per element, so 2 element(s) and 0 byte(s) left over`, `loader arrays: DT_INIT_ARRAY entry 0 of 2 at 0x7f81e05b5098 holds 0x7f81e04f97b0`, `loader arrays: DT_INIT_ARRAY entry 1 of 2 at 0x7f81e05b50a0 holds 0x7f81e04a5a40`, `loader arrays: DT_INIT_ARRAY read all 2 element(s), the last index being 1, so the array is done here`, `loader arrays: DT_FINI_ARRAY d_ptr 0x1740a8 and d_val 0x8 as the dynamic section holds them, base 0x7f81e0441000`, `loader arrays: DT_FINI_ARRAY absolute range 0x7f81e05b50a8..0x7f81e05b50b0, reservation 0x7f81e0441000..0x7f81e05c4000, inside the reservation: true`, `loader arrays: DT_FINI_ARRAY units: 8 byte(s) at 8 byte(s) per element, so 1 element(s) and 0 byte(s) left over`, `loader arrays: DT_FINI_ARRAY entry 0 of 1 at 0x7f81e05b50a8 holds 0x7f81e04a5a00`, and `loader arrays: DT_FINI_ARRAY read all 1 element(s), the last index being 0, so the array is done here`
+
+**3. The refusal, and the side it names.** A range outside the reservation is refused before any element is read, and the message names the side it fell outside on with the reservation's bounds beside it, because a read past the mapping is a fault whose address says nothing about which array computed it. Driven by moving the array's `d_ptr` 4 MB past the mapping:
+ `loader arrays: refusing before the read: DT_INIT_ARRAY [0x7f7487aeb098..0x7f7487aeb0a8) falls above the reservation's end, so reading it would read memory this image never reserved: the reservation is 0x7f7487577000..0x7f74876fa000`
+
+**4. The row counts the array lines on both branches, and prints that block first.** `scripts/row-p0-control-stops.sh` sets the same variable and now counts `loader arrays: ` lines: a completed load that printed none is red, and a dead load prints the last line before the death and then all of them, ahead of the relro block and the relocation dump, because this is the newest instrument and the call the death is now between, and a reading below thousands of relocation lines is a reading nobody finds. Driven both ways. A load that completes prints `the startup-array instrument printed 11 line(s), the last being: loader arrays: DT_FINI_ARRAY read all 1 element(s), the last index being 0, so the array is done here`. A load made to die after the start-up array prints `the last line of the startup-array trace before the death, then all 6 line(s) of it`, the last of them being `loader arrays: DT_INIT_ARRAY read all 2 element(s), the last index being 1, so the array is done here`, and then the relro and relocation blocks below it.
+
+**5. Two things the run reported, recorded here rather than acted on.** The publish retry fired for real on that host: the row printed `shim publish: retrying onto a name this process alone can be holding: ...` and then `shim publish: the second name worked, so the first was held rather than unwritable`. That makes 759's held-name hypothesis the answer and 761's retry the reason that run measured anything at all, which is worth saying because a retry that never fires is a retry nobody can tell apart from a fix. And on that host class `p0-ceiling` and `arm64-translate-bench` both consumed their 600 second budgets rather than segfaulting in 18 seconds, which is the host-class behaviour already queued rather than something this cut changed.
+
+**6. What this entry does not establish.** The expectation is not confirmed here. A size read at the wrong width, or a count computed in the wrong units, is what this instrument would show, and on this host it shows neither: 16 bytes over 2 elements and 8 over 1, with no remainder, inside a reservation it names. Whether the Windows object's pair, units and elements read the same way is the next run's reading, and this host cannot answer it. The refusal is a guard rather than a fix. And the death being between two calls is not the same as the call being wrong: a run that says the range was inside the reservation and every element read would exclude this call too, and that is a real possible answer rather than a failure of the instrument.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against e62c856, which is 764: `crates/native/src/lib.rs` 167 added, 15 deleted, `docs/DECISIONS.md` 97 added, 0 deleted, `scripts/row-p0-control-stops.sh` 43 added, 0 deleted. That is all 3 file(s) the cut touches, this entry included.
+
+**What this entry does not establish.** Stated in section 6 and repeated here so the closer is not skipped: the units are printed and this host's object reads clean, the Windows reading is the next run's, and the refusal is a guard rather than a fix.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `f4f6d8bd5aa883e8` over 1149 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
