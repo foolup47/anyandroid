@@ -27,7 +27,9 @@ fail() { echo "entry numbers: FAILED: $1"; failures=$((failures + 1)); }
 # line numbers were, because a third entry numbered 438 fails here even if it lands where the second one used to sit.
 known_duplicates="438"
 known_duplicate_count=2
-known_decreases="323"
+# 781 was cut before 790 and landed after it: the A3 track's cut went to main first, so the document's newest
+# heading is lower than the one above it for the same reason 323 is, and for no other (docs/DECISIONS.md entry 781).
+known_decreases="323 781"
 headings=$(grep -n '^## [0-9][0-9]*\.' "$doc" | sed 's/^\([0-9]*\):## \([0-9]*\)\..*/\2:\1/')
 count=$(printf '%s\n' "$headings" | wc -l)
 # Two different defects, counted separately: a number used twice (both of its lines are named, so the pair is visible)

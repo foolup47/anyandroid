@@ -22,7 +22,14 @@ PREFERRED = re.compile(r"Preferred load address is\s+([0-9a-fA-F]+)")
 
 
 def parse(path):
-    """(preferred base, [(absolute address, name)]) from a map, sorted by address."""
+    """(preferred base, [(absolute address, name)]) from a map, sorted by address.
+
+    Absolute symbols are dropped rather than read. A real MSVC map carries rows like
+    `0000:00000000  ___guard_fids_table  0000000000000000  <absolute>`, and a table that keeps them makes address zero the
+    nearest preceding symbol for everything below the first real function - so an offset of 0 was answered `past the last
+    function`, which is the instrument stating something untrue (docs/DECISIONS.md entry 781). A symbol is kept only when it
+    sits inside the image: at or above the preferred load address, and in a section that is not 0000.
+    """
     base = None
     symbols = []
     for line in open(path, encoding="utf-8", errors="replace"):
@@ -32,8 +39,14 @@ def parse(path):
                 base = int(found.group(1), 16)
                 continue
         row = ROW.match(line)
-        if row:
-            symbols.append((int(row.group(4), 16), row.group(3)))
+        if not row:
+            continue
+        if row.group(1) == "0000":
+            continue
+        address = int(row.group(4), 16)
+        if base is not None and address < base:
+            continue
+        symbols.append((address, row.group(3)))
     symbols.sort()
     return base, symbols
 
@@ -46,6 +59,8 @@ def lookup(path, offset):
         return "the map records no function"
     address = base + offset
     if address < symbols[0][0]:
+        return "the offset 0x{:x} is before the first function".format(offset)
+    if address >= base and not any(start <= address for start, _ in symbols):
         return "the offset 0x{:x} is before the first function".format(offset)
     best = None
     for start, name in symbols:
@@ -64,7 +79,56 @@ def lookup(path, offset):
     return "{} + 0x{:x}".format(name, delta)
 
 
+SELF_TEST_MAP = """ anyandroid_shim
+
+ Preferred load address is 0000000180000000
+
+  Address         Publics by Value              Rva+Base               Lib:Object
+
+ 0000:00000000       ___guard_fids_table        0000000000000000     <absolute>
+ 0001:00001000       _DllMainCRTStartup         0000000180001000 f   libvcruntime:crtexe.obj
+ 0001:00002000       shim_answer_public         0000000180002000 f   anyandroid_shim:windows.obj
+
+  Static symbols
+
+ 0001:00003000       shim_answer_static         0000000180003000 f   anyandroid_shim:lib.obj
+"""
+
+
+def self_test():
+    """Four offsets against a map written here: inside a static, inside a public, below the first, past the last."""
+    import tempfile
+    import os
+    handle, path = tempfile.mkstemp(suffix=".map")
+    with os.fdopen(handle, "w", encoding="utf-8") as out:
+        out.write(SELF_TEST_MAP)
+    cases = [
+        (0x3000, "shim_answer_static + 0x0", "an offset inside a static symbol's own range"),
+        (0x2000, "shim_answer_public + 0x0", "an offset inside a public symbol's own range"),
+        (0x800, "the offset 0x800 is before the first function", "an offset below the first function in the image"),
+        (0x20000, "the offset 0x20000 is past the last function", "an offset past the last function"),
+    ]
+    failures = 0
+    try:
+        for offset, want, why in cases:
+            got = lookup(path, offset)
+            if got == want:
+                print("shim map: {}: 0x{:x} -> {}".format(why, offset, got))
+            else:
+                print("shim map: FAILED: {}: 0x{:x} gave {!r}, not {!r}".format(why, offset, got, want))
+                failures += 1
+    finally:
+        os.unlink(path)
+    if failures:
+        print("shim map: {} case(s) failed".format(failures))
+        return 1
+    print("shim map: the static block is read, the public block is read, and both refusals fire")
+    return 0
+
+
 def main(argv):
+    if len(argv) == 2 and argv[1] == "--self-test":
+        return self_test()
     if len(argv) != 3:
         print("usage: shim-map-lookup.py <map file> <offset hex>", file=sys.stderr)
         return 2

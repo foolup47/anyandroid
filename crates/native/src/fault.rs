@@ -277,6 +277,36 @@ pub mod load {
         None
     }
 
+    /// Several words off the faulting thread's stack, each resolved and marked.
+    ///
+    /// A single word is not a caller: the faulting function may have pushed anything, and the one-word form produced
+    /// 0x5600000004, which was in none of the eighteen modules and was not a code address at all. Printing four words with
+    /// each one marked by whether it falls inside a module is a measurement - a reader sees either a real frame or four
+    /// words that are none of them code (docs/DECISIONS.md entry 781).
+    pub fn load_stack_line(
+        out: &mut impl std::fmt::Write,
+        words: &[(usize, Option<(&str, usize)>)],
+        line: usize,
+        cap: usize,
+    ) {
+        let _ = write!(out, "loader fault: the stack holds");
+        for (index, (word, owner)) in words.iter().enumerate() {
+            let _ = write!(out, "{} 0x{word:x}", if index == 0 { "" } else { "," });
+            match owner {
+                Some((path, offset)) => {
+                    let _ = write!(out, " [in {path} + 0x{offset:x}]");
+                }
+                None => {
+                    let _ = write!(out, " [in no module]");
+                }
+            }
+        }
+        let _ = writeln!(
+            out,
+            "; line {line} of at most {cap}, continued to the next handler"
+        );
+    }
+
     /// The caller's line: the address the faulting function returns to, resolved the same way the faulting address is.
     /// Naming the caller is what turns "a system DLL faulted" into "this guest function called into a system DLL".
     pub fn load_caller_line(
@@ -599,6 +629,26 @@ pub mod load {
             assert_eq!(resolve(&table, 0), None);
         }
 
+        // Four words, each marked: the one-word form produced 0x5600000004, which was in no module and was not a caller
+        // (docs/DECISIONS.md entry 781).
+        #[test]
+        fn the_stack_line_marks_each_word_by_whether_it_falls_in_a_module() {
+            let mut out = Buffer::new();
+            load_stack_line(
+                &mut out,
+                &[
+                    (0x1004, Some(("anyandroid_shim.dll", 0x4))),
+                    (0x56_0000_0004, None),
+                ],
+                2,
+                MAX_LINES,
+            );
+            assert_eq!(
+                String::from_utf8_lossy(out.as_bytes()),
+                "loader fault: the stack holds 0x1004 [in anyandroid_shim.dll + 0x4], 0x5600000004 [in no module]; line 2 of at most 8, continued to the next handler\n"
+            );
+        }
+
         #[test]
         fn the_caller_line_names_the_address_and_the_module_it_is_in() {
             let mut out = Buffer::new();
@@ -800,22 +850,32 @@ pub mod win {
     /// The caller is the operating system's exception dispatch: `info` is the pointer it passed, `context` is the CONTEXT it
     /// filled, and the word at the stack pointer is this thread's own return address. A stack pointer of zero is refused
     /// rather than dereferenced.
-    unsafe fn caller_of(info: *mut ExceptionPointers) -> Option<usize> {
+    /// How many words off the stack are reported. Four is enough to see a return address and its neighbours, and few enough
+    /// that the line stays one line.
+    const STACK_WORDS: usize = 4;
+
+    /// # Safety
+    ///
+    /// The caller is the operating system's exception dispatch: `info` is the pointer it passed, `context` is the CONTEXT it
+    /// filled, and the words read are this thread's own stack. A stack pointer of zero is refused rather than dereferenced.
+    unsafe fn stack_words(info: *mut ExceptionPointers) -> [Option<usize>; STACK_WORDS] {
+        let mut words = [None; STACK_WORDS];
         let context = unsafe { (*info).context } as *const u8;
         if context.is_null() {
-            return None;
+            return words;
         }
         // x64 CONTEXT: Rsp at 0x98.
         let rsp = unsafe { *(context.add(0x98) as *const usize) };
         if rsp == 0 {
-            return None;
+            return words;
         }
-        let caller = unsafe { *(rsp as *const usize) };
-        if caller == 0 {
-            None
-        } else {
-            Some(caller)
+        for (index, slot) in words.iter_mut().enumerate() {
+            let word = unsafe { *((rsp + index * core::mem::size_of::<usize>()) as *const usize) };
+            if word != 0 {
+                *slot = Some(word);
+            }
         }
+        words
     }
 
     extern "system" {
@@ -868,20 +928,41 @@ pub mod win {
             MAX_LINES,
         );
         write_line_to_log(&out);
-        // The caller, resolved the same way, when there is a line left in the cap and a stack pointer to read.
-        if let (Some(at), Some(next)) = (unsafe { caller_of(info) }, claim_line()) {
-            let owner = owner_of(at).or_else(|| owner_in_snapshot(at));
-            let mut out = Buffer::new();
-            super::load::load_caller_line(
-                &mut out,
-                at,
-                owner
-                    .as_ref()
-                    .map(|(path, offset)| (path.as_str(), *offset)),
-                next,
-                MAX_LINES,
-            );
-            write_line_to_log(&out);
+        // The stack, resolved word by word, when there is a line left in the cap: a single word is not a caller, and the
+        // one-word form produced a value in no module at all (docs/DECISIONS.md entry 781).
+        let words = unsafe { stack_words(info) };
+        if words.iter().any(|word| word.is_some()) {
+            if let Some(next) = claim_line() {
+                let mut resolved: [(usize, Option<(String, usize)>); STACK_WORDS] = [
+                    (0usize, None),
+                    (0usize, None),
+                    (0usize, None),
+                    (0usize, None),
+                ];
+                for (index, word) in words.iter().enumerate() {
+                    if let Some(word) = word {
+                        resolved[index] =
+                            (*word, owner_of(*word).or_else(|| owner_in_snapshot(*word)));
+                    }
+                }
+                let mut kept: [(usize, Option<(&str, usize)>); STACK_WORDS] =
+                    [(0usize, None); STACK_WORDS];
+                let mut count = 0;
+                for (word, owner) in resolved.iter() {
+                    if *word != 0 {
+                        kept[count] = (
+                            *word,
+                            owner
+                                .as_ref()
+                                .map(|(path, offset)| (path.as_str(), *offset)),
+                        );
+                        count += 1;
+                    }
+                }
+                let mut out = Buffer::new();
+                super::load::load_stack_line(&mut out, &kept[..count], next, MAX_LINES);
+                write_line_to_log(&out);
+            }
         }
         CONTINUE_SEARCH
     }

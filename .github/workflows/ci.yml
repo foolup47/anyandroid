@@ -259,6 +259,15 @@ jobs:
           mkdir -p target/win-plain
           cp target/x86_64-pc-windows-msvc/release/anyandroid.exe target/win-plain/
 
+      # The shim's own DLL, built on the host whose linker writes it: without this the only Windows job that builds the shim
+      # is gate-windows, so a broken link there appears as rows skipping twenty minutes into a gate instead of as a link
+      # error in this job's log. The step costs this job one compile of a crate with no dependencies and the link that
+      # writes the map (docs/DECISIONS.md entry 781).
+      - name: Build the shim DLL, and the map beside it (msvc link)
+        id: build_shim
+        continue-on-error: true
+        run: bash scripts/build-shim-dll.sh
+
       - name: Build, with Skia (msvc link, prebuilt Skia download)
         id: build_skia
         continue-on-error: true
@@ -623,6 +632,7 @@ jobs:
             echo "| Session info printed | ${{ steps.env.outcome }} |"
             echo "| msvc link, no renderer | ${{ steps.build_plain.outcome }} |"
             echo "| msvc link, with Skia | ${{ steps.build_skia.outcome }} |"
+            echo "| msvc link, the shim DLL and the map beside it | ${{ steps.build_shim.outcome }} |"
             echo "| cargo test --all | ${{ steps.tests.outcome }} |"
             echo "| Java library tests (FileTest skips on a Windows JVM, the rest run) | ${{ steps.javalib.outcome }} |"
             echo "| Window created, lifecycle order, per-monitor v2 active | ${{ steps.window.outcome }} |"
@@ -634,7 +644,7 @@ jobs:
             echo
             echo "Mouse input here is synthetic window messages, not real input. The screenshot step fails if the window area is nearly all white, but open the artifact anyway."
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          for o in "${{ steps.build_plain.outcome }}" "${{ steps.build_skia.outcome }}" "${{ steps.tests.outcome }}" "${{ steps.javalib.outcome }}" "${{ steps.window.outcome }}" "${{ steps.mouse.outcome }}" "${{ steps.click.outcome }}" "${{ steps.paint.outcome }}" "${{ steps.editor_render.outcome }}" "${{ steps.shot.outcome }}"; do
+          for o in "${{ steps.build_plain.outcome }}" "${{ steps.build_skia.outcome }}" "${{ steps.build_shim.outcome }}" "${{ steps.tests.outcome }}" "${{ steps.javalib.outcome }}" "${{ steps.window.outcome }}" "${{ steps.mouse.outcome }}" "${{ steps.click.outcome }}" "${{ steps.paint.outcome }}" "${{ steps.editor_render.outcome }}" "${{ steps.shot.outcome }}"; do
             [ "$o" = "success" ] || exit 1
           done
 

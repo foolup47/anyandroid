@@ -162,6 +162,16 @@ elif [ "$platform" = "Linux" ]; then
 else
   fail "the fault handler was installed but created no file at ANYANDROID_FAULT_LOG, so a Windows run would print no fault lines"
 fi
+# The map lookup the fault branch uses is measured here on every host, against a map written by the lookup's own case: an
+# offset inside a static symbol, one inside a public symbol, one below the first function and one past the last. Without this
+# the static block could stop being read and nothing would notice until a Windows run named the wrong function
+# (docs/DECISIONS.md entry 781).
+map_out=$(python3 scripts/shim-map-lookup.py --self-test 2>&1) || true
+if grep -q 'the static block is read, the public block is read, and both refusals fire' <<<"$map_out"; then
+  echo "p0 control stops: the map lookup reads the static block and the public block, and refuses an offset below the first function and one past the last"
+else
+  fail "the map lookup's own cases did not pass: $map_out"
+fi
 last=$(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: //p' | tail -1)
 # The stage the load actually stopped after, and the module that printed it: the sentence below used to name the object's own
 # last stage as the death's position, which was true of the object and false of the load - the load died inside a dependency

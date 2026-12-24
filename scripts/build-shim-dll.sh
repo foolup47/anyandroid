@@ -321,7 +321,13 @@ cargo_log=${TMPDIR:-/tmp}/anyandroid-shim-cargo.log
 attempt=1
 while :; do
   dll_rc=0
-  bash scripts/bounded.sh "${SHIM_BUILD_TIMEOUT:-300}" "the shim DLL build and link" \
+  # A slashed argument is rewritten by this shell before cargo sees it: `/MAP` reached link.exe as
+  # `C:\Program Files\Git\MAP.obj`, so the link died with LNK1181, no DLL was written, and the two rows that read the map
+  # skipped downstream - the right verdict from the wrong place. The script already answers this for cl and dumpbin, with
+  # `MSYS2_ARG_CONV_EXCL='*'` on the invocations at lines 121, 145 and 221 and entry 27305 stating the rule, so the same
+  # guard goes on this invocation, which is the one that carries `$link_args` unquoted, rather than a third form
+  # (docs/DECISIONS.md entry 781).
+  MSYS2_ARG_CONV_EXCL='*' bash scripts/bounded.sh "${SHIM_BUILD_TIMEOUT:-300}" "the shim DLL build and link" \
     cargo rustc -q -p anyandroid-shim --target "$target" --message-format=json-render-diagnostics -- --crate-type cdylib $link_args \
     >"$cargo_log" 2>&1 || dll_rc=$?
   if [ "$dll_rc" -eq 0 ]; then break; fi
@@ -380,6 +386,19 @@ dll=$(find "${CARGO_TARGET_DIR:-target}/$target" -name 'anyandroid_shim*.dll' -t
 if [ -z "$dll" ]; then
   echo "build-shim-dll: no anyandroid_shim*.dll was produced, so there is nothing to point the row at"
   exit 1
+fi
+# The map the link asked for is part of what this build produces, so its absence is this build failing, here, where the
+# linker's own words are in $cargo_log - rather than two rows later as a skip a reader has to work backwards from. The
+# question is asked of the artefact and not of the arguments: the line above printed `-C link-arg=/MAP` correctly on the run
+# where no map was ever written, so a check on what the script intended would have passed that run too
+# (docs/DECISIONS.md entry 781).
+if [ -n "$win_obj" ]; then
+  map=$(find "${CARGO_TARGET_DIR:-target}/$target" -name 'anyandroid_shim*.map' -type f 2>/dev/null | head -1)
+  if [ -z "$map" ]; then
+    echo "build-shim-dll: the link asked for a symbol map with /MAP and there is no anyandroid_shim*.map anywhere under ${CARGO_TARGET_DIR:-target}/$target beside the DLL it produced at $dll, so the map the fault handler's offsets are named from was never written; the arguments the link was given are printed above and the linker's own words are in $cargo_log"
+    exit 1
+  fi
+  echo "build-shim-dll: the link asked for a symbol map and wrote $map ($(wc -c < "$map" | tr -d ' ') bytes)"
 fi
 # The path is this script's contract, so the artefact has to outlive the run that built it. The fresh directory is removed by
 # the trap on exit, and a host that built the DLL deleted it before the consumers that take the last line could open it, which
