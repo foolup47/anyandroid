@@ -10,10 +10,12 @@ import subprocess
 import sys
 
 DOC = 'docs/DECISIONS.md'
-# A backticked span that is a path claim: one of the two trees, no spaces, no shell metacharacters, no glob.
-# No `^` anchor: an entry is prose, so the backticks sit inside a sentence and an anchored pattern matches nothing -
-# which is how the first version of this row reported zero crates/scripts claims on an entry that named several.
-CLAIM = re.compile(r'`((?:crates|scripts)/[^\s`*$<>|()]+)`')
+# A path claim: `crates/` or `scripts/` followed by a path character run, wherever it appears - inside backticks, bare in a
+# comment, or in the middle of a longer span such as "python3 scripts/entry-tree-recipe.py HEAD". The first version required
+# the span to begin with the path, which hid both the bare ones and the ones inside a longer span, so a row that said it
+# checked every path an entry names checked some of them (docs/DECISIONS.md entries 755 and 756). The character class keeps
+# a placeholder out, since `*`, `<` and `$` are not path characters and a placeholder carries one of them.
+CLAIM = re.compile(r'((?:crates|scripts)/[A-Za-z0-9_./-]+)')
 ROW_NAME = re.compile(r'`?(scripts/row-[A-Za-z0-9_.-]+\.sh)`?')
 
 
@@ -31,7 +33,16 @@ def at_head(path):
 
 def main():
     entry = newest_entry(open(DOC, encoding='utf-8').read())
-    claims = sorted(set(m.group(1) for m in CLAIM.finditer(entry)))
+    # Trailing punctuation is not part of a path: a claim that ends a sentence carries the full stop with it. And a run that
+    # stops at a glob character is not a path: `scripts/row-*.sh` yields `scripts/row-`, whose last segment carries no
+    # extension, so it is dropped rather than reported as a missing file.
+    claims = set()
+    for m in CLAIM.finditer(entry):
+        path = m.group(1).rstrip('.,;:)')
+        last = path.rsplit('/', 1)[-1]
+        if last and ('.' in last or path.endswith('/')):
+            claims.add(path)
+    claims = sorted(claims)
     rows = sorted(set(ROW_NAME.findall(entry)))
     # Trailing punctuation is stripped by the pattern; a claim ending in `/` is a directory and is asked as one.
     failures = 0
