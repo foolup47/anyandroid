@@ -37498,7 +37498,7 @@ Executable tree: `ad7faec45ad60c0a` over 1153 files, by `python3 scripts/entry-t
 
 **7. What this entry does not establish.** The two compiled copies of the table have separate spaces: a global issued through `jnienv::refs` is invisible to `shim::jni`, and a process uses one of them at a time (the VM's copy for an application, the loader's for the ARM64 runner), so nothing here measures both in one run. No thread has attached and then used a global, which is 792's fixture and not this cut. The object behind a global is released through the heap of the environment that deletes it, and no test here has two heaps to show that is right. The counts `live()` and `globals()` print are unchanged in shape but were not re-read in every row that quotes them.
 
-**8. The diff, as files and line counts.** `git diff --numstat` against 89a6f02: `crates/native/src/jnienv.rs` 3 added, 0 deleted; `crates/native/src/shim/jni.rs` 192 added, 30 deleted; `docs/DECISIONS.md` 48 added, 0 deleted. That is all 3 file(s) the cut touches.
+**8. The diff, as files and line counts.** `git diff --numstat` against 89a6f02: `crates/native/src/jnienv.rs` 3 added, 0 deleted; `crates/native/src/shim/jni.rs` 192 added, 30 deleted; `docs/DECISIONS.md` 46 added, 0 deleted. That is all 3 file(s) the cut touches.
 
 **What this entry does not establish.** That an attached thread can use a global (792), that a natively raised exception reaches Java (793), or that any released application creates a global at all. Nothing here has run on Windows.
 
@@ -37528,5 +37528,3 @@ translator_accepted 2581600
 Cold gate: owed - the contiguous 227-row pass has not been run yet; the rows that read this table were run individually and pass, and the pass through `scripts/gate-run.sh --once` is the next run's to report.
 
 Executable tree: `85f7c839a1f2bbd4` over 1153 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It was read from the commit before this amendment, and this amendment changes only this entry, so the tree it names is the tree the code sits in.
-
-Executable tree: `ef6f53ab9828daa2` over 1152 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It was read from the commit before this amendment, and this amendment changes only this entry, so the tree it names is the tree the code sits in.
