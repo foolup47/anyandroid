@@ -98,20 +98,32 @@ control=target/debug/examples/p0_control
 #    "after the load and the symbol", which is three stages of work with no line between them (docs/DECISIONS.md entries 748
 #    and 750), and the step that reports where a load died cannot sit behind a step that dies first: under `set -e` an
 #    assignment from a control that segfaults ends the row, so this run is above both stops and carries its own `|| rc=$?`.
+#
+#    Each line carries the module it belongs to. One object load loads its dependencies through the same function, so the
+#    Windows run printed ten stages for one object and the last one belonged to a dependency rather than to the object
+#    (docs/DECISIONS.md entries 750 and 753). With the module on the line the row can say which load stopped where instead of
+#    inferring it from the order of the code.
 trace_rc=0
 trace=$(ANYANDROID_LOAD_TRACE=1 ANYANDROID_CONTROL_STOP=loaded "$control" "$object" "$symbol" 1 2>&1) || trace_rc=$?
 stages=$(printf '%s\n' "$trace" | grep -c '^p0 load stage: ' || true)
 last=$(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: //p' | tail -1)
-# The count the loader prints is fixed by the loader, not by what a run happened to reach: a load that exits 0 after three
-# stages and reports "completes all 3" is a green line about a short load (docs/DECISIONS.md entry 750).
+# The object's own stages, counted apart from its dependencies': the loader prints six per load, and a total that includes a
+# dependency's six says nothing about whether the object's own load finished.
+own=$(printf '%s\n' "$trace" | awk -v want="$(basename "$object")" '$1=="p0" && $2=="load" && $3=="stage:" { m=$5; sub(/.*\//, "", m); if (m == want) print $4 }')
+own_stages=$(printf '%s' "$own" | grep -c . || true)
+own_last=$(printf '%s\n' "$own" | tail -1)
 expected_stages=6
+echo "p0 control stops: the trace names $(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: [a-z_]* //p' | sort -u | tr '\n' ' ')"
 if [ "$trace_rc" -ne 0 ]; then
-  echo "p0 control stops: the traced load exited $trace_rc after $stages stage(s), the last completed being ${last:-none}"
-  fail "the load died after ${last:-no stage at all} on $platform, so that is where it got to; the process said: $(printf '%s' "$trace" | tail -3)"
-elif [ "$stages" -ne "$expected_stages" ]; then
-  fail "the traced load exited 0 after $stages of the $expected_stages stages the loader prints, the last being ${last:-none}, so the load is short and the trace says where it stopped: $trace"
+  # The whole trace, not its tail: a red row costs nothing to be verbose on, and the tail threw away the object's own stages
+  # that would have said whether its load completed (docs/DECISIONS.md entry 753).
+  echo "p0 control stops: the traced load exited $trace_rc after $stages stage(s); $(basename "$object") completed $own_stages of $expected_stages of its own, the last being ${own_last:-none}"
+  printf '%s\n' "$trace" | sed 's/^/p0 control stops:   /'
+  fail "the load died after $(basename "$object") reached ${own_last:-no stage of its own} on $platform, with $stages stage(s) printed across every module"
+elif [ "$own_stages" -ne "$expected_stages" ]; then
+  fail "the traced load exited 0 with $(basename "$object") completing $own_stages of its own $expected_stages stages, the last being ${own_last:-none}, so the load is short and the trace says where it stopped: $trace"
 else
-  echo "p0 control stops: the traced load completes all $stages stage(s) on $platform, the last being $last"
+  echo "p0 control stops: $(basename "$object") completes its $own_stages stage(s) on $platform, the last being $own_last, and the trace names $(printf '%s\n' "$trace" | sed -n 's/^p0 load stage: [a-z_]* //p' | sort -u | wc -l | tr -d ' ') module(s)"
 fi
 
 # 2. After the modules, before the object is read: the marker, exit 0, and no line that a load prints.
