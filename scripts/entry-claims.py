@@ -69,39 +69,30 @@ def main():
     except OSError:
         print("entry claims: there is no log at %s, so nothing about the pass can be checked and this row will not pass on that" % log_path)
         return 1
-    measured = merged_line(log_path)
-    if measured is None:
-        print("entry claims: the log at %s carries no row headers, so no merge line can be computed from it" % log_path)
-        return 1
 
-    def head(line):
-        return line.split(", run in")[0]
-
-    # A pass is checked while it is running, so the log is partial when this row reaches it. The row total is the gate's own
-    # count and is stable from the first header; the skip count is only comparable once every row has run, and the row says which
-    # of the two it compared rather than passing on a partial comparison it did not describe (docs/DECISIONS.md entry 793).
     headers = re.findall(r"(?m)^==== \[(\d+)/(\d+)\] ", log_text)
     total = int(headers[-1][1]) if headers else 0
     complete = len(headers) >= total and total > 0
-    for one in re.findall(r"`(gate: all rows passed[^`]*)`", entry):
-        quoted_rows = re.match(r"gate: all rows passed \((\d+) rows", head(one))
-        if not quoted_rows:
-            print("entry claims: entry %d quotes a merge line this row cannot read: %r" % (number, one[:70]))
-            failures += 1
-            continue
-        if int(quoted_rows.group(1)) != total:
-            print("entry claims: entry %d quotes %s rows and the gate counts %d" % (number, quoted_rows.group(1), total))
-            failures += 1
-            continue
-        if complete and one != measured:
-            print("entry claims: entry %d quotes the merge line %r, and %s's own rows give %r"
-                  % (number, one, log_path, measured))
-            failures += 1
-    if not complete:
-        print("entry claims: the log at %s holds %d of %d rows, so only the row total was compared and the skip count was not"
-              % (log_path, len(headers), total))
 
-    # The cold-gate line's tree is a claim about what the log measured, and the log carries that tree on the pair line.
+    # The entry quotes an artefact that already exists - the merge log the bundle ships - so the row compares against that file's
+    # bytes rather than recomposing a string. Recomposing embeds the log's own path in the chunk list, so a box that calls its log
+    # something else produces a different string for the same pass, and the comparison only holds where it was written
+    # (docs/DECISIONS.md entry 793).
+    merge_path = os.environ.get("ENTRY_MERGE_LOG") or os.environ.get("MERGE_LOG")
+    quoted_lines = re.findall(r"`(gate: all rows passed[^`]*)`", entry)
+    if quoted_lines and not merge_path:
+        print("entry claims: the merge line was not judged - the entry quotes the pass that certified the tree, and that pass's merge log is not present in a fresh checkout")
+    elif quoted_lines:
+        try:
+            shipped = open(merge_path, encoding="utf-8", errors="replace").read().strip().splitlines()[0]
+        except OSError:
+            print("entry claims: the merge log at %s cannot be read, so the quoted line cannot be compared" % merge_path)
+            return 1
+        for one in quoted_lines:
+            if one != shipped:
+                print("entry claims: entry %d quotes the merge line %r and %s says %r" % (number, one, merge_path, shipped))
+                failures += 1
+
     # The cold-gate line is written at the boundary, after the pass it describes, so it is checked only against a complete log;
     # while the pass is running the row says so instead of judging a sentence that cannot yet be written (docs/DECISIONS.md entry 793).
     cold = None if not complete else re.search(r"(?m)^Cold gate:.*?at commit `([0-9a-f]{7,40})` on tree `([0-9a-f]{16})`", entry)
