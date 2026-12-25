@@ -16,12 +16,29 @@ set -Eeuo pipefail
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 
+# The row writes into a checkout of its own, never into the tree the pass certifies. It used to patch the tracked file and
+# restore it in a trap, which is safe until a chunk is killed: KILL runs no trap, so the patched file survives, the next row
+# reads it, and every row after it in that tree is a false green. A worktree at HEAD costs a second and leaves the certified
+# tree's `git status` empty whatever happens to this row (docs/DECISIONS.md entry 793).
+work=$(mktemp -d)
+tree="$work/tree"
+git worktree add --detach "$tree" HEAD >/dev/null 2>&1 || {
+  echo "winconf bites: FAILED: the row could not make a worktree at HEAD, so it has nowhere to write that is not the certified tree" >&2
+  rm -rf "$work"; exit 1; }
+export CARGO_TARGET_DIR="$work/target"
+cd "$tree"
 src=crates/native/src/shim/winconf.rs
 backup=$(mktemp)
 out=$(mktemp)
 cp "$src" "$backup"
-restore() { cp "$backup" "$src"; rm -f "$backup" "$out"; }
-trap restore EXIT
+cleanup() {
+  cp "$backup" "$src" 2>/dev/null || true
+  rm -f "$backup" "$out"
+  cd "$OLDPWD" 2>/dev/null || cd /
+  git -C "$(dirname "$0")/.." worktree remove --force "$tree" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
 
 # The hardcode: both parameters are shadowed with the constants 724's test used, so the function's answers no longer depend
 # on what it is given.
