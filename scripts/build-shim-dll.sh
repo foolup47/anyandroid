@@ -411,4 +411,8 @@ if ! published=$(bash scripts/shim-publish.sh "$dll"); then
   echo "build-shim-dll: the built DLL at $dll could not be published to a path that outlives this run, so this build failed rather than printing a path nothing can open"
   exit 1
 fi
+# The artefact's identity beside its path, on stderr so the last line of stdout stays the path this script's callers take. Two
+# Windows runs established the same cargo artifact hash and the same sizes, which is identity of the package and the profile and
+# not of the bytes: cargo's artifact hash does not track source contents, and neither log printed a sha256 (docs/DECISIONS.md entry 793).
+echo "build-shim-dll: $published is $(wc -c < "$published" | tr -d ' ') bytes, sha256 $(sha256sum "$published" | cut -d' ' -f1)" >&2
 echo "$published"
