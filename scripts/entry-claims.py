@@ -2,7 +2,12 @@
 """Check the newest entry's claims about commits, trees and merge lines against the repository and the log.
 
 usage: entry-claims.py [<commit>]   -> exits 1 on a claim that does not resolve
+
+The sources are the environment's, never a path that happens to exist on the box that wrote this: the log is $GATE_LOG (or
+target/gate.log), and the merged line is computed from that log rather than looked for inside it, because a chunk line's head can
+never equal the merged line's head and a fallback that looks for one cannot succeed (docs/DECISIONS.md entry 793).
 """
+import os
 import re
 import subprocess
 import sys
@@ -12,8 +17,22 @@ def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
 
 
+def merged_line(log_path):
+    """The merged line, asked of the script that defines it rather than reconstructed here.
+
+    `scripts/gate-merge.sh` is the authority on what a log merges to - it is what writes the line a bundle ships - so the row calls
+    it with the log it was given instead of looking for a merged line inside a chunk log, which can never match a chunk line's head.
+    """
+    rows = len(re.findall(r"(?m)^==== \[", open(log_path, encoding="utf-8", errors="replace").read()))
+    if not rows:
+        return None
+    out = run(["bash", "scripts/gate-merge.sh", "--expect", str(rows), log_path]).stdout.strip().splitlines()
+    return out[0] if out else None
+
+
 def main():
     rev = sys.argv[1] if len(sys.argv) > 1 else "HEAD"
+    log_path = os.environ.get("GATE_LOG") or "target/gate.log"
     record = run(["git", "show", "%s:docs/DECISIONS.md" % rev])
     if record.returncode != 0:
         print("entry claims: %s has no docs/DECISIONS.md" % rev)
@@ -27,21 +46,16 @@ def main():
     entry = text[heads[-1].start():]
     failures = 0
 
-    # A commit named in backticks must be reachable from HEAD: a bundle carries ancestors, so a commit that is not one is a
-    # statement no reader of the bundle can check, which is what an orphaned amend produces.
     ancestors = set(run(["git", "rev-list", "HEAD"]).stdout.split())
     for match in re.finditer(r"`([0-9a-f]{7,40})`", entry):
         sha = match.group(1)
-        if len(sha) < 7:
-            continue
         if run(["git", "cat-file", "-e", sha + "^{commit}"]).returncode != 0:
-            continue  # not a commit id at all; a digest of bytes is not this row's subject
+            continue
         resolved = run(["git", "rev-parse", sha]).stdout.strip()
         if resolved not in ancestors:
             print("entry claims: entry %d names commit %s, which is not an ancestor of HEAD, so a bundle cannot carry it" % (number, sha))
             failures += 1
 
-    # An Executable tree line must equal the recipe at the entry's own commit.
     stated = re.search(r"Executable tree: `([0-9a-f]{16})` over (\d+) files", entry)
     if stated:
         here = run(["python3", "scripts/entry-tree-recipe.py", rev]).stdout.split()
@@ -50,34 +64,41 @@ def main():
                   % (number, stated.group(1), stated.group(2), rev, here[0], here[1]))
             failures += 1
 
-    # A quoted merge line must be the merge log's line, or a chunk line the gate log carries.
-    quoted = re.findall(r"`(gate: all rows passed[^`]*)`", entry)
-    if quoted:
-        sources = []
-        for path in ("/tmp/gate-merge.log",):
-            try:
-                sources.append(open(path, encoding="utf-8", errors="replace").read().strip().splitlines()[0])
-            except OSError:
-                pass
-        try:
-            sources += [line for line in open("target/gate.log", encoding="utf-8", errors="replace").read().splitlines()
-                        if line.startswith("gate: chunk")]
-        except OSError:
-            pass
-        # The counts are the claim; the chunk list is the merge line's own business and changes with how the pass was sliced,
-        # so the comparison stops at the chunk list rather than requiring an entry to name a slicing it cannot control.
-        def head(line):
-            return line.split(", run in")[0]
-        for one in quoted:
-            if head(one) not in [head(s) for s in sources]:
-                print("entry claims: entry %d quotes the merge line %r, which neither the merge log nor the gate log carries"
-                      % (number, one[:70]))
-                failures += 1
+    try:
+        log_text = open(log_path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        print("entry claims: there is no log at %s, so nothing about the pass can be checked and this row will not pass on that" % log_path)
+        return 1
+    measured = merged_line(log_path)
+    if measured is None:
+        print("entry claims: the log at %s carries no row headers, so no merge line can be computed from it" % log_path)
+        return 1
+
+    def head(line):
+        return line.split(", run in")[0]
+
+    for one in re.findall(r"`(gate: all rows passed[^`]*)`", entry):
+        if head(one) != head(measured):
+            print("entry claims: entry %d quotes the merge line %r, and %s's own rows give %r"
+                  % (number, head(one), log_path, head(measured)))
+            failures += 1
+
+    # The cold-gate line's tree is a claim about what the log measured, and the log carries that tree on the pair line.
+    cold = re.search(r"(?m)^Cold gate:.*?on tree `([0-9a-f]{16})`", entry)
+    if cold:
+        trees = set(re.findall(r"(?m)^arm64 pair: commit \S+ tree ([0-9a-f]{16})", log_text))
+        if not trees:
+            print("entry claims: the cold-gate line names tree %s and the log at %s carries no tree on its pair line, so the claim cannot be checked" % (cold.group(1), log_path))
+            failures += 1
+        elif cold.group(1) not in trees:
+            print("entry claims: entry %d's cold-gate line names tree %s and the log measured %s"
+                  % (number, cold.group(1), ", ".join(sorted(trees))))
+            failures += 1
 
     if failures:
         print("entry claims: %d claim(s) in entry %d do not resolve" % (failures, number))
         return 1
-    print("entry claims: entry %d's commits, tree line and merge line all resolve" % number)
+    print("entry claims: entry %d's commits, tree line, merge line and cold-gate tree all resolve against %s" % (number, log_path))
     return 0
 
 
