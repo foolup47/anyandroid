@@ -68,6 +68,11 @@ sweep_stale_temp() {
   before=$(du -sk "$root" 2>/dev/null | cut -f1)
   removed=$(find "$root" -maxdepth 1 -name 'tmp.*' -type d -mmin +"$SWEEP_MINUTES" -print 2>/dev/null | wc -l)
   find "$root" -maxdepth 1 -name 'tmp.*' -type d -mmin +"$SWEEP_MINUTES" -exec rm -rf {} + 2>/dev/null || true
+  # A row that makes its own worktree leaves it behind when the chunk is killed, the same way a killed row leaves a temp
+  # directory: the worktree's registration outlives the directory, and a later `git worktree add` at the same path then fails.
+  # Pruning here covers worktrees from rows that no longer exist as surely as the sweep covers their directories
+  # (docs/DECISIONS.md entry 793).
+  git worktree prune >/dev/null 2>&1 || true
   after=$(du -sk "$root" 2>/dev/null | cut -f1)
   freed=$(( (${before:-0} - ${after:-0}) / 1024 ))
   echo "gate-run: swept $removed temp director(ies) older than ${SWEEP_MINUTES} minute(s), freeing ${freed} MB"

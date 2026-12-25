@@ -1,0 +1,6 @@
+# Rows that write a tracked path and are not fixed yet, with the reason each is still allowed to.
+# Every line here is a false green waiting for a killed chunk: the fix is the worktree route entry 793 used, and each of these
+# rows has to be moved onto it rather than excused forever.
+scripts/row-winlocale-names.sh 19 crates/native/src/shim/winlocale.rs  # patches the answer function to prove a test bites; the row restores it in a trap, which a killed chunk does not run
+scripts/row-winlocale-names.sh 47 crates/native/src/shim/winlocale.rs  # second patch of the same file, same reason
+scripts/row-winlocale-names.sh 57 crates/native/src/shim/winlocale.rs  # the restore itself, which is the line that makes the other two look safe
