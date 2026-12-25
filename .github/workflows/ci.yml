@@ -702,6 +702,10 @@ jobs:
           key: pinned-apks-6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698-6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac-343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9
       - name: The gate, in chunks, merged
         run: bash scripts/gate-ci.sh
+      # The JNI catch row, run here as well as in the gate: it is a gate row, and a gate row that no job names is a row
+      # nobody would notice losing (docs/DECISIONS.md entry 793). It needs no fixture job, so it runs beside the gate.
+      - name: The native catch row, named by a job as well as by the gate
+        run: bash scripts/ci-log.sh bash scripts/row-jni-native-catch.sh
         env:
           ANYANDROID_FETCH_CACHE: ${{ github.workspace }}/.apk-cache
       # The gate's own block list, run where the P0 histogram row runs: entry 695's block comes from that row, and

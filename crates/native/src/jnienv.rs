@@ -1697,9 +1697,7 @@ unsafe extern "C" fn new_object(
     match e.new_object(method as u64, &[first as u64, second as u64]) {
         Ok(reference) => reference as *mut c_void,
         Err(why) => {
-            print_trace(
-                "NewObject could not answer; the environment raises RuntimeException",
-            );
+            print_trace("NewObject could not answer; the environment raises RuntimeException");
             e.cannot("Ljava/lang/RuntimeException;", &why);
             std::ptr::null_mut()
         }
