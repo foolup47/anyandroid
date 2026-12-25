@@ -405,6 +405,10 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     let mut rest: Vec<&String> = vec![];
     let mut realtime = false;
     let mut trace = false;
+    // --words: count every executed instruction word for this run and print the counts. The probe for B1's execution
+    // measure (docs/DECISIONS.md entry 796). The counters live behind the vm crate's `wordcount` feature, which this
+    // binary turns on; without the feature there is no counter and no branch in the dispatch.
+    let mut words = false;
     let mut key: Option<i32> = None;
     let mut window = false;
     let mut auto_close: Option<u64> = None;
@@ -430,6 +434,9 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
             // development instrument for a divergence between the bytecode and the run
             // (docs/DECISIONS.md entry 55). It changes nothing about the run itself.
             trace = true;
+            i += 1;
+        } else if args[i] == "--words" {
+            words = true;
             i += 1;
         } else if args[i] == "--window" {
             window = true;
@@ -551,6 +558,9 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
         return ExitCode::from(1);
     }
     let mut vm = anyandroid_vm::Vm::with_boot(&boot, &dex, Box::new(std::io::stdout()));
+    if words {
+        vm.start_word_count();
+    }
     // How many calls `--trace` prints before it goes quiet.
     const TRACE_BOUND: u64 = 50_000;
     vm.trace = trace;
@@ -644,6 +654,20 @@ fn run_dex_inner(args: &[String], activity: bool) -> ExitCode {
     } else {
         vm.run_main(class)
     };
+    // The counts go to stderr on their own line before the exit code is decided, so a run that ends in a vm error still
+    // reports what it executed: a probe that only printed on success would be silent exactly where the measurement matters
+    // (docs/DECISIONS.md entry 796). No numbers are asserted here; the row asserts the shape.
+    if words {
+        if let Some(t) = vm.word_counts() {
+            let distinct = t.iter().filter(|&&n| n > 0).count();
+            let dynamic: u64 = t.iter().sum();
+            eprintln!(
+                "words: distinct {distinct} word(s) of 65536, dynamic {dynamic} execution(s)"
+            );
+        } else {
+            eprintln!("words: the run asked for counts and the vm has none, so this line is the absence and not a zero");
+        }
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

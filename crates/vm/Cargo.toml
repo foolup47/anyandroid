@@ -10,3 +10,7 @@ thiserror = "1"
 
 [dev-dependencies]
 anyandroid-apk = { path = "../apk" }
+
+[features]
+# Executed-word counting for the B1 probe. Off by default: the dispatch arm does not exist in a normal build.
+wordcount = []

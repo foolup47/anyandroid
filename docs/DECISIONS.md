@@ -38036,3 +38036,47 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report. The local pass is this cut's evidence and not the CI cold gate: 230 rows at commit `3663fda8d25d113048c98e3f41014cc893ceb7e8` on tree `ddca6cf8c17bfccc` over 1162 files, sequential in five chunks with none killed, no de-duplication and no hand-editing, with the tip sharing that tree. Its merge line reads `gate: all rows passed (230 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names), run in 5 chunks: target/gate.log rows 1-40, target/gate.log rows 41-70, target/gate.log rows 71-130, target/gate.log rows 131-190, target/gate.log rows 191-230`. The frontier row prints `go` then `caught` and would fail on `not caught`, which is the inversion this cut makes; the uncaught negative prints `vm error: uncaught java.lang.NoClassDefFoundError: FindClass: the heap resolved no class for java/lang/ThisClassDoesNotExist` and no step number, which is the wrong-shape check the row adds. The gate still counts 230 rows, counted from the row list rather than assumed, because this cut registers none.
 
 Executable tree: `ddca6cf8c17bfccc` over 1162 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md; recomputed by `scripts/entry-tree-hash.py`.
+
+## 796. The interpreter counts the words it executes, and the probe runs the launch path the app takes
+
+**1. What was missing, and one thing the specification assumed.** B1's execution measure - the share of executed words the translator accepts - had no probe: nothing counted what the interpreter executes, only what the dex contains (`crates/vm/src/stats.rs` is a static per-opcode histogram over the file). The specification also names the probe as `--server` on the main binary, and that flag does not exist on this app's launch path. I read the pinned APK rather than assume: `Lnet/minetest/minetest/GameActivity;` overrides `getLibraries` (`luanti`), `getMainSharedObject` (`/libluanti.so`) and `getMainFunction`; `Lorg/libsdl/app/SDLActivity;` declares `nativeRunMain` and a protected `getArguments`; `GameActivity` does not override `getArguments`, and the dex contains no `--server`, no `-server` and no other flag string. So the engine is started with an empty argv, and a flag injected into that argv would be a second path - an engine nobody starts. The engine does accept the desktop flag: its option names are in the binary as bare strings (`server`, `gameid`, `world`, `config`, `logfile`, `port`, `run-unittests`, `version`, `help`), and `dedicated_server_loop` is there. What is missing is any way for the app to reach it without a user, so the workload here is the app's ordinary launch.
+
+**2. The counters.** `crates/vm` has a `wordcount` feature, off by default. When it is on and a run asks, `Vm::start_word_count` allocates 65536 counters - one per exact 16-bit instruction word, the same word space the translator sees - and the dispatch increments `t[w0 as usize]` immediately after the word is fetched. One array gives both numbers the measure needs: the sum is the dynamic weight, the nonzero entries are the distinct words. When the feature is off there is no field, no allocation and no branch; the arm is behind the same `#[cfg]`, so the shipped interpreter is what it was. `crates/cli` turns the feature on for the probe.
+
+**3. The flag is the probe's, not the guest's.** `--words` on the main binary asks for counts; it does not pass anything to the guest. The run is the app's own: `run-activity` builds the intent, creates the Activity and runs it, which is the same entry point the fixture rows take (`Vm::with_output`, `run_main`/`run_static` behind it), so the histogram is of the engine the app starts. The counts are printed to stderr before the exit code is decided, so a run that ends in a vm error still reports what it executed.
+
+**4. What it measured on this host.** The row takes the app's own launch path twice, once with `--words` and once without, and prints: `b1 words: a run with --words prints both counts, distinct not larger than dynamic, and a run without it prints none`, with `record: b1 words words: distinct 88 word(s) of 65536, dynamic 297 execution(s) on this host`. The launch path stops at `vm error: unresolved field Landroid/os/Build;->DEVICE:Ljava/lang/String;`, which the row prints as the workload's stopping point: 297 executions is what this VM can execute of the app's launch today, not what the app does on a device.
+
+**5. The row asserts shape, and the numbers are a record.** It fails if a run without `--words` prints a counts line (the counter must be off, not merely unused), if either count is missing, if the dynamic count is zero (a zero there is the absence of a workload, not a measurement), or if distinct exceeds dynamic (a counter wired to the wrong loop). It never asserts a value, because a value changes when the workload changes and a row that quotes one reds on a clock or a host - entry 731's lesson, applied before it bites.
+
+**6. The diff, as files and line counts.** The diff is taken against 50e9ec2446bf34d2645ee34f14a1b3c2e52bb6d0, the sha `refs/heads/main` pointed at when this cut started: `.github/workflows/ci.yml` 5 added, 0 deleted; `crates/cli/Cargo.toml` 1 added, 1 deleted; `crates/cli/src/main.rs` 24 added, 0 deleted; `crates/vm/Cargo.toml` 4 added, 0 deleted; `crates/vm/src/vm.rs` 25 added, 0 deleted; `scripts/gate.sh` 3 added, 0 deleted; `scripts/row-b1-words.sh` 63 added, 0 deleted; `docs/DECISIONS.md` 44 added, 0 deleted. The gate now counts 231 rows, one more than before, counted from the row list rather than assumed.
+
+**What this entry does not establish.** The measure itself: the share of executed words the translator accepts, by unique word and by dynamic weight, the refusal histogram by encoding with an owning stage and an unowned bucket, and the 16,511 words that are not exercised. This entry counts what executes; it does not yet ask the translator about each distinct word, and it does not set B1's threshold, which the specification says comes from the first baseline. Nor is the workload the server: nothing the app can be given selects `dedicated_server_loop` without a user, so the workload is the ordinary launch and it currently stops at the platform gap in section 4.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report. The local pass is this entry's evidence and not the CI cold gate: 231 rows at commit `636654e78df06bdc119fd90f33fed702164e21a5` on tree `d0cadc06d4999d41` over 1163 files, sequential in five chunks with none killed, no de-duplication and no hand-editing, with the tip sharing that tree. Its merge line reads `gate: all rows passed (231 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names), run in 5 chunks: target/gate.log rows 1-45, target/gate.log rows 46-80, target/gate.log rows 81-140, target/gate.log rows 141-200, target/gate.log rows 201-231`. The gate counts 231 rows, one more than before, counted from the row list.
+
+Executable tree: `d0cadc06d4999d41` over 1163 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md; recomputed by `scripts/entry-tree-hash.py`.

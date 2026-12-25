@@ -11,7 +11,7 @@ path = "src/main.rs"
 [dependencies]
 anyandroid-apk = { path = "../apk" }
 anyandroid-dex = { path = "../dex" }
-anyandroid-vm = { path = "../vm" }
+anyandroid-vm = { path = "../vm", features = ["wordcount"] }
 anyandroid-platform = { path = "../platform" }
 serde_json = "1"
 anyandroid-ui = { path = "../ui", optional = true }

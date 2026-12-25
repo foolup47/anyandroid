@@ -238,6 +238,12 @@ pub struct Vm<'d> {
     /// How many more calls the trace may print before it goes quiet. The bound is announced once.
     pub trace_budget: u64,
     pub max_steps: u64,
+    /// Every executed instruction word counted by its exact 16 bits, when the `wordcount` feature is on and the run asked for
+    /// it. Off is `None` and costs nothing: the dispatch arm is behind the same feature, so the shipped interpreter has no
+    /// branch for this (docs/DECISIONS.md entry 796). The array is 65536 counters, so one run gives both the dynamic weight
+    /// (the sum) and the distinct count (the nonzero entries) for the same word space the translator sees.
+    #[cfg(feature = "wordcount")]
+    pub words: Option<Vec<u64>>,
     pub max_depth: usize,
     pub native_stack_budget: usize,
     stack_anchor: usize,
@@ -437,6 +443,8 @@ impl<'d> Vm<'d> {
             trace: false,
             trace_budget: 0,
             max_steps: DEFAULT_MAX_STEPS,
+            #[cfg(feature = "wordcount")]
+            words: None,
             max_depth: MAX_DEPTH,
             native_stack_budget: DEFAULT_NATIVE_STACK,
             stack_anchor: 0,
@@ -1342,6 +1350,19 @@ impl<'d> Vm<'d> {
 
     // ----- entry points -----------------------------------------------------------------------
 
+    /// Start counting executed instruction words (`--words`). Nothing is counted until this is called, and the feature
+    /// must be compiled in: without it there is no counter and no branch (docs/DECISIONS.md entry 796).
+    #[cfg(feature = "wordcount")]
+    pub fn start_word_count(&mut self) {
+        self.words = Some(vec![0u64; 65536]);
+    }
+
+    /// The counters, when a run asked for them: index is the 16-bit instruction word.
+    #[cfg(feature = "wordcount")]
+    pub fn word_counts(&self) -> Option<&[u64]> {
+        self.words.as_deref()
+    }
+
     /// Run `public static void main(String[])` of the class with this descriptor (`Lpkg/Main;`).
     pub fn run_main(&mut self, class_desc: &str) -> Result<(), VmError> {
         self.run_static(class_desc, "main", "([Ljava/lang/String;)V", &[0])?;
@@ -1917,6 +1938,10 @@ impl<'d> Vm<'d> {
                 return Err(VmError::StepLimit);
             }
             let w0 = w!(0);
+            #[cfg(feature = "wordcount")]
+            if let Some(t) = self.words.as_mut() {
+                t[w0] += 1;
+            }
             let op = (w0 & 0xff) as u8;
             let a8 = (w0 >> 8) & 0xff;
             let a4 = (w0 >> 8) & 0xf;

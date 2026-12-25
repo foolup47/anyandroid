@@ -711,6 +711,11 @@ jobs:
       # nobody would notice losing (docs/DECISIONS.md entry 793). It needs no fixture job, so it runs beside the gate.
       - name: The native catch row, named by a job as well as by the gate
         run: bash scripts/ci-log.sh bash scripts/row-jni-native-catch.sh
+      # The B1 probe: the interpreter counts the words it executes when asked, and prints no counts when it is not
+      # (docs/DECISIONS.md entry 796). It skips with a line when the pinned APK is not in the cache, so the job says what it
+      # did not measure instead of reporting a zero.
+      - name: b1 words
+        run: bash scripts/ci-log.sh bash scripts/row-b1-words.sh
       # The tracked-writes row, named here for the same reason: a gate row no job names is one nobody would notice losing.
       - name: The tracked-writes row, named by a job as well as by the gate
         run: bash scripts/ci-log.sh bash scripts/row-tracked-writes.sh

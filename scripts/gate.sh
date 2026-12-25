@@ -477,6 +477,9 @@ step bash scripts/row-vm-native-dispatch.sh
 # NoClassDefFoundError pending, and a Java `catch` around a call the native raised inside (the frontier this row
 # measures until the VM reads the pending exception after the call).
 step bash scripts/row-jni-native-catch.sh
+# The B1 probe: the interpreter counts the words it executes when asked, and prints no counts when it is not asked. It
+# asserts the shape of the counts, not their values, and records the numbers on a tagged line (docs/DECISIONS.md entry 796).
+step bash scripts/row-b1-words.sh
 # B3 groundwork (docs/DECISIONS.md entry 190): unwinding a frame with no frame pointer out of the assembler's own
 # .eh_frame, with the recovered addresses checked against the fixture's symbols.
 step bash scripts/row-arm64-b3cfi.sh
