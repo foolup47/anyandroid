@@ -1416,7 +1416,7 @@ pub fn register(vm: &mut Vm) {
 // calls a subset of it, and the subset is what the dispatch below uses.
 #[allow(dead_code)]
 #[path = "../../native/src/jnienv.rs"]
-mod jnienv;
+pub(crate) mod jnienv;
 
 /// The class of the exception a missing library or a missing `Java_*` symbol raises. It is raised
 /// through the existing Throwable path, so Java code can catch it (see `Vm::into_throwable`).
@@ -1801,7 +1801,7 @@ impl Vm<'_> {
     /// outside this change's allowed set), and collecting per call would sweep the application's own
     /// garbage in the middle of a native call. The cache is a GC root for exactly that reason: see
     /// `Vm::gc`.
-    fn class_object(&mut self, class: &str) -> Result<u32, VmError> {
+    pub(crate) fn class_object(&mut self, class: &str) -> Result<u32, VmError> {
         if let Some(handle) = self.class_objects.get(class) {
             return Ok(*handle);
         }
@@ -1865,7 +1865,12 @@ impl Vm<'_> {
                 )))
             }
         };
-        let mut env = jnienv::Env::new();
+        // The environment answers through this VM rather than through nothing: a native that resolves a class, makes a
+        // string or throws gets the VM's own objects, and an entry that cannot answer raises the exception the
+        // specification names instead of ending the process.
+        let mut env = jnienv::Env::with_objects(Box::new(crate::jniadapter::VmObjects::new(
+            self as *mut Vm<'_>,
+        )));
         let mut abi: Vec<u64> = Vec::new();
         let receiver = if is_static {
             self.class_object(class)?

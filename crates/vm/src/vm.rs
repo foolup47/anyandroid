@@ -189,6 +189,38 @@ fn is_platform_ns(name: &str) -> bool {
     name.starts_with("Ljava/") || name.starts_with("Ljavax/") || name.starts_with("Landroid/")
 }
 
+/// The throwable classes this VM constructs by name when it raises. A class here is one the VM can answer for with a
+/// `Class` object even when no DEX defines it, because it can make instances of it.
+pub(crate) const THROWABLE_CLASSES: &[&str] = &[
+    "Ljava/lang/ArithmeticException;",
+    "Ljava/lang/ArrayIndexOutOfBoundsException;",
+    "Ljava/lang/ArrayStoreException;",
+    "Ljava/lang/AssertionError;",
+    "Ljava/lang/ClassCastException;",
+    "Ljava/lang/CloneNotSupportedException;",
+    "Ljava/lang/Error;",
+    "Ljava/lang/Exception;",
+    "Ljava/lang/IllegalArgumentException;",
+    "Ljava/lang/IllegalStateException;",
+    "Ljava/lang/IndexOutOfBoundsException;",
+    "Ljava/lang/InterruptedException;",
+    "Ljava/lang/LinkageError;",
+    "Ljava/lang/NegativeArraySizeException;",
+    "Ljava/lang/NoClassDefFoundError;",
+    "Ljava/lang/NoSuchFieldError;",
+    "Ljava/lang/NoSuchMethodError;",
+    "Ljava/lang/NullPointerException;",
+    "Ljava/lang/NumberFormatException;",
+    "Ljava/lang/OutOfMemoryError;",
+    "Ljava/lang/RuntimeException;",
+    "Ljava/lang/StackOverflowError;",
+    "Ljava/lang/StringIndexOutOfBoundsException;",
+    "Ljava/lang/Throwable;",
+    "Ljava/lang/UnsatisfiedLinkError;",
+    "Ljava/lang/UnsupportedOperationException;",
+    "Ljava/lang/VirtualMachineError;",
+];
+
 pub struct Vm<'d> {
     /// Boot DEXes first, the app DEX last. Class lookup walks this order.
     dexes: Vec<&'d Dex>,
@@ -830,13 +862,61 @@ impl<'d> Vm<'d> {
 
     /// Find a method by name and proto string, walking the class chain of a DEX class.
     /// Resolve `name` + `proto` starting at a class descriptor, walking superclasses and interfaces.
-    fn find_by_name(
+    pub(crate) fn find_by_name(
         &mut self,
         class: &str,
         name: &str,
         proto: &str,
     ) -> Result<Option<(ClassId, EncodedMethod)>, VmError> {
         self.resolve_named(class, name, proto)
+    }
+
+    /// Whether this VM can name a class, which is what a native's `FindClass` asks before it is handed a `Class` object.
+    ///
+    /// Three ways to be known, and each is a way this VM can answer for the name: the class is defined in a DEX this VM
+    /// has, a native is registered on it, or it is one of the throwable classes this VM constructs by name when it raises.
+    /// A name that is none of those is a name this VM cannot answer for, and a `Class` object for it would be a plausible
+    /// wrong value.
+    pub(crate) fn knows_class(&mut self, descriptor: &str) -> bool {
+        if self.def_of_name(descriptor).is_some() {
+            return true;
+        }
+        if THROWABLE_CLASSES.contains(&descriptor) {
+            return true;
+        }
+        self.natives.keys().any(|key| {
+            key.strip_prefix(descriptor)
+                .map(|rest| rest.starts_with("->"))
+                .unwrap_or(false)
+        })
+    }
+
+    /// Whether a class has a method of this name under any signature, which is the difference between a native being
+    /// told `NoSuchMethodError` because the name is absent and being told it because the signature is.
+    pub(crate) fn has_method_named(&mut self, descriptor: &str, name: &str) -> bool {
+        if self.natives.keys().any(|key| {
+            match key
+                .strip_prefix(descriptor)
+                .and_then(|r| r.strip_prefix("->"))
+            {
+                Some(rest) => rest.split('(').next() == Some(name),
+                None => false,
+            }
+        }) {
+            return true;
+        }
+        let Some(id) = self.def_of_name(descriptor) else {
+            return false;
+        };
+        let Ok(cd) = self.class_data(id) else {
+            return false;
+        };
+        let (dex, _) = self.class_table[id];
+        let d = self.dexes[dex as usize];
+        cd.direct_methods
+            .iter()
+            .chain(cd.virtual_methods.iter())
+            .any(|m| d.string(d.methods[m.method_idx as usize].name_idx) == name)
     }
 
     /// Call a static DEX method by class descriptor, name and proto (for natives that need app code).

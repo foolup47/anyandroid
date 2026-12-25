@@ -8,6 +8,7 @@
 pub mod files;
 pub mod heap;
 pub mod host;
+mod jniadapter;
 pub mod natives;
 pub mod res;
 pub mod stats;

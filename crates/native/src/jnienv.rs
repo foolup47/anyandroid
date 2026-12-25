@@ -1415,8 +1415,11 @@ unsafe extern "C" fn find_class(env: *mut c_void, name: *const core::ffi::c_char
         Ok(Some(reference)) => reference as *mut c_void,
         Ok(None) => std::ptr::null_mut(),
         Err(why) => {
-            print_trace("the guest stopped at entry 6 (FindClass)");
-            stop(&why)
+            print_trace(
+                "entry 6 (FindClass) could not answer; the environment raises NoClassDefFoundError",
+            );
+            e.cannot("Ljava/lang/NoClassDefFoundError;", &why);
+            std::ptr::null_mut()
         }
     }
 }
@@ -1459,8 +1462,11 @@ unsafe extern "C" fn new_string(env: *mut c_void, utf16: *const u16, len: i32) -
         Err(why) => {
             // The entry is answered in name and stops for a reason of its own (no heap), so the trace says which entry
             // the guest reached before the stop, the same line a refusal prints (docs/DECISIONS.md entry 377).
-            print_trace("the guest stopped at entry 163 (NewString)");
-            stop(&why)
+            print_trace(
+                "entry 163 (NewString) could not answer; the environment raises RuntimeException",
+            );
+            e.cannot("Ljava/lang/RuntimeException;", &why);
+            std::ptr::null_mut()
         }
     }
 }
@@ -1584,8 +1590,9 @@ unsafe extern "C" fn get_static_method_id(
         Err(why) => {
             // The entry is answered in name and stops for a reason of its own, so the trace says which entry the guest
             // reached before the stop, the same line a refusal prints (docs/DECISIONS.md entry 388).
-            print_trace("the guest stopped at entry 113 (GetStaticMethodID)");
-            stop(&why)
+            print_trace("entry 113 (GetStaticMethodID) could not answer; the environment raises NoSuchMethodError");
+            e.cannot("Ljava/lang/NoSuchMethodError;", &why);
+            std::ptr::null_mut()
         }
     }
 }
@@ -1665,8 +1672,11 @@ unsafe extern "C" fn get_method_id(
     match looked_up {
         Ok(id) => id as *mut c_void,
         Err(why) => {
-            print_trace("the guest stopped at JNI table slot 33 (GetMethodID)");
-            stop(&why)
+            print_trace(
+                "entry 33 (GetMethodID) could not answer; the environment raises NoSuchMethodError",
+            );
+            e.cannot("Ljava/lang/NoSuchMethodError;", &why);
+            std::ptr::null_mut()
         }
     }
 }
@@ -1687,8 +1697,11 @@ unsafe extern "C" fn new_object(
     match e.new_object(method as u64, &[first as u64, second as u64]) {
         Ok(reference) => reference as *mut c_void,
         Err(why) => {
-            print_trace("the guest stopped at JNI table slot 28 (NewObject)");
-            stop(&why)
+            print_trace(
+                "entry 28 (NewObject) could not answer; the environment raises RuntimeException",
+            );
+            e.cannot("Ljava/lang/RuntimeException;", &why);
+            std::ptr::null_mut()
         }
     }
 }
@@ -1709,8 +1722,8 @@ unsafe extern "C" fn call_void(
     match e.call_void(object as u64, method as u64, &[first as u64, second as u64]) {
         Ok(()) => {}
         Err(why) => {
-            print_trace("the guest stopped at JNI table slot 61 (CallVoidMethod)");
-            stop(&why)
+            print_trace("entry 61 (CallVoidMethod) could not answer; the environment raises RuntimeException");
+            e.cannot("Ljava/lang/RuntimeException;", &why);
         }
     }
 }
@@ -1745,8 +1758,11 @@ unsafe extern "C" fn get_field_id(
     match looked_up {
         Ok(id) => id as *mut c_void,
         Err(why) => {
-            print_trace("the guest stopped at JNI table slot 94 (GetFieldID)");
-            stop(&why)
+            print_trace(
+                "entry 94 (GetFieldID) could not answer; the environment raises NoSuchFieldError",
+            );
+            e.cannot("Ljava/lang/NoSuchFieldError;", &why);
+            std::ptr::null_mut()
         }
     }
 }
@@ -1772,8 +1788,8 @@ unsafe extern "C" fn call_static_void(
     match e.call_static_void(method as u64, &[first as u64, second as u64]) {
         Ok(()) => {}
         Err(why) => {
-            print_trace("the guest stopped at entry 141 (CallStaticVoidMethod)");
-            stop(&why)
+            print_trace("entry 141 (CallStaticVoidMethod) could not answer; the environment raises RuntimeException");
+            e.cannot("Ljava/lang/RuntimeException;", &why);
         }
     }
 }
@@ -1788,8 +1804,9 @@ unsafe extern "C" fn get_string_length(env: *mut c_void, reference: *mut c_void)
     match e.string_length(reference as u64) {
         Ok(length) => length,
         Err(why) => {
-            print_trace("the guest stopped at entry 164 (GetStringLength)");
-            stop(&why)
+            print_trace("entry 164 (GetStringLength) could not answer; the environment raises RuntimeException");
+            e.cannot("Ljava/lang/RuntimeException;", &why);
+            0
         }
     }
 }
@@ -1813,8 +1830,9 @@ unsafe extern "C" fn get_string_utf_chars(
             pointer
         }
         Err(why) => {
-            print_trace("the guest stopped at entry 169 (GetStringUTFChars)");
-            stop(&why)
+            print_trace("entry 169 (GetStringUTFChars) could not answer; the environment raises RuntimeException");
+            e.cannot("Ljava/lang/RuntimeException;", &why);
+            std::ptr::null()
         }
     }
 }
@@ -1850,6 +1868,42 @@ unsafe extern "C" fn delete_global_ref(env: *mut c_void, reference: *mut c_void)
 fn stop(why: &str) -> ! {
     eprintln!("jni: {why}");
     std::process::abort()
+}
+
+impl Env {
+    /// Answer a served entry that could not do its job.
+    ///
+    /// Every one of these failures has an exception in the specification, and on a VM a native sees it as a pending
+    /// exception and a NULL or zero answer rather than as the process ending. With a heap that is what happens here: the
+    /// named class is resolved through the heap, a throwable of it is made with the reason as its message, and the reason
+    /// is printed so the line a reader saw before this existed is still the line they see. With no heap there is nowhere
+    /// to put a throwable and no Java to catch one, so the reason is printed and the process ends, which is what every
+    /// row that runs without a VM expects (docs/DECISIONS.md entry 377).
+    ///
+    /// This is not the path an unserved entry takes: an entry this table does not answer has no answer to invent, and an
+    /// entry called with an exception already pending, or with a reference this environment never issued, is a call the
+    /// specification defines nothing for. Those still end the process, through `stop`.
+    pub fn cannot(&mut self, class: &str, why: &str) {
+        eprintln!("jni: {why}");
+        // The heap is asked for a class by the name `FindClass` takes, `java/lang/RuntimeException`, while the callers here
+        // name the class by its descriptor because that is what the VM stores. One strip, in one place.
+        let binary = class
+            .strip_prefix('L')
+            .and_then(|rest| rest.strip_suffix(';'))
+            .unwrap_or(class);
+        let made = if let Some(heap) = self.heap.as_mut() {
+            match heap.find_class(binary) {
+                Some(handle) => heap.throwable(handle, why),
+                None => None,
+            }
+        } else {
+            None
+        };
+        match made {
+            Some(throwable) => self.pending = self.reference(throwable),
+            None => std::process::abort(),
+        }
+    }
 }
 
 #[cfg(test)]

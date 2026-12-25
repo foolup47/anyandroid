@@ -473,6 +473,10 @@ step bash scripts/row-arm64-b7a.sh
 # The native dispatch path (docs/DECISIONS.md entry 270): a DEX-declared native method reached from Java,
 # both call paths, and the two causes of UnsatisfiedLinkError kept apart.
 step bash scripts/row-vm-native-dispatch.sh
+# What a native sees on the other side of the crossing: a class this VM cannot name answered NULL with a
+# NoClassDefFoundError pending, and a Java `catch` around a call the native raised inside (the frontier this row
+# measures until the VM reads the pending exception after the call).
+step bash scripts/row-jni-native-catch.sh
 # B3 groundwork (docs/DECISIONS.md entry 190): unwinding a frame with no frame pointer out of the assembler's own
 # .eh_frame, with the recovered addresses checked against the fixture's symbols.
 step bash scripts/row-arm64-b3cfi.sh
