@@ -30,6 +30,8 @@ typedef const void **JavaVM;
 #define DELETE_LOCAL_REF 23
 #define IS_SAME_OBJECT 24
 #define NEW_GLOBAL_REF 21
+/* JavaVM interface indices: 4 is AttachCurrentThread. */
+#define ATTACH_CURRENT_THREAD 4
 
 typedef jclass (*find_class_t)(JNIEnv *, const char *);
 typedef jmethodID (*get_static_method_id_t)(JNIEnv *, jclass, const char *, const char *);
@@ -148,9 +150,74 @@ int Java_anyandroid_fixture_Guest_freed_use(JNIEnv *env, jclass ignored) {
   return 0;
 }
 
+/* The VM the guest was handed, kept because a thread the guest creates has to attach through it (docs/DECISIONS.md entry
+ * 792). */
+static JavaVM *saved_vm = 0;
+
+/* pthread_create and pthread_join come from the shim the loader binds this object against, not from a C library: this
+ * object links against nothing. */
+extern int pthread_create(void **thread, const void *attr, void *(*start)(void *), void *arg);
+extern int pthread_join(void *thread, void **retval);
+
+/* What the guest's own thread runs: attach through the VM, call back into Java through the environment the attach
+ * answered, and answer 0 when the call completed. */
+static void *thread_body(void *arg) {
+  (void)arg;
+  void *env = 0;
+  if (saved_vm == 0) return (void *)9;
+  int (*attach)(JavaVM *, void **, void *) =
+      (int (*)(JavaVM *, void **, void *))ENTRY_VM(saved_vm, ATTACH_CURRENT_THREAD);
+  if (attach(saved_vm, &env, 0) != 0 || env == 0) return (void *)1;
+  int rc = guest_callback((JNIEnv *)env);
+  return (void *)(long)rc;
+}
+
+/* Create the thread and answer what it answered: 0 means a thread this guest made attached and called back into Java. */
+int Java_anyandroid_fixture_Guest_thread(JNIEnv *env, jclass ignored) {
+  (void)env;
+  (void)ignored;
+  void *thread = 0;
+  void *retval = 0;
+  if (pthread_create(&thread, 0, thread_body, 0) != 0) return 1;
+  if (pthread_join(thread, &retval) != 0) return 2;
+  return (int)(long)retval;
+}
+
+/* The negative case: a local reference this thread issued, used on the thread the guest created. The argument is the
+ * reference itself, so the thread's environment is handed a name from another environment and must refuse it rather
+ * than resolve whatever it holds at that index. */
+static void *foreign_body(void *arg) {
+  void *env = 0;
+  if (saved_vm == 0) return (void *)9;
+  int (*attach)(JavaVM *, void **, void *) =
+      (int (*)(JavaVM *, void **, void *))ENTRY_VM(saved_vm, ATTACH_CURRENT_THREAD);
+  if (attach(saved_vm, &env, 0) != 0 || env == 0) return (void *)1;
+  /* This thread issues a reference of its own first, so the index the other environment used is one this environment
+   * also has: a name from another environment must still be refused. */
+  find_class_t find_class = (find_class_t)ENTRY((JNIEnv *)env, FIND_CLASS);
+  jclass mine = find_class((JNIEnv *)env, "anyandroid/Fixture");
+  if (mine == 0) return (void *)2;
+  new_global_ref_t new_global = (new_global_ref_t)ENTRY((JNIEnv *)env, NEW_GLOBAL_REF);
+  new_global((JNIEnv *)env, (jobject)(unsigned long)arg);
+  return (void *)0;
+}
+
+int Java_anyandroid_fixture_Guest_foreign_local(JNIEnv *env, jclass ignored) {
+  (void)ignored;
+  find_class_t find_class = (find_class_t)ENTRY(env, FIND_CLASS);
+  void *thread = 0;
+  void *retval = 0;
+  jclass cls = find_class(env, "anyandroid/Fixture");
+  if (cls == 0) return 1;
+  if (pthread_create(&thread, 0, foreign_body, (void *)(unsigned long)cls) != 0) return 2;
+  if (pthread_join(thread, &retval) != 0) return 3;
+  return 0;
+}
+
 /* The library's start-up entry point: ask the VM for the environment, then call back into Java through it. */
 int JNI_OnLoad(JavaVM *vm, void *reserved) {
   (void)reserved;
+  saved_vm = vm;
   void *env = 0;
   int (*get_env)(JavaVM *, void **, int) = (int (*)(JavaVM *, void **, int))ENTRY_VM(vm, 6);
   if (get_env(vm, &env, 0x10006) != 0 || env == 0) return -1;

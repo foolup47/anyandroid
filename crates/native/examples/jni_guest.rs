@@ -115,11 +115,16 @@ fn main() {
     );
 
     let calls: Log = Arc::new(Mutex::new(Vec::new()));
-    let env = anyandroid_native::threads::attach_with(Box::new(FixtureHeap {
+    // One heap behind the VM, so a thread the guest creates reaches the same objects this thread does
+    // (docs/DECISIONS.md entry 792).
+    let heap: Arc<Mutex<Box<dyn Objects + Send>>> = Arc::new(Mutex::new(Box::new(FixtureHeap {
         strings: Vec::new(),
         calls: Arc::clone(&calls),
-    }));
-    let mut vm = anyandroid_native::javavm::JavaVm::new();
+    })));
+    let env = anyandroid_native::threads::attach_with(Box::new(
+        anyandroid_native::jnienv::SharedHeap::new(Arc::clone(&heap)),
+    ));
+    let mut vm = anyandroid_native::javavm::JavaVm::with_heap(Arc::clone(&heap));
     let vm_argument = vm.as_java_vm() as i64;
 
     if mode == "--pending" {
@@ -157,6 +162,8 @@ fn main() {
         "--raise-clear" => "Java_anyandroid_fixture_Guest_raise_clear",
         "--free" => "Java_anyandroid_fixture_Guest_free",
         "--freed-use" => "Java_anyandroid_fixture_Guest_freed_use",
+        "--thread" => "Java_anyandroid_fixture_Guest_thread",
+        "--foreign-local" => "Java_anyandroid_fixture_Guest_foreign_local",
         _ => "Java_anyandroid_fixture_Guest_call",
     };
     let exported: SysV2 = unsafe {

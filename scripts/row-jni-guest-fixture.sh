@@ -91,7 +91,26 @@ if ! grep -qF 'was deleted or freed with its frame' <<<"$freed_use"; then
   echo "jni guest fixture: a local reference used after the guest deleted it was not refused"
   fail=1
 fi
+# A native thread the guest creates, attaching through the JavaVM, calling back into Java, and the local reference of one
+# thread offered to another (docs/DECISIONS.md entry 792). The first is the clause's positive half; the second is the
+# plan's own "proves it did not" side, and the refusal has to name the environment rather than resolve the index.
+threaded=$(run --thread)
+printf '%s\n' "$threaded" | grep -E 'jni-guest: (the exported call|the guest made)' | sed 's/^/  /'
+if ! grep -qF 'the exported call answered 0' <<<"$threaded"; then
+  echo "jni guest fixture: the guest's own thread did not attach and call back"
+  fail=1
+fi
+if [ "$(grep -cF 'the guest made 2 static call(s)' <<<"$threaded")" -ne 1 ]; then
+  echo "jni guest fixture: the guest's thread did not make its call back into Java"
+  fail=1
+fi
+foreign=$(run --foreign-local)
+printf '%s\n' "$foreign" | grep -E 'jni: ' | sed 's/^/  /'
+if ! grep -qF 'was issued by another environment' <<<"$foreign"; then
+  echo "jni guest fixture: a local reference from one thread was not refused on another"
+  fail=1
+fi
 if [ "$fail" -ne 0 ]; then
   exit 1
 fi
-echo "jni guest fixture: a guest of our own calls back through the tables, raises and clears its own exception, frees a local reference and has the use of it refused, and every failure side refuses"
+echo "jni guest fixture: a guest of our own calls back through the tables, raises and clears its own exception, frees a local reference and has the use of it refused, attaches a thread it created and calls back from it, and has one thread's local reference refused on another"

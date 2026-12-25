@@ -52,6 +52,21 @@ use core::ffi::c_void;
 use refs::Refs;
 use std::sync::OnceLock;
 
+/// The bits of a reference that carry the index, and the ones above them that carry the environment.
+///
+/// A reference is the native's name for a handle in one environment's table, and two environments are two tables: thread
+/// A's third reference and thread B's third reference are different references that used to share the number 3. So the
+/// number carries the environment that issued it, and an entry handed one from another environment refuses it instead of
+/// resolving whatever this environment happens to hold at that index (docs/DECISIONS.md entry 792).
+pub const INDEX_BITS: u32 = 40;
+const INDEX_MASK: u64 = (1 << INDEX_BITS) - 1;
+
+/// The part of a reference a message prints: the index, without the environment that issued it. Every line that names a
+/// reference keeps the number it had before the tag existed, because a quoted line is history.
+pub fn shown(reference: u64) -> u64 {
+    reference & INDEX_MASK
+}
+
 /// The interface version this environment reports: JNI 1.6, the one `GetVersion` answers with.
 pub const JNI_VERSION_1_6: i32 = 0x0001_0006;
 
@@ -77,6 +92,8 @@ pub struct Env {
     /// First field on purpose: this is the word a `JNIEnv *` points at, so `&env` is the `JNIEnv *`
     /// the specification describes, and the table entries recover `Env` from that address.
     functions: *const usize,
+    /// Which environment this is, in the tag a reference carries. One per `Env`, from a process counter.
+    id: u64,
     refs: Refs,
     /// The references this environment has handed to the native, in the order it issued them. A
     /// `jobject` is one plus an index here: the reference itself - its slot, its generation, its
@@ -279,6 +296,76 @@ pub trait Objects {
     }
 }
 
+/// A heap more than one environment can reach.
+///
+/// A `JNIEnv` belongs to a thread and each environment owns its `Box<dyn Objects>`, so a thread that attaches would get an
+/// environment with no heap and could not resolve a class. This wrapper is the box every environment on one VM holds: the
+/// heap behind it is shared, and each call takes the lock for the length of one answer. It is what the JavaVM hands a
+/// thread that attaches, so the environment a guest thread gets reaches the same objects the loading thread's does
+/// (docs/DECISIONS.md entry 792).
+pub struct SharedHeap(std::sync::Arc<std::sync::Mutex<Box<dyn Objects + Send>>>);
+
+impl SharedHeap {
+    pub fn new(heap: std::sync::Arc<std::sync::Mutex<Box<dyn Objects + Send>>>) -> SharedHeap {
+        SharedHeap(heap)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Box<dyn Objects + Send>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl Objects for SharedHeap {
+    fn new_string(&mut self, utf16: &[u16]) -> Option<u32> {
+        self.lock().new_string(utf16)
+    }
+    fn release(&mut self, object: u32) {
+        self.lock().release(object)
+    }
+    fn find_class(&mut self, name: &str) -> Option<u32> {
+        self.lock().find_class(name)
+    }
+    fn static_method(&mut self, class: u32, name: &str, signature: &str) -> StaticMethod {
+        self.lock().static_method(class, name, signature)
+    }
+    fn call_static_void(
+        &mut self,
+        class: u32,
+        method: u32,
+        arguments: &[Argument],
+    ) -> Result<(), String> {
+        self.lock().call_static_void(class, method, arguments)
+    }
+    fn field(&mut self, class: u32, name: &str, field_type: &str) -> Field {
+        self.lock().field(class, name, field_type)
+    }
+    fn instance_method(&mut self, class: u32, name: &str, signature: &str) -> StaticMethod {
+        self.lock().instance_method(class, name, signature)
+    }
+    fn instantiate(&mut self, class: u32, method: u32, arguments: &[Argument]) -> Option<u32> {
+        self.lock().instantiate(class, method, arguments)
+    }
+    fn call_void(
+        &mut self,
+        object: u32,
+        method: u32,
+        arguments: &[Argument],
+    ) -> Result<(), String> {
+        self.lock().call_void(object, method, arguments)
+    }
+    fn throwable(&mut self, class: u32, message: &str) -> Option<u32> {
+        self.lock().throwable(class, message)
+    }
+    fn string_utf8(&mut self, object: u32) -> Option<Vec<u8>> {
+        self.lock().string_utf8(object)
+    }
+    fn string_length(&self, object: u32) -> Option<usize> {
+        self.lock().string_length(object)
+    }
+}
+
 /// One counter per table index, so a run can say which entries a guest actually called. Counted always; printed only
 /// when `AA_JNI_TRACE` is set, so the ordinary gate rows stay quiet (docs/DECISIONS.md entry 375).
 static CALLS: std::sync::OnceLock<Vec<std::sync::atomic::AtomicUsize>> = std::sync::OnceLock::new();
@@ -392,13 +479,15 @@ fn decode_arguments(signature: &str) -> Result<Vec<Kind>, String> {
 }
 
 fn unusable(reference: u64, why: impl std::fmt::Display) -> String {
-    format!("reference {reference} cannot be used: {why}")
+    format!("reference {} cannot be used: {why}", shown(reference))
 }
 
 impl Env {
     /// An environment with the base frame open and no references issued.
     pub fn new() -> Env {
+        static ENVIRONMENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Env {
+            id: ENVIRONMENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1,
             functions: table().as_ptr(),
             refs: Refs::new(),
             issued: Vec::new(),
@@ -541,10 +630,11 @@ plausible wrong value"
             return None;
         }
         Some(format!(
-            "JNI entry {index} ({name}) was called with exception reference {pending} pending; the specification allows \
+            "JNI entry {index} ({name}) was called with exception reference {} pending; the specification allows \
 ExceptionOccurred, ExceptionDescribe, ExceptionClear, ExceptionCheck, the Release family, DeleteLocalRef, \
 DeleteGlobalRef, DeleteWeakGlobalRef, MonitorExit, PushLocalFrame and PopLocalFrame while one is pending, and this \
-entry is not one of them"
+entry is not one of them",
+            shown(pending)
         ))
     }
 
@@ -1138,7 +1228,7 @@ NoSuchFieldError"
     /// The name a reference is known by: one plus its index in `issued`.
     fn name(&mut self, handle: refs::Handle) -> u64 {
         self.issued.push(handle);
-        self.issued.len() as u64
+        (self.id << INDEX_BITS) | self.issued.len() as u64
     }
 
     /// The table handle a reference name stands for, or `None` for `NULL`.
@@ -1146,10 +1236,17 @@ NoSuchFieldError"
         if reference == 0 {
             return Ok(None);
         }
-        match self.issued.get((reference - 1) as usize) {
+        if reference >> INDEX_BITS != self.id {
+            return Err(format!(
+                "reference {} was issued by another environment: a local reference belongs to the thread and the environment that made it, and this one is not that",
+                shown(reference)
+            ));
+        }
+        match self.issued.get(shown(reference).wrapping_sub(1) as usize) {
             Some(handle) => Ok(Some(*handle)),
             None => Err(format!(
-                "reference {reference} was never issued by this environment, which has issued {}",
+                "reference {} was never issued by this environment, which has issued {}",
+                shown(reference),
                 self.issued.len()
             )),
         }
@@ -2272,10 +2369,24 @@ mod tests {
     }
 
     #[test]
-    fn a_name_this_environment_never_issued_is_refused() {
+    fn a_name_this_environment_never_issued_is_refused_and_so_is_one_another_environment_issued() {
         let mut env = Env::new();
-        let why = env.object(9).unwrap_err();
+        let mine = env.reference(object(1)).expect("a handle");
+        let why = env.object(mine + 100).unwrap_err();
         assert!(why.contains("never issued"), "{why}");
+        // The same index in another environment is another reference, and this one refuses it rather than resolving
+        // whatever it holds at that index (docs/DECISIONS.md entry 792).
+        let mut other = Env::new();
+        let theirs = other.reference(object(2)).expect("a handle");
+        assert_eq!(
+            shown(theirs),
+            shown(mine),
+            "the two references carry the same index and are still different references"
+        );
+        let why = env.object(theirs).unwrap_err();
+        assert!(why.contains("another environment"), "{why}");
+        assert!(other.object(mine).is_err(), "and the refusal is mutual");
+        assert_eq!(env.object(mine).expect("its own reference"), 1);
     }
 
     #[test]

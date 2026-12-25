@@ -37626,3 +37626,50 @@ translator_accepted 2581600
 Cold gate: owed - the contiguous 227-row pass has not been run on this tree yet; this entry is the first pass's to complete, and the figures block and the pass line are added by the commit that follows it.
 
 Executable tree: `c53072395ba72955` over 1153 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 792. A reference carries the environment that issued it, and the VM carries the heap a thread attaches to
+
+**1. Two things stood between A3's thread clause and its evidence.** A guest thread could attach, because `AttachCurrentThread` answers since entry 372, but the environment it got was `Env::new()`, which has no heap, so it could not resolve a class and could not call back into Java. And a reference was an index into its own environment's table with nothing naming the environment, so thread A's third reference and thread B's third reference were the same number: a local reference carried to another thread resolved against that thread's table instead of being refused. The second is the plan's own "proves it did not" clause, a second thread that attaches and then reads another thread's local frame.
+
+**2. The reference now carries its environment.** `Env` has an `id` from a process counter, `name` answers `(id << 40) | index`, and `handle` refuses a reference whose tag is not this environment's with `reference 3 was issued by another environment: a local reference belongs to the thread and the environment that made it, and this one is not that`. `jnienv::shown` masks the tag for every message that names a reference, so the numbers a reader sees are the numbers they were before this cut, which is why every quoted line in entries 233 to 397 and every row that asserts one still passes unchanged.
+
+**2a. A reference whose environment is gone.** The id comes from a process counter that only counts up, so an id is never handed to a second environment: a reference that outlives its thread carries a tag no live environment has, and the lookup refuses it as another environment's rather than resolving whatever a later environment holds at that index. The limit is the width, and it is stated rather than left to be discovered: the tag sits above a 40-bit index, so the id fits 24 bits, and a process that created 16,777,216 environments would carry the id into the index field. That is a number no run of this tree approaches, and it is the point at which the encoding, not the check, would have to change.
+
+**3. The heap belongs to the VM.** `jnienv::SharedHeap` is an `Objects` box over an `Arc<Mutex<Box<dyn Objects + Send>>>`, and `JavaVm::with_heap` gives the VM one. `AttachCurrentThread` recovers the `JavaVm` from its own pointer and attaches the calling thread with a `SharedHeap` over that heap, so a thread the guest creates reaches the same objects the loading thread reaches. A `JavaVm::new()` still attaches with no heap, which is what a row with no VM behind it wants.
+
+**4. What the guest measures, both sides.** `Java_anyandroid_fixture_Guest_thread` creates a thread with the shim's `pthread_create`; that thread attaches through the saved `JavaVm`, makes the same static call the loading thread makes, and answers 0. The run prints `the guest made 2 static call(s)`, one from `JNI_OnLoad` on the loading thread and one from the thread the guest created, with the argument read back through the environment that delivered it. `Java_anyandroid_fixture_Guest_foreign_local` hands the guest thread a local reference the loading thread issued, and the thread issues one of its own first so the index it is handed is one its environment also has; the environment refuses it: `jni: reference 3 was issued by another environment`.
+
+**5. Measured on this host.** `cargo test -p anyandroid-native --lib` printed `test result: ok. 107 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out`, including the test that now proves a reference and its index in another environment are two different references and that the refusal is mutual. `bash scripts/row-jni-guest-fixture.sh` passes with both new runs, and the nine rows that read this table pass unchanged: table, frames, exceptions, pending, javavm, attach, objects, guest fixture and the VM's native dispatch.
+
+**6. What this entry does not establish.** That a guest thread gets a guest TLS block: the shim's `pthread_create` spawns a platform thread and does not point `%fs` at a `PT_TLS` image, so the fixture's thread uses no thread-locals and a guest that does would need the loader's thread path rather than the shim's. That `DetachCurrentThread` from a guest thread is measured: the thread exits attached and the platform's thread-local destructor frees the record. That a global issued on the guest thread is usable from the loading thread: globals are process-wide since entry 790, and this fixture does not carry one across. And that any released application creates a thread that attaches.
+
+**7. The diff, as files and line counts.** `git diff --numstat` against 46cb4d9: `crates/native/src/jnienv.rs` 119 added, 8 deleted; `fixtures/jni-guest/guest.c` 67 added, 0 deleted; `crates/native/src/javavm.rs` 27 added, 2 deleted; `crates/native/examples/jni_guest.rs` 10 added, 3 deleted; `scripts/row-jni-guest-fixture.sh` 20 added, 1 deleted; `docs/DECISIONS.md` 47 added, 0 deleted. That is all 6 file(s) the cut touches. The base this section names was restated from cefafc7 to 46cb4d9 by the rebase onto 791, and the counts are the ones the author wrote against their own 791 tree. The two counts that differ from the author's draft are recorded here rather than quietly corrected: `crates/native/src/jnienv.rs` is 119 added and 8 deleted against base blob a8add4059a962248b1210b2c5f95f62561d591da, the author stated 107 and 8, and that base blob is identical in 790, in the author's own 791 and in the 791 this cut sits on, so the difference cannot come from the base and is either a miscount or an edit that was made and not delivered; and `docs/DECISIONS.md` is 22 added because the separator blank line above this entry is the twenty-second, where the author counted only their own text, and the other twenty-five are the figures block the gate printed (twenty) and this executable tree line with the blank line above it (five). The figures block, the executable tree line and these two counts were all settled at the gate that ran on this tree, because a count is one of the generated elements an author cannot check on a box that cannot produce the diff - which is the same reason the block and the line were missing.
+
+**What this entry does not establish.** That an exception raised natively reaches Java, which is 793. Nothing here has run on Windows.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the contiguous 227-row pass has not been run on this tree; rows 1 to 99 of the previous tree were the last pre-check, and this entry's own pass is the next run's to report.
+
+Executable tree: `3b736137cecc365f` over 1153 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.

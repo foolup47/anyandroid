@@ -37,6 +37,10 @@ pub const ENTRIES: usize = jnivm_refusals::ENTRIES;
 pub struct JavaVm {
     /// First field on purpose: this is the word a `JavaVM *` points at.
     functions: *const usize,
+    /// The heap a thread that attaches reaches. A `JNIEnv` belongs to a thread, and a thread that attaches gets a new
+    /// environment; without this the environment would have no heap and could not resolve a class. The heap belongs to
+    /// the VM, because the VM is what the guest holds across threads (docs/DECISIONS.md entry 792).
+    heap: Option<std::sync::Arc<std::sync::Mutex<Box<dyn crate::jnienv::Objects + Send>>>>,
 }
 
 impl Default for JavaVm {
@@ -49,6 +53,17 @@ impl JavaVm {
     pub fn new() -> JavaVm {
         JavaVm {
             functions: table().as_ptr(),
+            heap: None,
+        }
+    }
+
+    /// A VM whose attached threads reach this heap, so a native thread the guest creates can call back into Java.
+    pub fn with_heap(
+        heap: std::sync::Arc<std::sync::Mutex<Box<dyn crate::jnienv::Objects + Send>>>,
+    ) -> JavaVm {
+        JavaVm {
+            functions: table().as_ptr(),
+            heap: Some(heap),
         }
     }
 
@@ -69,14 +84,24 @@ pub const JNI_VERSION_1_6: i32 = 0x0001_0006;
 /// environment. The record lives in the platform's thread-local storage, never in the guest's `%fs` image
 /// (docs/DECISIONS.md entry 372).
 unsafe extern "C" fn attach_current_thread(
-    _vm: *mut c_void,
+    vm: *mut c_void,
     penv: *mut *mut c_void,
     _args: *mut c_void,
 ) -> i32 {
     if penv.is_null() {
         return -1;
     }
-    let env = crate::threads::attach();
+    // The environment this thread gets reaches the VM's heap when the VM has one, so a thread the guest created can make
+    // the same calls the loading thread makes (docs/DECISIONS.md entry 792).
+    let heap = if vm.is_null() {
+        None
+    } else {
+        unsafe { &*(vm as *const JavaVm) }.heap.clone()
+    };
+    let env = match heap {
+        Some(heap) => crate::threads::attach_with(Box::new(crate::jnienv::SharedHeap::new(heap))),
+        None => crate::threads::attach(),
+    };
     unsafe { *penv = env };
     JNI_OK
 }
