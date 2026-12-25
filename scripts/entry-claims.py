@@ -77,11 +77,29 @@ def main():
     def head(line):
         return line.split(", run in")[0]
 
+    # A pass is checked while it is running, so the log is partial when this row reaches it. The row total is the gate's own
+    # count and is stable from the first header; the skip count is only comparable once every row has run, and the row says which
+    # of the two it compared rather than passing on a partial comparison it did not describe (docs/DECISIONS.md entry 793).
+    headers = re.findall(r"(?m)^==== \[(\d+)/(\d+)\] ", log_text)
+    total = int(headers[-1][1]) if headers else 0
+    complete = len(headers) >= total and total > 0
     for one in re.findall(r"`(gate: all rows passed[^`]*)`", entry):
-        if head(one) != head(measured):
+        quoted_rows = re.match(r"gate: all rows passed \((\d+) rows", head(one))
+        if not quoted_rows:
+            print("entry claims: entry %d quotes a merge line this row cannot read: %r" % (number, one[:70]))
+            failures += 1
+            continue
+        if int(quoted_rows.group(1)) != total:
+            print("entry claims: entry %d quotes %s rows and the gate counts %d" % (number, quoted_rows.group(1), total))
+            failures += 1
+            continue
+        if complete and head(one) != head(measured):
             print("entry claims: entry %d quotes the merge line %r, and %s's own rows give %r"
                   % (number, head(one), log_path, head(measured)))
             failures += 1
+    if not complete:
+        print("entry claims: the log at %s holds %d of %d rows, so only the row total was compared and the skip count was not"
+              % (log_path, len(headers), total))
 
     # The cold-gate line's tree is a claim about what the log measured, and the log carries that tree on the pair line.
     cold = re.search(r"(?m)^Cold gate:.*?on tree `([0-9a-f]{16})`", entry)
