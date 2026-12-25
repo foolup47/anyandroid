@@ -93,24 +93,36 @@ def main():
             print("entry claims: entry %d quotes %s rows and the gate counts %d" % (number, quoted_rows.group(1), total))
             failures += 1
             continue
-        if complete and head(one) != head(measured):
+        if complete and one != measured:
             print("entry claims: entry %d quotes the merge line %r, and %s's own rows give %r"
-                  % (number, head(one), log_path, head(measured)))
+                  % (number, one, log_path, measured))
             failures += 1
     if not complete:
         print("entry claims: the log at %s holds %d of %d rows, so only the row total was compared and the skip count was not"
               % (log_path, len(headers), total))
 
     # The cold-gate line's tree is a claim about what the log measured, and the log carries that tree on the pair line.
-    cold = re.search(r"(?m)^Cold gate:.*?on tree `([0-9a-f]{16})`", entry)
+    cold = re.search(r"(?m)^Cold gate:.*?at commit `([0-9a-f]{7,40})` on tree `([0-9a-f]{16})`", entry)
+    if not cold:
+        cold_tree_only = re.search(r"(?m)^Cold gate:.*?on tree `([0-9a-f]{16})`", entry)
+        if cold_tree_only:
+            print("entry claims: entry %d's cold-gate line names a tree and no commit, so a reader cannot tell which run measured it" % number)
+            failures += 1
     if cold:
+        # The commit the line names must resolve to the tree it names: a commit from one run beside a tree from another is the
+        # same defect as a log that names only a commit, one layer up (docs/DECISIONS.md entry 793).
+        resolved = run(["python3", "scripts/entry-tree-recipe.py", cold.group(1)]).stdout.split()
+        if len(resolved) != 2 or resolved[0] != cold.group(2):
+            print("entry claims: entry %d's cold-gate line pairs commit %s, whose executable tree is %s, with tree %s"
+                  % (number, cold.group(1), resolved[0] if resolved else "<unreadable>", cold.group(2)))
+            failures += 1
         trees = set(re.findall(r"(?m)^arm64 pair: commit \S+ tree ([0-9a-f]{16})", log_text))
         if not trees:
             print("entry claims: the cold-gate line names tree %s and the log at %s carries no tree on its pair line, so the claim cannot be checked" % (cold.group(1), log_path))
             failures += 1
-        elif cold.group(1) not in trees:
+        elif cold.group(2) not in trees:
             print("entry claims: entry %d's cold-gate line names tree %s and the log measured %s"
-                  % (number, cold.group(1), ", ".join(sorted(trees))))
+                  % (number, cold.group(2), ", ".join(sorted(trees))))
             failures += 1
 
     if failures:
