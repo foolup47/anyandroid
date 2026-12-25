@@ -480,6 +480,9 @@ step bash scripts/row-jni-native-catch.sh
 # The B1 probe: the interpreter counts the words it executes when asked, and prints no counts when it is not asked. It
 # asserts the shape of the counts, not their values, and records the numbers on a tagged line (docs/DECISIONS.md entry 796).
 step bash scripts/row-b1-words.sh
+# A change above the newest entry's heading must be declared by that entry: two cuts in a row, a global replace matched the first
+# occurrence in the record instead of the occurrence inside the block being written (docs/DECISIONS.md entry 796).
+step python3 scripts/row-entry-newest-block.py
 # B3 groundwork (docs/DECISIONS.md entry 190): unwinding a frame with no frame pointer out of the assembler's own
 # .eh_frame, with the recovered addresses checked against the fixture's symbols.
 step bash scripts/row-arm64-b3cfi.sh
