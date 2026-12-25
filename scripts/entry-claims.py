@@ -52,6 +52,9 @@ def main():
         if run(["git", "cat-file", "-e", sha + "^{commit}"]).returncode != 0:
             continue
         resolved = run(["git", "rev-parse", sha]).stdout.strip()
+        if len(sha) < 40:
+            print("entry claims: entry %d names commit %s, abbreviated to %d characters; a commit is identified by its full forty, and a prefix comparison accepts the wrong seven (docs/DECISIONS.md entry 794)" % (number, sha, len(sha)))
+            failures += 1
         if resolved not in ancestors:
             print("entry claims: entry %d names commit %s, which is not an ancestor of HEAD, so a bundle cannot carry it" % (number, sha))
             failures += 1
@@ -95,7 +98,7 @@ def main():
 
     # The cold-gate line is written at the boundary, after the pass it describes, so it is checked only against a complete log;
     # while the pass is running the row says so instead of judging a sentence that cannot yet be written (docs/DECISIONS.md entry 793).
-    cold = None if not complete else re.search(r"(?m)^Cold gate:.*?at commit `([0-9a-f]{7,40})` on tree `([0-9a-f]{16})`", entry)
+    cold = None if not complete else re.search(r"(?m)^Cold gate:.*?at commit `([0-9a-f]{40})` on tree `([0-9a-f]{16})`", entry)
     if not complete:
         print("entry claims: the log is partial, so the cold-gate line was not judged - it is written after the pass that measures it")
     if complete and not cold:
