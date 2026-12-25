@@ -174,11 +174,16 @@ def figures():
     for seen in re.finditer(r'^arm64 pair: commit (\S+)$', log, re.M):
         pass
     if seen:
-        head = run('git rev-parse HEAD').strip()
-        if seen.group(1) != head:
-            raise SystemExit('entry-figures: the log carries pair numbers for commit %s and this tree is %s, so those '
-                             'figures are an earlier tree\'s and are refused rather than certified'
-                             % (seen.group(1), head))
+        # The certified object is the executable tree, not the commit: a rebase changes the commit and leaves the tree alone,
+        # and a docs-only commit changes the commit and leaves the executable tree alone - so comparing commits refuses a log
+        # that measured exactly this tree, which is what blocked the figures block from being written at a pass boundary
+        # (docs/DECISIONS.md entry 793). Both sides are the recipe's own value, so the comparison is between like and like.
+        logged = run('python3 scripts/entry-tree-recipe.py %s' % seen.group(1)).split()
+        here = run('python3 scripts/entry-tree-recipe.py HEAD').split()
+        if not logged or not here or logged[0] != here[0]:
+            raise SystemExit('entry-figures: the log carries pair numbers for commit %s, whose executable tree is %s, and this '
+                             'tree is %s, so those figures are an earlier tree\'s and are refused rather than certified'
+                             % (seen.group(1), logged[0] if logged else '<unreadable>', here[0] if here else '<unreadable>'))
     measure(out, r'(\d+) case\(s\) enumerated, (\d+) agreed.*?(\d+) refused a form, (\d+) both faulted, (\d+) differed, floor (\d+)',
             ('pair_enumerated', 'pair_agreed', 'pair_refused', 'pair_faulted', 'pair_differed', 'pair_floor'),
             'the pair row', log, 'row-arm64-pair.sh')
