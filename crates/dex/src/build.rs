@@ -18,6 +18,17 @@ pub enum Op {
     Return(u8),
     ReturnObject(u8),
     Raw(Vec<u16>),
+    /// The code item's try table, not an instruction: a half-open range of code units and the handlers it names, in the
+    /// order they are tried, as `(type, address)` with `None` for the catch-all, which must be last. The builder emits no
+    /// code for this, and the addresses are in code units of this method's own instruction stream, so the author places it
+    /// after the instructions it covers and writes the handler addresses by hand. Nothing in this tree could emit a try
+    /// block before this, which is why no fixture had a native call inside a `try`: the entry that records a try table in
+    /// this builder is the one that needed it.
+    Try {
+        start: u32,
+        end: u32,
+        handlers: Vec<(Option<&'static str>, u32)>,
+    },
 }
 
 pub struct Method {
@@ -102,9 +113,27 @@ fn uleb(o: &mut Vec<u8>, mut v: u32) {
     }
 }
 
+/// Signed LEB128, which the handler list's size field uses: a negative size is how the format says a catch-all is present.
+fn sleb(o: &mut Vec<u8>, mut v: i32) {
+    loop {
+        let b = (v & 0x7f) as u8;
+        v >>= 7;
+        let done = (v == 0 && b & 0x40 == 0) || (v == -1 && b & 0x40 != 0);
+        if done {
+            o.push(b);
+            return;
+        }
+        o.push(b | 0x80);
+    }
+}
+
+/// One try item as the writer needs it: the half-open range of code units, and the handlers in the order they are tried.
+type TryEntry = (u32, u32, Vec<(Option<&'static str>, u32)>);
+
 fn op_sigs(op: &Op) -> Option<&'static str> {
     match op {
         Op::InvokeVirtual(_, s) | Op::InvokeStatic(_, s) | Op::InvokeDirect(_, s) => Some(s),
+        Op::Try { .. } => None,
         _ => None,
     }
 }
@@ -157,6 +186,13 @@ pub fn build(classes: &[Class]) -> Vec<u8> {
                     }
                     Op::NewInstance(_, t) => {
                         type_names.insert((*t).into());
+                    }
+                    Op::Try { handlers, .. } => {
+                        for (t, _) in handlers {
+                            if let Some(t) = t {
+                                type_names.insert((*t).into());
+                            }
+                        }
                     }
                     _ => {}
                 }
@@ -293,19 +329,75 @@ pub fn build(classes: &[Class]) -> Vec<u8> {
                     Op::Return(r) => insns.push(0x0f | (*r as u16) << 8),
                     Op::ReturnObject(r) => insns.push(0x11 | (*r as u16) << 8),
                     Op::Raw(v) => insns.extend(v),
+                    // The try table is not an instruction: it is written after the instruction stream, from the list the
+                    // code item collects below.
+                    Op::Try { .. } => {}
+                }
+            }
+            let mut tries: Vec<TryEntry> = vec![];
+            for op in &m.code {
+                if let Op::Try {
+                    start,
+                    end,
+                    handlers,
+                } = op
+                {
+                    tries.push((*start, *end, handlers.clone()));
                 }
             }
             while data.len() % 4 != 0 {
                 data.push(0);
             }
             let code_off = abs(&data);
-            for v in [m.regs, m.ins, m.outs, 0] {
+            for v in [m.regs, m.ins, m.outs, tries.len() as u16] {
                 data.extend(v.to_le_bytes());
             }
             data.extend(0u32.to_le_bytes());
             data.extend((insns.len() as u32).to_le_bytes());
             for w in &insns {
                 data.extend(w.to_le_bytes());
+            }
+            if !tries.is_empty() {
+                // The format pads an odd instruction count when a try table follows, then the try items, then the handler
+                // list they point into.
+                if insns.len() % 2 == 1 {
+                    data.extend(0u16.to_le_bytes());
+                }
+                let mut list: Vec<u8> = vec![];
+                uleb(&mut list, tries.len() as u32);
+                let mut offsets: Vec<u16> = vec![];
+                for (_, _, handlers) in &tries {
+                    // A catch-all ends the list: anything written after it is unreachable, and the format has no way to
+                    // say otherwise. Asserted here rather than left to a reader to notice in the bytes.
+                    let mut seen_catch_all = false;
+                    for (t, _) in handlers {
+                        assert!(
+                            !(t.is_some() && seen_catch_all),
+                            "{}: a typed handler follows a catch-all, and only the last handler may be the catch-all",
+                            m.sig
+                        );
+                        seen_catch_all |= t.is_none();
+                    }
+                    offsets.push(list.len() as u16);
+                    let typed = handlers.iter().filter(|(t, _)| t.is_some()).count() as i32;
+                    let catch_all = handlers.iter().find(|(t, _)| t.is_none()).map(|(_, a)| *a);
+                    sleb(&mut list, if catch_all.is_some() { -typed } else { typed });
+                    for (t, addr) in handlers {
+                        if let Some(t) = t {
+                            uleb(&mut list, tidx(t));
+                            uleb(&mut list, *addr);
+                        }
+                    }
+                    if let Some(addr) = catch_all {
+                        uleb(&mut list, addr);
+                    }
+                }
+                for (i, (start, end, _)) in tries.iter().enumerate() {
+                    data.extend(start.to_le_bytes());
+                    data.extend(((end - start) as u16).to_le_bytes());
+                    data.extend(offsets[i].to_le_bytes());
+                }
+                data.extend(list);
             }
             let e = (midx(m.sig), m.access, code_off);
             if m.direct {
@@ -388,4 +480,188 @@ pub fn build(classes: &[Class]) -> Vec<u8> {
     let ck = crate::adler32(&f[12..]);
     f[8..12].copy_from_slice(&ck.to_le_bytes());
     f
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Dex;
+
+    /// A try block the builder wrote comes back through the parser with the range and the handler it was given. Nothing in
+    /// this tree could emit one before this cut, so a fixture whose native call sits inside a `try` could not exist, and
+    /// the row for the clause about an exception raised natively reaching Java needs exactly that.
+    #[test]
+    fn a_try_block_round_trips_through_the_parser() {
+        let classes = [Class {
+            name: "Lfixture/T;",
+            superclass: "Ljava/lang/Object;",
+            methods: vec![
+                Method {
+                    sig: "Lfixture/T;->boom()V",
+                    access: 0x109, // public static native
+                    regs: 1,
+                    ins: 0,
+                    outs: 1,
+                    direct: true,
+                    code: vec![],
+                },
+                Method {
+                    sig: "Lfixture/T;->run()V",
+                    access: 0x9, // public static
+                    regs: 1,
+                    ins: 0,
+                    outs: 1,
+                    direct: true,
+                    code: vec![
+                        // The invoke occupies code units 0, 1 and 2, so the handler is the instruction at 3.
+                        Op::InvokeStatic(vec![0], "Lfixture/T;->boom()V"),
+                        Op::Try {
+                            start: 0,
+                            end: 3,
+                            handlers: vec![(Some("Ljava/lang/RuntimeException;"), 3)],
+                        },
+                        Op::ReturnVoid,
+                    ],
+                },
+            ],
+        }];
+        let dex = Dex::parse(build(&classes)).expect("the dex the builder wrote parses");
+        let def = dex.find_class("Lfixture/T;").expect("the class");
+        let data = dex.class_data(def).expect("its class data");
+        let method = data
+            .direct_methods
+            .iter()
+            .find(|m| {
+                dex.method_sig(m.method_idx)
+                    .map(|s| s.contains("run("))
+                    .unwrap_or(false)
+            })
+            .expect("the method the try is in");
+        let code = method.code.as_ref().expect("a code item");
+        assert_eq!(code.tries.len(), 1, "one try item");
+        assert_eq!(
+            (code.tries[0].start, code.tries[0].count),
+            (0, 3),
+            "the range is the three code units the invoke occupies"
+        );
+        assert_eq!(code.handlers.len(), 1, "one handler");
+        assert_eq!(
+            code.handlers[0].catches.len(),
+            1,
+            "one typed catch and no catch-all"
+        );
+        assert_eq!(code.handlers[0].catches[0].1, 3, "the handler address");
+        assert_eq!(code.handlers[0].catch_all, None, "no catch-all was written");
+        assert_eq!(
+            dex.type_name(code.handlers[0].catches[0].0),
+            "Ljava/lang/RuntimeException;",
+            "the type the handler names"
+        );
+    }
+
+    /// An odd instruction count is padded before the try table, which the format requires and a reader that ignores it
+    /// misreads every try item after it by one code unit. One instruction here, so the padding is two bytes.
+    #[test]
+    fn an_odd_instruction_count_is_padded_before_the_try_table() {
+        let classes = [Class {
+            name: "Lfixture/V;",
+            superclass: "Ljava/lang/Object;",
+            methods: vec![Method {
+                sig: "Lfixture/V;->run()V",
+                access: 0x9,
+                regs: 1,
+                ins: 0,
+                outs: 0,
+                direct: true,
+                code: vec![
+                    Op::ReturnVoid,
+                    Op::Try {
+                        start: 0,
+                        end: 1,
+                        handlers: vec![(Some("Ljava/lang/Error;"), 1)],
+                    },
+                ],
+            }],
+        }];
+        let dex = Dex::parse(build(&classes)).expect("the dex the builder wrote parses");
+        let def = dex.find_class("Lfixture/V;").expect("the class");
+        let data = dex.class_data(def).expect("its class data");
+        let code = data.direct_methods[0].code.as_ref().expect("a code item");
+        assert_eq!(
+            code.insns,
+            vec![0x000e],
+            "the single instruction, with the padding unit not read as one"
+        );
+        assert_eq!((code.tries[0].start, code.tries[0].count), (0, 1));
+        assert_eq!(code.handlers[0].catches[0].1, 1, "the handler address");
+        assert_eq!(
+            dex.type_name(code.handlers[0].catches[0].0),
+            "Ljava/lang/Error;"
+        );
+    }
+
+    /// A typed handler written after a catch-all is refused when the code item is written: the catch-all ends the list, so
+    /// anything after it is unreachable and the bytes would say something the author did not mean.
+    #[test]
+    #[should_panic(expected = "only the last handler may be the catch-all")]
+    fn a_typed_handler_after_a_catch_all_is_refused() {
+        let classes = [Class {
+            name: "Lfixture/W;",
+            superclass: "Ljava/lang/Object;",
+            methods: vec![Method {
+                sig: "Lfixture/W;->run()V",
+                access: 0x9,
+                regs: 1,
+                ins: 0,
+                outs: 0,
+                direct: true,
+                code: vec![
+                    Op::ReturnVoid,
+                    Op::Try {
+                        start: 0,
+                        end: 1,
+                        handlers: vec![(None, 1), (Some("Ljava/lang/Error;"), 1)],
+                    },
+                ],
+            }],
+        }];
+        let _ = build(&classes);
+    }
+
+    /// A catch-all is written as a negative handler size followed by its address, and the parser reads it back as
+    /// `catch_all`, so the encoding the format documents is the one this builder emits.
+    #[test]
+    fn a_catch_all_round_trips_after_a_typed_handler() {
+        let classes = [Class {
+            name: "Lfixture/U;",
+            superclass: "Ljava/lang/Object;",
+            methods: vec![Method {
+                sig: "Lfixture/U;->run()V",
+                access: 0x9,
+                regs: 1,
+                ins: 0,
+                outs: 0,
+                direct: true,
+                code: vec![
+                    Op::Raw(vec![0x0e]),
+                    Op::Try {
+                        start: 0,
+                        end: 1,
+                        handlers: vec![(Some("Ljava/lang/IllegalStateException;"), 1), (None, 1)],
+                    },
+                    Op::ReturnVoid,
+                ],
+            }],
+        }];
+        let dex = Dex::parse(build(&classes)).expect("the dex the builder wrote parses");
+        let def = dex.find_class("Lfixture/U;").expect("the class");
+        let data = dex.class_data(def).expect("its class data");
+        let code = data.direct_methods[0].code.as_ref().expect("a code item");
+        assert_eq!(code.handlers[0].catches.len(), 1, "one typed catch");
+        assert_eq!(
+            code.handlers[0].catch_all,
+            Some(1),
+            "and the catch-all the builder wrote after it"
+        );
+    }
 }
