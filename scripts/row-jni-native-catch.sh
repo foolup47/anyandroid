@@ -55,7 +55,8 @@ grep -qF 'the heap resolved no class for java/lang/ThisClassDoesNotExist' "$work
   echo "native catch: FindClass for a name this VM cannot resolve did not say which name it could not resolve"
   exit 1
 }
-tail -1 "$work/missing.txt" | grep -qx '0' || {
+last=$(tail -1 "$work/missing.txt")
+grep -qx '0' <<< "$last" || {
   echo "native catch: a native asking for a class that does not exist did not get NULL with an exception pending and available; the guest answered $(tail -1 "$work/missing.txt")"
   exit 1
 }
