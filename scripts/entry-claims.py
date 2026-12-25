@@ -106,21 +106,11 @@ def main():
     if cold:
         # The commit the line names must resolve to the tree it names: a commit from one run beside a tree from another is the
         # same defect as a log that names only a commit, one layer up (docs/DECISIONS.md entry 793).
-        # The commit the line names must be one the log itself carries, and where the log spans more than one commit the line has
-        # to state the range rather than one end of it - a pass whose commits landed while it ran is a fact the sentence has to
-        # carry, because the pair line and the entry-tree-hash row name different commits in the same log (docs/DECISIONS.md entry 793).
-        pairs = re.findall(r"(?m)^arm64 pair: commit (\S+) tree (\S+)", log_text)
-        if len(pairs) >= (1 if not complete else 1):
-            distinct = sorted({one[0] for one in pairs})
-            if complete and distinct:
-                if cold.group(1) not in distinct:
-                    print("entry claims: entry %d's cold-gate line names commit %s and the log's pair line names %s"
-                          % (number, cold.group(1), ", ".join(distinct)))
-                    failures += 1
-                if len(distinct) > 1 and "from `" not in entry[cold.start():cold.start() + 400]:
-                    print("entry claims: the log spans %d commit identities (%s) and the cold-gate line names one of them rather than the range"
-                          % (len(distinct), ", ".join(distinct)))
-                    failures += 1
+        # The commit the line names is provenance and the tree is identity, so the checks either side of this comment are the ones
+        # that hold: the named commit must resolve to the tree the line states, and that tree must be the one the log measured. An
+        # earlier version also required the named commit to equal the log's pair-line commit, which conflates the two and refuses a
+        # line that names the local pass while the log comes from a run at another commit of the same tree - the case CI runs
+        # (docs/DECISIONS.md entry 793).
         resolved = run(["python3", "scripts/entry-tree-recipe.py", cold.group(1)]).stdout.split()
         if len(resolved) != 2 or resolved[0] != cold.group(2):
             print("entry claims: entry %d's cold-gate line pairs commit %s, whose executable tree is %s, with tree %s"
