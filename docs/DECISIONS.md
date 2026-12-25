@@ -37987,3 +37987,50 @@ Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are
 **What this entry does not establish.** Byte identity of the shim DLL: this cut prints a sha256 and the next Windows run is what compares it. Nor that any of the six Windows failures is fixed - five are long-standing and the sixth, the tracked-writes row, is fixed here and proved on a fixture that carries a NUL, not on Windows.
 
 Executable tree: `596205ef69801783` over 1162 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md; recomputed by `scripts/entry-tree-hash.py`.
+
+## 795. The exception a native leaves pending is delivered, and Java catches it or nothing does
+
+**1. What was missing.** Entry 793's last line said it: the environment raised, and `call_java_native` answered `Ok(result)` without ever looking at what the native left pending, so the Java method ran on past the invoke and the handler was never entered. The frontier observation in `scripts/row-jni-native-catch.sh` measured exactly that, printing `not caught`.
+
+**2. The pickup, in one place.** After the call and after the answer has been computed, `call_java_native` reads `env.pending()` once. If it is set, the reference is resolved to the throwable the guest made and returned as `VmError::Thrown(handle)`; `run` turns that into the frame's exception and `find_handler` decides at the invoke's code-unit address whether a `try` covers it. The value the native answered is dropped when an exception is pending, which is what a VM does with it.
+
+**3. Why the environment's own answer, read once.** `env.pending()` is the only source of truth about what a native raised: a guest that raises and then clears it leaves nothing pending, and nothing is delivered - which is the `cleared` observation, and the case a pickup that assumed "a raise happened somewhere" would get wrong. Reading it anywhere but after the call would either deliver an exception the guest had already dealt with, or consume one twice. It is one read, in one place, and the entry states it so a later change cannot move it somewhere else and keep the rows green.
+
+**4. The uncaught negative.** When no handler in the frame covers the invoke, the exception leaves it as `VmError::Uncaught` carrying the class and the message the guest chose: `vm error: uncaught java.lang.RuntimeException: raised by the native`. The control is the same fixture raising in Java code, `vm error: uncaught java.lang.ArithmeticException: divide by zero`, so the report of a natively raised exception is compared with the report of a Java one rather than only asserted: same prefix, same class-colon-message shape.
+
+**5. The frontier row flipped, and why it is a change to the assertion and not its removal.** The row required `not caught` and failed if `caught` appeared, which is what made it unable to go quietly stale. The pickup makes the handler run, so the row now requires `caught` and fails if `not caught` appears - the same assertion, inverted, with the inversion stated here and in the row's own header. A row that had simply been deleted would have removed the only evidence that the clause is measured; a row whose assertion had been edited without a reason would have hidden that the tree changed under it.
+
+**6. Measured on this host.** `scripts/row-jni-native-catch.sh` passes with five observations, each printed by the fixture: the missing class answered NULL with `NoClassDefFoundError` pending and delivered uncaught (`vm error: uncaught java.lang.NoClassDefFoundError: FindClass: the heap resolved no class for java/lang/ThisClassDoesNotExist`); the raise inside a Java `try` printing `go` from the re-entered native and then `caught`; the raise-then-clear printing `cleared` and not the handler's line; the uncaught raise reporting the guest's class and message; and the Java control reporting the same shape. `cargo test -q --workspace` is green. The eleven rows that read this table pass unchanged: jni table, frames, exceptions, pending, javavm, attach, objects, guest fixture, guest frontier, the VM's native dispatch, and this row. `python3 scripts/pipe-closure.py --strict` reports no script piping into `grep -q`, which is the check that caught this row's own first draft.
+
+**6a. The wrong answer the typo observation separates from the right one.** A guest handed a `Class` object for a name that does not exist answers 1 from its first check with nothing pending, so the invoke returns, `Missing.main` prints `1`, and the run exits 0. A guest answered NULL with nothing pending prints `2`; one with something pending that `ExceptionOccurred` gave it nothing for prints `3`. The right answer is the only one that leaves the exception pending, so it is the only one that prints no number at all - it is delivered instead. The row asserts that no line is 1, 2, 3 or 4, so its passing depends on the delivered exception and not merely on a run that ended uncaught: a `Class` object handed out for a name that does not exist would print `1` and exit 0, and the row would name that rather than passing.
+
+**7. The diff, as files and line counts.** The diff is taken against e70caacfe90e7536f57afa248854ed863aff2c1f, the sha `refs/heads/main` pointed at when this cut was landed: the series was cut on `ba9ea8988f5837ed7e8f44b3bd09c8d99c0c39e0`, 794 landed in between, and A3 checked that 794's footprint over these five paths is docs/DECISIONS.md alone (+46/-1), so the base is restated here and every count below is measured against it: `crates/vm/src/natives.rs` 13 added, 0 deleted; `crates/vm/examples/catch_dex.rs` 86 added, 0 deleted; `fixtures/jni-catch/catch.c` 20 added, 0 deleted; `scripts/row-jni-native-catch.sh` 101 added, 29 deleted; `docs/DECISIONS.md` 47 added, 0 deleted.
+
+Nothing here has run on Windows.
+
+**What this entry does not establish.** That a natively raised exception carries a Java stack trace: the uncaught report prints the DEX frames it left - `at Lanyandroid/fixture/Uncaught;->main([Ljava/lang/String;)V +0x0` - and there is no frame for the native, because the guest's own code is not interpreted and this bridge records no frame for it. That a guest-raised exception can be caught by a `finally` or a catch-all: the fixture uses one typed catch of `Ljava/lang/RuntimeException;`, and the catch-all path in `find_handler` is the builder's, not this crossing's. And that any released application raises from native code in this way.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the local pass on this cut is the row above and the eleven rows around it, and the full pass is the builder's run on the series.

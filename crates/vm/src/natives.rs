@@ -1991,6 +1991,19 @@ impl Vm<'_> {
                 )))
             }
         };
+        // What the native raised, read once and here: `env.pending()` is the only source of truth about it. A guest that
+        // raised and then cleared it leaves nothing pending and nothing is delivered; a guest that raised and returned
+        // leaves it pending, and it is delivered as the throwable it made, at the invoke's pc, where the frame's own try
+        // table decides whether Java catches it or it leaves the frame uncaught. The value the native answered is dropped
+        // when an exception is pending, which is what a VM does with it.
+        if let Some(reference) = env.pending() {
+            let throwable = env.object(reference).map_err(|why| {
+                VmError::Internal(format!(
+                    "native {class}->{name}{proto} left exception reference {reference:#x} pending and this environment cannot resolve it: {why}"
+                ))
+            })?;
+            return Err(VmError::Thrown(throwable));
+        }
         Ok(result)
     }
 }

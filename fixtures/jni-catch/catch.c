@@ -26,6 +26,7 @@ typedef const void **JNIEnv; /* env points at a word holding the function table'
 #define THROW_NEW 14
 #define EXCEPTION_OCCURRED 15
 #define EXCEPTION_CHECK 228
+#define EXCEPTION_CLEAR 17
 
 typedef jclass (*find_class_t)(JNIEnv *, const char *);
 typedef void *(*get_static_method_id_t)(JNIEnv *, jclass, const char *, const char *);
@@ -33,6 +34,7 @@ typedef void (*call_static_void_t)(JNIEnv *, jclass, void *, ...);
 typedef jstring (*new_string_t)(JNIEnv *, const unsigned short *, int);
 typedef int (*throw_new_t)(JNIEnv *, jclass, const char *);
 typedef unsigned char (*exception_check_t)(JNIEnv *);
+typedef void (*exception_clear_t)(JNIEnv *);
 typedef void *(*exception_occurred_t)(JNIEnv *);
 
 /* Raise a RuntimeException and return. Answers 0 when the raise was made, and the index of the step that was not
@@ -61,6 +63,24 @@ int Java_anyandroid_fixture_Catcher_raise(JNIEnv *env, jclass ignored) {
   jclass cls = find_class(env, "java/lang/RuntimeException");
   if (cls == 0) return 4;
   if (throw_new(env, cls, "raised by the native") != 0) return 5;
+  return 0;
+}
+
+/* Raise, see the exception, clear it, and return: what the guest cleared is not an exception Java should ever see, and
+ * the pickup that reads the environment after the call has to agree. Answers 0 when all four steps happened, and 1 to 4
+ * name the step that did not. */
+int Java_anyandroid_fixture_Catcher_clear(JNIEnv *env, jclass ignored) {
+  (void)ignored;
+  find_class_t find_class = (find_class_t)ENTRY(env, FIND_CLASS);
+  throw_new_t throw_new = (throw_new_t)ENTRY(env, THROW_NEW);
+  exception_check_t check = (exception_check_t)ENTRY(env, EXCEPTION_CHECK);
+  exception_clear_t clear = (exception_clear_t)ENTRY(env, EXCEPTION_CLEAR);
+  jclass cls = find_class(env, "java/lang/RuntimeException");
+  if (cls == 0) return 1;
+  if (throw_new(env, cls, "raised then cleared") != 0) return 2;
+  if (check(env) == 0) return 3;
+  clear(env);
+  if (check(env) != 0) return 4;
   return 0;
 }
 
