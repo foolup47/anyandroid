@@ -30,6 +30,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: never
+  # The rows that die on Windows are in this workflow, not in ci.yml, so the variable has to be set in both: set only in ci.yml
+  # it would look done and every Windows death would still print that the handler printed nothing (docs/DECISIONS.md entry 794).
+  ANYANDROID_FAULT_LOG: ${{ github.workspace }}/fault.log
 
 # Two pushes cannot race this workflow, and a second push to the same ref cancels the run the first one started
 # (docs/DECISIONS.md entry 136). "The run" then means one attempt at a time per ref, which is what the artifact

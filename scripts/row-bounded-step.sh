@@ -65,7 +65,11 @@ started=$SECONDS
 out=$(bash scripts/bounded.sh 1 "a descendant holding stdout" bash -c 'sleep 20 & echo started; exit 0' 2>&1)
 took=$((SECONDS - started))
 if [ "$took" -le 3 ] && has "$out" 'started'; then
-  echo "bounded: a descendant left holding stdout costs nothing, and the command's own output is printed ($took s)"
+  # The quotable sentence is categorical and names the bound the row enforces; the elapsed value is a measurement on one host, so it goes
+  # on its own tagged line and no record quotes it. CI measured 1 s where this host measured 0 s and redded entry 731's quoted line on a clock
+  # (docs/DECISIONS.md entry 794).
+  echo "bounded: a descendant left holding stdout costs nothing, and the command's own output is printed within the 3 s bound the row enforces"
+  echo "record: bounded descendant elapsed ${took} s on this host"
 else
   echo "bounded: FAILED: a descendant holding stdout cost $took s, so the shell waited on something other than the command" >&2
   failures=$((failures + 1))
