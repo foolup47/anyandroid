@@ -114,6 +114,19 @@ def main():
         # earlier version also required the named commit to equal the log's pair-line commit, which conflates the two and refuses a
         # line that names the local pass while the log comes from a run at another commit of the same tree - the case CI runs
         # (docs/DECISIONS.md entry 793).
+        # The commit the line names must be the commit the shipped log says the pass ran at. The tree check either side of this
+        # cannot see a commit that resolves to the right tree and is not the one the pass ran at, which is a defect that has now
+        # survived three cuts for exactly that reason. It is judged only when a merge log is supplied, because a fresh checkout
+        # has no merge log and CI would otherwise red on a comparison it cannot make - the same condition, and the same sentence,
+        # as the merge-line check above (docs/DECISIONS.md entry 796).
+        if merge_path:
+            pair = re.search(r"(?m)^arm64 pair: commit ([0-9a-f]{40}) tree ([0-9a-f]{16})", log_text)
+            if pair and pair.group(1) != cold.group(1):
+                print("entry claims: entry %d's cold-gate line names commit %s and the gate log's pair line names %s, so the line names a run this bundle does not carry"
+                      % (number, cold.group(1), pair.group(1)))
+                failures += 1
+        else:
+            print("entry claims: no merge log supplied, so the cold-gate commit was not compared with the log's pair line")
         resolved = run(["python3", "scripts/entry-tree-recipe.py", cold.group(1)]).stdout.split()
         if len(resolved) != 2 or resolved[0] != cold.group(2):
             print("entry claims: entry %d's cold-gate line pairs commit %s, whose executable tree is %s, with tree %s"
