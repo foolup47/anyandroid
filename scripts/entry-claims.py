@@ -102,8 +102,12 @@ def main():
               % (log_path, len(headers), total))
 
     # The cold-gate line's tree is a claim about what the log measured, and the log carries that tree on the pair line.
-    cold = re.search(r"(?m)^Cold gate:.*?at commit `([0-9a-f]{7,40})` on tree `([0-9a-f]{16})`", entry)
-    if not cold:
+    # The cold-gate line is written at the boundary, after the pass it describes, so it is checked only against a complete log;
+    # while the pass is running the row says so instead of judging a sentence that cannot yet be written (docs/DECISIONS.md entry 793).
+    cold = None if not complete else re.search(r"(?m)^Cold gate:.*?at commit `([0-9a-f]{7,40})` on tree `([0-9a-f]{16})`", entry)
+    if not complete:
+        print("entry claims: the log is partial, so the cold-gate line was not judged - it is written after the pass that measures it")
+    if complete and not cold:
         cold_tree_only = re.search(r"(?m)^Cold gate:.*?on tree `([0-9a-f]{16})`", entry)
         if cold_tree_only:
             print("entry claims: entry %d's cold-gate line names a tree and no commit, so a reader cannot tell which run measured it" % number)
@@ -111,6 +115,21 @@ def main():
     if cold:
         # The commit the line names must resolve to the tree it names: a commit from one run beside a tree from another is the
         # same defect as a log that names only a commit, one layer up (docs/DECISIONS.md entry 793).
+        # The commit the line names must be one the log itself carries, and where the log spans more than one commit the line has
+        # to state the range rather than one end of it - a pass whose commits landed while it ran is a fact the sentence has to
+        # carry, because the pair line and the entry-tree-hash row name different commits in the same log (docs/DECISIONS.md entry 793).
+        pairs = re.findall(r"(?m)^arm64 pair: commit (\S+) tree (\S+)", log_text)
+        if len(pairs) >= (1 if not complete else 1):
+            distinct = sorted({one[0] for one in pairs})
+            if complete and distinct:
+                if cold.group(1) not in distinct:
+                    print("entry claims: entry %d's cold-gate line names commit %s and the log's pair line names %s"
+                          % (number, cold.group(1), ", ".join(distinct)))
+                    failures += 1
+                if len(distinct) > 1 and "from `" not in entry[cold.start():cold.start() + 400]:
+                    print("entry claims: the log spans %d commit identities (%s) and the cold-gate line names one of them rather than the range"
+                          % (len(distinct), ", ".join(distinct)))
+                    failures += 1
         resolved = run(["python3", "scripts/entry-tree-recipe.py", cold.group(1)]).stdout.split()
         if len(resolved) != 2 or resolved[0] != cold.group(2):
             print("entry claims: entry %d's cold-gate line pairs commit %s, whose executable tree is %s, with tree %s"
