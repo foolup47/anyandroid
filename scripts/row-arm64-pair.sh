@@ -23,7 +23,9 @@ fail() { echo "arm64 pair: FAILED: $1"; failures=$((failures + 1)); }
 # The commit this run measured, printed by the run: a figure that a reader quotes has to be a figure this tree produced, and
 # entry-figures refuses a pair line whose commit is not the commit it is generating the entry for, so a stale binary or a
 # saved log cannot certify a number that belongs to an earlier tree (docs/DECISIONS.md entry 680).
-echo "arm64 pair: commit $(git rev-parse HEAD)"
+# The line carries the executable tree beside the commit, because a log that names only the commit cannot be read on a box
+# that does not have that commit - and a bundle carries the tree, not the commit that produced it (docs/DECISIONS.md entry 793).
+echo "arm64 pair: commit $(git rev-parse HEAD) tree $(python3 scripts/entry-tree-recipe.py HEAD)"
 cargo build -q -p anyandroid-arm64 --example pair
 pair=./target/debug/examples/pair
 

@@ -171,14 +171,20 @@ def figures():
     # compared this tree against a commit from an earlier run of the same log, which is the staleness the check exists to
     # catch, arriving through the check itself (docs/DECISIONS.md entry 684).
     seen = None
-    for seen in re.finditer(r'^arm64 pair: commit (\S+)$', log, re.M):
+    for seen in re.finditer(r'^arm64 pair: commit (\S+)(?: tree (\S+) (\d+))?$', log, re.M):
         pass
     if seen:
         # The certified object is the executable tree, not the commit: a rebase changes the commit and leaves the tree alone,
         # and a docs-only commit changes the commit and leaves the executable tree alone - so comparing commits refuses a log
         # that measured exactly this tree, which is what blocked the figures block from being written at a pass boundary
         # (docs/DECISIONS.md entry 793). Both sides are the recipe's own value, so the comparison is between like and like.
-        logged = run('python3 scripts/entry-tree-recipe.py %s' % seen.group(1)).split()
+        # The tree is read from the line when the line carries it, which is what makes a shipped log readable on a box that
+        # does not have the commit it names; a log written before the line carried a tree is still resolved through git, and
+        # that path is the one that fails on a foreign clone (docs/DECISIONS.md entry 793).
+        if seen.group(2):
+            logged = [seen.group(2), seen.group(3)]
+        else:
+            logged = run('python3 scripts/entry-tree-recipe.py %s' % seen.group(1)).split()
         here = run('python3 scripts/entry-tree-recipe.py HEAD').split()
         if not logged or not here or logged[0] != here[0]:
             raise SystemExit('entry-figures: the log carries pair numbers for commit %s, whose executable tree is %s, and this '
