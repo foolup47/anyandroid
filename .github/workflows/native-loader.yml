@@ -32,7 +32,7 @@ env:
   CARGO_TERM_COLOR: never
   # The rows that die on Windows are in this workflow, not in ci.yml, so the variable has to be set in both: set only in ci.yml
   # it would look done and every Windows death would still print that the handler printed nothing (docs/DECISIONS.md entry 794).
-  ANYANDROID_FAULT_LOG: ${{ github.workspace }}/fault.log
+  ANYANDROID_FAULT_LOG: ${{ runner.temp }}/fault.log
 
 # Two pushes cannot race this workflow, and a second push to the same ref cancels the run the first one started
 # (docs/DECISIONS.md entry 136). "The run" then means one attempt at a time per ref, which is what the artifact
@@ -447,6 +447,16 @@ jobs:
           path: |
             target/handed-over/thunk-guest.so
             target/handed-over/thunk-guest.sha256
+      # The shim and its symbol map, uploaded so the fault records that name `anyandroid_shim.dll + 0x3a76` can be read by
+      # disassembly instead of by asking a host to keep its binary. The instrument agent's %fs answer needs these bytes, and a
+      # record that names an offset is only useful beside the image it came from (docs/DECISIONS.md entry 796).
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shim-dll-and-map
+          path: |
+            target/shim/anyandroid_shim.dll
+            target/shim/anyandroid_shim.map
       # What a Windows host's own frames are described by (docs/DECISIONS.md entry 437).
       - name: The probe's own image carries a .pdata table
         run: bash scripts/ci-log.sh bash scripts/row-windows-pdata.sh

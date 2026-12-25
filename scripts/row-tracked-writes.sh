@@ -19,10 +19,20 @@ tracked = set(subprocess.run(["git", "ls-files"], capture_output=True, text=True
 scripts = sorted(subprocess.run(["bash", "-c", "ls scripts/row-*.sh scripts/entry-*.sh scripts/gate.sh"], capture_output=True, text=True).stdout.split())
 flagged, skipped, unjudged, skipped_binary = [], 0, 0, []
 for path in scripts:
+    # A listing that carries a NUL in a path produced `embedded null character` from open() on Windows, where the error names the
+    # open and not the listing. The NUL is stripped here and the path is named if it still cannot be read, so a bad listing is a
+    # failure this row reports rather than a death it cannot explain (docs/DECISIONS.md entry 796).
+    path = path.replace("\x00", "").strip()
+    if not path:
+        continue
     # Read bytes and decode with a stated policy, and skip a file that carries a NUL: on Windows a UTF-16 or binary file read
     # as text raised `ValueError: embedded null character` before the row judged anything, and a row that cannot read its own
     # inputs must say which file it skipped rather than die (docs/DECISIONS.md entry 793).
-    raw = open(path, "rb").read()
+    try:
+        raw = open(path, "rb").read()
+    except OSError as e:
+        print("tracked writes: FAILED: the listing named %r and it cannot be read: %s" % (path, e), file=sys.stderr)
+        sys.exit(1)
     if b"\x00" in raw:
         skipped_binary.append(path)
         continue
