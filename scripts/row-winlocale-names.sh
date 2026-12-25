@@ -12,12 +12,29 @@ set -Eeuo pipefail
 trap 'echo "FAILED at ${BASH_SOURCE[0]}:${LINENO}: ${BASH_COMMAND}" >&2' ERR
 cd "$(dirname "$0")/.."
 
+# The row writes in a checkout of its own, never into the tree the pass certifies: it patches a tracked file, and a trap does
+# not run when a chunk is killed, so the patched file would survive and every row after it would read a file that is not the
+# committed one (docs/DECISIONS.md entry 793). The worktree is at HEAD, and its own target directory keeps cargo out of the
+# certified tree's build.
+work=$(mktemp -d)
+tree="$work/tree"
+git worktree add --detach "$tree" HEAD >/dev/null 2>&1 || {
+  echo "winlocale names: FAILED: the row could not make a worktree at HEAD, so it has nowhere to write that is not the certified tree" >&2
+  rm -rf "$work"; exit 1; }
+export CARGO_TARGET_DIR="$work/target"
+cd "$tree"
 src=crates/native/src/shim/winlocale.rs
 backup=$(mktemp)
 out=$(mktemp)
 cp "$src" "$backup"
-restore() { cp "$backup" "$src"; rm -f "$backup" "$out"; }
-trap restore EXIT
+cleanup() {
+  cp "$backup" "$src" 2>/dev/null || true
+  rm -f "$backup" "$out"
+  cd "$OLDPWD" 2>/dev/null || cd /
+  git -C "$(dirname "$0")/.." worktree remove --force "$tree" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
 
 counts() { grep -m1 '^test result:' "$out" | sed -e 's/^test result: [A-Za-z]*\. //' -e 's/; 0 ignored.*//' -e 's/; [0-9]* measured.*//' -e 's/; [0-9]* filtered out.*//'; }
 run_tests() { cargo test -p anyandroid-native --lib winlocale >"$out" 2>&1 || true; counts; }

@@ -706,6 +706,9 @@ jobs:
       # nobody would notice losing (docs/DECISIONS.md entry 793). It needs no fixture job, so it runs beside the gate.
       - name: The native catch row, named by a job as well as by the gate
         run: bash scripts/ci-log.sh bash scripts/row-jni-native-catch.sh
+      # The tracked-writes row, named here for the same reason: a gate row no job names is one nobody would notice losing.
+      - name: The tracked-writes row, named by a job as well as by the gate
+        run: bash scripts/ci-log.sh bash scripts/row-tracked-writes.sh
         env:
           ANYANDROID_FETCH_CACHE: ${{ github.workspace }}/.apk-cache
       # The gate's own block list, run where the P0 histogram row runs: entry 695's block comes from that row, and
