@@ -84,39 +84,54 @@ def main():
     if not heads:
         print("entry tree hash: %s defines no entry, so there is nothing to check" % path)
         return 1
-    newest = heads[-1]
-    number = int(newest.group(1))
-    if number < FIRST_CHECKED:
-        print("entry tree hash: the newest entry is %d, before the rule starts at %d, so nothing is checked" % (number, FIRST_CHECKED))
-        return 0
-    body = text[newest.start() :]
-    stated = STATED.search(body)
-    recipe = subprocess.run(
-        ["python3", "scripts/entry-tree-recipe.py", "HEAD"], capture_output=True, text=True, encoding="utf-8"
-    )
-    if recipe.returncode != 0:
-        print("entry tree hash: FAILED: the tree recipe did not run: %s" % recipe.stderr.strip())
+    # The lines this cut adds, per commit, rather than only the newest entry. Reading only heads[-1] certified a wrong tree
+    # hash twice in a row (entries 784 and 785): each commit's own added lines are checked against the recipe at that commit,
+    # which is cheap because the recipe reads blobs from the commit and needs no worktree. The range is the last RANGE commits
+    # that touch the record; entries older than that are outside this row and the line below says so.
+    RANGE = 5
+    commits = subprocess.run(
+        ["git", "log", "--format=%H", "-n", str(RANGE), "--", "docs/DECISIONS.md"],
+        capture_output=True, text=True, encoding="utf-8",
+    ).stdout.split()
+    if not commits:
+        print("entry tree hash: git named no commit that touches docs/DECISIONS.md")
         return 1
-    computed, computed_count = recipe.stdout.split()
-    actual = computed
-    # The recipe, printed with the number, so a reader can arrive at the same value without reading this file.
-    print("entry tree hash: reproduced by: %s" % RECIPE)
-    if not stated:
-        print(
-            "entry tree hash: entry %d states no executable-tree hash, so the tree it was cut from cannot be checked"
-            % number
+    checked = 0
+    for sha in commits:
+        diff = subprocess.run(
+            ["git", "diff", "--unified=0", sha + "^", sha, "--", "docs/DECISIONS.md"],
+            capture_output=True, text=True, encoding="utf-8",
+        ).stdout
+        added = [line[1:] for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++")]
+        stated = [line for line in added if line.startswith("Executable tree:")]
+        if not stated:
+            continue
+        if len(stated) != 1:
+            print("entry tree hash: the commit %s adds %d Executable tree lines to the record, so the cut states more than one" % (sha[:12], len(stated)))
+            return 1
+        match = STATED.search(stated[0])
+        if not match:
+            print("entry tree hash: the commit %s adds an Executable tree line this row cannot read: %s" % (sha[:12], stated[0][:80]))
+            return 1
+        recipe = subprocess.run(
+            ["python3", "scripts/entry-tree-recipe.py", sha], capture_output=True, text=True, encoding="utf-8",
         )
+        parts = recipe.stdout.split()
+        if recipe.returncode != 0 or len(parts) != 2:
+            print("entry tree hash: the recipe failed at %s: %s" % (sha[:12], (recipe.stderr or recipe.stdout).strip()[:120]))
+            return 1
+        if match.group(1) != parts[0] or str(match.group(2)) != parts[1]:
+            print(
+                "entry tree hash: the commit %s states `%s` over %s files and the recipe gives `%s` over %s files"
+                % (sha[:12], match.group(1), match.group(2), parts[0], parts[1])
+            )
+            return 1
+        print("entry tree hash: the commit %s states `%s` over %s files, and the recipe gives the same value" % (sha[:12], parts[0], parts[1]))
+        checked += 1
+    if not checked:
+        print("entry tree hash: none of the last %d commit(s) touching the record adds an Executable tree line" % RANGE)
         return 1
-    if stated.group(1) != actual or str(stated.group(2)) != computed_count:
-        print(
-            "entry tree hash: entry %d states `%s` over %s files and this tree computes `%s` over %s files"
-            % (number, stated.group(1), stated.group(2), actual, computed_count)
-        )
-        return 1
-    print(
-        "entry tree hash: entry %d states `%s` over %s files, and this tree computes the same value by the recipe above"
-        % (number, actual, computed_count)
-    )
+    print("entry tree hash: %d commit(s) checked of the last %d that touch docs/DECISIONS.md; entries older than that are outside this row" % (checked, RANGE))
     return 0
 
 

@@ -62,6 +62,21 @@ if [ "$n" = "--git" ] || [ "${2-}" = "--git" ]; then
   # /tmp/gate-merge.log - so the test failed and the copy was skipped in silence every time, and the only thing that spoke was
   # this script's own "the shipment is missing", which named the file and not the reason (docs/DECISIONS.md entry 776).
   if [ -f /tmp/gate-merge.log ]; then
+    # The file is checked against the log it ships beside, here, at the copy: twice tonight a bundle carried the previous
+    # cut's merge line, once saying twelve chunks where the run had thirty, and both times a person caught it rather than a
+    # row. This is the one place that sees both files, so the comparison belongs here - a gate row cannot make it, because
+    # the shipped file for the cut being gated does not exist until this line writes it (docs/DECISIONS.md entry 785).
+    if [ -f target/gate.log ]; then
+      merge_rows=$(grep -c '^==== \[' target/gate.log || true)
+      merge_expected=$(bash scripts/gate-merge.sh --expect "$merge_rows" target/gate.log)
+      merge_actual=$(head -1 /tmp/gate-merge.log)
+      if [ "$merge_actual" != "$merge_expected" ]; then
+        echo "bundle: refusing: /tmp/gate-merge.log is not the line target/gate.log produces, so the entry's chunk list would name a run that did not happen"
+        echo "bundle: the file says: $merge_actual"
+        echo "bundle: this log says: $merge_expected"
+        exit 1
+      fi
+    fi
     cp /tmp/gate-merge.log "/downloads/$n-merge.log"
   else
     echo "bundle: no /tmp/gate-merge.log, so /downloads/$n-merge.log cannot be written: run the gate that writes it before bundling"

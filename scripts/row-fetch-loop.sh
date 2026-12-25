@@ -138,7 +138,11 @@ class H(http.server.BaseHTTPRequestHandler):
                 time.sleep(SLEEP)
 http.server.HTTPServer(("127.0.0.1", PORT), H).serve_forever()
 PY
-port=8937
+# A port this row picks for itself, not one it assumes is free: 8937 was hard-coded, and a server left behind by a chunk
+# that was killed, or another row on the same host, holds it. The row then talks to a stranger and its 502 case reads
+# waits '' over 1 attempt(s) - the fetch loop measuring someone else's server (docs/DECISIONS.md entry 785).
+port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+case "$port" in ''|*[!0-9]*) fail "the row could not pick a free port, so every case below would be talking to whatever holds 8937";; esac
 python3 "$work/serv.py" "$work/big.bin" "$port" 0.35 "$work/requests.txt" "$work/flaky.count" "$work/small.bin" & srv=$!
 # Wait for the server to answer, not merely to accept. A TCP connect to a listening socket succeeds before the handler has
 # read a byte, and a probe that only connects proves nothing about whether a request comes back: on a loaded host this row

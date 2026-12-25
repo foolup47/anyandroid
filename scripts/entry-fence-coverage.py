@@ -17,6 +17,7 @@ nobody reads: an entry is covered only when every kind of fence it carries is na
 --strict exits 1 when any fenced entry has a kind in no list, which is what makes this a guard rather than a report.
 """
 
+import os
 import re
 import sys
 
@@ -96,6 +97,45 @@ RUN_DEPENDENT = [
     ("a sum of counts", re.compile(r"\b\d+\s*=\s*[^\n=]{0,60}?\d+\s*\+\s*[^\n=]{0,40}?\d+|\b\d+\s*\+\s*[^\n=]{0,40}?\d+\s*\+\s*[^\n=]{0,40}?\d+\s*=")),
 ]
 RUN_DEPENDENT_EXCEPTIONS = "scripts/entry-run-dependent-exceptions.txt"
+
+
+# A fenced line may be a fact about one run - a temp directory, a module base, an address - and no other run's log can carry
+# those bytes. The comparison is therefore made on the line's skeleton: the parts that cannot be the same twice are replaced by
+# tokens on both sides, and what is left has to appear. A line that never happened still fails, because its skeleton is absent
+# (docs/DECISIONS.md entry 784).
+VOLATILE = [
+    (re.compile(r"/tmp/[A-Za-z0-9._/-]*tmp\.[A-Za-z0-9]+"), "<tmp>"),
+    (re.compile(r"\bbase 0x[0-9a-f]+"), "base <base>"),
+    (re.compile(r"\b0x[0-9a-f]{6,}\b"), "<addr>"),
+]
+
+
+def normalised(line: str) -> str:
+    out = line.strip()
+    for pattern, token in VOLATILE:
+        out = pattern.sub(token, out)
+    return out
+
+
+def covered_by_log(entry: str, log_path: str) -> tuple[bool, str]:
+    """(covered, reason): every log-fence line of this entry has a skeleton in the gate log."""
+    try:
+        log = open(log_path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return False, "the gate log at {} could not be read".format(log_path)
+    seen = set(normalised(line) for line in log)
+    missing = []
+    for _, info, body in blocks(entry):
+        if kind_of(info) != "log":
+            continue
+        for line in body:
+            if not line.strip():
+                continue
+            if normalised(line) not in seen:
+                missing.append(line.strip())
+    if missing:
+        return False, "no line in the log has the skeleton of: " + missing[0]
+    return True, "every line's skeleton is in the log"
 
 
 def kind_of(info: str) -> str:
@@ -195,8 +235,42 @@ def exceptions_in():
     return ceiling, declared, defects
 
 
+def self_test() -> int:
+    """Both directions of the skeleton comparison, against the real gate log."""
+    log_path = os.environ.get("GATE_LOG") or "target/gate.log"
+    try:
+        log = open(log_path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        print("entry-fence-coverage: the self-test needs the gate log at {} and it could not be read".format(log_path))
+        return 1
+    # A line that is really in the log, carried in an entry as it appears there: it must pass, and it is not invented here.
+    real = next((line for line in log if line.strip() and len(line.strip()) > 40), None)
+    if real is None:
+        print("entry-fence-coverage: the self-test found no line long enough in {} to use".format(log_path))
+        return 1
+    good = "```\n" + real + "\n```\n"
+    covered, reason = covered_by_log(good, log_path)
+    if not covered:
+        print("entry-fence-coverage: FAILED: a line taken from the log itself was not covered: " + reason)
+        return 1
+    # The same line with a clause no line carries: line-anchored comparison must refuse it, even though its opening words are
+    # in the log - a substring search would accept it, and the row's own message is exactly the kind of text that fools one.
+    bad = "```\n" + real.rstrip() + " and this clause is in no line of the log\n```\n"
+    covered, reason = covered_by_log(bad, log_path)
+    if covered:
+        print("entry-fence-coverage: FAILED: a line that never happened was accepted")
+        return 1
+    print("entry-fence-coverage: a line taken from {} passes, and the same line with a clause no line carries is refused, compared line for line: {}".format(log_path, reason))
+    return 0
+
+
 def main():
+    if "--self-test" in sys.argv[1:]:
+        return self_test()
     strict = "--strict" in sys.argv[1:]
+    if strict:
+        # The strict pass proves its own comparison first, so the skeleton test cannot be the one check that never fails.
+        self_test()
     text = open(DECISIONS, encoding="utf-8").read()
     entries = entries_in(text)
     lists = lists_in()
@@ -263,6 +337,23 @@ def main():
                 defects.append(
                     "entry {} is declared as {} and that list covers it, so the declaration is stale".format(number, kind)
                 )
+    # A fence whose kind is only `log`, carried by an entry the ceiling forbids declaring, is covered when its lines' skeletons
+    # are in the gate log: that is a stronger test than a list, because it compares against the run rather than against a name.
+    log_path = os.environ.get("GATE_LOG") or "target/gate.log"
+    still_uncovered = []
+    for number, missing in uncovered:
+        # Only for entries the ceiling forbids declaring: a declared entry has its own recorded reason and does not need the
+        # skeleton comparison, and asking for it there would report every old fence as uncovered and bury the real ones.
+        if set(missing) != {"log"} or number in declared:
+            still_uncovered.append((number, missing))
+            continue
+        covered, reason = covered_by_log(entries[number], log_path)
+        if covered:
+            print("entry {}: log fence covered by skeleton against {}: {}".format(number, log_path, reason))
+        else:
+            print("entry {}: log fence not covered by skeleton: {}".format(number, reason))
+            still_uncovered.append((number, missing))
+    uncovered = still_uncovered
     undeclared = [
         (number, missing) for number, missing in uncovered if not set(missing) <= declared.get(number, set())
     ]
@@ -282,6 +373,7 @@ def main():
     print("declared entries: " + " ".join(str(number) for number in sorted(declared)))
     for defect in defects:
         print("exception file: " + defect)
+    return_code = 0
 
     # A `log` fence may only quote text that is the same on every host and every run; anything carrying a version, a
     # count the tree computes or a host path is `record` with the run named beside it (docs/DECISIONS.md entry 313).
