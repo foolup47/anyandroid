@@ -393,9 +393,12 @@ fi
 # where no map was ever written, so a check on what the script intended would have passed that run too
 # (docs/DECISIONS.md entry 781).
 if [ -n "$win_obj" ]; then
-  map=$(find "${CARGO_TARGET_DIR:-target}/$target" -name 'anyandroid_shim*.map' -type f 2>/dev/null | head -1)
-  if [ -z "$map" ]; then
-    echo "build-shim-dll: the link asked for a symbol map with /MAP and there is no anyandroid_shim*.map anywhere under ${CARGO_TARGET_DIR:-target}/$target beside the DLL it produced at $dll, so the map the fault handler's offsets are named from was never written; the arguments the link was given are printed above and the linker's own words are in $cargo_log"
+  # Beside the DLL and not merely somewhere under the build tree: the first run that produced a map wrote it next to the image
+  # while the row that needs it asked for the published name, and a search anywhere under `target/` would have passed while the
+  # two disagreed about where the file lives (docs/DECISIONS.md entry 782).
+  map="${dll%.dll}.map"
+  if [ ! -f "$map" ]; then
+    echo "build-shim-dll: the link asked for a symbol map with /MAP and there is no map beside the DLL it produced - $map does not exist - so the map the fault handler's offsets are named from was never written, or was written somewhere other than where the publish will look for it; the arguments the link was given are printed above and the linker's own words are in $cargo_log"
     exit 1
   fi
   echo "build-shim-dll: the link asked for a symbol map and wrote $map ($(wc -c < "$map" | tr -d ' ') bytes)"

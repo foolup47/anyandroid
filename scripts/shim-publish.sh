@@ -61,5 +61,22 @@ if [ ! -f "$dest" ] || [ ! -s "$dest" ]; then
   echo "shim publish: FAILED: $dest is not a published DLL because $why" >&2
   exit 1
 fi
+# The symbol map the link writes beside the DLL is part of what this publish hands on, and it is copied under the name the
+# consumers ask for: `<published DLL>.map`, so `target/shim/anyandroid_shim.dll.map`. The first Windows run that produced a map
+# at all left it in the build directory, which the trap deletes, while the row that turns a fault offset into a function asked
+# for the published name and printed the refusal naming it - two components, one file, no shared answer
+# (docs/DECISIONS.md entry 782). The copy is stated either way: a host that built without a map is a fact the next row reads,
+# not a failure of this publish, because the build is what asserts a requested map exists (docs/DECISIONS.md entry 781).
+built_map="${built%.dll}.map"
+if [ -f "$built_map" ]; then
+  map_dest="$dest.map"
+  if ! map_why=$( { cp "$built_map" "$map_dest"; } 2>&1 ); then
+    echo "shim publish: FAILED: the map at $built_map could not be copied to $map_dest; its own words: $map_why" >&2
+    exit 1
+  fi
+  echo "shim publish: the map beside the DLL, $built_map ($(wc -c < "$built_map" | tr -d ' ') bytes), was copied to $map_dest, which is the name the row that names a fault offset asks for" >&2
+else
+  echo "shim publish: there is no map beside $built, so no $dest.map was published and a row that needs one will say so rather than resolve an offset to nothing" >&2
+fi
 echo "shim publish: $built was copied to $dest ($(wc -c < "$dest" | tr -d ' ') bytes), which the trap that removes the build directory does not touch" >&2
 echo "$dest"
