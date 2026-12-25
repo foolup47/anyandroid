@@ -189,6 +189,17 @@ mod tests {
 /// handler prints is built by [`load_fault_line`], which is pure and has a test in this file: the format is checked where the
 /// bundle is cut, which is not where the handler runs.
 pub mod load {
+    use super::{access_kind, ACCESS_VIOLATION};
+
+    /// The record's facts the line reports, in one value: the code, the address the exception names, and the
+    /// `ExceptionInformation` words the record says are valid. Grouped because they are one thing - the record - and because a
+    /// line builder that takes nine loose arguments is one nobody reads the call of (docs/DECISIONS.md entry 783).
+    #[derive(Clone, Copy)]
+    pub struct Record<'a> {
+        pub code: u32,
+        pub at: usize,
+        pub information: &'a [usize],
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::OnceLock;
 
@@ -386,13 +397,17 @@ pub mod load {
     /// code, the address, the module and offset that address falls in, the record's flags, and which line of the cap this is.
     pub fn load_fault_line(
         out: &mut impl std::fmt::Write,
-        code: u32,
-        at: usize,
+        record: Record<'_>,
         owner: Option<(&str, usize)>,
         flags: u32,
         line: usize,
         cap: usize,
     ) {
+        let Record {
+            code,
+            at,
+            information,
+        } = record;
         let _ = write!(
             out,
             "loader fault: exception code 0x{code:x} at 0x{at:x}, which is "
@@ -405,9 +420,22 @@ pub mod load {
                 let _ = write!(out, "in no module the load recorded");
             }
         }
+        // The kind and the access address, after the module clause and before the flags: an access violation carries both, and
+        // without them the line names where the fault was and not what it was doing - the one field that separates an
+        // unresolved import from a relocation that did not arrive. The position is chosen so that the row's own `sed`, which
+        // reads the module and offset out of this line, is unchanged (docs/DECISIONS.md entry 783).
+        let kind = if code == ACCESS_VIOLATION && information.len() >= 2 {
+            format!(
+                ", {} of address 0x{:x}",
+                access_kind(information[0]),
+                information[1]
+            )
+        } else {
+            ", no access address reported".to_string()
+        };
         let _ = writeln!(
             out,
-            "; flags 0x{flags:x}; line {line} of at most {cap}, continued to the next handler"
+            "{kind}; flags 0x{flags:x}; line {line} of at most {cap}, continued to the next handler"
         );
     }
 
@@ -584,8 +612,11 @@ pub mod load {
             let mut out = Buffer::new();
             load_fault_line(
                 &mut out,
-                0xc000_0005,
-                0x7ff6_1234,
+                Record {
+                    code: 0xc000_0005,
+                    at: 0x7ff6_1234,
+                    information: &[8, 0x3a76],
+                },
                 Some(("libc++_shared.so", 0xfa551)),
                 0,
                 1,
@@ -593,7 +624,7 @@ pub mod load {
             );
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: exception code 0xc0000005 at 0x7ff61234, which is libc++_shared.so + 0xfa551; flags 0x0; line 1 of at most 8, continued to the next handler\n"
+                "loader fault: exception code 0xc0000005 at 0x7ff61234, which is libc++_shared.so + 0xfa551, execute of address 0x3a76; flags 0x0; line 1 of at most 8, continued to the next handler\n"
             );
         }
 
@@ -671,10 +702,57 @@ pub mod load {
             );
         }
 
+        // The kinds the line can name and the ones it cannot: each is driven here, so a kind the line does not know cannot be
+        // printed as a read, and a record carrying fewer than two parameters cannot be printed as an address of zero
+        // (docs/DECISIONS.md entry 783).
+        #[test]
+        fn the_load_fault_line_names_the_access_kind_and_the_address_or_says_there_is_none() {
+            // The record's count is the length of the slice the caller passes, so "fewer than two parameters" is a slice of
+            // one word here, and the line must say no address was reported rather than printing that word as one.
+            let cases: [(&[usize], &str); 5] = [
+                (&[0, 0x1000], ", read of address 0x1000"),
+                (&[1, 0x2000], ", write of address 0x2000"),
+                (&[8, 0x3a76], ", execute of address 0x3a76"),
+                (&[0], ", no access address reported"),
+                (
+                    &[7, 0x10],
+                    ", an access of a kind this row does not name of address 0x10",
+                ),
+            ];
+            for (information, want) in cases {
+                let mut out = Buffer::new();
+                load_fault_line(
+                    &mut out,
+                    Record {
+                        code: 0xc000_0005,
+                        at: 0x1000,
+                        information,
+                    },
+                    None,
+                    0,
+                    1,
+                    MAX_LINES,
+                );
+                let text = String::from_utf8_lossy(out.as_bytes()).to_string();
+                assert!(text.contains(want), "information {information:?}: {text}");
+            }
+        }
+
         #[test]
         fn the_load_fault_line_says_so_when_no_module_holds_the_address() {
             let mut out = Buffer::new();
-            load_fault_line(&mut out, 0xc000_0005, 0x10, None, 0, 8, MAX_LINES);
+            load_fault_line(
+                &mut out,
+                Record {
+                    code: 0xc000_0005,
+                    at: 0x10,
+                    information: &[0, 0x40],
+                },
+                None,
+                0,
+                8,
+                MAX_LINES,
+            );
             let text = String::from_utf8_lossy(out.as_bytes()).to_string();
             assert!(text.contains("in no module the load recorded"), "{text}");
         }
@@ -710,6 +788,10 @@ pub mod win {
         pub flags: u32,
         pub record: *mut ExceptionRecord,
         pub address: *mut core::ffi::c_void,
+        /// The record's own `NumberParameters`. It was missing from this struct, so the first word of `parameters` was read
+        /// where the count lives: an access violation carries two parameters and the line said the kind and the address only
+        /// for the fields it never received (docs/DECISIONS.md entry 783).
+        pub number_parameters: u32,
         pub parameters: [usize; 15],
     }
 
@@ -914,12 +996,21 @@ pub mod win {
         }
         let (code, address, flags) =
             unsafe { ((*record).code, (*record).address as usize, (*record).flags) };
+        let reported = unsafe { (*record).number_parameters } as usize;
+        // From the raw parts rather than by indexing the dereferenced record: an implicit autoref of a dereferenced raw
+        // pointer is what the Windows clippy refuses, and it is right to - the reference would outlive the guarantee that the
+        // record is valid, which is the caller's promise and not this function's (docs/DECISIONS.md entry 783).
+        let information =
+            unsafe { core::slice::from_raw_parts((*record).parameters.as_ptr(), reported.min(15)) };
         let owner = owner_of(address).or_else(|| owner_in_snapshot(address));
         let mut out = Buffer::new();
         load_fault_line(
             &mut out,
-            code,
-            address,
+            super::load::Record {
+                code,
+                at: address,
+                information,
+            },
             owner
                 .as_ref()
                 .map(|(path, offset)| (path.as_str(), *offset)),

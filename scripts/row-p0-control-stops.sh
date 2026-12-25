@@ -145,11 +145,34 @@ if [ -f "$work/fault.log" ]; then
   fault_offset=$(sed -n 's/.*which is [^ ]*\.dll + 0x\([0-9a-f]*\).*/\1/p' "$work/fault.log" | head -1)
   fault_module=$(sed -n 's/.*which is \([^ ]*\.dll\) + 0x[0-9a-f]*.*/\1/p' "$work/fault.log" | head -1)
   if [ -n "$fault_offset" ]; then
-    shim_map=$(find "${CARGO_TARGET_DIR:-target}" -name "${fault_module}.map" -type f 2>/dev/null | head -1)
-    if [ -n "$shim_map" ]; then
-      echo "p0 control stops: the fault is ${fault_module} + 0x${fault_offset}, which is $(python3 scripts/shim-map-lookup.py "$shim_map" "$fault_offset")"
+    # The fault line names the module by the path the loader used, so the map the link wrote beside it is that path with `.map`
+    # appended. The first version searched for it with `find ... -name "${fault_module}.map"`, and `-name` matches the last path
+    # component only, so a pattern carrying separators matches nothing on any host - the Windows refusal named
+    # `D:\...\target\shim\anyandroid_shim.dll.map` as missing while the publish had put the file exactly there
+    # (docs/DECISIONS.md entry 783). The path is tested directly, so nothing stands between the row and the file it wants.
+    shim_map="${fault_module}.map"
+    if [ -f "$shim_map" ]; then
+      # Found is not the same as useful: a map that does not cover this offset is the same trap one step later, so the file has
+      # to have bytes and the lookup has to place the offset inside a function rather than refuse it.
+      map_lookup=$(python3 scripts/shim-map-lookup.py "$shim_map" "$fault_offset" 2>&1) || map_lookup="the lookup exited non-zero and said: $map_lookup"
+      case "$map_lookup" in
+        *"past the last function"*|*"below the first function"*|*"not a file"*|*"exited non-zero"*)
+          echo "p0 control stops: the map beside ${fault_module} was found at $shim_map ($(wc -c < "$shim_map" | tr -d ' ') bytes) and does not cover 0x${fault_offset}, so no function is named rather than one from a different section: ${map_lookup}"
+          ;;
+        *)
+          echo "p0 control stops: the fault is ${fault_module} + 0x${fault_offset}, which is ${map_lookup}"
+          ;;
+      esac
     else
-      echo "p0 control stops: the fault is ${fault_module} + 0x${fault_offset}, and no ${fault_module}.map is in the build tree, so the function cannot be named from this host"
+      echo "p0 control stops: the fault is ${fault_module} + 0x${fault_offset}, and ${shim_map} does not exist, so the function cannot be named from this host. The maps that are under the build's shim directory are:"
+      find "${CARGO_TARGET_DIR:-target}/shim" -maxdepth 3 -name '*.map' 2>/dev/null | head -20 | sed 's/^/p0 control stops:   /'
+      # An absence for the shim is this row failing rather than a line in its output: the map is the only thing that names the
+      # function, and a row that printed its absence and passed would read as a host fact on the one host where it matters.
+      # A module that is not the shim is not held to this, because a fault in the control executable has no map of its own here.
+      fault_module_name=${fault_module##*[\\/]}
+      case "$fault_module_name" in
+        anyandroid_shim*.dll) fail "the map beside ${fault_module} does not exist at ${shim_map}, so the fault offset cannot be named and this row cannot say what the stack word is" ;;
+      esac
     fi
   fi
   # A file with no lines is right for a load that did not fault and wrong for one that did: a child that died with an empty

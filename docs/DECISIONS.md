@@ -37716,3 +37716,52 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
 
 Executable tree: `f5863b61cbce4346` over 1153 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+## 783. The row tests the map beside the module instead of searching for it
+
+**1. A refusal that no file could satisfy.** The row turns a fault offset into a function by reading the symbol map the link writes beside the DLL. It found the map with `find "${CARGO_TARGET_DIR:-target}" -name "${fault_module}.map"`, and `fault_module` is not a file name: it is the whole module path out of the fault line, which on Windows is `D:\a\anyandroid\anyandroid\target\shim\anyandroid_shim.dll`. `find -name` matches the last path component and nothing else, so a pattern carrying separators matches no file on any host, and the row refused three Windows runs in a row while the map was where it asked. The refusal from 791's run says it in its own words: `the fault is D:\a\anyandroid\anyandroid\target\shim\anyandroid_shim.dll + 0x3a76, and no D:\a\anyandroid\anyandroid\target\shim\anyandroid_shim.dll.map is in the build tree, so the function cannot be named from this host`. Entry 782's publish was right - it copies the map to `target/shim/anyandroid_shim.dll.map` - and the row could not see it, so the fix is here and not there.
+
+**2. The measurements, four of them.** With a file at `/tmp/ftest/shim/anyandroid_shim.dll.map`: `[ -f /tmp/ftest/shim/anyandroid_shim.dll.map ]` finds it; `find /tmp/ftest -name 'anyandroid_shim.dll.map' -type f` returns it; `find /tmp/ftest -name '/tmp/ftest/shim/anyandroid_shim.dll.map' -type f` returns nothing; and `find /tmp/ftest -name 'D:\a\anyandroid\anyandroid\target\shim\anyandroid_shim.dll.map' -type f` returns nothing. The second line is why the row looked reasonable and the third and fourth are why it could never work: the pattern was a path and `-name` was asked for a name.
+
+**3. The path is tested, and the refusal says what it saw.** The fault line already hands the row the DLL's full path, so the map is that path with `.map` appended: `shim_map="${fault_module}.map"`, then `[ -f "$shim_map" ]`. No search stands between the row and the file. The refusal keeps one bounded diagnostic - `find "${CARGO_TARGET_DIR:-target}/shim" -maxdepth 3 -name '*.map' | head -20`, printed inside the sentence - so the next refusal lists the maps that exist instead of only the one that does not.
+
+**4. A map that is found and does not cover the offset.** The lookup's answer is inspected before it is printed. If it refuses the offset - past the last function, below the first function, not a file, or a non-zero exit - the row says the map was found at that path with that many bytes and does not cover the offset, rather than naming a neighbouring symbol from a different section. That guard was written before it was ever exercised: on the only Windows host that has run, the map has never yet been found, so its four refusal cases have run nowhere and the first Windows run after this is their first test.
+
+**5. An absence is a failure for the shim, and only for the shim.** A missing map used to print a line and pass. Now, when the module whose map is missing is the shim, the row fails with its own sentence, because a row that printed the absence and passed would read as a host fact on the one host where it matters. The exemption is matched on the module name taken off the path - `fault_module_name=${fault_module##*[\\/]}`, then `anyandroid_shim*.dll` - and not on a substring of the path, so a renamed DLL shows up as a failure rather than slipping through the exemption. A module that is not the shim is exempt because a fault inside the control executable has no map of its own under `target/shim`, and failing on that would invent a red.
+
+**6. The line names the access kind and the address, which it never received.** The record's `NumberParameters` was missing from `ExceptionRecord` altogether - the struct carried `code`, `flags`, `record`, `address` and the fifteen-word `parameters` array - so the first word of that array was read where the count lives, and `load_fault_line` was never given either field. `access_kind` at line 53 already mapped 0 to read, 1 to write and 8 to execute, and `fault_line` at line 66 already used it for the fs-gate line; the loader's line did not. Both fields are passed now, and the kind and the access address are printed after the module clause and before `; flags`, which is the position that leaves `scripts/row-p0-control-stops.sh` line 146's `sed`, reading the module and the offset out of this line, unchanged. The line builder takes the record as one value rather than nine loose arguments - a `Record` holding the code, the address and the `ExceptionInformation` words the record itself says are valid - because nine arguments is a call nobody reads, and the lint said so before a reader had to. Five cases are driven in a unit test rather than asserted: a read (0), a write (1), an execute (8), a record carrying fewer than two parameters, which must print `no access address reported` rather than an address of zero, and a kind the line does not know, which must print its own sentence rather than being taken for a read.
+
+**7. What the address in this line has been, and what the new field settles.** The line's address has resolved to `anyandroid_shim.dll + 0x3a76` in three runs on three different bases, which is what an instruction address looks like. But the accessed address was never printed, so the record has never distinguished the instruction address from the access address, and no reader could tell which one those three runs were showing. The new fields are what settles it: an execute of an address at zero or at a stub is an unresolved import, and a small or offset-like address is a relocation that did not arrive, and until this cut the line could say neither. This entry does not claim the address it has been printing was the instruction address; it says the two were never separated, and that the first Windows run after this is the one that separates them.
+
+**8. What this does not establish.** No Windows run has found a map yet, so neither the happy path nor the offset guard has run on the host they exist for. What is established here is that the row's test is the file's own path, that the search which could never match is gone, and that an absence now fails where it used to pass.
+
+**9. The diff, as files and line counts.** `git diff --numstat` against ec4616a, which is 782: `crates/native/src/fault.rs` 100 added, 9 deleted, `docs/DECISIONS.md` 49 added, 0 deleted, `scripts/row-p0-control-stops.sh` 27 added, 4 deleted. That is all 3 file(s) the cut touches: the handler that now receives the access kind and address and prints them, this entry, and the row that tests the map beside the module.
+
+**What this entry does not establish.** The map has not been found by this row on Windows, and the offset guard has never refused anything.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, by the run that lands this entry. The chunk list is the merge line's and is not written here.
+
+Executable tree: `1954ee82c81e01d4` over 1153 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
