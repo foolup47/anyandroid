@@ -23,6 +23,11 @@ on:
 env:
   CARGO_TERM_COLOR: never
   RUST_BACKTRACE: 1
+  # Where the shim's fault handler writes its record. Unset, it prints `nowhere: ANYANDROID_FAULT_LOG is unset, so the handler
+  # prints nothing` and a dying run leaves no record of the access, the module or the offset - which is the one thing the B1 work
+  # needs and cannot manufacture (docs/DECISIONS.md entry 793). The path is inside the workspace so the job can upload it, and
+  # every row that dies prints the path it wrote.
+  ANYANDROID_FAULT_LOG: ${{ github.workspace }}/fault.log
 
 
 # Two pushes cannot race this workflow, and a second push to the same ref cancels the run the first one started

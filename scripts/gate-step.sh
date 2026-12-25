@@ -157,6 +157,12 @@ step() {
   ended=$(date +%s)
   local elapsed=$((ended - started))
   echo "row elapsed ${elapsed} s" | tee -a "$GATE_LOG"
+  # A row that dies says where its fault record is, or that there is none and why: the shim's handler writes only when
+  # ANYANDROID_FAULT_LOG is set, and six dying rows on Windows produced no record of the access or the offset because nothing
+  # said so (docs/DECISIONS.md entry 793). One line here covers every row that dies, including ones that do not exist yet.
+  if [ "$rc" != 0 ]; then
+    bash scripts/fault-record.sh 2>&1 | tee -a "$GATE_LOG"
+  fi
   set -e
   if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
     # One line with the row's name, its budget and how long it actually ran: a timeout in the log has to be

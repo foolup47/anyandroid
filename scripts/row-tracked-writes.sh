@@ -17,9 +17,16 @@ exec python3 - <<'PY'
 import re, subprocess, sys
 tracked = set(subprocess.run(["git", "ls-files"], capture_output=True, text=True).stdout.split())
 scripts = sorted(subprocess.run(["bash", "-c", "ls scripts/row-*.sh scripts/entry-*.sh scripts/gate.sh"], capture_output=True, text=True).stdout.split())
-flagged, skipped, unjudged = [], 0, 0
+flagged, skipped, unjudged, skipped_binary = [], 0, 0, []
 for path in scripts:
-    text = open(path, encoding="utf-8", errors="replace").read()
+    # Read bytes and decode with a stated policy, and skip a file that carries a NUL: on Windows a UTF-16 or binary file read
+    # as text raised `ValueError: embedded null character` before the row judged anything, and a row that cannot read its own
+    # inputs must say which file it skipped rather than die (docs/DECISIONS.md entry 793).
+    raw = open(path, "rb").read()
+    if b"\x00" in raw:
+        skipped_binary.append(path)
+        continue
+    text = raw.decode("utf-8", "replace")
     if "git worktree add" in text or "mktemp -d" in text:
         skipped += 1
         continue
@@ -63,5 +70,5 @@ for one in flagged:
 if unexcused:
     print("tracked writes: %d line(s) write into a path the repository tracks and are not excused, so a killed chunk can leave it changed" % len(unexcused))
     raise SystemExit(1)
-print("tracked writes: no row writes into a tracked path except the %d excused line(s) (%d script(s) skipped for making their own worktree or temp dir, %d target(s) not judged because they are built from variables)" % (len(excused), skipped, unjudged))
+print("tracked writes: no row writes into a tracked path except the %d excused line(s) (%d script(s) skipped for making their own worktree or temp dir, %d skipped for carrying a NUL, %d target(s) not judged because they are built from variables)" % (len(excused), skipped, len(skipped_binary), unjudged))
 PY
