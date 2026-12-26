@@ -16,7 +16,13 @@ cd "$(dirname "$0")/.."
 exec python3 - <<'PY'
 import re, subprocess, sys
 tracked = set(subprocess.run(["git", "ls-files"], capture_output=True, text=True).stdout.split())
-scripts = sorted(subprocess.run(["bash", "-c", "ls scripts/row-*.sh scripts/entry-*.sh scripts/gate.sh"], capture_output=True, text=True).stdout.split())
+# The listing is `git ls-files -z` and is split on NUL, not on whitespace: `ls` quotes a name it thinks needs quoting, and on
+# Windows one token came back as `"'wsl.exe"` - a path beginning with a quote character, which no file has and which the row
+# then reported as unreadable. A listing that quotes its own output is the defect, so the fix is here rather than in the reader
+# (docs/DECISIONS.md entry 796).
+_listing = subprocess.run(["git", "ls-files", "-z", "--", "scripts/row-*.sh", "scripts/entry-*.sh", "scripts/gate.sh"],
+                          capture_output=True)
+scripts = sorted(p.decode() for p in _listing.stdout.split(b"\0") if p)
 flagged, skipped, unjudged, skipped_binary = [], 0, 0, []
 for path in scripts:
     # A listing that carries a NUL in a path produced `embedded null character` from open() on Windows, where the error names the
@@ -25,6 +31,10 @@ for path in scripts:
     path = path.replace("\x00", "").strip()
     if not path:
         continue
+    # A path cannot begin with a quote; a token that does is a listing defect, and saying so is more use than trying to open it.
+    if path[0] in "\"'":
+        print("tracked writes: FAILED: the listing produced %r, which begins with a quote and is not a path" % path, file=sys.stderr)
+        sys.exit(1)
     # Read bytes and decode with a stated policy, and skip a file that carries a NUL: on Windows a UTF-16 or binary file read
     # as text raised `ValueError: embedded null character` before the row judged anything, and a row that cannot read its own
     # inputs must say which file it skipped rather than die (docs/DECISIONS.md entry 793).
