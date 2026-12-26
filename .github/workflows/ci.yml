@@ -23,11 +23,6 @@ on:
 env:
   CARGO_TERM_COLOR: never
   RUST_BACKTRACE: 1
-  # Where the shim's fault handler writes its record. Unset, it prints `nowhere: ANYANDROID_FAULT_LOG is unset, so the handler
-  # prints nothing` and a dying run leaves no record of the access, the module or the offset - which is the one thing the B1 work
-  # needs and cannot manufacture (docs/DECISIONS.md entry 793). The path is inside the workspace so the job can upload it, and
-  # every row that dies prints the path it wrote.
-  ANYANDROID_FAULT_LOG: ${{ runner.temp }}/fault.log
 
 
 # Two pushes cannot race this workflow, and a second push to the same ref cancels the run the first one started
@@ -706,6 +701,11 @@ jobs:
           path: ${{ github.workspace }}/.apk-cache
           key: pinned-apks-6d2d6dc8b84bd3c6628427d8dee5139eb48bd729d4a97442b441187e9899f698-6244e68e0d40caec7864b852aea1a15b8b43d650a6ea21d2e76b925b4d89dfac-343d17e11d0914e1a7708df2781580a0413e52501c0a41d91f7ef725d9615fe9
       - name: The gate, in chunks, merged
+        # Where the shim's fault handler writes its record, on the step that runs rows. `runner` exists at step level and not in a
+        # workflow-level or job-level `env:` block: a workflow that used it there was refused before it made a job, which is the
+        # fourth check tonight whose subject moved and the first that reached main (docs/DECISIONS.md entry 796).
+        env:
+          ANYANDROID_FAULT_LOG: ${{ runner.temp }}/fault.log
         run: bash scripts/gate-ci.sh
       # The JNI catch row, run here as well as in the gate: it is a gate row, and a gate row that no job names is a row
       # nobody would notice losing (docs/DECISIONS.md entry 793). It needs no fixture job, so it runs beside the gate.
@@ -719,6 +719,8 @@ jobs:
       # A change above the newest entry's heading must be declared by that entry (docs/DECISIONS.md entry 796).
       - name: entry block
         run: python3 scripts/row-entry-newest-block.py
+      - name: workflow contexts
+        run: python3 scripts/row-workflow-contexts.py
       # The tracked-writes row, named here for the same reason: a gate row no job names is one nobody would notice losing.
       - name: The tracked-writes row, named by a job as well as by the gate
         run: bash scripts/ci-log.sh bash scripts/row-tracked-writes.sh

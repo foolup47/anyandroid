@@ -30,9 +30,6 @@ on:
 
 env:
   CARGO_TERM_COLOR: never
-  # The rows that die on Windows are in this workflow, not in ci.yml, so the variable has to be set in both: set only in ci.yml
-  # it would look done and every Windows death would still print that the handler printed nothing (docs/DECISIONS.md entry 794).
-  ANYANDROID_FAULT_LOG: ${{ runner.temp }}/fault.log
 
 # Two pushes cannot race this workflow, and a second push to the same ref cancels the run the first one started
 # (docs/DECISIONS.md entry 136). "The run" then means one attempt at a time per ref, which is what the artifact
@@ -825,6 +822,9 @@ jobs:
       - name: The gate
         env:
           CARGO_TERM_COLOR: never
+          # Step level, because `runner` does not exist in a workflow-level or job-level `env:` block, and a workflow that used
+          # it there was refused before it made a job (docs/DECISIONS.md entry 796).
+          ANYANDROID_FAULT_LOG: ${{ runner.temp }}/fault.log
         run: bash scripts/gate.sh
       # Whatever trace a row left behind (docs/DECISIONS.md entry 654). A row writes its trace to a descriptor and removes
       # the file from its EXIT handler; a death that runs no handler at all - which is what the sweep row's five silent
@@ -998,6 +998,7 @@ jobs:
       - name: The gate, cold, with every fetched input deleted before the first row
         env:
           CARGO_TERM_COLOR: never
+          ANYANDROID_FAULT_LOG: ${{ runner.temp }}/fault.log
         run: bash scripts/gate.sh --cold
       - name: The gate's own log, kept so the cold line outlives the job
         if: always()
