@@ -34,8 +34,10 @@ ROWS=(
   "python3 scripts/row-entry-fence-list-parity.py"
   "bash scripts/row-entry-block-supersessions.sh"
   "python3 scripts/entry-tree-hash.py"
-  "python3 scripts/entry-fence-coverage.py --strict"
   "bash scripts/row-entry-blocks-guard.sh"
+  # After the guard row, not before it: entry 704 quotes the line that row prints, and a fence check that runs earlier
+  # cannot see it (docs/DECISIONS.md entry 807).
+  "python3 scripts/entry-fence-coverage.py --strict"
   "bash scripts/row-record-honesty.sh"
 )
 
