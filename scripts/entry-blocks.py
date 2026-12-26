@@ -508,6 +508,16 @@ def check_log(entry: str, number: int, kind: str, log_lines: list, excepted: dic
             number, len(blocks), kind, missing, other
         )
     )
+    # A block of another kind is not judged by a step that reads one log, and saying so by name is the difference between a
+    # skip a reader can see and one they have to infer from a count (docs/DECISIONS.md entry 808).
+    if other:
+        for _, info, body in [b for b in blocks_in(entry, number) if kind_of(b[1]) != kind]:
+            first = next((line for line in body if line.strip()), "")
+            print(
+                "entry {}: 1 block of another kind is not judged here, because this step reads the {} log and the block is {}: {}".format(
+                    number, "code" if kind == "log" else kind, kind_of(info) or "of no declared kind", first[:120]
+                )
+            )
     if excused:
         print(
             "entry block exceptions applied in entry {}: {}, each a line a later bundle changed the behaviour of".format(

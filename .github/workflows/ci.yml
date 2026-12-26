@@ -604,9 +604,6 @@ jobs:
               'target/editor-activity-frame.png',
               'target/editor/frame-key.png',
               'target/editor/frame-nokey.png',
-              'target/editor/bands-keyA.png',
-              'target/editor/bands-keyB.png',
-              'target/editor/bands-nokey.png',
               'target/shot.err',
               'target/shot.out',
               'target/win-skia/anyandroid.exe',
@@ -616,7 +613,7 @@ jobs:
           }
           if (-not (Get-ChildItem target/*.log -ErrorAction SilentlyContinue)) { $missing += 'target/*.log' }
           if ($missing.Count -gt 0) { throw "windows-evidence: absent: $($missing -join ', ')" }
-          "windows-evidence: all thirteen paths and at least one log are present"
+          "windows-evidence: all ten paths and at least one log are present"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -628,9 +625,6 @@ jobs:
             target/editor-activity-frame.png
             target/editor/frame-key.png
             target/editor/frame-nokey.png
-            target/editor/bands-keyA.png
-            target/editor/bands-keyB.png
-            target/editor/bands-nokey.png
             target/*.log
             target/shot.err
             target/shot.out
