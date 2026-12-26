@@ -126,6 +126,14 @@ else
   esac
 fi
 export GATE_LOG
+# The marker for this chunk, written here because this is the only place that knows the log has just been opened or truncated
+# and the chunk is about to start. A marker written by whoever drove the chunk was destroyed by the truncation above when the
+# chunk began at row 1, and a marker without a tree attests nothing (docs/DECISIONS.md entry 799).
+if [ "$count_only" != 1 ]; then
+  _run=$(( $(grep -c '^pass: run ' "$GATE_LOG" 2>/dev/null || echo 0) + 1 ))
+  _tree=$(python3 scripts/entry-tree-recipe.py HEAD 2>/dev/null | cut -d' ' -f1)
+  printf 'pass: run %d starting chunk %s at tree %s\n' "$_run" "${GATE_ROWS:-all}" "${_tree:-unknown}" >> "$GATE_LOG"
+fi
 echo "gate: the log is $GATE_LOG ($(if [ -f "$GATE_LOG" ]; then wc -l < "$GATE_LOG"; else echo 0; fi) line(s) before this run)"
 # The cargo test row links libfreetype and libfontconfig, and a machine with only the runtime packages has no
 # .so for the linker to find. scripts/linklibs.sh makes them linkable; it runs here, before the rows, so a
@@ -486,6 +494,9 @@ step python3 scripts/row-entry-newest-block.py
 # An expression in a workflow `env:` block must be a context GitHub provides where it is written: a workflow-level `runner`
 # refused both workflows before they made a job (docs/DECISIONS.md entry 796).
 step python3 scripts/row-workflow-contexts.py
+# Every chunk summary must have a marker above it naming a tree, and every marker must name the same tree: the markers were
+# written outside the gate and one chunk's was destroyed by the truncation (docs/DECISIONS.md entry 799).
+step python3 scripts/row-gate-markers.py
 # B3 groundwork (docs/DECISIONS.md entry 190): unwinding a frame with no frame pointer out of the assembler's own
 # .eh_frame, with the recovered addresses checked against the fixture's symbols.
 step bash scripts/row-arm64-b3cfi.sh

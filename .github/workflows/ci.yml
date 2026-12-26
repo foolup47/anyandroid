@@ -750,6 +750,8 @@ jobs:
         run: python3 scripts/row-entry-newest-block.py
       - name: workflow contexts
         run: python3 scripts/row-workflow-contexts.py
+      - name: gate markers
+        run: python3 scripts/row-gate-markers.py
       # The tracked-writes row, named here for the same reason: a gate row no job names is one nobody would notice losing.
       - name: The tracked-writes row, named by a job as well as by the gate
         run: bash scripts/ci-log.sh bash scripts/row-tracked-writes.sh
