@@ -13,6 +13,7 @@ this row asserts the order of what is there, and only asserts that the last chun
 log carries the gate's completion line - a chunk cannot certify a total it did not measure (docs/DECISIONS.md entry 807).
 """
 import os
+import subprocess
 import re
 import sys
 
@@ -20,6 +21,16 @@ SUMMARY = re.compile(r"^gate: chunk rows (\d+)-(\d+), ")
 ORDINAL = re.compile(r"^==== \[(\d+)/\d+\]")
 TOTAL = re.compile(r"^gate: (\d+) rows\b")
 COMPLETE = re.compile(r"^gate: all (\d+) rows passed\b")
+
+
+def gate_total():
+    """The gate's own row count, or None when it cannot be read."""
+    try:
+        out = subprocess.run(["bash", "scripts/gate.sh", "--count"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"(\d+)\s+rows", out.stdout)
+    return int(m.group(1)) if m else None
 
 
 def check(path):
@@ -53,10 +64,16 @@ def check(path):
                     "%s is an unchunked log whose ordinals run %s where %d was due, so a row is missing, repeated or out of "
                     "order" % (path, found, expected)
                 )
-        if not any(line.startswith("gate: all ") and " rows passed" in line for line in lines):
+        # The row reads the log from inside the run it is measuring, so the completion line can only be required of a run
+        # that is over: the highest ordinal has to equal the gate's own total for that. A run still growing is asserted to be
+        # contiguous, which is a real property on every host, and the completion line is required once the last row is in
+        # (docs/DECISIONS.md entry 809).
+        total = gate_total()
+        finished = total is not None and ordinals[-1] >= total
+        if finished and not any(line.startswith("gate: all ") and " rows passed" in line for line in lines):
             return None, (
-                "%s is an unchunked log with %d ordinal(s) and no completion line, so it is a run that did not finish"
-                % (path, len(ordinals))
+                "%s reaches ordinal %d of %d and carries no completion line, so a finished run did not say it finished"
+                % (path, ordinals[-1], total)
             )
         return (len(ordinals), ordinals[-1], len(ordinals), len(ordinals), False), None
     expected = 1

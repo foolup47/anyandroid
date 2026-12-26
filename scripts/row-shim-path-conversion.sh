@@ -133,7 +133,7 @@ convert() {
   # file exists, the status and the PATH it was given, and lets the next run say which of those is wrong (docs/DECISIONS.md
   # entry 731).
   local rc=0
-  PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" bash -c '. "$SHIM_PATH"; shim_win_path "$1"' _ "$1" 2>"$scratch/err" || rc=$?
+  PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" "$interp" -c '. "$SHIM_PATH"; shim_win_path "$1"' _ "$1" 2>"$scratch/err" || rc=$?
   if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
     echo "shim path: the launcher could not run shim_win_path for '$1': status $rc" >&2
     echo "shim path:   bash it resolved: $(command -v bash || echo none)" >&2
@@ -192,10 +192,10 @@ fi
 # 4. The list form, which is what cl's INCLUDE is: every entry converted, joined with `;`, and a list with one entry that
 # cannot be converted refused rather than handed over half-converted. Nothing in the tree drove this function, so the fix
 # that converts the include path could have been deleted without a row noticing (docs/DECISIONS.md entry 732).
-list_out=$(PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" bash -c '. "$SHIM_PATH"; shim_win_path_list "$1"' _ "/c/sdk/ucrt;/c/sdk/um" 2>/dev/null)
+list_out=$(PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" "$interp" -c '. "$SHIM_PATH"; shim_win_path_list "$1"' _ "/c/sdk/ucrt;/c/sdk/um" 2>/dev/null)
 check "a list of MSYS directories is converted entry by entry" "C:/sdk/ucrt;C:/sdk/um" "$list_out"
 rc=0
-PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" bash -c '. "$SHIM_PATH"; shim_win_path_list "$1"' _ "/c/sdk/ucrt;/no-drive/here" >/dev/null 2>"$scratch/listerr" || rc=$?
+PATH="$scratch/bin" SHIM_PATH="$root/scripts/shim-path.sh" "$interp" -c '. "$SHIM_PATH"; shim_win_path_list "$1"' _ "/c/sdk/ucrt;/no-drive/here" >/dev/null 2>"$scratch/listerr" || rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "shim path: a list with one unconvertible entry is refused, so a half-converted INCLUDE never reaches cl"
 else

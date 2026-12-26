@@ -17,6 +17,8 @@ What it asserts:
 """
 import os
 import re
+import os
+import shutil
 import subprocess
 import sys
 
@@ -25,8 +27,36 @@ import sys
 RECORD_SUBJECT = re.compile(r"^(row-entry-|entry-cold-gate|entry-tree-hash|entry-fence-coverage|row-record-)")
 
 
+def bash_interpreter():
+    """The bash this row should run, resolved the way the job that runs it was started.
+
+    On a Windows runner a bare `bash` resolves through PATH to `C:\Windows\System32\bash.exe`, which is the WSL launcher:
+    it has no distribution there and exits without running the script, and its stdout arrives as UTF-16LE. The gate itself
+    is started by Git Bash, so `BASH` and `EXEPATH` name the interpreter that is already working, and those are tried before
+    PATH (docs/DECISIONS.md entry 809).
+    """
+    named = os.environ.get("BASH")
+    if named and os.path.exists(named):
+        return named
+    exepath = os.environ.get("EXEPATH")
+    candidates = []
+    if exepath:
+        candidates += [os.path.join(exepath, "bin", "bash.exe"), os.path.join(exepath, "usr", "bin", "bash.exe")]
+    candidates += [r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files\Git\usr\bin\bash.exe"]
+    for candidate in candidates:
+        if os.path.exists(candidate):
+            return candidate
+    found = shutil.which("bash") or "bash"
+    if os.path.basename(found).lower() == "bash.exe" and "system32" in found.lower():
+        raise SystemExit(
+            "record gate split: bash resolves to %s, the WSL launcher, which runs nothing here; set BASH to Git Bash's "
+            "bash.exe" % found
+        )
+    return found
+
+
 def record_rows():
-    out = subprocess.run(["bash", "scripts/record-gate.sh", "--list"], capture_output=True, text=True)
+    out = subprocess.run([bash_interpreter(), "scripts/record-gate.sh", "--list"], capture_output=True, text=True)
     if out.returncode != 0:
         # A row that shells out and prints nothing after the colon is a row that fails without saying why: on Windows the
         # script is run by Git Bash, so a failure there has a reason - a path, an unset variable under `set -u` - and the
