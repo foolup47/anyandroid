@@ -1068,7 +1068,10 @@ jobs:
         with:
           name: native-loader-cold-windows-gate-log
           path: ${{ github.workspace }}/native-loader-gate-cold-windows.log
-          if-no-files-found: ignore
+          # A skipped job never runs this step, so the flag is inert on a push; on a scheduled or dispatched run this job
+          # does run, and a missing log then means the gate did not, which is a defect rather than a quiet absence
+          # (docs/DECISIONS.md entry 804).
+          if-no-files-found: error
           retention-days: 30
       # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
       - name: The fault record, if a row died
