@@ -38283,6 +38283,14 @@ Executable tree: `b09918ad34559b27` over 1166 files, by `python3 scripts/entry-t
 
 **What this entry does not establish.** That the eight words contain the return address in the Windows run that matters - that is the next run's to print - and that the shim-path row is green on Windows: it is green here, and the change is a row change whose subject is a host this tree cannot run.
 
+## 802. The register line says what the registers held at the fault
+
+**1. What the sentence claimed, and what a CONTEXT can support.** The line added by entry 800 read `the call that faulted ... was handed RCX ... RDX ...`. Those are the registers at the faulting instruction, not the arguments at entry: a function that has run for a hundred instructions has clobbered most of its argument registers, so the sentence claimed more than the record holds. It now reads `at the fault at 0x... the registers held ...`, and the doc comment says why the two are different. The Windows record that made this visible printed RCX 0 and RDX `0x1ef65debe00`, which are the compared value and the destination of a `compare_exchange`, not the two arguments the call was made with.
+
+**2. What it costs and what it does not change.** One word in a line and the test that asserts it; the values, the offsets they are read from and the line's position in the record are unchanged, so nothing that reads the record has to change.
+
+**What this entry does not establish.** That the registers at the fault are enough to name the call - they are not, and entry 803's log is where that became the question the map has to answer rather than the registers.
+
 ## 803. The shim upload sits in the job that builds it, and every upload says what absence means
 
 **1. What was wrong.** Entry 796 added an upload of `target/shim/anyandroid_shim.dll` and its map, so that a fault record naming `anyandroid_shim.dll + 0x3a76` could be read by disassembly. It was added to `native-loader.yml`'s `fixture` job, which runs on `ubuntu-latest` and never builds a DLL, and it carried no `if-no-files-found`, so an upload of nothing succeeded with a warning and the artifact the instrument was written for never existed. Two things hid it: the step was in the wrong job, and the flag did not distinguish "nothing to report" from "something is broken".
