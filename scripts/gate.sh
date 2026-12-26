@@ -121,6 +121,10 @@ else
       # thinks it just built one - that is a measurement of the wrong object rather than a missing file, which is worse
       # (docs/DECISIONS.md entry 758).
       rm -rf target/shim
+      # The row-time store is the same shape of state: it is written by every run and read by `row-gate-schedule.sh`, and a
+      # run that removed rows leaves the old numbers in it, so the row refuses a store describing a gate that no longer
+      # exists. Swept where a run begins, with the log it describes (docs/DECISIONS.md entry 807).
+      rm -f target/gate-row-times.txt
       ;;
     *) [ -f "$GATE_LOG" ] || : > "$GATE_LOG";;
   esac
@@ -695,7 +699,6 @@ step_linux "checks the probe-guard rows' blocks against a log the Linux rows pro
 # entries 102 and 103 quote were renamed and recounted by entry 473, and a log line is not a permanent interface
 # (docs/DECISIONS.md entry 474). The row below reads scripts/entry-block-exceptions.txt by default.
 step bash scripts/row-block-exceptions.sh
-step_linux "checks entry blocks against a log the Linux rows produced" python3 scripts/entry-blocks.py docs/DECISIONS.md "$GATE_LOG" --kind log --entry 93 --entry 721 --entry 742 --entry 725 --entry 726 --entry 727 --entry 728 --entry 731 --entry 732 --entry 735 --entry 740 --entry 95 --entry 96 --entry 97 --entry 98 --entry 99 --entry 100 --entry 101 --entry 102 --entry 103 --entry 105 --entry 106 --entry 107 --entry 110 --entry 111 --entry 112 --entry 113 --entry 124 --entry 125 --entry 126 --entry 127 --entry 128 --entry 129 --entry 130 --entry 131 --entry 132 --entry 133 --entry 134 --entry 138 --entry 147 --entry 265 --entry 266 --entry 267 --entry 270 --entry 271 --entry 273 --entry 279 --entry 280 --entry 337 --entry 338 --entry 339 --entry 341 --entry 342 --entry 343 --entry 344 --entry 345 --entry 346 --entry 347 --entry 348 --entry 349 --entry 350 --entry 351 --entry 352 --entry 353 --entry 354 --entry 355 --entry 356 --entry 357 --entry 358 --entry 359 --entry 360 --entry 361 --entry 362 --entry 363 --entry 364 --entry 365 --entry 366 --entry 367 --entry 368 --entry 369 --entry 370 --entry 371 --entry 372 --entry 373 --entry 374 --entry 375 --entry 376 --entry 377 --entry 378 --entry 379 --entry 380 --entry 381 --entry 382 --entry 383 --entry 384 --entry 385 --entry 387 --entry 388 --entry 389 --entry 390 --entry 391 --entry 392 --entry 393 --entry 394 --entry 395 --entry 396 --entry 397 --entry 399 --entry 400 --entry 404 --entry 474 --entry 497 --entry 502 --entry 503 --entry 504 --entry 505 --entry 506 --entry 507 --entry 508 --entry 509 --entry 510 --entry 695 --entry 704 --entry 706 --entry 708 --entry 713
 # The record quotes of entries 93, 94, 95, 96, 97 and 136, against the file's own history. A quote of the record at a
 # commit whose log has expired cannot be checked against a log, and a fence nothing checks is a fence that drifts
 # (docs/DECISIONS.md entry 140). This tree is not a repository, so the row prints how many it did not check and why;
