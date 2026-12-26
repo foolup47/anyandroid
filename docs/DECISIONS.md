@@ -38236,7 +38236,7 @@ pair_refused 203
 translator_accepted 2581600
 <!-- /entry-figures -->
 
-Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report. The local pass is this entry's evidence: 234 rows at the commit that carries it, and its merge line is quoted here when the pass closes.
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report. The local pass is this entry's evidence: 234 rows at commit `7818bc291e7a5a553b4a024dbd2b680cb273f00d` on tree `d9bacf2490d5962d` over 1166 files, run in fourteen chunks with every marker naming `d9bacf2490d5962d`, and its merge line reads `gate: all rows passed (234 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names), run in 14 chunks: target/gate.log rows 1-17, target/gate.log rows 18-18, target/gate.log rows 19-53, target/gate.log rows 54-54, target/gate.log rows 55-55, target/gate.log rows 56-72, target/gate.log rows 73-73, target/gate.log rows 74-96, target/gate.log rows 97-102, target/gate.log rows 103-108, target/gate.log rows 109-119, target/gate.log rows 120-165, target/gate.log rows 166-233, target/gate.log rows 234-234`.
 
 Executable tree: `d9bacf2490d5962d` over 1166 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value; recomputed by `scripts/entry-tree-hash.py`.
 
