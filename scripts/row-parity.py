@@ -59,6 +59,7 @@ JOB_ONLY = {
     "rustup target add x86_64-pc-windows-msvc": "a setup step: it installs a target and prints no line an entry quotes",
     "sudo apt-get update": "a setup step: it prepares the runner's package list",
     "sudo apt-get install -y llvm": "a setup step: it installs the LLVM tools the setup row reads symbols with",
+    'echo "ANYANDROID_FAULT_LOG=$RUNNER_TEMP/fault.log" >> "$GITHUB_ENV"': "a setup step: it sets the fault-record path for the whole job, and every later step inherits it",
 }
 
 def job_block_text(path: str, job: str = JOB) -> str:

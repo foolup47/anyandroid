@@ -61,6 +61,11 @@ jobs:
       # The pinned APKs come from the cache this job restores below, keyed on their digests (docs/DECISIONS.md entry 674).
       ANYANDROID_FETCH_CACHE: ${{ github.workspace }}/.apk-cache
     steps:
+      # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
+      # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die
+      # (docs/DECISIONS.md entry 796).
+      - name: Fault record path
+        run: echo "ANYANDROID_FAULT_LOG=$RUNNER_TEMP/fault.log" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           # The whole history, because the record row reads docs/DECISIONS.md at the commits the entries quote and
@@ -545,6 +550,14 @@ jobs:
           name: native-loader-fixture-log
           path: ${{ github.workspace }}/native-loader-fixture.log
 
+      # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
+      - name: The fault record, if a row died
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fault-log-push
+          path: ${{ runner.temp }}/fault.log
+          if-no-files-found: ignore
   probe:
     needs: fixture
     runs-on: windows-latest
@@ -554,6 +567,11 @@ jobs:
       # job runs on Windows, and a path built from the workspace would arrive in bash with backslashes.
       GATE_LOG: native-loader-probe.log
     steps:
+      # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
+      # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die
+      # (docs/DECISIONS.md entry 796).
+      - name: Fault record path
+        run: echo "ANYANDROID_FAULT_LOG=$RUNNER_TEMP/fault.log" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/download-artifact@v4
@@ -665,10 +683,23 @@ jobs:
   # the fixture job uses, rather than a last step in the probe job, because nothing in this tree can show that
   # the Windows image has a python3 on PATH, and a guard that fails for want of an interpreter is the same
   # silence it exists to end (docs/DECISIONS.md entry 104).
+      # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
+      - name: The fault record, if a row died
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fault-log-probe
+          path: ${{ runner.temp }}/fault.log
+          if-no-files-found: ignore
   probe-guard:
     needs: probe
     runs-on: ubuntu-latest
     steps:
+      # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
+      # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die
+      # (docs/DECISIONS.md entry 796).
+      - name: Fault record path
+        run: echo "ANYANDROID_FAULT_LOG=$RUNNER_TEMP/fault.log" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -748,6 +779,14 @@ jobs:
         with:
           name: native-loader-probe-guard-log
           path: probe-log/probe-guard.log
+      # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
+      - name: The fault record, if a row died
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fault-log-probe-guard
+          path: ${{ runner.temp }}/fault.log
+          if-no-files-found: ignore
   gate-windows:
     # It downloads the guest the fixture job builds, so it has to wait for that job rather than start beside it: without
     # this the download ran 108 seconds before the upload existed and the job failed on "Artifact not found for name:
@@ -764,6 +803,11 @@ jobs:
     env:
       GATE_LOG: ${{ github.workspace }}/native-loader-gate-windows.log
     steps:
+      # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
+      # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die
+      # (docs/DECISIONS.md entry 796).
+      - name: Fault record path
+        run: echo "ANYANDROID_FAULT_LOG=$RUNNER_TEMP/fault.log" >> "$GITHUB_ENV"
       # Full history, for the same reason as ci.yml's gate-linux: the record row checks a quote against the commits that
       # held it, and a depth-1 checkout turns that into a fence that verifies itself (docs/DECISIONS.md entry 595).
       - uses: actions/checkout@v4
@@ -822,9 +866,6 @@ jobs:
       - name: The gate
         env:
           CARGO_TERM_COLOR: never
-          # Step level, because `runner` does not exist in a workflow-level or job-level `env:` block, and a workflow that used
-          # it there was refused before it made a job (docs/DECISIONS.md entry 796).
-          ANYANDROID_FAULT_LOG: ${{ runner.temp }}/fault.log
         run: bash scripts/gate.sh
       # Whatever trace a row left behind (docs/DECISIONS.md entry 654). A row writes its trace to a descriptor and removes
       # the file from its EXIT handler; a death that runs no handler at all - which is what the sweep row's five silent
@@ -929,6 +970,14 @@ jobs:
         with:
           name: native-loader-gate-windows-log
           path: ${{ github.workspace }}/native-loader-gate-windows.log
+      # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
+      - name: The fault record, if a row died
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fault-log-gate-windows
+          path: ${{ runner.temp }}/fault.log
+          if-no-files-found: ignore
   cold-windows:
     # Nightly, or asked for by hand. A push runs it as skipped, which costs nothing and keeps the push path fast.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -952,6 +1001,11 @@ jobs:
     env:
       GATE_LOG: ${{ github.workspace }}/native-loader-gate-cold-windows.log
     steps:
+      # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
+      # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die
+      # (docs/DECISIONS.md entry 796).
+      - name: Fault record path
+        run: echo "ANYANDROID_FAULT_LOG=$RUNNER_TEMP/fault.log" >> "$GITHUB_ENV"
       # Full history, because this job runs the whole row set and the record row checks a quote against the commits
       # that held it: a depth-1 checkout turns that into a fence that verifies itself (docs/DECISIONS.md entry 595).
       # Every job that runs the full row set carries this line, not only the two that run it on a push.
@@ -998,7 +1052,6 @@ jobs:
       - name: The gate, cold, with every fetched input deleted before the first row
         env:
           CARGO_TERM_COLOR: never
-          ANYANDROID_FAULT_LOG: ${{ runner.temp }}/fault.log
         run: bash scripts/gate.sh --cold
       - name: The gate's own log, kept so the cold line outlives the job
         if: always()
@@ -1008,3 +1061,11 @@ jobs:
           path: ${{ github.workspace }}/native-loader-gate-cold-windows.log
           if-no-files-found: ignore
           retention-days: 30
+      # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
+      - name: The fault record, if a row died
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fault-log-cold-windows
+          path: ${{ runner.temp }}/fault.log
+          if-no-files-found: ignore

@@ -39,6 +39,11 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
+      # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
+      # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die
+      # (docs/DECISIONS.md entry 796).
+      - name: Fault record path
+        run: echo "ANYANDROID_FAULT_LOG=$RUNNER_TEMP/fault.log" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       # The checked-in boot DEX and the Java library tests are built with JDK 11 (see build-boot-dex.sh).
       - uses: actions/setup-java@v4
@@ -215,12 +220,25 @@ jobs:
           name: linux-ui-sample
           path: target/ui-sample-cli.png
 
+      # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
+      - name: The fault record, if a row died
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fault-log-push
+          path: ${{ runner.temp }}/fault.log
+          if-no-files-found: ignore
   windows:
     runs-on: windows-latest
     defaults:
       run:
         shell: bash
     steps:
+      # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
+      # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die
+      # (docs/DECISIONS.md entry 796).
+      - name: Fault record path
+        run: echo "ANYANDROID_FAULT_LOG=$RUNNER_TEMP/fault.log" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -652,6 +670,14 @@ jobs:
   # by a shell (docs/DECISIONS.md entry 482). The gate's own row list is the authority for what runs; this job only chunks
   # it, logs every row to one file and merges the chunks, and scripts/row-ci-gate-linux.sh reddens if the job stops calling
   # scripts/gate-ci.sh or if the chunk plan stops covering every row once.
+      # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
+      - name: The fault record, if a row died
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fault-log-windows
+          path: ${{ runner.temp }}/fault.log
+          if-no-files-found: ignore
   gate-linux:
     runs-on: ubuntu-latest
     # A green gate on a tree that does not build is a false signal: on e657943 gate-linux reported 184 rows green while the
@@ -661,6 +687,11 @@ jobs:
     env:
       GATE_LOG: target/gate-ci.log
     steps:
+      # The fault handler writes here when a row dies, set once for the whole job from RUNNER_TEMP so every
+      # later step inherits it. A step-level `env:` was three steps of coverage where 39 native steps can die
+      # (docs/DECISIONS.md entry 796).
+      - name: Fault record path
+        run: echo "ANYANDROID_FAULT_LOG=$RUNNER_TEMP/fault.log" >> "$GITHUB_ENV"
       # Full history, because the gate's record row checks a quote against the commits that held it: `git log -S` over a
       # depth-1 checkout searches one commit, finds the tip for any line the document contains, and passes a fence that
       # quotes itself (docs/DECISIONS.md entry 595). Without this the row is a green that measured nothing, and the row
@@ -704,8 +735,6 @@ jobs:
         # Where the shim's fault handler writes its record, on the step that runs rows. `runner` exists at step level and not in a
         # workflow-level or job-level `env:` block: a workflow that used it there was refused before it made a job, which is the
         # fourth check tonight whose subject moved and the first that reached main (docs/DECISIONS.md entry 796).
-        env:
-          ANYANDROID_FAULT_LOG: ${{ runner.temp }}/fault.log
         run: bash scripts/gate-ci.sh
       # The JNI catch row, run here as well as in the gate: it is a gate row, and a gate row that no job names is a row
       # nobody would notice losing (docs/DECISIONS.md entry 793). It needs no fixture job, so it runs beside the gate.
@@ -806,3 +835,11 @@ jobs:
         with:
           name: gate-linux-log
           path: target/gate-ci.log
+      # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
+      - name: The fault record, if a row died
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fault-log-gate-linux
+          path: ${{ runner.temp }}/fault.log
+          if-no-files-found: ignore
