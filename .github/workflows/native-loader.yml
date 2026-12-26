@@ -446,7 +446,7 @@ jobs:
       # The step uploads the directory, and `scripts/thunk-guest-artifact.sh` above asserts both files by name before this
       # point: a single upload whose `if-no-files-found` is satisfied by any one of its paths matching let the sha256 go
       # missing beside a present `.so`, and the check belongs in the row rather than in a step of its own
-      # (docs/DECISIONS.md entry 808).
+      # (docs/DECISIONS.md entry 807).
       - uses: actions/upload-artifact@v4
         with:
           name: thunk-guest
@@ -981,7 +981,7 @@ jobs:
       # artifact this was written for never existed (docs/DECISIONS.md entry 803). Absence here is a defect, so this upload
       # fails rather than ignoring it.
       # Two steps, not one with two paths: `if-no-files-found` is a property of the step, and the step is satisfied by any
-      # one of its paths matching, so a missing map next to a present DLL was a success (docs/DECISIONS.md entry 808).
+      # one of its paths matching, so a missing map next to a present DLL was a success (docs/DECISIONS.md entry 807).
       - name: The shim, for the fault offsets this job prints
         if: always()
         uses: actions/upload-artifact@v4

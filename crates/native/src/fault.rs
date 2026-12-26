@@ -405,7 +405,7 @@ pub mod load {
     /// The x64 CONTEXT's argument slots, in the order the line prints them. The register file starts at 0x78 with Rax and each
     /// register is one eight-byte slot after it: Rax 0x78, Rcx 0x80, Rdx 0x88, Rbx 0x90, Rsp 0x98, Rbp 0xa0, Rsi 0xa8, Rdi
     /// 0xb0, R8 0xb8, R9 0xc0. The names and the offsets live here together so that neither can be changed without the other
-    /// (docs/DECISIONS.md entry 808).
+    /// (docs/DECISIONS.md entry 807).
     pub const ARGUMENT_SLOTS: [(&str, usize); 4] =
         [("RCX", 0x80), ("RDX", 0x88), ("R8", 0xb8), ("R9", 0xc0)];
 
@@ -414,7 +414,7 @@ pub mod load {
 
     /// The four argument registers read out of a CONTEXT image. Pure and safe, because the caller owns the bytes: this is the
     /// half of the read that a host with no exception dispatch can still check, and the half that had the wrong offsets
-    /// (docs/DECISIONS.md entry 808).
+    /// (docs/DECISIONS.md entry 807).
     pub fn arguments_from(context: &[u8]) -> [Option<usize>; 4] {
         let mut args = [None; 4];
         for (index, (_, offset)) in ARGUMENT_SLOTS.iter().enumerate() {
@@ -782,7 +782,7 @@ pub mod load {
         /// value in every integer slot, read through the same function the handler uses and printed by the same line, has to
         /// come out as RCX, RDX, R8 and R9 holding the values that were written at 0x80, 0x88, 0xb8 and 0xc0 - and the value at
         /// 0x78, which is Rax, has to appear nowhere in the line. The record carried labels one slot to the left for a night,
-        /// so a test that asserts the shape of the string would have passed throughout (docs/DECISIONS.md entry 808).
+        /// so a test that asserts the shape of the string would have passed throughout (docs/DECISIONS.md entry 807).
         #[test]
         fn the_argument_line_reads_the_slots_the_x64_context_puts_the_arguments_in() {
             let mut context = [0u8; CONTEXT_BYTES];

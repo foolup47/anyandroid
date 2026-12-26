@@ -592,7 +592,7 @@ jobs:
 
       # The upload below must fail when a file is absent, and `if-no-files-found` is a property of the step: with thirteen
       # paths, one match satisfies it and the other twelve can be missing, which is how the shim's map went missing beside a
-      # DLL that was there. This step names every piece, so the failure is the file (docs/DECISIONS.md entry 808).
+      # DLL that was there. This step names every piece, so the failure is the file (docs/DECISIONS.md entry 807).
       - name: Every piece of the Windows evidence is here
         if: always()
         shell: pwsh

@@ -15,7 +15,7 @@ What this checks, over every workflow in `.github/workflows`:
      is the only place the file is built;
   3. a step that must fail when a file is absent uploads one file. `if-no-files-found` is a property of the step, and the
      step is satisfied by any one of its paths matching, so `error` over two paths is a claim about the pair: the shim's
-     map went missing for a night beside a DLL that was there, and the step reported success (docs/DECISIONS.md entry 808).
+     map went missing for a night beside a DLL that was there, and the step reported success (docs/DECISIONS.md entry 807).
 
 Proved able to fail: the fixture copies below are mutated in memory - a flag removed, a DLL upload moved to an ubuntu job -
 and each mutation must produce exactly one failure naming the artifact.
@@ -133,7 +133,7 @@ def check(path):
                     if len(named) > 1:
                         # Allowed only in the form the record settled on: a step before the upload that names every one of
                         # those files, so the failure is the file rather than the step. A path that appears nowhere in the
-                        # job before the upload is a path nothing asserts (docs/DECISIONS.md entry 808).
+                        # job before the upload is a path nothing asserts (docs/DECISIONS.md entry 807).
                         start = body.find(block)
                         unnamed = [p.strip() for p in named if body.rfind(p.strip(), 0, start) < 0]
                         if unnamed:

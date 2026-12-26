@@ -19,7 +19,7 @@ echo "thunk guest artifact: $out/thunk-guest.so, $(stat -c %s "$out/thunk-guest.
 # Both files are the artifact, and the upload step cannot say so: `if-no-files-found` is a property of the step and the step
 # is satisfied by any one of its paths matching, so a present `.so` beside a missing sha256 was a success. The assertion is
 # here, where the row fails by name, and not in a step of its own, because scripts/row-parity.py reads a job step that is not
-# a gate row as a row the gate does not run (docs/DECISIONS.md entry 808).
+# a gate row as a row the gate does not run (docs/DECISIONS.md entry 807).
 for f in "$out/thunk-guest.so" "$out/thunk-guest.sha256"; do
   [ -f "$f" ] || {
     echo "thunk guest artifact: FAILED: $f is not there, and the Windows job compares the sha256 with the bytes it was given"

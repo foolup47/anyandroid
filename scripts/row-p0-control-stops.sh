@@ -65,7 +65,7 @@ elif [ "${platform%%_NT-*}" = "MINGW64" ] || [ "${platform%%_NT-*}" = "MSYS" ]; 
   # Every object taken out of the APK is hashed and the hash is printed, and the C++ runtime is pinned: an analysis of a
   # fault inside `libc++_shared.so + 0xfbe00` is an analysis of one file, and a row that loads an object and does not say
   # which one leaves the next reader unable to tell whether the layout, the FDE reading and the mid-instruction conclusion
-  # are about the file that ran (docs/DECISIONS.md entry 808).
+  # are about the file that ran (docs/DECISIONS.md entry 807).
   python3 - "$apk" "$work" <<'PYAPK'
 import hashlib, sys, zipfile
 apk, work = sys.argv[1], sys.argv[2]
