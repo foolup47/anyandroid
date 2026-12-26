@@ -12,8 +12,9 @@
 #     that begins again does not carry the previous run's lines;
 #   * the default, with `GATE_LOG` unset, is `target/gate.log` - one path for every chunk - rather than a fresh file.
 #
-# Proved able to fail: the third check compares the printed default against `target/gate.log`, and the first two fail if
-# the second invocation truncates the file the first wrote.
+# Proved able to fail: the third check compares the printed default against `target/gate.log`, the first two fail if the
+# second invocation truncates the file the first wrote, and the last check below removes a chunk's summary from a scratch
+# log and requires the row to notice that the log holds fewer summaries than it has markers.
 set -Eeuo pipefail
 # A row that exits without naming the line it died on is the class this tree keeps meeting: the trap prints the file, the
 # line and the command, so a failure on a host nobody can open still names itself (docs/DECISIONS.md entry 648).
@@ -28,15 +29,18 @@ trap 'rm -rf "$work"' EXIT
 
 # Two chunks, one log: the second appends and prints the count it found.
 GATE_LOG="$work/shared.log" bash scripts/gate.sh --rows 1:1 > "$work/first.txt" 2>&1
-first_lines=$(wc -l < "$work/shared.log")
+# Rows, not lines. A line count moves whenever anything else writes to the log - the marker for the chunk is the first
+# thing that did - so a row reporting lines reports the writer rather than the run. The rows are the `==== [N/M]` headers.
+rows_in() { grep -c '^==== \[' "$1" || true; }
+first_lines=$(rows_in "$work/shared.log")
 GATE_LOG="$work/shared.log" bash scripts/gate.sh --rows 2:2 > "$work/second.txt" 2>&1
-second_lines=$(wc -l < "$work/shared.log")
-echo "gate log shared: the first chunk left $first_lines line(s), the second left $second_lines"
+second_lines=$(rows_in "$work/shared.log")
+echo "gate log shared: the first chunk left $first_lines row(s), the second left $second_lines"
 if [ "$second_lines" -le "$first_lines" ]; then
-  fail "the second chunk did not append to the log the first wrote ($first_lines then $second_lines lines)"
+  fail "the second chunk did not append to the log the first wrote ($first_lines then $second_lines rows)"
 fi
-if ! grep -q "the log is $work/shared.log ($first_lines line(s) before this run)" "$work/second.txt"; then
-  fail "the second chunk did not say the log it was given already held $first_lines line(s)"
+if ! grep -q "the log is $work/shared.log ($first_lines row(s) before this run)" "$work/second.txt"; then
+  fail "the second chunk did not say the log it was given already held $first_lines row(s)"
 fi
 if ! grep -qF "$(head -1 "$work/shared.log")" "$work/shared.log" || [ ! -s "$work/shared.log" ]; then
   fail "the shared log is empty, so appending to it was not measured"
@@ -44,7 +48,7 @@ fi
 
 # A run that starts at the first row starts a new log.
 GATE_LOG="$work/shared.log" bash scripts/gate.sh --rows 1:1 > "$work/again.txt" 2>&1
-if ! grep -q "the log is $work/shared.log (0 line(s) before this run)" "$work/again.txt"; then
+if ! grep -q "the log is $work/shared.log (0 row(s) before this run)" "$work/again.txt"; then
   fail "a chunk starting at the first row did not start a new log, so a second run would read the first run's lines"
 fi
 
@@ -63,6 +67,19 @@ if [ "$(cat "$work/keep.log")" = "a line a run already wrote" ]; then
   echo "gate log shared: a count-only run prints the path and leaves the log alone"
 else
   fail "a count-only run truncated the log, so a row that counts rows inside a run would wipe the log that run is writing"
+fi
+
+# A chunk that drops its own summary must be noticed, whichever way the log is counted: the scratch log below keeps its two
+# markers and loses the second chunk's summary, and the counts must disagree.
+printf 'pass: run 1 starting chunk 1:1 at tree aaaaaaaaaaaaaaaa\n==== [1/2] one\ngate: chunk rows 1-1, all rows passed (1 rows)\npass: run 2 starting chunk 2:2 at tree aaaaaaaaaaaaaaaa\n==== [2/2] two\n' > "$work/dropped.log"
+markers=$(grep -c '^pass: run ' "$work/dropped.log" || true)
+summaries=$(grep -c '^gate: chunk rows ' "$work/dropped.log" || true)
+if [ "$markers" -ne 2 ] || [ "$summaries" -ne 1 ]; then
+  fail "the scratch log for the dropped-summary check does not hold two markers and one summary ($markers, $summaries)"
+elif [ "$summaries" -ge "$markers" ]; then
+  fail "a log whose second chunk dropped its summary still counts one summary per marker, so the row cannot notice a missing summary"
+else
+  echo "gate log shared: a log with two markers and one summary is counted as $summaries summary for $markers markers, so a dropped summary is visible"
 fi
 
 if [ "$failures" -ne 0 ]; then

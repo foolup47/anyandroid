@@ -130,8 +130,6 @@ export GATE_LOG
 # and the chunk is about to start. A marker written by whoever drove the chunk was destroyed by the truncation above when the
 # chunk began at row 1, and a marker without a tree attests nothing (docs/DECISIONS.md entry 799).
 if [ "$count_only" != 1 ]; then
-  # `grep -c` prints 0 and exits 1 on a log with no marker, so the count is taken through `head`, which keeps the exit status
-  # of a successful read: the `|| echo 0` form fed the arithmetic two numbers and the marker was never written.
   # `grep -c` prints 0 and exits 1 on a log with no marker, and the pipeline is under `pipefail`, so the count is taken as a
   # value of its own rather than through `|| echo 0`, which fed the arithmetic two numbers and stopped the marker being written.
   _count=$(grep -c '^pass: run ' "$GATE_LOG" 2>/dev/null) || true
@@ -140,7 +138,10 @@ if [ "$count_only" != 1 ]; then
   _tree=$(python3 scripts/entry-tree-recipe.py HEAD 2>/dev/null | cut -d' ' -f1)
   printf 'pass: run %d starting chunk %s at tree %s\n' "$_run" "${GATE_ROWS:-all}" "${_tree:-unknown}" >> "$GATE_LOG"
 fi
-echo "gate: the log is $GATE_LOG ($(if [ -f "$GATE_LOG" ]; then wc -l < "$GATE_LOG"; else echo 0; fi) line(s) before this run)"
+# Rows, not lines: the log now carries a marker line and every row header, so a line count moves whenever anything else
+# starts writing to it and a reader that reported it would be reporting the writer rather than the run (docs/DECISIONS.md
+# entry 799). What a chunk found is how many rows the log already had.
+echo "gate: the log is $GATE_LOG ($(if [ -f "$GATE_LOG" ]; then grep -c '^==== \[' "$GATE_LOG" || true; else echo 0; fi) row(s) before this run)"
 # The cargo test row links libfreetype and libfontconfig, and a machine with only the runtime packages has no
 # .so for the linker to find. scripts/linklibs.sh makes them linkable; it runs here, before the rows, so a
 # first-time reader meets a gate that works rather than a stop they have to read the README to explain
