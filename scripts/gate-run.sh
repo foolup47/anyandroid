@@ -145,7 +145,10 @@ run_chunk() {
   # (19854 lines)` and shipped 14260 (docs/DECISIONS.md entry 807).
   attempt=$(mktemp)
   prior=0
-  if [ -f "$log" ]; then cp "$log" "$attempt"; prior=$(wc -l < "$log"); fi
+  # `prior` is the copy's line count, taken straight after the copy: measured from the log instead, a log that grew
+  # between the `cp` and the measurement would make the offset too large and the tail would skip lines this chunk wrote - a
+  # silent loss with a different cause (docs/DECISIONS.md entry 807).
+  if [ -f "$log" ]; then cp "$log" "$attempt"; prior=$(wc -l < "$attempt"); fi
   GATE_LOG="$attempt" timeout "$limit" bash scripts/gate.sh --rows "$a:$b" >/dev/null 2>&1 || rc=$?
   elapsed=$(( $(date +%s) - start ))
   if [ "$rc" -eq 0 ]; then
