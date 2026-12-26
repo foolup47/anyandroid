@@ -338,6 +338,16 @@ def main() -> int:
         return 1
     order = figure_order(workflow_path)
     gate = gate_rows(gate_path)
+    # Since the gates split (docs/DECISIONS.md entry 806) the record rows live in `scripts/record-gate.sh`, and CI still runs
+    # them as named steps. A row the record gate runs is a row the gates run, so it is accepted here; what keeps it honest is
+    # `row-record-gate-split.py`, which refuses a record row that is not in the record gate and a record row that is a step in
+    # the code gate. Order is not compared for those rows, because CI interleaves them with code rows by subject.
+    record = set()
+    try:
+        listed = subprocess.run(["bash", "scripts/record-gate.sh", "--list"], capture_output=True, text=True)
+        record = set(line.strip() for line in listed.stdout.splitlines() if line.strip())
+    except OSError:
+        record = set()
     job = job_rows(workflow_path)
     if not gate or not job:
         print(
@@ -353,6 +363,8 @@ def main() -> int:
     position = 0
     matched = set()
     for row in compared:
+        if row in record:
+            continue
         try:
             at = gate.index(row, position)
         except ValueError:
