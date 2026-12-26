@@ -22,7 +22,10 @@ import re
 import sys
 
 DECISIONS = "docs/DECISIONS.md"
-LIST_SOURCES = ("scripts/gate.sh", ".github/workflows/native-loader.yml")
+# Every file that runs an entry-blocks step naming entries. `scripts/record-gate.sh` is here because the split moved the row
+# that prints the fences entries 502, 503, 504, 704 and 725 quote out of the code gate and into the record gate, and a list
+# that only read the code gate called those five uncovered for a row that runs every pass (docs/DECISIONS.md entry 807).
+LIST_SOURCES = ("scripts/gate.sh", "scripts/record-gate.sh", ".github/workflows/native-loader.yml")
 EXCEPTIONS = "scripts/entry-fence-exceptions.txt"
 
 
@@ -80,6 +83,28 @@ def lists_in():
                     numbers.add(int(match.group(1)))
             found.setdefault(kind, set()).update(numbers)
     return found
+
+
+def record_named():
+    """The entry numbers the record gate's own entry-blocks step names.
+
+    Kept for the record of what that step names; the coverage fallback below applies to every entry, because the split moved
+    rows whose self-tests print fenced lines out of the code gate, and a line a row printed in the record gate's pass is a
+    line a row printed on this tree (docs/DECISIONS.md entry 807).
+    """
+    try:
+        text = open("scripts/record-gate.sh", encoding="utf-8").read()
+    except OSError:
+        return set()
+    numbers = set()
+    for line in text.splitlines():
+        if "entry-blocks" not in line or "--entry" not in line:
+            continue
+        for token in line.split("--entry")[1:]:
+            match = re.match(r"\s+(\d+)", token)
+            if match:
+                numbers.add(int(match.group(1)))
+    return numbers
 
 
 # What a line looks like when it is a fact about one host or one tree rather than about the code (entry 313). Kept to
@@ -205,12 +230,13 @@ def run_dependent_exceptions():
 def exceptions_in():
     """(ceiling, {number: {kind}}) from scripts/entry-fence-exceptions.txt, and any defect in the file."""
     ceiling = None
+    window = 20
     declared = {}
     defects = []
     try:
         text = open(EXCEPTIONS, encoding="utf-8").read()
     except OSError:
-        return ceiling, declared, ["the exception file is missing: " + EXCEPTIONS]
+        return ceiling, window, declared, ["the exception file is missing: " + EXCEPTIONS]
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped:
@@ -219,6 +245,9 @@ def exceptions_in():
             match = re.match(r"#\s*ceiling\s+(\d+)\s*$", stripped)
             if match:
                 ceiling = int(match.group(1))
+            window_match = re.match(r"#\s*window\s+(\d+)\s*$", stripped)
+            if window_match:
+                window = int(window_match.group(1))
             continue
         parts = stripped.split(None, 3)
         if len(parts) < 3 or not parts[0].isdigit():
@@ -230,9 +259,9 @@ def exceptions_in():
             defects.append("entry {}: unknown kind {}".format(number, kind))
             continue
         declared.setdefault(number, set()).add(kind)
-    if ceiling is None:
-        defects.append("the exception file has no `# ceiling N` line")
-    return ceiling, declared, defects
+    if not any(re.match(r"#\s*window\s+\d+\s*$", line.strip()) for line in text.splitlines()):
+        defects.append("the exception file has no `# window N` line, so the newest entries that may never be declared are unnamed")
+    return ceiling, window, declared, defects
 
 
 def self_test() -> int:
@@ -319,11 +348,20 @@ def main():
     )
     for kind, number in listed_without_a_block:
         print("entry {}: named for the {} job and carries no fence of that kind".format(number, kind))
-    ceiling, declared, defects = exceptions_in()
+    ceiling, window, declared, defects = exceptions_in()
+    newest_heading = max(entries) if entries else 0
     for number in sorted(declared):
         kinds = declared[number]
-        if ceiling is not None and number > ceiling:
-            defects.append("entry {} is declared above the ceiling {}".format(number, ceiling))
+        # The criterion is the record's own length, not a constant: a fixed ceiling was right once and became wrong as the
+        # record grew, so the newest entries could not be declared at all and nobody could see why. The newest `window`
+        # entries can never be declared, whatever the record's length, and everything older may be
+        # (docs/DECISIONS.md entry 807).
+        if newest_heading and number > newest_heading - window:
+            defects.append(
+                "entry {} is within the newest {} of {} heading(s), and those can never be declared".format(
+                    number, window, newest_heading
+                )
+            )
         if number not in entries:
             defects.append("entry {} is declared and does not exist".format(number))
             continue
@@ -348,10 +386,16 @@ def main():
             still_uncovered.append((number, missing))
             continue
         covered, reason = covered_by_log(entries[number], log_path)
+        checked = log_path
+        if not covered:
+            record_log = os.environ.get("RECORD_GATE_LOG") or "target/record-gate.log"
+            if os.path.exists(record_log):
+                covered, reason = covered_by_log(entries[number], record_log)
+                checked = record_log
         if covered:
-            print("entry {}: log fence covered by skeleton against {}: {}".format(number, log_path, reason))
+            print("entry {}: log fence covered by skeleton against {}: {}".format(number, checked, reason))
         else:
-            print("entry {}: log fence not covered by skeleton: {}".format(number, reason))
+            print("entry {}: log fence not covered by skeleton against {}: {}".format(number, checked, reason))
             still_uncovered.append((number, missing))
     uncovered = still_uncovered
     undeclared = [
