@@ -28,7 +28,13 @@ RECORD_SUBJECT = re.compile(r"^(row-entry-|entry-cold-gate|entry-tree-hash|entry
 def record_rows():
     out = subprocess.run(["bash", "scripts/record-gate.sh", "--list"], capture_output=True, text=True)
     if out.returncode != 0:
-        raise SystemExit("record gate split: scripts/record-gate.sh --list failed: %s" % (out.stderr.strip()[:200]))
+        # A row that shells out and prints nothing after the colon is a row that fails without saying why: on Windows the
+        # script is run by Git Bash, so a failure there has a reason - a path, an unset variable under `set -u` - and the
+        # reason is in one of the two streams (docs/DECISIONS.md entry 808).
+        raise SystemExit(
+            "record gate split: scripts/record-gate.sh --list exited %d; stdout %r; stderr %r"
+            % (out.returncode, out.stdout.strip()[:400], out.stderr.strip()[:400])
+        )
     return [line.strip() for line in out.stdout.splitlines() if line.strip()]
 
 

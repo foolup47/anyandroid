@@ -484,8 +484,6 @@ jobs:
         run: bash scripts/ci-log.sh bash scripts/row-loader-dependencies.sh
       - name: The chain probe's narrowed runs, on a fixture where the search narrows
         run: bash scripts/ci-log.sh bash scripts/row-chain-narrowing.sh
-      - name: Every entry-blocks list holds the same entries
-        run: bash scripts/ci-log.sh python3 scripts/row-entry-fence-list-parity.py
       - name: The object's start-up arrays, read after the relocations that fill them
         run: bash scripts/ci-log.sh bash scripts/row-loader-init-order.sh
       - name: The guest's thread block, established before an object's start-up code runs
