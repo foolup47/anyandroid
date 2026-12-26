@@ -130,7 +130,9 @@ export GATE_LOG
 # and the chunk is about to start. A marker written by whoever drove the chunk was destroyed by the truncation above when the
 # chunk began at row 1, and a marker without a tree attests nothing (docs/DECISIONS.md entry 799).
 if [ "$count_only" != 1 ]; then
-  _run=$(( $(grep -c '^pass: run ' "$GATE_LOG" 2>/dev/null || echo 0) + 1 ))
+  # `grep -c` prints 0 and exits 1 on a log with no marker, so the count is taken through `head`, which keeps the exit status
+  # of a successful read: the `|| echo 0` form fed the arithmetic two numbers and the marker was never written.
+  _run=$(( $(grep -c '^pass: run ' "$GATE_LOG" 2>/dev/null | head -1 || echo 0) + 1 ))
   _tree=$(python3 scripts/entry-tree-recipe.py HEAD 2>/dev/null | cut -d' ' -f1)
   printf 'pass: run %d starting chunk %s at tree %s\n' "$_run" "${GATE_ROWS:-all}" "${_tree:-unknown}" >> "$GATE_LOG"
 fi
