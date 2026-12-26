@@ -219,6 +219,7 @@ jobs:
         with:
           name: linux-ui-sample
           path: target/ui-sample-cli.png
+          if-no-files-found: error
 
       # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
       - name: The fault record, if a row died
@@ -607,7 +608,7 @@ jobs:
             target/shot.out
             target/win-skia/anyandroid.exe
             target/win-plain/anyandroid.exe
-          if-no-files-found: warn
+          if-no-files-found: error
 
       - name: 'Editor frame bands: where the text landed (frames: Windows only, and last)'
         # docs/DECISIONS.md entry 63. LAST in this job on purpose: an earlier placement ahead of the
@@ -837,6 +838,7 @@ jobs:
         with:
           name: gate-linux-log
           path: target/gate-ci.log
+          if-no-files-found: error
       # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
       - name: The fault record, if a row died
         if: always()

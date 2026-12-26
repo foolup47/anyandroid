@@ -449,16 +449,7 @@ jobs:
           path: |
             target/handed-over/thunk-guest.so
             target/handed-over/thunk-guest.sha256
-      # The shim and its symbol map, uploaded so the fault records that name `anyandroid_shim.dll + 0x3a76` can be read by
-      # disassembly instead of by asking a host to keep its binary. The instrument agent's %fs answer needs these bytes, and a
-      # record that names an offset is only useful beside the image it came from (docs/DECISIONS.md entry 796).
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: shim-dll-and-map
-          path: |
-            target/shim/anyandroid_shim.dll
-            target/shim/anyandroid_shim.map
+          if-no-files-found: error
       # What a Windows host's own frames are described by (docs/DECISIONS.md entry 437).
       - name: The probe's own image carries a .pdata table
         run: bash scripts/ci-log.sh bash scripts/row-windows-pdata.sh
@@ -549,6 +540,7 @@ jobs:
         with:
           name: native-loader-fixture-log
           path: ${{ github.workspace }}/native-loader-fixture.log
+          if-no-files-found: error
 
       # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
       - name: The fault record, if a row died
@@ -779,6 +771,7 @@ jobs:
         with:
           name: native-loader-probe-guard-log
           path: probe-log/probe-guard.log
+          if-no-files-found: error
       # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
       - name: The fault record, if a row died
         if: always()
@@ -970,6 +963,7 @@ jobs:
         with:
           name: native-loader-gate-windows-log
           path: ${{ github.workspace }}/native-loader-gate-windows.log
+          if-no-files-found: error
       # The record leaves the runner with the job: a path nothing uploads is the same hole one layer out.
       - name: The fault record, if a row died
         if: always()
@@ -978,6 +972,21 @@ jobs:
           name: fault-log-gate-windows
           path: ${{ runner.temp }}/fault.log
           if-no-files-found: ignore
+
+      # The shim and its symbol map, so a fault record that names `anyandroid_shim.dll + 0x3a76` can be read by disassembly.
+      # It sits in this job because this is the job that builds the DLL and the job that dies: 796 put it in `fixture`, which
+      # runs on ubuntu-latest and never produces that file, so the step uploaded nothing and reported success, and the
+      # artifact this was written for never existed (docs/DECISIONS.md entry 803). Absence here is a defect, so this upload
+      # fails rather than ignoring it.
+      - name: The shim and its map, for the fault offsets this job prints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shim-dll-and-map
+          path: |
+            target/shim/anyandroid_shim.dll
+            target/shim/anyandroid_shim.map
+          if-no-files-found: error
   cold-windows:
     # Nightly, or asked for by hand. A push runs it as skipped, which costs nothing and keeps the push path fast.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
