@@ -473,10 +473,12 @@ pub mod load {
     /// every host this bundle is cut on. Before entry 774 the open existed and was called from nowhere, so the handle was
     /// null on every host, the handler's write was skipped on every fault, and the file could not exist.
     pub fn open_file(path: &str) -> std::io::Result<std::fs::File> {
+        // Append, not truncate: every process that loads the shim opens this file at install, so a truncating open wipes the
+        // record an earlier process wrote. Two Windows gate runs showed a 405-byte record in the log and a 0-byte file in the
+        // uploaded artefact, because a later row's load emptied it (docs/DECISIONS.md entry 797).
         std::fs::OpenOptions::new()
             .create(true)
-            .write(true)
-            .truncate(true)
+            .append(true)
             .open(path)
     }
 
@@ -588,6 +590,16 @@ pub mod load {
             assert_eq!(
                 read, "loader fault: exception code 0xc0000005 at 0x7ff61234\n",
                 "the bytes the handler's write path puts in the file are the bytes the row reads"
+            );
+            // A second process opens the same path at install. Truncating there emptied the record an earlier death left, and
+            // the uploaded artefact was 0 bytes while the log showed the record (docs/DECISIONS.md entry 797).
+            let second = open_file(path).expect("the second open succeeds");
+            write_line(&second, "loader fault: second death\n");
+            drop(second);
+            let after = std::fs::read_to_string(path).expect("the fault log reads back after the second open");
+            assert_eq!(
+                after, "loader fault: exception code 0xc0000005 at 0x7ff61234\nloader fault: second death\n",
+                "a second open appends, so the record of the first death survives the next process's load"
             );
             std::fs::remove_dir_all(&dir).expect("the temp directory is removed");
         }
