@@ -38192,7 +38192,6 @@ pair_floor 4
 pair_refused 203
 translator_accepted 2581600
 <!-- /entry-figures -->
-<!-- /entry-figures -->
 
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, and the local pass is this entry's evidence.
 
