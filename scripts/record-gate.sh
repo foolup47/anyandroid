@@ -45,12 +45,39 @@ if [ "${1:-}" = "--list" ]; then
 fi
 
 LOG=${RECORD_GATE_LOG:-target/record-gate.log}
-mkdir -p "$(dirname "$LOG")"
-: > "$LOG"
 tree=$(python3 scripts/entry-tree-recipe.py HEAD 2>/dev/null | cut -d' ' -f1)
 headings=$(grep -c '^## [0-9]*\. ' docs/DECISIONS.md || true)
 record=$(sha256sum docs/DECISIONS.md | cut -c1-8)
-printf 'record gate: tree %s record %s headings %s\n' "${tree:-unknown}" "${record:-unknown}" "${headings:-0}" | tee -a "$LOG"
+commit=$(git rev-parse HEAD)
+# The record the gate reads has to be the record the tip holds. Three cuts shipped a log whose record rows had read more
+# headings than the commit they certified - 393 against 391, 394 against 393, 397 against 394 - which means they read a working
+# file that was never committed in that shape, and the digest in their markers named a file no commit holds
+# (docs/DECISIONS.md entry 807). The committed copy is hashed here and a difference is a failure, not a note.
+committed=$(git show HEAD:docs/DECISIONS.md 2>/dev/null | sha256sum | cut -c1-8)
+MARKER="record gate: tree ${tree:-unknown} commit ${commit:-unknown} record ${record:-unknown} headings ${headings:-0}"
+if [ "${1:-}" = "--marker" ]; then
+  printf '%s\n' "$MARKER"
+  exit 0
+fi
+if [ "$record" != "$committed" ]; then
+  echo "record gate: FAILED: docs/DECISIONS.md is $record in the worktree and $committed at HEAD $commit, so this gate would certify a record no commit holds" >&2
+  exit 1
+fi
+# The figures row's evidence is the code pass, so a completed one has to be here and named. A log with no merge line is a pass
+# that did not finish, and `entry-figures.py` already refuses a log from a different tree.
+code_log=${GATE_LOG:-target/gate.log}
+if [ ! -f "$code_log" ]; then
+  echo "record gate: FAILED: there is no code log at $code_log, so the figures row has no evidence to compare the entry with" >&2
+  exit 1
+fi
+if ! grep -q '^gate: all rows passed' "$code_log"; then
+  echo "record gate: FAILED: $code_log carries no 'gate: all rows passed' line, so it is a pass that did not finish and the figures row would compare the entry with a fragment" >&2
+  exit 1
+fi
+mkdir -p "$(dirname "$LOG")"
+: > "$LOG"
+printf '%s\n' "$MARKER" | tee -a "$LOG"
+printf 'record gate: the code log it reads is %s, whose markers name %s\n' "$code_log" "$(grep -m1 '^pass: run ' "$code_log" | awk '{for(i=1;i<=NF;i++) if($i=="tree") print $(i+1)}')" | tee -a "$LOG"
 
 failures=0
 for row in "${ROWS[@]}"; do

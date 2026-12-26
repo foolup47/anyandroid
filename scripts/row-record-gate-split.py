@@ -11,7 +11,9 @@ itself.
 What it asserts:
   1. no command in the record gate is also a step in the code gate;
   2. every script the record gate names exists;
-  3. every record-subject script in `scripts/` is in the record gate, so a new row cannot be written and left unrun.
+  3. every record-subject script in `scripts/` is in the record gate, so a new row cannot be written and left unrun;
+  4. the record gate's marker names the tree, the commit, the record's digest and its heading count, and the digest is the
+     one `docs/DECISIONS.md` has at the tip commit - not a working file that was never committed in that shape.
 """
 import os
 import re
@@ -63,6 +65,35 @@ def main():
             continue
         if path not in named:
             problems.append("scripts/%s is a record row and the record gate does not run it" % path)
+    # The marker has to name the record the tip holds, not a working file: three cuts certified a record with more headings
+    # than their commit carried, so the digest they quoted named a file no commit holds (docs/DECISIONS.md entry 807).
+    marker = subprocess.run(["bash", "scripts/record-gate.sh", "--marker"], capture_output=True, text=True)
+    if marker.returncode != 0:
+        problems.append("scripts/record-gate.sh --marker failed: %s" % (marker.stderr.strip()[:160] or marker.stdout.strip()[:160]))
+    else:
+        fields = dict(
+            (m.group(1), m.group(2))
+            for m in re.finditer(r"(tree|commit|record|headings) (\S+)", marker.stdout)
+        )
+        committed = subprocess.run(["git", "show", "HEAD:docs/DECISIONS.md"], capture_output=True).stdout
+        import hashlib
+
+        want = hashlib.sha256(committed).hexdigest()[:8]
+        if fields.get("record") != want:
+            problems.append(
+                "the record gate's marker names record %s and the tip's docs/DECISIONS.md hashes to %s"
+                % (fields.get("record"), want)
+            )
+        counted = sum(1 for line in committed.decode("utf-8", "replace").splitlines() if re.match(r"^## [0-9]+\. ", line))
+        if fields.get("headings") != str(counted):
+            problems.append(
+                "the record gate's marker names %s headings and the tip's record holds %d"
+                % (fields.get("headings"), counted)
+            )
+        tip = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        if fields.get("commit") != tip:
+            problems.append("the record gate's marker names commit %s and HEAD is %s" % (fields.get("commit"), tip))
+
     if problems:
         for problem in problems:
             print("record gate split: FAILED: %s" % problem)
