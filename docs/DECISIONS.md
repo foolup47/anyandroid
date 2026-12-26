@@ -38193,7 +38193,7 @@ pair_refused 203
 translator_accepted 2581600
 <!-- /entry-figures -->
 
-Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, and the local pass is this entry's evidence.
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report. The local pass is this entry's evidence: 234 rows at commit `4283d1db1bd13697d87cda90221f2a3ab87f01ca` on tree `5fe4a34ede3a1f94` over 1166 files, sequential in thirteen chunks, every marker naming `5fe4a34ede3a1f94`, and its merge line reads `gate: all rows passed (234 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names), run in 13 chunks: target/gate.log rows 1-17, target/gate.log rows 18-18, target/gate.log rows 19-53, target/gate.log rows 54-54, target/gate.log rows 55-55, target/gate.log rows 56-72, target/gate.log rows 73-73, target/gate.log rows 74-96, target/gate.log rows 97-108, target/gate.log rows 109-119, target/gate.log rows 120-165, target/gate.log rows 166-233, target/gate.log rows 234-234`.
 
 This cut declares commit `7693a824ff72a6975806f65984bd9ecd0d4746b7` stated `b34c0a133185dad6` over 1165 files and has `b34c0a133185dad6` over 1166 files, recomputed here.
 
