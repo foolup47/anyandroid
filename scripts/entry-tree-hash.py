@@ -36,7 +36,10 @@ HEADING = re.compile(r"^## (\d+)\. ", re.M)
 STATED = re.compile(r"^Executable tree: `([0-9a-f]{16})` over (\d+) files", re.M)
 # The declaration a cut writes when one of its own commits stated a tree it did not have: the commit, the tree it stated, and
 # the tree it actually has. The actual tree is recomputed by this row, so the declaration is checked rather than believed.
-DECLARED = re.compile(r"commit `([0-9a-f]{7,40})`[^.\n]*states `([0-9a-f]{16})` and has `([0-9a-f]{16})`")
+# The sentence names both numbers, the tree and the file count, because both have been wrong in a commit's own line and the
+# count three times (0c0245c, 1c2b1b1, 7693a82). A declaration that gets either number wrong is refused by the comparison
+# below, so this is a declaration with teeth rather than a waiver.
+DECLARED = re.compile(r"commit `([0-9a-f]{7,40})`[^.\n]*state[sd] `([0-9a-f]{16})` over (\d+) files and has `([0-9a-f]{16})` over (\d+) files")
 
 
 def executable_files():
@@ -139,15 +142,15 @@ def main():
                 )
                 return 1
             d = declared[0]
-            if d.group(2) != match.group(1) or d.group(3) != parts[0]:
+            if (d.group(2), d.group(3), d.group(4), d.group(5)) != (match.group(1), match.group(2), parts[0], parts[1]):
                 print(
-                    "entry tree hash: entry %s declares commit %s stated `%s` and has `%s`, but the commit states `%s` and the recipe gives `%s`"
-                    % (newest_number, sha[:12], d.group(2), d.group(3), match.group(1), parts[0])
+                    "entry tree hash: entry %s declares commit %s stated `%s` over %s files and has `%s` over %s files, but the commit states `%s` over %s files and the recipe gives `%s` over %s files"
+                    % (newest_number, sha[:12], d.group(2), d.group(3), d.group(4), d.group(5), match.group(1), match.group(2), parts[0], parts[1])
                 )
                 return 1
             print(
-                "entry tree hash: the commit %s stated `%s` and has `%s`, which entry %s declares and the recipe confirms"
-                % (sha[:12], d.group(2), d.group(3), newest_number)
+                "entry tree hash: the commit %s stated `%s` over %s files and has `%s` over %s files, which entry %s declares and the recipe confirms"
+                % (sha[:12], d.group(2), d.group(3), d.group(4), d.group(5), newest_number)
             )
             checked += 1
             continue

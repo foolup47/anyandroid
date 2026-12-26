@@ -38175,6 +38175,8 @@ Executable tree: `9bdc73ba9f35b492` over 1165 files, by `python3 scripts/entry-t
 
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, and the local pass is this entry's evidence.
 
+This cut declares commit `7693a824ff72` stated `b34c0a133185dad6` over 1165 files and has `b34c0a133185dad6` over 1166 files, recomputed here. The record may correct an older sentence but it has to say so in the newest entry, and the count is checked as well as the tree because the count has been wrong three times tonight (0c0245c, 1c2b1b1, 7693a82) - that is the reason a reader needs, not the mechanism.
+
 Executable tree: `fd6ab462e56ad2a5` over 1166 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md; recomputed by `scripts/entry-tree-hash.py`.
 
 **What this entry does not establish.** That the markers were ever read before this cut - they were not, which is why the two defects survived - and that any other log this repository keeps has the same guarantee: only the gate's own log is checked.
