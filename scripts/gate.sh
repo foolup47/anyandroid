@@ -132,7 +132,11 @@ export GATE_LOG
 if [ "$count_only" != 1 ]; then
   # `grep -c` prints 0 and exits 1 on a log with no marker, so the count is taken through `head`, which keeps the exit status
   # of a successful read: the `|| echo 0` form fed the arithmetic two numbers and the marker was never written.
-  _run=$(( $(grep -c '^pass: run ' "$GATE_LOG" 2>/dev/null | head -1 || echo 0) + 1 ))
+  # `grep -c` prints 0 and exits 1 on a log with no marker, and the pipeline is under `pipefail`, so the count is taken as a
+  # value of its own rather than through `|| echo 0`, which fed the arithmetic two numbers and stopped the marker being written.
+  _count=$(grep -c '^pass: run ' "$GATE_LOG" 2>/dev/null) || true
+  _count=${_count:-0}
+  _run=$(( _count + 1 ))
   _tree=$(python3 scripts/entry-tree-recipe.py HEAD 2>/dev/null | cut -d' ' -f1)
   printf 'pass: run %d starting chunk %s at tree %s\n' "$_run" "${GATE_ROWS:-all}" "${_tree:-unknown}" >> "$GATE_LOG"
 fi
