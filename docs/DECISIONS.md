@@ -38436,3 +38436,57 @@ Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are
 Executable tree: `f40bf07c3e99f1d4` over 1170 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value; recomputed by `scripts/entry-tree-hash.py`.
 
 **What this entry does not establish.** That the split is wired into CI: the workflow still runs one gate, and a job that runs `record-gate.sh` after the entry is written is the next cut's to add. And the record gate has been run here by hand, not by a job.
+
+## 807. The gates split in two, the record gate proves the tip, and the fault is one instruction in a mutex fast path
+
+The gate was one list of 236 rows, and it certified two different things in one pass: the executable tree, and the record in `docs/DECISIONS.md`. A record row that reads the record cannot be measured by a log the code rows produce, and a code row that compiles the tree cannot be measured by a log the record rows produce. So the gates split in two, and the split is checked rather than trusted.
+
+**1. Two gates, two logs, and one row that refuses to let them drift back.** `scripts/record-gate.sh` runs the 18 rows whose subject is the record, unchunked, over `target/record-gate.log`. `scripts/gate.sh` lost those 18 steps and now runs 218 rows over `target/gate.log`. `scripts/row-record-gate-split.py` is a row in the code gate: no record row may be a step in the code gate, every named script must exist, every `row-entry-*`, `entry-cold-gate`, `entry-tree-hash`, `entry-fence-coverage` and `row-record-*` script must be in the record gate, and the marker's four fields must match the tip. On its first run it named `row-record-honesty.sh` still sitting in `gate.sh`, which was a record row certifying itself in the code log.
+
+**2. The record gate proves the record is the tip's.** The record is not part of the tree hash, so a pass and a bundle could carry different records while naming one tree. `scripts/record-gate.sh` therefore refuses unless the worktree record's digest equals `git show HEAD:docs/DECISIONS.md`, refuses unless `$GATE_LOG` carries a completion line, and writes a marker carrying the tree, the commit, the record's digest and the heading count. The row that guards the split asserts the digest equals the tip's, so a marker cannot name a record no commit holds.
+
+**3. Three ripple failures the split exposed, and one it exposed afterwards.** `row-gate-schedule.sh` refused a row-time store describing a 236-row gate; the store is now swept at the start of a run, beside `target/shim`. The `entry-blocks.py --kind log` step read the code log for entries whose blocks quote record rows; it moved into the record gate and reads `target/record-gate-combined.log`, the code log followed by the record log. `row-gate-log-order.py` asserted that the last chunk reached the gate's own row count, which no chunk can do in a chunked run; it now asserts contiguity and no repeats, and reaches the total only when the log carries a completion line. Afterwards `row-parity.py` failed on a `for` loop this cut had added to the fixture job, because a multi-line `run:` block is not a gate row: the assertion moved into `scripts/thunk-guest-artifact.sh`, which is a row.
+
+**4. The argument line read the wrong CONTEXT slots, and the test that would have caught it did not exist.** `call_arguments` read 0x78, 0x80, 0x88 and 0x90 and labelled them RCX, RDX, R8 and R9. The x64 layout is Rax 0x78, Rcx 0x80, Rdx 0x88, Rbx 0x90, R8 0xb8 and R9 0xc0, so every record printed for a night carried labels shifted one slot. The names and the offsets are now one table, `ARGUMENT_SLOTS`, the read is a pure safe `arguments_from(&[u8])`, and a test builds a CONTEXT by hand with a distinct value in every slot and asserts the printed line and that the value at 0x78 appears nowhere in it.
+
+**5. An upload step cannot say that one of its files is missing.** `if-no-files-found` is a property of the step and the step is satisfied by any one of its paths matching, which is how `anyandroid_shim.map` went missing beside a DLL that was present. The shim and its map are two uploads; `windows-evidence` keeps its thirteen paths behind a step that names every one of them; `thunk-guest` uploads its directory and `scripts/thunk-guest-artifact.sh` asserts both files by name. `scripts/row-workflow-uploads.py` refuses a must-fail step with several paths unless a step before it names each one, and proves the rule with four in-memory mutations.
+
+**6. A report printed a constant beside two measurements.** `PatchReport::already` was set to 0 in the initialiser and incremented nowhere, and the canary line printed it as `0 already rewritten` next to a site count and a patched count that are measured. A scan anchored on the `0x64` prefix cannot see a patched site, so there was never anything to count. The field and the prose describing it are gone from `canary.rs`, `lib.rs` and `examples/luanti_value.rs`.
+
+**7. The fault is one instruction, and the function table named it.** `lock cmpxchg %edx,(%rcx)` at `anyandroid_shim.dll + 0x3a76`, inside the `.pdata` function `0x37b0..0x3c7a` whose `.rdata` references are `core::sync::atomic`'s ordering panic strings, reached through the wrapper at `0x59f0` from `pthread_mutex_lock` at `0xac30`, which is the mutex fast path. The destination is `libc++_shared.so` base+0xfbe00 in five records over five bases: inside the FDE `0xfbdd0..0xfbee2`, 0x30 bytes into a wide-character stream function, on the displacement byte of a `jne`. The caller is a return into our own harness executable at three distinct offsets, `luanti_value.exe + 0xc1f24`, `p0_control.exe + 0xb76f4` and `p0_control.exe + 0xbc3ac`; the fault record prints four stack words and neither Rsp nor Rbp, which is why the caller cannot be resolved from it. Two of the seven records have module-space write addresses and stack words 0x30, 0x3 and 0x10, and they are a different character. The register labels were shifted one CONTEXT slot, and the shift is confirmed from Windows' own line: the exception line's `write of address` is byte-identical to the slot labelled RDX while the slot labelled RCX reads 0x0.
+
+**8. The four skips, and what would not notice them stopping.** The pass skips `guard-null-repro` (needs a null-guard reproduction the host does not build), `shim windows census` and `windows guest` (Windows only), and `shim host names` (a Windows host's own name table). Three are Windows rows skipping on a Linux host, which is legitimate only if something goes red when they stop running on the Windows host. `scripts/row-parity.py` compares the gate's rows with the workflow's steps one for one, so a row deleted from either side is named; nothing asserts that a Windows row which still exists still runs, so a row that skips on Windows would be silent.
+
+**9. The numbering.** The commits this entry covers landed under `808:` subject lines before the numbering was settled against the record, whose newest heading was 806. The commits are not rewritten, because rewriting them would move every sha and discard the pass that closed on `3b56842`; this entry is the 807 those commits meant.
+
+**10. The diff, as files and line counts.** The diff is taken against 1970fd7e8301a7e34dd1f6ab2a99bf847e2670b0: `.github/workflows/ci.yml` 32 added, 0 deleted; `.github/workflows/native-loader.yml` 20 added, 11 deleted; `crates/native/examples/luanti_value.rs` 1 added, 2 deleted; `crates/native/src/canary.rs` 1 added, 6 deleted; `crates/native/src/fault.rs` 66 added, 9 deleted; `crates/native/src/lib.rs` 1 added, 2 deleted; `docs/DECISIONS.md` 64 added, 0 deleted; `scripts/entry-cold-gate.py` 14 added, 2 deleted; `scripts/gate.sh` 15 added, 34 deleted; `scripts/record-gate.sh` 108 added, 0 deleted; `scripts/row-gate-log-order.py` 80 added, 0 deleted; `scripts/row-gate-markers.py` 15 added, 5 deleted; `scripts/row-p0-control-stops.sh` 19 added, 3 deleted; `scripts/row-parity.py` 12 added, 0 deleted; `scripts/row-record-gate-split.py` 110 added, 0 deleted; `scripts/row-workflow-uploads.py` 40 added, 4 deleted; `scripts/thunk-guest-artifact.sh` 12 added, 0 deleted. That is 17 file(s), and every one of them is named here because a diff section that summarises is a section a reader cannot check.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `c189a2f7d18fa297` over 1170 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+**What this entry does not establish.** That the record gate runs in CI: `ci.yml` gained the gate markers, the log order, the split and the upload steps, but no job runs `scripts/record-gate.sh` yet, so the record is proved on the host that cuts the bundle and not on every push. That the fault's caller is resolved: the record names a return into our own harness at three offsets and prints four stack words with neither Rsp nor Rbp, so which harness path took the mutex is open. That a Windows row which still exists still runs: `row-parity.py` names a row removed from either side, and nothing asserts that a row skipping on Windows would be noticed.
