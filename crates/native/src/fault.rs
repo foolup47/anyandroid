@@ -596,7 +596,8 @@ pub mod load {
             let second = open_file(path).expect("the second open succeeds");
             write_line(&second, "loader fault: second death\n");
             drop(second);
-            let after = std::fs::read_to_string(path).expect("the fault log reads back after the second open");
+            let after = std::fs::read_to_string(path)
+                .expect("the fault log reads back after the second open");
             assert_eq!(
                 after, "loader fault: exception code 0xc0000005 at 0x7ff61234\nloader fault: second death\n",
                 "a second open appends, so the record of the first death survives the next process's load"
