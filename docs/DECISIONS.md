@@ -38113,7 +38113,7 @@ Executable tree: `3ea6959d5c9833fb` over 1165 files, by `python3 scripts/entry-t
 
 **4. What this entry does not establish.** That every row in the gate has been surveyed: these six were found by reading the gate and by a verifier's survey, not by a row that checks the others, and a seventh of the same shape would still be found the same way.
 
-**5. The diff, as files and line counts.** The diff is taken against 6e76dc053b0119c84883c2bebd29c5f48b3f1303: `docs/DECISIONS.md` DOCSCOUNT.
+**5. The diff, as files and line counts.** The diff is taken against 6e76dc053b0119c84883c2bebd29c5f48b3f1303: `docs/DECISIONS.md` 32 added, 0 deleted.
 
 ## 798. The fault record appends, the row listing stops quoting, and five Windows rows are named
 
@@ -38123,7 +38123,7 @@ Executable tree: `3ea6959d5c9833fb` over 1165 files, by `python3 scripts/entry-t
 
 **3. Five Windows rows are named, not fixed.** `row-shim-path-conversion.sh`, `row-arm64-translate-bench.sh`, `row-p0-ceiling.sh`, `row-luanti-value-host.sh` and `row-p0-control-stops.sh` are red at `ba9ea89`, at 794, at 795 and now, so they predate this cut and are not its business. They are recorded here so the next reader knows a red Windows gate is these five and not a regression from this cut.
 
-**4. The diff, as files and line counts.** The diff is taken against 6e76dc053b0119c84883c2bebd29c5f48b3f1303, the sha `refs/heads/main` pointed at when this cut started: `crates/native/src/fault.rs` 14 added, 2 deleted; `scripts/row-tracked-writes.sh` 11 added, 1 deleted; `docs/DECISIONS.md` DOCSCOUNT.
+**4. The diff, as files and line counts.** The diff is taken against 6e76dc053b0119c84883c2bebd29c5f48b3f1303, the sha `refs/heads/main` pointed at when this cut started: `crates/native/src/fault.rs` 14 added, 2 deleted; `scripts/row-tracked-writes.sh` 11 added, 1 deleted; `docs/DECISIONS.md` 32 added, 0 deleted.
 
 
 **What this entry does not establish.** That the uploaded artefact has bytes after a run in which a row died: the unit test proves the open appends and the file keeps both lines, and the artefact is the next Windows run's to show. It does not fix the ninth job, `.github/workflows/tls-spike.yml`'s `fsgsbase`, which runs native code on Windows with no fault path and no upload, and it does not assert that `$RUNNER_TEMP` and `${{ runner.temp }}` are the same directory, which nothing in the gate checks. It also leaves `row-workflow-contexts.py` reading `env:` blocks only, so a context in another key is invisible to it; `entry-claims.py` still skips when a merge log is named and cannot be read; and the record's hex runs are unguarded - 40 characters must resolve as a git object, 41 to 63 refused unless declared, 64 a sha256 the record names a file for.
