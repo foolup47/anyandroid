@@ -17,6 +17,7 @@ import re
 import sys
 
 SUMMARY = re.compile(r"^gate: chunk rows (\d+)-(\d+), ")
+ORDINAL = re.compile(r"^==== \[(\d+)/\d+\]")
 TOTAL = re.compile(r"^gate: (\d+) rows\b")
 COMPLETE = re.compile(r"^gate: all (\d+) rows passed\b")
 
@@ -37,7 +38,27 @@ def check(path):
         if c:
             complete = int(c.group(1))
     if not ranges:
-        return None, "there is no chunk summary in %s, so nothing in it says which rows were measured" % path
+        # An unchunked run has no chunk summaries and is not thereby unmeasured: the Windows job runs the gate in one
+        # invocation, so the property the row exists for - that the log covers the rows once, in order, to the end - has to
+        # be read from the ordinals and the completion line instead (docs/DECISIONS.md entry 808).
+        ordinals = [int(m.group(1)) for m in (ORDINAL.match(line) for line in lines) if m]
+        if not ordinals:
+            return None, (
+                "%s carries neither a chunk summary nor an ordinal header, so nothing in it says which rows were measured"
+                % path
+            )
+        for expected, found in enumerate(ordinals, start=1):
+            if found != expected:
+                return None, (
+                    "%s is an unchunked log whose ordinals run %s where %d was due, so a row is missing, repeated or out of "
+                    "order" % (path, found, expected)
+                )
+        if not any(line.startswith("gate: all ") and " rows passed" in line for line in lines):
+            return None, (
+                "%s is an unchunked log with %d ordinal(s) and no completion line, so it is a run that did not finish"
+                % (path, len(ordinals))
+            )
+        return (len(ordinals), ordinals[-1], len(ordinals), len(ordinals), False), None
     expected = 1
     for start, end in ranges:
         if start != expected:
@@ -56,7 +77,7 @@ def check(path):
         return None, (
             "%s's chunks end at row %d and its own summary says the gate has %d rows" % (path, expected - 1, total)
         )
-    return (len(ranges), expected - 1, total, complete), None
+    return (len(ranges), expected - 1, total, complete, True), None
 
 
 def main():
@@ -65,11 +86,16 @@ def main():
         print("gate log order: skipped: there is no log at %s, so this row measured nothing" % path)
         return 0
     counted, problem = check(path)
-    count, end, total, complete = counted if counted else (0, 0, 0, None)
+    count, end, total, complete, chunked = counted if counted else (0, 0, 0, None, True)
     if problem:
         print("gate log order: FAILED: " + problem)
         return 1
-    if complete is None:
+    if not chunked:
+        print(
+            "gate log order: an unchunked log, %d ordinal(s) running 1 to %d with none missing or repeated, ending with a "
+            "completion line" % (count, end)
+        )
+    elif complete is None:
         print("gate log order: %d chunk(s), contiguous from row 1, each starting where the last ended, ending at row %d of the gate's rows (a run in progress: the log carries no completion line and no total)" % (count, end)) if total is None else "gate log order: %d chunk(s), contiguous from row 1, each starting where the last ended, ending at row %d of the gate's %d (a run in progress, with no completion line)" % (count, end, total)
     else:
         print("gate log order: %d chunk(s), contiguous from row 1, each starting where the last ended, and the last ending at the gate's own row count" % count)
