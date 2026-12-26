@@ -1,0 +1,11 @@
+# A row missing from the middle: 3 is absent and the rest run on. Expect a failure naming row 3.
+==== [1/@COUNT@] a row
+row passed
+==== [2/@COUNT@] a row
+row passed
+==== [4/@COUNT@] a row
+row passed
+==== [5/@COUNT@] a row
+row passed
+==== [6/@COUNT@] a row
+row passed

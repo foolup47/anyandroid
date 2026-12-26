@@ -1,0 +1,2 @@
+# A finished log whose completion line does not say how many rows passed. Expect a failure.
+@ROWS@gate: all rows passed

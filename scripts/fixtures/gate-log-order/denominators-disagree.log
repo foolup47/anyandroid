@@ -1,0 +1,5 @@
+# Two headers that disagree about the gate's size, so the log is not one run of one gate.
+==== [1/@COUNT@] a row
+row passed
+==== [2/7] another row
+row passed

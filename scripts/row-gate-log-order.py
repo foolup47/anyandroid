@@ -16,6 +16,7 @@ import os
 import subprocess
 import re
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bash_interp import bash_interpreter  # noqa: E402
@@ -55,6 +56,13 @@ def check(path):
     total = None
     complete = None
     for line in lines:
+        if line.startswith("gate: all ") and " rows passed" in line:
+            c = COMPLETE.match(line)
+            if not (c and (c.group(1) or c.group(2))):
+                return None, (
+                    "%s carries a completion line that does not say how many rows passed: %r, so nothing in it can be checked "
+                    "against the rows the log measured" % (path, line[:120])
+                )
         m = SUMMARY.match(line)
         if m:
             ranges.append((int(m.group(1)), int(m.group(2))))
@@ -121,7 +129,7 @@ def check(path):
                     "%s's headers say the gate has %d rows and its completion line says all %d rows passed"
                     % (path, declared, int(c.group(1) or c.group(2)))
                 )
-        return (len(ordinals), ordinals[-1], len(ordinals), len(ordinals), False), None
+        return (len(ordinals), ordinals[-1], declared, None, False, finished), None
     expected = 1
     for start, end in ranges:
         if start != expected:
@@ -140,28 +148,97 @@ def check(path):
         return None, (
             "%s's chunks end at row %d and its own summary says the gate has %d rows" % (path, expected - 1, total)
         )
-    return (len(ranges), expected - 1, total, complete, True), None
+    return (len(ranges), expected - 1, total, complete, True, True), None
+
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "gate-log-order")
+
+# Each fixture is a log shape the row must judge, and the verdict it must produce. They are files rather than strings so a
+# reader can open one and see the shape, and they carry `@COUNT@` where the gate's size goes so that adding a row to the gate
+# does not turn them red for a reason that has nothing to do with this row (docs/DECISIONS.md entry 810).
+SELFTEST = [
+    ("growing.log", 0, "still growing"),
+    ("gapped.log", 1, "where 3 was due"),
+    ("finished-no-completion.log", 1, "did not say it finished"),
+    ("completion-wrong-count.log", 1, "completion line says all 7 rows passed"),
+    ("completion-no-count.log", 1, "does not say how many rows passed"),
+    ("denominators-disagree.log", 1, "disagree about the gate's size"),
+]
+
+
+def self_test():
+    """Run the row against each fixture and assert the verdict, or return the first disagreement as a sentence.
+
+    Two of this row's refusals - an unreadable gate count and disagreeing denominators - cannot happen on a live run of either
+    host, so without this nothing in the tree exercises them: the code would be described in the record and never run
+    (docs/DECISIONS.md entry 810).
+    """
+    counted, why = gate_total()
+    if counted is None:
+        return "the fixtures cannot be built without the gate's own row count: %s" % why
+    filled = "".join("==== [%d/%d] a row\nrow passed\n" % (i, counted) for i in range(1, counted + 1))
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, GATE_LOG_ORDER_NO_SELFTEST="1")
+    for name, want_code, want_text in SELFTEST:
+        source = os.path.join(FIXTURES, name)
+        if not os.path.exists(source):
+            return "the fixture %s is missing, so the shape it stands for is untested" % source
+        text = open(source, encoding="utf-8").read().replace("@ROWS@", filled).replace("@COUNT@", str(counted))
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False, encoding="utf-8") as handle:
+            handle.write(text)
+            temp = handle.name
+        try:
+            out = subprocess.run(
+                [sys.executable, os.path.join(root, "scripts", "row-gate-log-order.py"), temp],
+                capture_output=True, text=True, cwd=root, env=env, timeout=120,
+            )
+        finally:
+            os.unlink(temp)
+        said = (out.stdout + out.stderr).strip()
+        if out.returncode != want_code:
+            return "%s: expected exit %d, got %d: %s" % (name, want_code, out.returncode, said[:300])
+        if want_text not in said:
+            return "%s: the verdict does not say %r: %s" % (name, want_text, said[:300])
+    return None
 
 
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("GATE_LOG", "target/gate.log")
+    if not os.environ.get("GATE_LOG_ORDER_NO_SELFTEST"):
+        bad = self_test()
+        if bad:
+            print("gate log order: FAILED: " + bad)
+            return 1
     if not os.path.exists(path):
         print("gate log order: skipped: there is no log at %s, so this row measured nothing" % path)
         return 0
     counted, problem = check(path)
-    count, end, total, complete, chunked = counted if counted else (0, 0, 0, None, True)
+    count, end, total, complete, chunked, finished = counted if counted else (0, 0, 0, None, True, True)
     if problem:
         print("gate log order: FAILED: " + problem)
         return 1
     if not chunked:
-        print(
-            "gate log order: an unchunked log, %d ordinal(s) running 1 to %d with none missing or repeated, ending with a "
-            "completion line" % (count, end)
-        )
+        if finished:
+            print(
+                "gate log order: an unchunked log, %d ordinal(s) contiguous from 1 to %d with no gap and no repeat, and a "
+                "completion line that says the run finished at the gate's own row count" % (count, end)
+            )
+        else:
+            print(
+                "gate log order: an unchunked log, %d ordinal(s) contiguous from 1 to %d with no gap and no repeat; the run "
+                "is still growing (%d of %d rows in), so a completion line is not yet due and none was required"
+                % (count, end, end, total)
+            )
     elif complete is None:
-        print("gate log order: %d chunk(s), contiguous from row 1, each starting where the last ended, ending at row %d of the gate's rows (a run in progress: the log carries no completion line and no total)" % (count, end)) if total is None else "gate log order: %d chunk(s), contiguous from row 1, each starting where the last ended, ending at row %d of the gate's %d (a run in progress, with no completion line)" % (count, end, total)
+        print(
+            "gate log order: %d chunk(s), contiguous from row 1, each starting where the last ended, ending at row %d with "
+            "no completion line: a run in progress, and no total to compare it against" % (count, end)
+        )
     else:
-        print("gate log order: %d chunk(s), contiguous from row 1, each starting where the last ended, and the last ending at the gate's own row count" % count)
+        print(
+            "gate log order: %d chunk(s), contiguous from row 1, each starting where the last ended, and the last ending at "
+            "the gate's own row count" % count
+        )
     return 0
 
 
