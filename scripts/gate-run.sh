@@ -143,6 +143,11 @@ run_chunk() {
   # drivers, or one driver and a stray, each copy the log at a different moment and each replace it, and the last `mv` wins
   # with everything appended between the copy and the replacement gone - which is how a pass printed `reading the gate's log
   # (19854 lines)` and shipped 14260 (docs/DECISIONS.md entry 807).
+  # The resume point is read before and after, and a step backwards is the only thing a lost line can do to it: a log that
+  # was replaced by an older copy has a lower last complete row than it had before the chunk. A run that never prints this
+  # line has demonstrated that no replacement lost anything (docs/DECISIONS.md entry 807).
+  local before after
+  before=$(last_complete)
   attempt=$(mktemp)
   prior=0
   # `prior` is the copy's line count, taken straight after the copy: measured from the log instead, a log that grew
@@ -155,6 +160,11 @@ run_chunk() {
     # One append of the lines this chunk added, and the log keeps every line it had.
     tail -n +$((prior + 1)) "$attempt" >> "$log"
     rm -f "$attempt"
+    after=$(last_complete)
+    if [ "${after:-0}" -lt "${before:-0}" ]; then
+      echo "gate-run: the log's last complete row moved backwards from $before to $after after rows $a-$b, which means the log was replaced by a copy older than the file it replaced"
+      return 1
+    fi
     python3 scripts/gate-schedule.py --record "$a" "$elapsed" >/dev/null 2>&1 || true
     # A chunk's time is shared across its rows: an approximation that converges as the chunks shrink.
     python3 - "$a" "$b" "$elapsed" "$store" <<'PY' || true
