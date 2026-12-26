@@ -38102,3 +38102,35 @@ translator_accepted 2581600
 Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report. The local pass is this entry's evidence and not the CI cold gate: 233 rows at commit `017164de64c77bad2be2fbce7f71e86e5a8d89bb` on tree `3ea6959d5c9833fb` over 1165 files, sequential in five chunks with none killed and the same tree at the start of each, with the tip sharing that tree. Its merge line reads `gate: all rows passed (233 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names), run in 5 chunks: target/gate.log rows 1-45, target/gate.log rows 46-80, target/gate.log rows 81-140, target/gate.log rows 141-200, target/gate.log rows 201-233`. The gate counts 233 rows: the probe, the entry-block row, and a row that refuses a workflow context where GitHub does not provide it.
 
 Executable tree: `3ea6959d5c9833fb` over 1165 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md; recomputed by `scripts/entry-tree-hash.py`.
+
+## 797. Five rows lost their subject and reported a verdict anyway
+
+**1. What was wrong, and why it is one entry.** Five rows in this gate could print a positive sentence about a subject they never saw. Two of them read `HEAD~1:docs/DECISIONS.md` and, on a shallow clone or a root commit, printed `skipped, there is no HEAD~1 here to compare against` and exited 0 - so a bundle from such a clone carried two green rows that had judged nothing; `row-entry-history.py` and `row-entry-newest-block.py` now fail by name instead. `row-entry-tree-corrections.sh` read the same diff with `2>/dev/null` and printed a positive count over a diff it could not read, with the reason discarded; it now verifies `HEAD~1` first, fails naming that, and the redirect is gone.
+
+**2. The two that were honest and one that was not.** `entry-claims.py` does not judge the cold-gate line when no merge log is supplied, and says so in a sentence - honest, but still absence-as-pass, and 798 owes it failing when a merge log is named and cannot be read. `row-entry-block-supersessions.sh` skips with a sentence naming what it would need and claims no verdict, so it stays as it is. Two rows show the shape done right and are the model: `entry-fence-coverage.py` returns 1 naming the path when the log cannot be read, and `row-parity.py` returns 1 when it compared zero rows, with a comment naming where it used to pass on nothing.
+
+**3. The sixth case, which is why this entry exists.** `entry-tree-hash.py` reads the last five commits that touch the record, five record-only commits pushed the pass commit out of that window, and it exited 1 with `none of the last 5 commit(s) touching the record adds an Executable tree line` - absence reported as failure, the same defect in the other direction. It now falls back to the newest entry's tree line, prints which path it took every time, and fails only when neither the window nor the newest entry states a tree.
+
+**4. What this entry does not establish.** That every row in the gate has been surveyed: these six were found by reading the gate and by a verifier's survey, not by a row that checks the others, and a seventh of the same shape would still be found the same way.
+
+**5. The diff, as files and line counts.** The diff is taken against 6e76dc053b0119c84883c2bebd29c5f48b3f1303: `docs/DECISIONS.md` DOCSCOUNT.
+
+## 798. The fault record appends, the row listing stops quoting, and five Windows rows are named
+
+**1. The record was written and then emptied.** Two Windows gate runs read a fault record of 405 bytes at 03:35:12, again at 03:38:50, and 478 bytes at 03:38:58, and both uploaded an artefact holding a `fault.log` of 0 bytes. The cause is in `crates/native/src/fault.rs`: `open_file` opened with `.truncate(true)`, and every process that loads the shim opens that path at install, so the next row's load wiped the record the previous death left. It now opens with `.append(true)`, and the unit test writes a line, drops the handle, opens the path a second time as a later process would, writes again, and asserts both lines are still there. Reverted to `.truncate(true)` the test fails at the second read, so it is a check that can fail for the reason it names.
+
+**2. The listing quoted its own output.** `scripts/row-tracked-writes.sh` built its file list with `ls scripts/row-*.sh ...` and split on whitespace; `ls` quotes a name it thinks needs quoting, and on Windows one token arrived as `"'wsl.exe"`, which the reader then tried to open. The list is `git ls-files -z` now, split on NUL, and the reader refuses a token whose first character is a quote, naming it. Proved both ways here: the row passes, and a scratch copy with a quoted token forced into the list prints `the listing produced '"wsl.exe', which begins with a quote and is not a path` and exits 1. It cannot be shown clean on Windows from this host, so the next Windows run is its first real test.
+
+**3. Five Windows rows are named, not fixed.** `row-shim-path-conversion.sh`, `row-arm64-translate-bench.sh`, `row-p0-ceiling.sh`, `row-luanti-value-host.sh` and `row-p0-control-stops.sh` are red at `ba9ea89`, at 794, at 795 and now, so they predate this cut and are not its business. They are recorded here so the next reader knows a red Windows gate is these five and not a regression from this cut.
+
+**4. The diff, as files and line counts.** The diff is taken against 6e76dc053b0119c84883c2bebd29c5f48b3f1303, the sha `refs/heads/main` pointed at when this cut started: `crates/native/src/fault.rs` 14 added, 2 deleted; `scripts/row-tracked-writes.sh` 11 added, 1 deleted; `docs/DECISIONS.md` DOCSCOUNT.
+
+
+**What this entry does not establish.** That the uploaded artefact has bytes after a run in which a row died: the unit test proves the open appends and the file keeps both lines, and the artefact is the next Windows run's to show. It does not fix the ninth job, `.github/workflows/tls-spike.yml`'s `fsgsbase`, which runs native code on Windows with no fault path and no upload, and it does not assert that `$RUNNER_TEMP` and `${{ runner.temp }}` are the same directory, which nothing in the gate checks. It also leaves `row-workflow-contexts.py` reading `env:` blocks only, so a context in another key is invisible to it; `entry-claims.py` still skips when a merge log is named and cannot be read; and the record's hex runs are unguarded - 40 characters must resolve as a git object, 41 to 63 refused unless declared, 64 a sha256 the record names a file for.
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+<!-- /entry-figures -->
+
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report, and the local pass is this entry's evidence.
+
+Executable tree: `645379de46fd5b4c` over 1165 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md; recomputed by `scripts/entry-tree-hash.py`.
