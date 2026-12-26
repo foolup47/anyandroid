@@ -37,7 +37,13 @@ tree=$(printf '%s' "$recipe" | cut -d' ' -f1)
 count=$(printf '%s' "$recipe" | cut -d' ' -f2)
 newest=$(grep -n '^## [0-9][0-9]*\.' "$doc" | tail -1 | cut -d: -f1)
 : > /tmp/.tree-corrections.out
-git diff HEAD~1 -- "$doc" 2>/dev/null | awk '/^\+Executable tree: `/ { print substr($0, 2) }' | while IFS= read -r line; do
+# A HEAD~1 that is not there is not an empty diff: a shallow clone cannot answer this question, and a positive verdict about
+# a diff it could not read is the shape this row exists to refuse (docs/DECISIONS.md entry 796).
+if ! git rev-parse --verify -q HEAD~1 >/dev/null; then
+  echo "entry tree corrections: FAILED: there is no HEAD~1 in this clone, so this row cannot see what this commit added and will not report on it" >&2
+  exit 1
+fi
+git diff HEAD~1 -- "$doc" | awk '/^\+Executable tree: `/ { print substr($0, 2) }' | while IFS= read -r line; do
   stated=$(printf '%s' "$line" | sed -n 's/^Executable tree: `\([0-9a-f]*\)`.*/\1/p')
   [ -n "$stated" ] || continue
   if [ "$stated" = "$tree" ]; then
@@ -58,7 +64,7 @@ if [ -s /tmp/.tree-corrections.out ]; then
   cat /tmp/.tree-corrections.out
   failures=$((failures + 1))
 fi
-added=$(git diff HEAD~1 -- "$doc" 2>/dev/null | grep -c '^+Executable tree: `' || true)
+added=$(git diff HEAD~1 -- "$doc" | grep -c '^+Executable tree: `' || true)
 rm -f /tmp/.tree-corrections.out
 echo "entry tree corrections: $added added tree line(s), each naming this tree or a recorded correction, and this tree is $tree"
 # A correction may not launder a value nothing computes: every recorded new value is checked against the tree of the commit

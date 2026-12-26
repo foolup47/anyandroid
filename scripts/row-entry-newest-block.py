@@ -21,8 +21,8 @@ def main():
         previous = subprocess.run(["git", "show", "HEAD~1:docs/DECISIONS.md"], capture_output=True,
                                   text=True, encoding="utf-8", check=True).stdout
     except subprocess.CalledProcessError:
-        print("entry block: skipped, there is no HEAD~1 here to compare against")
-        return 0
+        print("entry block: FAILED: there is no HEAD~1 in this clone, so this row cannot see what changed above the newest block and will not report on it")
+        return 1
     current = open("docs/DECISIONS.md", encoding="utf-8").read()
     old, new = previous.splitlines(), current.splitlines()
     if old == new:

@@ -35,8 +35,10 @@ def main():
             ["git", "show", "HEAD~1:docs/DECISIONS.md"],
             capture_output=True, text=True, encoding="utf-8", check=True).stdout
     except subprocess.CalledProcessError:
-        print("entry history: skipped, there is no HEAD~1 here to compare against")
-        return 0
+        # A shallow clone cannot answer this question, and "skipped" reads as "nothing to see" when it means "no verdict".
+        # A bundle from such a clone is not evidence (docs/DECISIONS.md entry 796).
+        print("entry history: FAILED: there is no HEAD~1 in this clone, so this row cannot see what changed above the newest block and will not report on it")
+        return 1
     with open("docs/DECISIONS.md", encoding="utf-8") as f:
         current = f.read()
     old, new = previous.splitlines(), current.splitlines()

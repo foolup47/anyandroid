@@ -151,7 +151,7 @@ def main():
             )
             checked += 1
             continue
-        print("entry tree hash: the commit %s states `%s` over %s files, and the recipe gives the same value" % (sha[:12], parts[0], parts[1]))
+        print("entry tree hash: by the window, the commit %s states `%s` over %s files, and the recipe gives the same value" % (sha[:12], parts[0], parts[1]))
         checked += 1
     if not checked:
         # No commit in the window adds a tree line - five record-only commits can follow a pass commit. That is a different fact
