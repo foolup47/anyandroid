@@ -443,12 +443,19 @@ jobs:
       # (docs/DECISIONS.md entry 461).
       - name: Build the guest the throw row measures, and record its sha256
         run: bash scripts/ci-log.sh bash scripts/thunk-guest-artifact.sh
+      # The step uploads the directory, and the step before it names both files: a single upload whose `if-no-files-found`
+      # is satisfied by any one of its paths matching let the sha256 go missing beside a present `.so`, which is the one
+      # pair in this handover that has to travel together (docs/DECISIONS.md entry 808).
+      - name: The guest and the record of its bytes are both here
+        run: |
+          for f in thunk-guest.so thunk-guest.sha256; do
+            test -f "target/handed-over/$f" || { echo "thunk-guest: target/handed-over/$f is absent, and the pair is what the Windows job compares"; exit 1; }
+          done
+          echo "thunk-guest: target/handed-over holds the guest and the sha256 of its bytes"
       - uses: actions/upload-artifact@v4
         with:
           name: thunk-guest
-          path: |
-            target/handed-over/thunk-guest.so
-            target/handed-over/thunk-guest.sha256
+          path: target/handed-over
           if-no-files-found: error
       # What a Windows host's own frames are described by (docs/DECISIONS.md entry 437).
       - name: The probe's own image carries a .pdata table

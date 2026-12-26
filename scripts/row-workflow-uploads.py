@@ -126,12 +126,22 @@ def check(path):
             if flag and flag.group(1) == "error":
                 block_paths = re.search(r"^[ \t]+path:[ \t]*\|[ \t]*\n((?:[ \t]+[^\n]*\n)+)", block, re.M)
                 if block_paths:
-                    named = [line for line in block_paths.group(1).splitlines() if line.strip()]
+                    named = [
+                        line for line in block_paths.group(1).splitlines()
+                        if line.strip() and not line.strip().startswith(("if-no-files-found:", "name:"))
+                    ]
                     if len(named) > 1:
-                        failures.append(
-                            "%s: %s in job %s must fail when a file is absent and uploads %d paths, so one of them matching "
-                            "satisfies the step and the rest can be missing" % (path.name, name, job, len(named))
-                        )
+                        # Allowed only in the form the record settled on: a step before the upload that names every one of
+                        # those files, so the failure is the file rather than the step. A path that appears nowhere in the
+                        # job before the upload is a path nothing asserts (docs/DECISIONS.md entry 808).
+                        start = body.find(block)
+                        unnamed = [p.strip() for p in named if body.rfind(p.strip(), 0, start) < 0]
+                        if unnamed:
+                            failures.append(
+                                "%s: %s in job %s must fail when a file is absent and uploads %d paths, and no step before "
+                                "it names %s, so one match satisfies the step and the rest can be missing"
+                                % (path.name, name, job, len(named), ", ".join(unnamed))
+                            )
             if "anyandroid_shim.dll" in block and not any(w in runs_on for w in WINDOWS):
                 failures.append(
                     "%s: %s in job %s uploads anyandroid_shim.dll, and that job runs on %s, which does not build it"
@@ -214,7 +224,7 @@ def main():
             print("workflow uploads: FAILED: a workflow with the %s defect was accepted: %s" % (kind, produced or "no failure at all"))
             return 1
     print(
-        "workflow uploads: a removed flag, a shim upload in a job that does not build it, an always-written log set to ignore, and a must-fail step with two paths are all refused by name"
+        "workflow uploads: a removed flag, a shim upload in a job that does not build it, an always-written log set to ignore, and a must-fail step with several paths that no earlier step names are all refused by name"
     )
     if failures:
         for line in failures:
@@ -222,7 +232,7 @@ def main():
         print("workflow uploads: %d problem(s) across %d upload(s) in %d workflow(s)" % (len(failures), counted, len(paths)))
         return 1
     print(
-        "workflow uploads: %d upload(s) in %d workflow(s), each declaring what an absent file means, and no upload of the shim DLL outside a Windows job"
+        "workflow uploads: %d upload(s) in %d workflow(s), each declaring what an absent file means, every step that must fail on absence either naming one path or being preceded by a step that names all of them, and no upload of the shim DLL outside a Windows job"
         % (counted, len(paths))
     )
     return 0
