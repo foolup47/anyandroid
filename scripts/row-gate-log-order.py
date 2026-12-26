@@ -17,20 +17,36 @@ import subprocess
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bash_interp import bash_interpreter  # noqa: E402
+
 SUMMARY = re.compile(r"^gate: chunk rows (\d+)-(\d+), ")
-ORDINAL = re.compile(r"^==== \[(\d+)/\d+\]")
+ORDINAL = re.compile(r"^==== \[(\d+)/(\d+)\]")
 TOTAL = re.compile(r"^gate: (\d+) rows\b")
-COMPLETE = re.compile(r"^gate: all (\d+) rows passed\b")
+COMPLETE = re.compile(r"^gate: all (?:(\d+) )?rows passed(?: \((\d+) rows\b)?")
 
 
 def gate_total():
-    """The gate's own row count, or None when it cannot be read."""
+    """The gate's own row count as `gate.sh --count` reports it, and the reason when it cannot be read.
+
+    The interpreter comes from `bash_interp`, not from a bare `bash`: the first version of this function ran PATH's bash,
+    which on the Windows runner is the WSL launcher, so the count came back empty and the row silently stopped requiring a
+    completion line on the only host the branch exists for (docs/DECISIONS.md entry 809).
+    """
     try:
-        out = subprocess.run(["bash", "scripts/gate.sh", "--count"], capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return None
+        out = subprocess.run(
+            [bash_interpreter("gate log order"), "scripts/gate.sh", "--count"], capture_output=True, text=True, timeout=60
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        return None, "gate.sh --count could not be started: %s" % error
+    if out.returncode != 0:
+        return None, "gate.sh --count exited %d; stdout %r; stderr %r" % (
+            out.returncode, out.stdout.strip()[:200], out.stderr.strip()[:200]
+        )
     m = re.search(r"(\d+)\s+rows", out.stdout)
-    return int(m.group(1)) if m else None
+    if not m:
+        return None, "gate.sh --count printed no row count: %r" % out.stdout.strip()[:200]
+    return int(m.group(1)), None
 
 
 def check(path):
@@ -46,13 +62,14 @@ def check(path):
         if t and total is None:
             total = int(t.group(1))
         c = COMPLETE.match(line)
-        if c:
-            complete = int(c.group(1))
+        if c and (c.group(1) or c.group(2)):
+            complete = int(c.group(1) or c.group(2))
     if not ranges:
         # An unchunked run has no chunk summaries and is not thereby unmeasured: the Windows job runs the gate in one
         # invocation, so the property the row exists for - that the log covers the rows once, in order, to the end - has to
         # be read from the ordinals and the completion line instead (docs/DECISIONS.md entry 808).
-        ordinals = [int(m.group(1)) for m in (ORDINAL.match(line) for line in lines) if m]
+        headers = [m for m in (ORDINAL.match(line) for line in lines) if m]
+        ordinals = [int(m.group(1)) for m in headers]
         if not ordinals:
             return None, (
                 "%s carries neither a chunk summary nor an ordinal header, so nothing in it says which rows were measured"
@@ -64,17 +81,46 @@ def check(path):
                     "%s is an unchunked log whose ordinals run %s where %d was due, so a row is missing, repeated or out of "
                     "order" % (path, found, expected)
                 )
+        # The total comes from the log's own ordinal headers - `[110/218]` says this run was measuring a gate of 218 rows -
+        # and `gate.sh --count` only confirms that the log belongs to the gate that is running. Reading the total from the
+        # script instead was wrong twice over: it compares a 200-row log against today's 218, which never reaches it and so
+        # reads as still growing for ever, and on Windows it could not be read at all (docs/DECISIONS.md entry 809).
+        declared = {int(m.group(2)) for m in headers}
+        if len(declared) != 1:
+            return None, (
+                "%s is an unchunked log whose ordinal headers disagree about the gate's size: %s, so it is not one run of one "
+                "gate" % (path, sorted(declared))
+            )
+        declared = declared.pop()
+        counted, why = gate_total()
+        if counted is None:
+            return None, (
+                "%s's headers say the gate has %d rows, and the row cannot read the gate's own count to confirm the log "
+                "belongs to it: %s" % (path, declared, why)
+            )
+        if counted != declared:
+            return None, (
+                "%s's ordinal headers say the gate has %d rows and `gate.sh --count` says %d, so this log measured a "
+                "different gate than the one running now" % (path, declared, counted)
+            )
         # The row reads the log from inside the run it is measuring, so the completion line can only be required of a run
-        # that is over: the highest ordinal has to equal the gate's own total for that. A run still growing is asserted to be
-        # contiguous, which is a real property on every host, and the completion line is required once the last row is in
-        # (docs/DECISIONS.md entry 809).
-        total = gate_total()
-        finished = total is not None and ordinals[-1] >= total
-        if finished and not any(line.startswith("gate: all ") and " rows passed" in line for line in lines):
+        # that is over: the highest ordinal has to reach the total the log itself declares. A run still growing is asserted
+        # to be contiguous, which is a real property on every host, and the completion line is required once the last row
+        # is in (docs/DECISIONS.md entry 809).
+        finished = ordinals[-1] >= declared
+        line = next((l for l in lines if l.startswith("gate: all ") and " rows passed" in l), None)
+        if finished and line is None:
             return None, (
                 "%s reaches ordinal %d of %d and carries no completion line, so a finished run did not say it finished"
-                % (path, ordinals[-1], total)
+                % (path, ordinals[-1], declared)
             )
+        if finished:
+            c = COMPLETE.match(line)
+            if c and (c.group(1) or c.group(2)) and int(c.group(1) or c.group(2)) != declared:
+                return None, (
+                    "%s's headers say the gate has %d rows and its completion line says all %d rows passed"
+                    % (path, declared, int(c.group(1) or c.group(2)))
+                )
         return (len(ordinals), ordinals[-1], len(ordinals), len(ordinals), False), None
     expected = 1
     for start, end in ranges:

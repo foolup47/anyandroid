@@ -18,45 +18,19 @@ What it asserts:
 import os
 import re
 import os
-import shutil
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bash_interp import bash_interpreter  # noqa: E402
 
 # A record row is a script whose subject is the record. The pattern is the naming convention plus the two entry-wide rows
 # that predate it, and it is a list rather than a guess so a new row is either named here or matched by the pattern.
 RECORD_SUBJECT = re.compile(r"^(row-entry-|entry-cold-gate|entry-tree-hash|entry-fence-coverage|row-record-)")
 
 
-def bash_interpreter():
-    """The bash this row should run, resolved the way the job that runs it was started.
-
-    On a Windows runner a bare `bash` resolves through PATH to `C:\Windows\System32\bash.exe`, which is the WSL launcher:
-    it has no distribution there and exits without running the script, and its stdout arrives as UTF-16LE. The gate itself
-    is started by Git Bash, so `BASH` and `EXEPATH` name the interpreter that is already working, and those are tried before
-    PATH (docs/DECISIONS.md entry 809).
-    """
-    named = os.environ.get("BASH")
-    if named and os.path.exists(named):
-        return named
-    exepath = os.environ.get("EXEPATH")
-    candidates = []
-    if exepath:
-        candidates += [os.path.join(exepath, "bin", "bash.exe"), os.path.join(exepath, "usr", "bin", "bash.exe")]
-    candidates += [r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files\Git\usr\bin\bash.exe"]
-    for candidate in candidates:
-        if os.path.exists(candidate):
-            return candidate
-    found = shutil.which("bash") or "bash"
-    if os.path.basename(found).lower() == "bash.exe" and "system32" in found.lower():
-        raise SystemExit(
-            "record gate split: bash resolves to %s, the WSL launcher, which runs nothing here; set BASH to Git Bash's "
-            "bash.exe" % found
-        )
-    return found
-
-
 def record_rows():
-    out = subprocess.run([bash_interpreter(), "scripts/record-gate.sh", "--list"], capture_output=True, text=True)
+    out = subprocess.run([bash_interpreter("record gate split"), "scripts/record-gate.sh", "--list"], capture_output=True, text=True)
     if out.returncode != 0:
         # A row that shells out and prints nothing after the colon is a row that fails without saying why: on Windows the
         # script is run by Git Bash, so a failure there has a reason - a path, an unset variable under `set -u` - and the
