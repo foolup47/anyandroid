@@ -402,7 +402,7 @@ pub mod load {
         }
     }
 
-    /// The line that says what the faulting call was handed. Pure, like the two above it, so the format is checked where the
+    /// The line that says what the registers held at the fault. Pure, like the two above it, so the format is checked where the
     /// bundle is cut rather than on the host that has the handler (docs/DECISIONS.md entry 800).
     pub fn load_call_line(
         out: &mut impl std::fmt::Write,
@@ -413,7 +413,7 @@ pub mod load {
     ) {
         let _ = write!(
             out,
-            "loader fault: the call that faulted at 0x{at:x} was handed"
+            "loader fault: at the fault at 0x{at:x} the registers held"
         );
         for (index, value) in args.iter().enumerate() {
             let name = ["RCX", "RDX", "R8", "R9"][index];
@@ -735,7 +735,8 @@ pub mod load {
         }
 
         /// The line exists because the record named where the fault was and what the stack held, and neither says what the
-        /// call was handed: a fault inside a function whose first argument is a pointer is answered by the pointer, and the
+        /// registers held when it happened: a fault inside a function that stores through a pointer is answered by which
+        /// register the store used, and the
         /// four argument registers are where the x64 ABI keeps it (docs/DECISIONS.md entry 800).
         #[test]
         fn the_call_line_names_the_four_arguments_and_the_fault_address() {
@@ -749,7 +750,7 @@ pub mod load {
             );
             assert_eq!(
                 String::from_utf8_lossy(out.as_bytes()),
-                "loader fault: the call that faulted at 0x7ffc41253a76 was handed RCX 0x1de7545be00 RDX 0x0 R8 0x1 R9 0x3f8; line 3 of at most 8, continued to the next handler\n"
+                "loader fault: at the fault at 0x7ffc41253a76 the registers held RCX 0x1de7545be00 RDX 0x0 R8 0x1 R9 0x3f8; line 3 of at most 8, continued to the next handler\n"
             );
         }
 
@@ -1027,7 +1028,12 @@ pub mod win {
     /// that the line stays one line.
     const STACK_WORDS: usize = 8;
 
-    /// The four argument registers the faulting call was handed, as the x64 CONTEXT holds them at the fault.
+    /// The four argument registers as the x64 CONTEXT holds them **at the fault**, not at entry.
+    ///
+    /// The difference is the whole reason this sentence was rewritten (docs/DECISIONS.md entry 802): a function that has run
+    /// for a hundred instructions has clobbered most of its argument registers, so a line claiming what the call "was handed"
+    /// claims more than a CONTEXT can support. What it can support is what the registers held when the fault happened, and
+    /// that is what the line now says.
     ///
     /// The record already says where the fault was and, on the next line, what the stack held. Neither says what the call was
     /// given, and for a fault inside a shim function whose first argument is a pointer - an atomic on a word, a lock on a
@@ -1180,7 +1186,8 @@ pub mod win {
                 write_line_to_log(&out);
             }
         }
-        // What the call was handed, when there is a line left in the cap: the stack says who called and this says with what,
+        // What the registers held at the fault, when there is a line left in the cap: the stack says who called and this says
+        // what the registers held when it happened,
         // and for a fault inside a function whose first argument is a pointer those are two different questions
         // (docs/DECISIONS.md entry 800).
         if let Some(next) = claim_line() {
