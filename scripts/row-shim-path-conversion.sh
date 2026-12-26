@@ -23,6 +23,8 @@ root=$(pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/bin"
+# The interpreter this row starts, by its own path: see the pre-flight below for why it is not looked up through the PATH under test.
+interp=$(command -v bash) || { echo "shim path: bash is not on PATH, so nothing here can run" >&2; exit 1; }
 for tool in bash tr; do
   path=$(command -v "$tool") || { echo "shim path: $tool is not on PATH, so the case that needs it cannot run" >&2; exit 1; }
   ln -s "$path" "$scratch/bin/$tool"
@@ -76,10 +78,20 @@ listing() { # directory
   done
   echo "shim path:   $dir holds $count entr(y/ies) in total"
 }
-preflight() { # directory to put on PATH for the attempt; prints the status and the words, returns the status
+preflight() { # directory to put on PATH for the attempt, and optionally the interpreter to start by its own path
   local rc=0
   listing "$1"
-  PATH="$1" bash -c 'exit 0' 2>"$scratch/load.err" || rc=$?
+  # The interpreter by the path `command -v bash` returned, not by a lookup through the directory under test: on MINGW a bash
+  # started with a PATH that holds only the scratch directory does not resolve itself and exits 127 with nothing on stderr,
+  # while the directory visibly holds `bash` at 2449886 bytes and `msys-2.0.dll` at 3396703 (docs/DECISIONS.md entry 801).
+  # The isolation this row is about is that `cygpath` is absent from PATH, not that the interpreter cannot be found, so the
+  # path is given and the PATH is still the restricted one. The dead-bash case below passes no interpreter on purpose: there
+  # the point is that the stub is found through PATH and run, so the lookup is the thing being measured.
+  if [ -n "${2:-}" ]; then
+    PATH="$1" "$2" -c 'exit 0' 2>"$scratch/load.err" || rc=$?
+  else
+    PATH="$1" bash -c 'exit 0' 2>"$scratch/load.err" || rc=$?
+  fi
   load_why=$(cat "$scratch/load.err" 2>/dev/null || true)
   echo "shim path:   the exec attempt with PATH=$1: status $rc"
   echo "shim path:   what it said: ${load_why:-<empty>}"
@@ -102,12 +114,12 @@ case "$dead" in
 esac
 
 # Both properties, asserted rather than assumed: the interpreter runs inside the restricted PATH, and cygpath is not there.
-if ! preflight "$scratch/bin"; then
+if ! preflight "$scratch/bin" "$interp"; then
   echo "shim path: FAILED: the interpreter cannot start inside the row's own PATH, so every case below would measure nothing" >&2
   echo "shim path:   bash it resolved: $(command -v bash || echo none)" >&2
   exit 1
 fi
-if PATH="$scratch/bin" bash -c 'command -v cygpath' >/dev/null 2>&1; then
+if PATH="$scratch/bin" "$interp" -c 'command -v cygpath' >/dev/null 2>&1; then
   echo "shim path: FAILED: cygpath is visible inside the restricted PATH, so the row cannot decide whether a conversion used it" >&2
   exit 1
 fi
@@ -196,7 +208,7 @@ fi
 # The value cl receives, driven rather than grepped: the script's standard output is what the build assigns to INCLUDE, so the
 # row compares bytes. A check on the variable's spelling passed while the value was unconverted (docs/DECISIONS.md entry 734).
 value_rc=0
-value=$(PATH="$scratch/bin" bash scripts/shim-cl-include.sh "/c/sdk/ucrt;/c/sdk/um" 2>"$scratch/value.err") || value_rc=$?
+value=$(PATH="$scratch/bin" "$interp" scripts/shim-cl-include.sh "/c/sdk/ucrt;/c/sdk/um" 2>"$scratch/value.err") || value_rc=$?
 if [ "$value_rc" -eq 0 ]; then
   check "the value cl receives is the converted list" "C:/sdk/ucrt;C:/sdk/um" "$value"
 else
@@ -204,7 +216,7 @@ else
   failures=$((failures + 1))
 fi
 refuse_rc=0
-PATH="$scratch/bin" bash scripts/shim-cl-include.sh "/c/sdk/ucrt;/no-drive/here" >/dev/null 2>"$scratch/value2.err" || refuse_rc=$?
+PATH="$scratch/bin" "$interp" scripts/shim-cl-include.sh "/c/sdk/ucrt;/no-drive/here" >/dev/null 2>"$scratch/value2.err" || refuse_rc=$?
 if [ "$refuse_rc" -ne 0 ]; then
   echo "shim path: an include value that cannot be converted is refused, so cl never sees a half-converted list"
 else
