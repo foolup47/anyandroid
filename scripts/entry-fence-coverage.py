@@ -371,6 +371,17 @@ def main():
         )
     )
     print("declared entries: " + " ".join(str(number) for number in sorted(declared)))
+    # The condition the row fails on, named: `undeclared` is what turns the exit code red, and without this line the log
+    # prints 93 uncovered entries, a declared list and a ceiling, and then nothing that says which of them failed it - which
+    # is how the ceiling came to be blamed for a failure it had nothing to do with (docs/DECISIONS.md entry 807).
+    if undeclared:
+        print(
+            "undeclared fenced entries: {} entr{} uncovered and not declared: {}".format(
+                len(undeclared),
+                "y" if len(undeclared) == 1 else "ies",
+                " ".join(str(number) for number, _ in undeclared),
+            )
+        )
     for defect in defects:
         print("exception file: " + defect)
     return_code = 0

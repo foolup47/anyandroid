@@ -48,9 +48,27 @@ def main() -> int:
     if not numbers:
         print("entry structure mutation stray: the newest entry has no numbered section to move")
         return 1
-    stray = section(newest, max(numbers))
+    # The longest numbered section, not the last: with the sections in order the last one is followed by the generated
+    # figures block, `section()` cuts it there, and the copy lands under the checker's 120-character floor - so the mutation
+    # pasted nothing the checker could refuse and passed for the wrong reason (docs/DECISIONS.md entry 807).
+    candidates = [(len(section(newest, number) or ""), number) for number in numbers]
+    candidates = [(length, number) for length, number in candidates if length]
+    if not candidates:
+        print("entry structure mutation stray: the newest entry's sections could not be read")
+        return 1
+    length, chosen = max(candidates)
+    stray = section(newest, chosen)
     if stray is None:
-        print("entry structure mutation stray: the newest entry's last section could not be read")
+        print("entry structure mutation stray: the newest entry's longest section could not be read")
+        return 1
+    # The mutation asserts its own precondition: a copy the checker cannot see is not a mutation, it is a silent no-op.
+    FLOOR = 120
+    longest = max((len(part) for part in stray.split("\n\n")), default=0)
+    if longest < FLOOR:
+        print(
+            "entry structure mutation stray: FAILED: the longest paragraph in section %d is %d characters, under the "
+            "checker's %d floor, so this mutation would paste nothing the checker can refuse" % (chosen, longest, FLOOR)
+        )
         return 1
     old = re.search(r"^## 438\. ", text, re.M)
     insert_at = text.index("\n\n", old.end()) + 2
