@@ -62,12 +62,28 @@ elif [ "${platform%%_NT-*}" = "MINGW64" ] || [ "${platform%%_NT-*}" = "MSYS" ]; 
   fi
   apk=${A5_CACHE:-$HOME/.cache/a5}/net.minetest.minetest_5180001.apk
   [ -f "$apk" ] || { echo "p0 control stops: skipped: the pinned APK is not at $apk, so the object the control loads is not here"; exit 0; }
+  # Every object taken out of the APK is hashed and the hash is printed, and the C++ runtime is pinned: an analysis of a
+  # fault inside `libc++_shared.so + 0xfbe00` is an analysis of one file, and a row that loads an object and does not say
+  # which one leaves the next reader unable to tell whether the layout, the FDE reading and the mid-instruction conclusion
+  # are about the file that ran (docs/DECISIONS.md entry 808).
   python3 - "$apk" "$work" <<'PYAPK'
-import sys, zipfile
+import hashlib, sys, zipfile
 apk, work = sys.argv[1], sys.argv[2]
+PINNED = "39faf2d59346e65a18980f207794fab2f1faff8a8de3f087b8319a181fa16fbd"
 with zipfile.ZipFile(apk) as z:
-    open(work + '/libluanti-x86_64.so', 'wb').write(z.read('lib/x86_64/libluanti.so'))
-    open(work + '/libc++_shared.so', 'wb').write(z.read('lib/x86_64/libc++_shared.so'))
+    for member, out in (
+        ("lib/x86_64/libluanti.so", "libluanti-x86_64.so"),
+        ("lib/x86_64/libc++_shared.so", "libc++_shared.so"),
+    ):
+        data = z.read(member)
+        digest = hashlib.sha256(data).hexdigest()
+        open(work + "/" + out, "wb").write(data)
+        print("p0 control stops: %s out of the pinned APK is sha256 %s" % (out, digest))
+        if out == "libc++_shared.so" and digest != PINNED:
+            sys.exit(
+                "p0 control stops: FAILED: the C++ runtime in the pinned APK is %s and this row's fault analysis is about %s, "
+                "so the object this row loads is not the object that was read" % (digest, PINNED)
+            )
 print("p0 control stops: the x86_64 object is out of the pinned APK")
 PYAPK
   object=$work/libluanti-x86_64.so
