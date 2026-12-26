@@ -501,6 +501,10 @@ step python3 scripts/row-entry-newest-block.py
 # An expression in a workflow `env:` block must be a context GitHub provides where it is written: a workflow-level `runner`
 # refused both workflows before they made a job (docs/DECISIONS.md entry 796).
 step python3 scripts/row-workflow-contexts.py
+# Every artifact upload says what an absent file means, and the shim DLL is uploaded from the job that builds it: an upload
+# in a job that cannot produce the file succeeded by uploading nothing, and the artifact a fault record needed never existed
+# (docs/DECISIONS.md entry 803).
+step python3 scripts/row-workflow-uploads.py
 # Every chunk summary must have a marker above it naming a tree, and every marker must name the same tree: the markers were
 # written outside the gate and one chunk's was destroyed by the truncation (docs/DECISIONS.md entry 799).
 step python3 scripts/row-gate-markers.py
