@@ -136,7 +136,11 @@ if [ "$count_only" != 1 ]; then
   _count=${_count:-0}
   _run=$(( _count + 1 ))
   _tree=$(python3 scripts/entry-tree-recipe.py HEAD 2>/dev/null | cut -d' ' -f1)
-  printf 'pass: run %d starting chunk %s at tree %s\n' "$_run" "${GATE_ROWS:-all}" "${_tree:-unknown}" >> "$GATE_LOG"
+  # The record's digest travels with the marker for the same reason the tree does: the tree hash leaves docs/DECISIONS.md
+  # out, so a chunk can run under one version of the record and a bundle can carry another while every marker still names one
+  # tree. A marker that names both is a marker a reader can check the record rows against (docs/DECISIONS.md entry 805).
+  _record=$(sha256sum docs/DECISIONS.md 2>/dev/null | cut -c1-8)
+  printf 'pass: run %d starting chunk %s at tree %s record %s\n' "$_run" "${GATE_ROWS:-all}" "${_tree:-unknown}" "${_record:-unknown}" >> "$GATE_LOG"
 fi
 # Rows, not lines: the log now carries a marker line and every row header, so a line count moves whenever anything else
 # starts writing to it and a reader that reported it would be reporting the writer rather than the run (docs/DECISIONS.md
@@ -508,6 +512,9 @@ step python3 scripts/row-workflow-uploads.py
 # Every chunk summary must have a marker above it naming a tree, and every marker must name the same tree: the markers were
 # written outside the gate and one chunk's was destroyed by the truncation (docs/DECISIONS.md entry 799).
 step python3 scripts/row-gate-markers.py
+# A log whose chunks are out of order or overlapping is not a pass, and the bundle refuses it long after the gate would have
+# (docs/DECISIONS.md entry 805).
+step python3 scripts/row-gate-log-order.py
 # B3 groundwork (docs/DECISIONS.md entry 190): unwinding a frame with no frame pointer out of the assembler's own
 # .eh_frame, with the recovered addresses checked against the fixture's symbols.
 step bash scripts/row-arm64-b3cfi.sh

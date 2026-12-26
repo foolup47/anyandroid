@@ -185,9 +185,21 @@ def main():
                 % (len(numbers), checked, ", ".join(str(n) for n in numbers), kind)
             )
         return 1
+    # The bounds and the total, and the total is asserted: `checked` is every heading in this file at or after
+    # FIRST_CHECKED, so the two must agree, and a record whose headings moved between the run that produced a log and the run
+    # that reads it cannot pass quietly. The tree hash excludes this file - it holds the entry that states the hash - so a
+    # tree can stay the same while the record under it changes, which is how a pass at one record certified a bundle carrying
+    # another (docs/DECISIONS.md entry 805).
+    total = len([h for h in heads if int(h.group(1)) >= FIRST_CHECKED])
+    if total != checked:
+        print(
+            "entry cold gate: the record holds %d entry(s) from %d on and this run checked %d, so the subset is not the whole"
+            % (total, FIRST_CHECKED, checked)
+        )
+        return 1
     print(
-        "entry cold gate: %d entry(s) checked from %d on, each names its cold pass or declares it owed"
-        % (checked, FIRST_CHECKED)
+        "entry cold gate: %d of %d entry(s) checked from %d on, each names its cold pass or declares it owed"
+        % (checked, total, FIRST_CHECKED)
     )
     return 0
 
