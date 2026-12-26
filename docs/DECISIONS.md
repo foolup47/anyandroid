@@ -38596,3 +38596,51 @@ Executable tree: `34d351bd80b5a380` over 1171 files, by `python3 scripts/entry-t
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
 
 **What this entry does not establish.** That the shim-path fix works on Windows: the row passes here and the evidence that the 127 came from the inner bash is strong, but only the next Windows run can say the launcher now starts. That the Git Bash resolution is right on the runner: `BASH` and `EXEPATH` are what Git Bash exports and what the row prefers, and the refusal names the WSL launcher when it finds it, but which of the two the runner actually sets is unread here. And that the four Windows reds this cut does not touch are diagnosable from this host: `arm64-translate-bench`, `p0-ceiling`, `luanti-value-host` and `p0-control-stops` need a Windows host and are older than 808.
+
+## 810. The log-order row says only what it established, refuses a completion line with no count, and runs six fixture shapes on every pass
+
+Entry 809 fixed the row's logic and left two defects in how it reported and one in what exercised it. This entry is those three, and a rule about quoting a bundle.
+
+**1. The success line claimed a completion line the log did not contain.** For a growing log the row printed `an unchunked log, 110 ordinal(s) running 1 to 110 with none missing or repeated, ending with a completion line` - and the file it had just read contained no completion line, because the run was still going. The row had established contiguity and nothing else, and then said more than it had checked. A message that overstates is the same defect as a check that does not run: it passes, and the wrong claim surfaces later in whoever reads the log. The growing case now says `contiguous from 1 to 110 with no gap and no repeat; the run is still growing (110 of 218 rows in), so a completion line is not yet due and none was required`, and the finished case says the line was required and found. The two are separate sentences because they are separate findings.
+
+**2. A completion line carrying no count was accepted.** `gate: all rows passed` matched the pattern with the count group empty, so a log could carry a completion line that says nothing checkable and the row would treat it as finished. The gate's own driver always writes `gate: all rows passed (218 rows, 4 skipped: ...)`, so accepting the bare form widened the pattern for nothing. It is now a refusal with its own sentence: `carries a completion line that does not say how many rows passed: 'gate: all rows passed'`.
+
+**3. Nothing in the tree exercised the row.** The row's refusals for an unreadable gate count and for disagreeing denominators cannot occur on a live run of either host, so the code was described in the record and run by nobody - the hole the verifier named, and the reason 809's fixture run lived in a transcript rather than in the repository. `scripts/fixtures/gate-log-order/` now holds six log shapes, one per behaviour: a growing log, a gapped one, a finished log with no completion line, a completion line counting the wrong number of rows, a completion line with no count, and headers that disagree about the gate's size. Each carries a `@COUNT@` or `@ROWS@` token rather than a literal 218, so adding a row to the gate does not turn them red for a reason that has nothing to do with this row; the self-test fills both from `gate.sh --count` into a temporary file and runs the row against each. Every pass runs all six, before the live log is read, and a disagreement stops the row with the fixture's name, the exit code it got and what it said. A row that cannot be checked by its own repository is a row whose green means the transcript said so.
+
+**4. A bundle is identified by what `git bundle verify` prints.** Two cuts named a bundle hash that was not the attached file's - the file was right and the string was not, because the string was typed beside the attachment rather than derived from it. The identity of a bundle in this record is the commit its verification prints for HEAD, quoted from that output. A hash that appears anywhere else is a claim about a file nobody checked.
+
+**5. The pass.** Eight chunks this time rather than seven, because a chunk was killed at the sandbox's command limit part-way through and re-run as two contiguous pieces - `gate: all rows passed (218 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names), run in 8 chunks`, the verifier's fidelity check `verdict: faithful`, and `grep -c 'last complete row'` zero. The tiling is 1-33, 34-50, 51-66, 67-99, 100-132, 133-165, 166-198, 199-218.
+
+**6. The diff, as files and line counts.** The diff is taken against aadf716: `scripts/fixtures/gate-log-order/completion-no-count.log` 2 added, 0 deleted; `scripts/fixtures/gate-log-order/completion-wrong-count.log` 2 added, 0 deleted; `scripts/fixtures/gate-log-order/denominators-disagree.log` 5 added, 0 deleted; `scripts/fixtures/gate-log-order/finished-no-completion.log` 2 added, 0 deleted; `scripts/fixtures/gate-log-order/gapped.log` 11 added, 0 deleted; `scripts/fixtures/gate-log-order/growing.log` 221 added, 0 deleted; `scripts/row-gate-log-order.py` 85 added, 8 deleted. That is 7 file(s), every one named, and each fixture is its own file so a reader can open the shape it stands for.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+<!-- /entry-figures -->
+
+Executable tree: `b6c8da76d8784414` over 1177 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
+
+**What this entry does not establish.** That the six fixtures cover the row's whole surface: they exercise the unchunked branch and the completion-line refusals, and the chunked branch is exercised only by the live log of each pass, so a defect in its summary comparison would show up as a red pass rather than as a fixture. That the growing fixture's 110 rows stay fewer than the gate's size: it assumes the gate has more than 110 rows, which it has had since entry 745, and the day it does not, the fixture reds for a reason that has nothing to do with this row. And that the Windows verdicts for 809 are in: they are the next CI run's to report.
