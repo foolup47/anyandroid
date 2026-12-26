@@ -393,6 +393,36 @@ pub mod load {
         }
     }
 
+    /// The line that says what the faulting call was handed. Pure, like the two above it, so the format is checked where the
+    /// bundle is cut rather than on the host that has the handler (docs/DECISIONS.md entry 800).
+    pub fn load_call_line(
+        out: &mut impl std::fmt::Write,
+        args: &[Option<usize>; 4],
+        at: usize,
+        line: usize,
+        cap: usize,
+    ) {
+        let _ = write!(
+            out,
+            "loader fault: the call that faulted at 0x{at:x} was handed"
+        );
+        for (index, value) in args.iter().enumerate() {
+            let name = ["RCX", "RDX", "R8", "R9"][index];
+            match value {
+                Some(value) => {
+                    let _ = write!(out, " {name} 0x{value:x}");
+                }
+                None => {
+                    let _ = write!(out, " {name} unreadable");
+                }
+            }
+        }
+        let _ = writeln!(
+            out,
+            "; line {line} of at most {cap}, continued to the next handler"
+        );
+    }
+
     /// The line the handler prints. Pure, so it is checked where the bundle is cut rather than where the handler runs: the
     /// code, the address, the module and offset that address falls in, the record's flags, and which line of the cap this is.
     pub fn load_fault_line(
@@ -693,6 +723,43 @@ pub mod load {
             );
         }
 
+        /// The line exists because the record named where the fault was and what the stack held, and neither says what the
+        /// call was handed: a fault inside a function whose first argument is a pointer is answered by the pointer, and the
+        /// four argument registers are where the x64 ABI keeps it (docs/DECISIONS.md entry 800).
+        #[test]
+        fn the_call_line_names_the_four_arguments_and_the_fault_address() {
+            let mut out = Buffer::new();
+            load_call_line(
+                &mut out,
+                &[Some(0x1de7545be00), Some(0x0), Some(0x1), Some(0x3f8)],
+                0x7ffc41253a76,
+                3,
+                MAX_LINES,
+            );
+            assert_eq!(
+                String::from_utf8_lossy(out.as_bytes()),
+                "loader fault: the call that faulted at 0x7ffc41253a76 was handed RCX 0x1de7545be00 RDX 0x0 R8 0x1 R9 0x3f8; line 3 of at most 8, continued to the next handler\n"
+            );
+        }
+
+        /// A register the CONTEXT could not give is named as unreadable rather than printed as a zero, because a zero in this
+        /// line is a real value an argument can have and the two must not read the same (docs/DECISIONS.md entry 800).
+        #[test]
+        fn an_argument_that_could_not_be_read_is_not_printed_as_zero() {
+            let mut out = Buffer::new();
+            load_call_line(
+                &mut out,
+                &[None, Some(0), None, Some(0x3f8)],
+                0x10,
+                4,
+                MAX_LINES,
+            );
+            let line = String::from_utf8_lossy(out.as_bytes()).to_string();
+            assert!(line.contains("RCX unreadable"), "{line}");
+            assert!(line.contains("RDX 0x0"), "{line}");
+            assert!(line.contains("R9 0x3f8"), "{line}");
+        }
+
         #[test]
         fn the_caller_line_names_the_address_and_the_module_it_is_in() {
             let mut out = Buffer::new();
@@ -948,6 +1015,139 @@ pub mod win {
     /// How many words off the stack are reported. Four is enough to see a return address and its neighbours, and few enough
     /// that the line stays one line.
     const STACK_WORDS: usize = 4;
+    /// The four argument registers the faulting call was handed, as the x64 CONTEXT holds them at the fault.
+    ///
+    /// The record already says where the fault was and, on the next line, what the stack held. Neither says what the call was
+    /// given, and for a fault inside a shim function whose first argument is a pointer - an atomic on a word, a lock on a
+    /// mutex - the argument is the question: a pointer into the guest's own text is the pointer, a pointer into the guest's
+    /// data that arrived wrong is arithmetic. One record answers it, which is why these are read at all
+    /// (docs/DECISIONS.md entry 800).
+    ///
+    /// # Safety
+    ///
+    /// The caller is the operating system's exception dispatch and `context` is the CONTEXT it filled. Only the four
+    /// argument slots of the x64 CONTEXT are read, at the offsets the ABI fixes.
+    unsafe fn call_arguments(info: *mut ExceptionPointers) -> [Option<usize>; 4] {
+        let mut args = [None; 4];
+        let context = unsafe { (*info).context } as *const u8;
+        if context.is_null() {
+            return args;
+        }
+        // x64 CONTEXT: Rcx 0x78, Rdx 0x80, R8 0x88, R9 0x90.
+        for (index, offset) in [0x78usize, 0x80, 0x88, 0x90].into_iter().enumerate() {
+            let value = unsafe { *(context.add(offset) as *const usize) };
+            args[index] = Some(value);
+        }
+        args
+    }
+
+    /// The address the faulting function returns to: the CONTEXT's stack pointer, and the word it points at.
+    ///
+    /// # Safety
+    ///
+    /// The caller is the operating system's exception dispatch: `info` is the pointer it passed, `context` is the CONTEXT it
+    /// filled, and the word at the stack pointer is this thread's own return address. A stack pointer of zero is refused
+    /// rather than dereferenced.
+    /// How many words off the stack are reported. Four is enough to see a return address and its neighbours, and few enough
+    /// that the line stays one line.
+    const STACK_WORDS: usize = 4;
+    /// The four argument registers the faulting call was handed, as the x64 CONTEXT holds them at the fault.
+    ///
+    /// The record already says where the fault was and, on the next line, what the stack held. Neither says what the call was
+    /// given, and for a fault inside a shim function whose first argument is a pointer - an atomic on a word, a lock on a
+    /// mutex - the argument is the question: a pointer into the guest's own text is the pointer, a pointer into the guest's
+    /// data that arrived wrong is arithmetic. One record answers it, which is why these are read at all
+    /// (docs/DECISIONS.md entry 800).
+    ///
+    /// # Safety
+    ///
+    /// The caller is the operating system's exception dispatch and `context` is the CONTEXT it filled. Only the four
+    /// argument slots of the x64 CONTEXT are read, at the offsets the ABI fixes.
+    unsafe fn call_arguments(info: *mut ExceptionPointers) -> [Option<usize>; 4] {
+        let mut args = [None; 4];
+        let context = unsafe { (*info).context } as *const u8;
+        if context.is_null() {
+            return args;
+        }
+        // x64 CONTEXT: Rcx 0x78, Rdx 0x80, R8 0x88, R9 0x90.
+        for (index, offset) in [0x78usize, 0x80, 0x88, 0x90].into_iter().enumerate() {
+            let value = unsafe { *(context.add(offset) as *const usize) };
+            args[index] = Some(value);
+        }
+        args
+    }
+
+    /// The address the faulting function returns to: the CONTEXT's stack pointer, and the word it points at.
+    ///
+    /// # Safety
+    ///
+    /// The caller is the operating system's exception dispatch: `info` is the pointer it passed, `context` is the CONTEXT it
+    /// filled, and the word at the stack pointer is this thread's own return address. A stack pointer of zero is refused
+    /// rather than dereferenced.
+    /// How many words off the stack are reported. Four is enough to see a return address and its neighbours, and few enough
+    /// that the line stays one line.
+    const STACK_WORDS: usize = 4;
+    /// The four argument registers the faulting call was handed, as the x64 CONTEXT holds them at the fault.
+    ///
+    /// The record already says where the fault was and, on the next line, what the stack held. Neither says what the call was
+    /// given, and for a fault inside a shim function whose first argument is a pointer - an atomic on a word, a lock on a
+    /// mutex - the argument is the question: a pointer into the guest's own text is the pointer, a pointer into the guest's
+    /// data that arrived wrong is arithmetic. One record answers it, which is why these are read at all
+    /// (docs/DECISIONS.md entry 800).
+    ///
+    /// # Safety
+    ///
+    /// The caller is the operating system's exception dispatch and `context` is the CONTEXT it filled. Only the four
+    /// argument slots of the x64 CONTEXT are read, at the offsets the ABI fixes.
+    unsafe fn call_arguments(info: *mut ExceptionPointers) -> [Option<usize>; 4] {
+        let mut args = [None; 4];
+        let context = unsafe { (*info).context } as *const u8;
+        if context.is_null() {
+            return args;
+        }
+        // x64 CONTEXT: Rcx 0x78, Rdx 0x80, R8 0x88, R9 0x90.
+        for (index, offset) in [0x78usize, 0x80, 0x88, 0x90].into_iter().enumerate() {
+            let value = unsafe { *(context.add(offset) as *const usize) };
+            args[index] = Some(value);
+        }
+        args
+    }
+
+    /// The address the faulting function returns to: the CONTEXT's stack pointer, and the word it points at.
+    ///
+    /// # Safety
+    ///
+    /// The caller is the operating system's exception dispatch: `info` is the pointer it passed, `context` is the CONTEXT it
+    /// filled, and the word at the stack pointer is this thread's own return address. A stack pointer of zero is refused
+    /// rather than dereferenced.
+    /// How many words off the stack are reported. Four is enough to see a return address and its neighbours, and few enough
+    /// that the line stays one line.
+    const STACK_WORDS: usize = 4;
+    /// The four argument registers the faulting call was handed, as the x64 CONTEXT holds them at the fault.
+    ///
+    /// The record already says where the fault was and, on the next line, what the stack held. Neither says what the call was
+    /// given, and for a fault inside a shim function whose first argument is a pointer - an atomic on a word, a lock on a
+    /// mutex - the argument is the question: a pointer into the guest's own text is the pointer, a pointer into the guest's
+    /// data that arrived wrong is arithmetic. One record answers it, which is why these are read at all
+    /// (docs/DECISIONS.md entry 800).
+    ///
+    /// # Safety
+    ///
+    /// The caller is the operating system's exception dispatch and `context` is the CONTEXT it filled. Only the four
+    /// argument slots of the x64 CONTEXT are read, at the offsets the ABI fixes.
+    unsafe fn call_arguments(info: *mut ExceptionPointers) -> [Option<usize>; 4] {
+        let mut args = [None; 4];
+        let context = unsafe { (*info).context } as *const u8;
+        if context.is_null() {
+            return args;
+        }
+        // x64 CONTEXT: Rcx 0x78, Rdx 0x80, R8 0x88, R9 0x90.
+        for (index, offset) in [0x78usize, 0x80, 0x88, 0x90].into_iter().enumerate() {
+            let value = unsafe { *(context.add(offset) as *const usize) };
+            args[index] = Some(value);
+        }
+        args
+    }
 
     /// # Safety
     ///
@@ -1067,6 +1267,15 @@ pub mod win {
                 super::load::load_stack_line(&mut out, &kept[..count], next, MAX_LINES);
                 write_line_to_log(&out);
             }
+        }
+        // What the call was handed, when there is a line left in the cap: the stack says who called and this says with what,
+        // and for a fault inside a function whose first argument is a pointer those are two different questions
+        // (docs/DECISIONS.md entry 800).
+        if let Some(next) = claim_line() {
+            let args = unsafe { call_arguments(info) };
+            let mut out = Buffer::new();
+            super::load::load_call_line(&mut out, &args, address, next, MAX_LINES);
+            write_line_to_log(&out);
         }
         CONTINUE_SEARCH
     }
