@@ -38289,6 +38289,8 @@ Executable tree: `b09918ad34559b27` over 1166 files, by `python3 scripts/entry-t
 
 **2. What it costs and what it does not change.** One word in a line and the test that asserts it; the values, the offsets they are read from and the line's position in the record are unchanged, so nothing that reads the record has to change.
 
+Cold gate: owed - the `gate-linux` and `gate-windows` runs of the pushed sha are the CI run's to report. This entry's change is covered by the pass in entry 803, which ran after it: 235 rows at commit `99a6dbb9caa8b2d35cfaa13465d6dd5643a18f08` on tree `6d5135abcae2b0d7` over 1167 files, and its merge line reads `gate: all rows passed (235 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names), run in 13 chunks: target/gate.log rows 1-17, target/gate.log rows 18-18, target/gate.log rows 19-53, target/gate.log rows 54-54, target/gate.log rows 55-55, target/gate.log rows 56-72, target/gate.log rows 73-73, target/gate.log rows 74-96, target/gate.log rows 97-108, target/gate.log rows 109-119, target/gate.log rows 120-165, target/gate.log rows 166-233, target/gate.log rows 234-235`.
+
 **What this entry does not establish.** That the registers at the fault are enough to name the call - they are not, and entry 803's log is where that became the question the map has to answer rather than the registers.
 
 ## 803. The shim upload sits in the job that builds it, and every upload says what absence means
