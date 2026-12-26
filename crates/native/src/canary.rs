@@ -43,9 +43,6 @@ pub struct PatchReport {
     pub sites: usize,
     /// Sites rewritten by this call.
     pub patched: usize,
-    /// Sites that already held the replacement. Always zero for a fresh image: a patched site no longer begins
-    /// with the `0x64` prefix the scan is anchored on, so a second pass cannot see it and cannot patch the patch.
-    pub already: usize,
     /// Sites in the 9-byte SIB shape, and in the 8-byte disp32 shape, printed separately so the count can be
     /// checked against a census that counted one of them. Both objects measured so far contain only the first.
     pub sib: usize,
@@ -81,12 +78,11 @@ impl PatchReport {
             )
         };
         format!(
-            "canary: {} sites ({} in the 9-byte SIB shape, {} in the 8-byte disp32 shape), {} patched, {} already patched, guard 0x{:x} = 0x{:016x} ({}), {refused}",
+            "canary: {} sites ({} in the 9-byte SIB shape, {} in the 8-byte disp32 shape), {} patched, guard 0x{:x} = 0x{:016x} ({}), {refused}",
             self.sites,
             self.sib,
             self.disp32,
             self.patched,
-            self.already,
             self.guard,
             self.guard_value,
             if self.random {
@@ -112,7 +108,6 @@ pub fn patch(image: &Image) -> PatchReport {
     let mut report = PatchReport {
         sites: 0,
         patched: 0,
-        already: 0,
         sib: 0,
         disp32: 0,
         refused: Vec::new(),

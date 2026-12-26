@@ -625,10 +625,9 @@ fn print_canary_report(image: &Image) {
         .unwrap_or("none");
     let _ = writeln!(
         std::io::stdout(),
-        "loader canary: {path} base {base:#x}: {} site(s) found, {} patched, {} already rewritten, {} refused; guard {:#x} at a distance of {distance} from the first site {first:#x}; the first refusal, if any: {first_refusal}",
+        "loader canary: {path} base {base:#x}: {} site(s) found, {} patched, {} refused; guard {:#x} at a distance of {distance} from the first site {first:#x}; the first refusal, if any: {first_refusal}",
         report.sites,
         report.patched,
-        report.already,
         report.refused.len(),
         report.guard,
     );

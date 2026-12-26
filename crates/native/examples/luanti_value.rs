@@ -435,10 +435,9 @@ fn main() {
     }
     if let Some(report) = &image.canary {
         println!(
-            "luanti-value: canary patch: {} sites, {} patched, {} already patched, {} refused",
+            "luanti-value: canary patch: {} sites, {} patched, {} refused",
             report.sites,
             report.patched,
-            report.already,
             report.refused.len()
         );
     }
