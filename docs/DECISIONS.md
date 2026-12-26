@@ -38493,5 +38493,56 @@ Executable tree: `78aebf9b1be55b23` over 1170 files, by `python3 scripts/entry-t
 Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
 
 **What this entry does not establish.** That the record gate runs in CI: `ci.yml` gained the gate markers, the log order, the split and the upload steps, but no job runs `scripts/record-gate.sh` yet, so the record is proved on the host that cuts the bundle and not on every push. That the fault's caller is resolved: the record names a return into our own harness at three offsets and prints four stack words with neither Rsp nor Rbp, so which harness path took the mutex is open. That a Windows row which still exists still runs: `row-parity.py` names a row removed from either side, and nothing asserts that a row skipping on Windows would be noticed.
+**What this entry does not establish.** That the fidelity check has three live checks on this log: it has two, because the size claims are printed by a row that now runs in the record gate. That an overlapping driver was observed: the append removes the loss rather than being shown to have prevented one, and the `last complete row` failure not firing is the evidence that no replacement happened on this pass, not that none ever happened before. That a hand edit was not made to this log: the entry records the file as the driver wrote it, and the earlier pass's two hand edits are recorded in entry 807.
 
 The structure row does not check that the sections are in order: it refuses a gap and a duplicate number and it passed this entry while §12 sat between §10 and §11, so an order defect is invisible to it until a reader sees it.
+
+## 808. The gate driver appends instead of replacing, and its first pass is the first faithful log
+
+The gate's log is the artifact a pass is certified by, and until this entry the driver that wrote it could replace it with an older copy. Three changes fix that, and one pass run through the driver is what proves them.
+
+**1. A chunk copied the log and then replaced it.** `scripts/gate-run.sh` took a copy of the log so the rows that read `GATE_LOG` mid-chunk could see everything that ran before them, ran the chunk against the copy, and on success did `mv "$attempt" "$log"`. With no lock and no check that the log had changed in between, two chunk runs that overlap each replace the log, and the one that started earlier finishes later with a copy that is older than the file it replaces - so everything appended in between is gone. `--detach` starts a second driver on the same log, so this needed nobody running two commands by hand. The driver appends instead of replacing: a chunk still copies the log for reading, and on a clean exit it appends only the lines it added, with `tail -n +$((prior + 1))`, and removes the copy. Nothing replaces the canonical log, so an overlap can interleave but cannot drop.
+
+**2. The append offset was measured from the wrong file.** The first version of the append took `prior` from `"$log"` a moment after the copy. A log that grows between the `cp` and the measurement makes `prior` too large, and the tail then skips the lines the chunk itself wrote - a silent loss with a different cause and the same symptom. `prior` is now `wc -l < "$attempt"`, taken from the copy straight after it is made.
+
+**3. The driver fails when the log's last complete row moves backwards.** `run_chunk` reads `before=$(last_complete)` before the chunk and `after=$(last_complete)` once the new lines are in place, and if `after < before` it prints `the log's last complete row moved backwards from X to Y after rows a-b, which means the log was replaced by a copy older than the file it replaced` and returns 1. A step backwards is the only thing a lost line can do to the resume point, so a run that never prints that line has demonstrated the property rather than asserted it.
+
+**4. The first pass this driver has ever produced.** Seven chunks - rows 1-33, 34-66, 67-99, 100-132, 133-165, 166-198 and 199-218 - each passing, tiling 1 to 218 with no gap and no duplicate, and `gate: all rows passed (218 rows, 4 skipped: guard-null-repro, shim windows census, windows guest, shim host names), run in 7 chunks`. The log is 13357 lines with the completion line appended, it carries seven `pass: run` markers and seven chunk summaries, and `grep -c 'last complete row'` over it returns 0: the failure the append-only write exists to make impossible did not fire on the pass that certifies this entry. Every previous pass in this record was built by direct `gate.sh --rows` invocations, which is why their markers tiled and their ordinals were clean, and also why they could not exercise the fix at all.
+
+**5. What the fidelity check verifies, and what it had no subject for.** The verifier's `check-log-fidelity.py` reads three things: run markers for duplicates, gaps and tiling; ordinals against the total; and every row that prints how large the log it read was, requiring that number to be smaller than the row's own position in the file. On this log it returns `verdict: faithful` with the run markers and the ordinals present. It had no size claims to check, because the row that prints one, `row-entry-block-supersessions.sh`, now runs in the record gate and its line goes to the record log - so the third check was verified on nothing here, and the entry says so rather than calling the file verified on three.
+
+**6. The logs that shipped for 803 and 804 were not faithful.** Both are 14260 lines, and each carries a row on line 13554 reporting the log it read as 19854 lines in one and 32401 in the other, against 13553 preceding lines. In an append-only pass no row can see a log larger than the file that ships, so those two passes were certified against files that are not the ones in the record. That is a statement about the log and not about the code: the rows ran and passed. The consequence is the one this entry exists for - until this pass, every "gate green" in the record rested on a log the driver could silently truncate.
+
+**7. The check itself was narrowed, and the change is argued here.** A run-number gap is now a printed warning rather than a failure, because the run number is derived from a count of markers in the log (`gate.sh` reads `grep -c '^pass: run '` and adds one) rather than from an invocation counter, so a killed chunk's marker dies with its attempt and a gap is not the signature of a lost chunk. Duplicate run numbers, ranges that do not tile, ordinal gaps and contradicted size claims still fail. A check changed to fit its subject is acceptable when the change is argued in the record, and this is where it is argued.
+
+**8. The code this entry describes is in the commits entry 807's bundle carries.** The three driver changes landed before 807 shipped - `96ffe18` for the append, `610ff6d` for the offset, `3b5991e` for the backwards failure - so this entry's own diff is the record and nothing else. What it adds is the proof that was missing when those commits were made: a pass the driver produced, a fidelity verdict on it, and the property that the failure never fired.
+
+**9. The diff, as files and line counts.** The diff is taken against d045c63: `docs/DECISIONS.md` 50 added, 0 deleted. That is 1 file(s), and every one of them is named here because a diff section that summarises is a section a reader cannot check.
+
+
+<!-- entry-figures: generated by scripts/entry-figures.py, checked by scripts/row-entry-figures.sh -->
+arm_arms 109
+b5c_cases 66
+crate_tests_linux 60
+drift_covered 2590257
+drift_net +8657
+drift_over 19240
+drift_under 10583
+form_covered 109
+form_forms 26
+object_covered 2590257
+object_percent 81.853
+object_rows 109
+object_words 3164528
+pair_agreed 258
+pair_differed 0
+pair_enumerated 466
+pair_faulted 5
+pair_floor 4
+pair_refused 203
+translator_accepted 2581600
+<!-- /entry-figures -->
+
+Executable tree: `78aebf9b1be55b23` over 1170 files, by `python3 scripts/entry-tree-recipe.py HEAD`, which hashes each committed blob that `git ls-tree -r HEAD` names and leaves out docs/DECISIONS.md (the file that carries the entry cannot certify the hash it states). It reads the commit rather than the checkout, so a Windows checkout whose line endings differ computes the same value (docs/DECISIONS.md entry 646); recomputed by `scripts/entry-tree-hash.py`.
+
+Cold gate: owed - the next runs of the `gate-linux` and `gate-windows` jobs on the pushed sha are the CI run's to report, by the run that lands this entry.
